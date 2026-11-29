@@ -673,7 +673,7 @@ export const jaJPMessages = {
     musicCategories: {
       mv: '3D MV',
       mv_2d: '2D MV',
-      original: 'Original MV',
+      original: '原曲MV',
       image: 'Static Image'
     },
     eventTypes: {
