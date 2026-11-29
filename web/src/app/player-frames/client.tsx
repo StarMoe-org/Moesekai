@@ -34,6 +34,7 @@ import {
 import { getLeaderCardId, normalizeAccountDataError, type MoesekaiAccount } from "@/lib/account";
 import { useViewedGameAccount } from "@/lib/account/hooks";
 import DegreeImage from "@/components/honor/DegreeImage";
+import BondsDegreeImage from "@/components/honor/BondsDegreeImage";
 import { useI18n } from "@/contexts/I18nContext";
 import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import {
@@ -49,9 +50,26 @@ import {
     HONOR_MEDAL_ART,
     honorFcapTextAnchor,
     honorOverlayAnchor,
+    resolveBondsHonorArt,
     resolveHonorArt,
     supportsHonorStyle,
 } from "@/lib/honor-art";
+import { composeBondsHonorCanvas, type BondsHonorArtImages } from "@/lib/bonds-honor-canvas";
+import {
+    bondsHonorSlotId,
+    bondsWordOf,
+    bondsWordsOf,
+    buildHonorLibrary,
+    honorPlateKey,
+    HONOR_TYPE_ORDER,
+    parseBondsViewsParam,
+    parseBondsWordIdsParam,
+    parseHonorIdsParam,
+    type BondsHonorViewType,
+    type HonorGroupRow,
+    type HonorLibrary,
+    type HonorRow,
+} from "@/lib/honor-library";
 import { countClearStatus, honorMissionCountFromTable, type ClearStatusTable } from "@/lib/music-clear-status";
 import { fetchMasterData, fetchMasterDataForServer, getCurrentServer, type ServerSourceType } from "@/lib/fetch";
 import { getCharacterName } from "@/lib/i18n";
@@ -76,7 +94,7 @@ import {
     type PlayerFrameSize,
 } from "@/lib/player-frame";
 import { CHAR_COLORS, ATTR_NAMES, UNIT_DATA, UNIT_ICON_FILES, UNIT_ID_LABEL_KEYS, getCardDefaultTrainedStatus, type CardAttribute, type CardRarityType, type ICardInfo } from "@/types/types";
-import type { IHonorGroup, IHonorInfo } from "@/types/honor";
+import type { IBondsHonor, IBondsHonorWord, IGameCharaUnit, IHonorGroup, IHonorInfo } from "@/types/honor";
 
 /** A sprite plus the natural size the composition needs. */
 interface Sprite extends PlayerFrameSize {
@@ -125,27 +143,6 @@ interface GameCharacterRow {
     givenName?: string;
 }
 
-interface HonorRow {
-    id: number;
-    seq?: number;
-    groupId: number;
-    honorRarity?: string;
-    name?: string;
-    assetbundleName?: string;
-    /** Set on the titles whose badge prints a counter (the mission families). */
-    honorMissionType?: string;
-    /** Per-level bundles and rarities; the first one is the level the previews draw. */
-    levels?: IHonorInfo["levels"];
-}
-
-interface HonorGroupRow {
-    id: number;
-    honorType?: string;
-    name?: string;
-    backgroundAssetbundleName?: string;
-    frameName?: string;
-}
-
 /** One selectable frame of a family. */
 interface FrameOption {
     id: number;
@@ -159,13 +156,6 @@ interface FrameFamily {
     kind: PlayerFrameKind;
     bundle: string;
     frames: FrameOption[];
-}
-
-interface HonorLibrary {
-    byId: Map<number, HonorRow>;
-    groupById: Map<number, HonorGroupRow>;
-    /** Pre-sorted for the picker: the character's own honors first, then the common types. */
-    ordered: HonorRow[];
 }
 
 const ORIENTATIONS: readonly PlayerFrameOrientation[] = ["vertical", "horizontal"];
@@ -200,20 +190,29 @@ const PICKER_RARITIES: readonly { type: CardRarityType; stars: number }[] = [
     { type: "rarity_birthday", stars: 0 },
 ];
 const PICKER_ATTRIBUTES: readonly CardAttribute[] = ["cool", "cute", "happy", "mysterious", "pure"];
-const HONOR_TYPE_ORDER = ["character", "achievement", "rank_match", "event", "birthday"];
 /** Honors the picker shows before the "load more" row; the whole list stays reachable. */
 const HONOR_PAGE_SIZE = 60;
 /**
  * A character honor is composed from a background style (`honorBackgrounds`) plus a word
  * (`honorWords`), both picked in game. Null means "whatever the honor draws by default", which is
- * the group's first style and its first word.
+ * the group's first style and its first word. A bonds plate carries its own word
+ * (`bondsHonorWords`) and the direction its two characters are drawn in.
  */
 type CharacterHonorStyleOptions = ReturnType<typeof characterHonorStyleOptions>;
 interface HonorSlotStyle {
     readonly backgroundId: number | null;
     readonly wordId: number | null;
+    /** A bonds plate's word; null is the group's first one. */
+    readonly bondsWordId: number | null;
+    /** A bonds plate's left/right order; the account can set `reverse`. */
+    readonly bondsViewType: BondsHonorViewType;
 }
-const EMPTY_HONOR_STYLE: HonorSlotStyle = { backgroundId: null, wordId: null };
+const EMPTY_HONOR_STYLE: HonorSlotStyle = {
+    backgroundId: null,
+    wordId: null,
+    bondsWordId: null,
+    bondsViewType: "normal",
+};
 const HONOR_SLOT_COUNT = 3;
 function newHonorStyles(): HonorSlotStyle[] {
     return Array.from({ length: HONOR_SLOT_COUNT }, () => EMPTY_HONOR_STYLE);
@@ -361,17 +360,19 @@ function parsePartsParam(value: string | null): Record<PlayerFramePartId, number
 }
 
 function parseHonorParam(value: string | null): (number | null)[] | null {
-    if (!value) return null;
-    const entries = value.split(",").map(item => {
-        const id = Number(item.trim());
-        return Number.isInteger(id) && id > 0 ? id : null;
-    });
-    if (entries.every(entry => entry === null)) return null;
-    return [entries[0] ?? null, entries[1] ?? null, entries[2] ?? null];
+    return parseHonorIdsParam(value, HONOR_SLOT_COUNT);
 }
 
-/** The `honorBg` / `honorWord` pair of a shared link, one id per honor slot; 0 is the default. */
-function parseHonorStyleParams(backgrounds: string | null, words: string | null): HonorSlotStyle[] | null {
+/**
+ * The appearance slots of a shared link: the character pair (`honorBg` / `honorWord`), a bonds
+ * plate's word (`honorBondsWord`, 0 is the group's first) and its direction (`honorBondsView`).
+ */
+function parseHonorStyleParams(
+    backgrounds: string | null,
+    words: string | null,
+    bondsWords: string | null,
+    bondsViews: string | null,
+): HonorSlotStyle[] | null {
     const parse = (value: string | null): (number | null)[] =>
         (value ?? "").split(",").map(item => {
             const id = Number(item.trim());
@@ -379,11 +380,20 @@ function parseHonorStyleParams(backgrounds: string | null, words: string | null)
         });
     const backgroundIds = parse(backgrounds);
     const wordIds = parse(words);
+    const bondsWordIds = parseBondsWordIdsParam(bondsWords);
+    const views = parseBondsViewsParam(bondsViews);
     const next = newHonorStyles().map((style, index) => ({
         backgroundId: backgroundIds[index] ?? null,
         wordId: wordIds[index] ?? null,
+        bondsWordId: bondsWordIds[index] ?? null,
+        bondsViewType: views[index] ?? "normal",
     }));
-    return next.some(style => style.backgroundId !== null || style.wordId !== null) ? next : null;
+    return next.some(style =>
+        style.backgroundId !== null ||
+        style.wordId !== null ||
+        style.bondsWordId !== null ||
+        style.bondsViewType === "reverse",
+    ) ? next : null;
 }
 
 /** Only 3★ and 4★ cards ship a second, post-training face; 1★/2★ and birthday cards have one. */
@@ -419,40 +429,8 @@ function cardsByCharacter(cards: readonly CardRow[]): Map<number, CardRow[]> {
     return grouped;
 }
 
-function buildHonorLibrary(honors: readonly HonorRow[], groups: readonly HonorGroupRow[], characterId: number): HonorLibrary {
-    const groupById = new Map(groups.map(group => [group.id, group]));
-    const score = (honor: HonorRow): number[] => {
-        const group = groupById.get(honor.groupId);
-        const isCharacterHonor = group?.honorType === "character";
-        // This character's own titles first, then the shared honor families, then other characters'.
-        const own = isCharacterHonor ? (honor.groupId === characterId ? 0 : 2) : 1;
-        const typeIndex = HONOR_TYPE_ORDER.indexOf(group?.honorType ?? "");
-        return [own, typeIndex < 0 ? HONOR_TYPE_ORDER.length : typeIndex];
-    };
-    const ordered = [...honors].sort((left, right) => {
-        const leftScore = score(left);
-        const rightScore = score(right);
-        return (
-            leftScore[0] - rightScore[0] ||
-            leftScore[1] - rightScore[1] ||
-            (right.seq ?? 0) - (left.seq ?? 0) ||
-            left.id - right.id
-        );
-    });
-    return { byId: new Map(honors.map(honor => [honor.id, honor])), groupById, ordered };
-}
-
 function honorName(honor: HonorRow | null | undefined): string {
     return honor?.name ?? "";
-}
-
-/**
- * What a plate looks like. Every rarity of one character title reads the same, so they share a key:
- * the randomiser uses it to keep the three slots from showing the same plate twice.
- */
-function honorPlateKey(library: HonorLibrary | null, honor: HonorRow): string {
-    const group = library?.groupById.get(honor.groupId);
-    return group?.honorType === "character" ? `character:${honor.groupId}` : `honor:${honor.id}`;
 }
 
 /** The client's rarity word for an honor; the servers reuse one background per rarity band. */
@@ -528,20 +506,25 @@ interface HonorPickerItem {
     style: HonorStyleCombination | null;
     /** The pair an untouched slot draws: the game's first style with its first word. */
     isDefaultStyle?: boolean;
+    /** A bonds row's word: that row selects the plate and the word together. */
+    bondsWord?: IBondsHonorWord | null;
 }
 
 /** Reads the card and honor masterdata of the server an account plays on. */
 async function loadAccountMasters(server: ServerSourceType): Promise<AccountMasters> {
-    const [cardRows, honorRows, honorGroups] = await Promise.all([
+    const [cardRows, honorRows, honorGroups, bondsHonors, bondsWords, gameCharaUnits] = await Promise.all([
         fetchMasterDataForServer<CardRow[]>(server, "cards.json").catch((): CardRow[] => []),
         fetchMasterDataForServer<HonorRow[]>(server, "honors.json").catch((): HonorRow[] => []),
         fetchMasterDataForServer<HonorGroupRow[]>(server, "honorGroups.json").catch((): HonorGroupRow[] => []),
+        fetchMasterDataForServer<IBondsHonor[]>(server, "bondsHonors.json").catch((): IBondsHonor[] => []),
+        fetchMasterDataForServer<IBondsHonorWord[]>(server, "bondsHonorWords.json").catch((): IBondsHonorWord[] => []),
+        fetchMasterDataForServer<IGameCharaUnit[]>(server, "gameCharacterUnits.json").catch((): IGameCharaUnit[] => []),
     ]);
     return {
         server,
         cards: new Map(cardRows.map(row => [row.id, row])),
         cardsByCharacter: cardsByCharacter(cardRows),
-        honors: buildHonorLibrary(honorRows, honorGroups, 0),
+        honors: buildHonorLibrary(honorRows, honorGroups, bondsHonors, bondsWords, gameCharaUnits, 0),
     };
 }
 
@@ -566,6 +549,10 @@ interface HonorThumbProps {
     /** A character honor's chosen background style and word (honorBackgrounds / honorWords ids). */
     honorBackgroundId?: number | null;
     honorWordId?: number | null;
+    /** A bonds plate's word and the units its two characters are drawn from. */
+    bondsWord?: IBondsHonorWord | null;
+    gameCharaUnits?: readonly IGameCharaUnit[];
+    bondsViewType?: BondsHonorViewType;
     /** The level to draw: the player's own, else the honor's first one. */
     honorLevel?: number;
 }
@@ -576,6 +563,15 @@ interface AccountMasters {
     cards: Map<number, CardRow>;
     cardsByCharacter: Map<number, CardRow[]>;
     honors: HonorLibrary;
+}
+
+/** The page server's honor tables; the bonds ones let the picker list and draw pair plates. */
+interface HonorMasters {
+    honors: HonorRow[];
+    groups: HonorGroupRow[];
+    bondsHonors: IBondsHonor[];
+    bondsWords: IBondsHonorWord[];
+    gameCharaUnits: IGameCharaUnit[];
 }
 
 /**
@@ -592,21 +588,48 @@ function honorThumbWidth(mainWidth: number, sub: boolean): number {
     return sub ? Math.round((mainWidth * HONOR_ART_CANVAS.sub.width) / HONOR_ART_CANVAS.main.width) : mainWidth;
 }
 
-function HonorThumb({ honor, honorGroup, honorLevel, sub, source, width, fluid, honorBackgroundId, honorWordId }: HonorThumbProps) {
+function HonorThumb({
+    honor,
+    honorGroup,
+    honorLevel,
+    sub,
+    source,
+    width,
+    fluid,
+    honorBackgroundId,
+    honorWordId,
+    bondsWord,
+    gameCharaUnits,
+    bondsViewType,
+}: HonorThumbProps) {
     return (
         <span
             className={cn("block shrink-0", fluid && "w-full min-w-0 flex-1")}
             style={fluid ? { maxWidth: width } : { width }}
         >
-            <DegreeImage
-                honor={honor as unknown as IHonorInfo}
-                honorGroup={honorGroup as unknown as IHonorGroup | undefined}
-                honorLevel={honorLevel ?? honor.levels?.[0]?.level}
-                sub={sub}
-                source={source}
-                honorBackgroundId={honorBackgroundId ?? undefined}
-                honorWordId={honorWordId ?? undefined}
-            />
+            {honor.bonds ? (
+                // A bonds plate is a composition of its own; `BondsDegreeImage` is the title list's
+                // renderer for it, so the picker and the slot rows draw exactly what the game does.
+                <BondsDegreeImage
+                    bondsHonor={honor.bonds}
+                    gameCharaUnits={(gameCharaUnits ?? []) as IGameCharaUnit[]}
+                    bondsHonorWordAssetbundleName={bondsWord?.assetbundleName}
+                    viewType={bondsViewType === "reverse" ? "reverse" : "normal"}
+                    honorLevel={honorLevel ?? honor.levels?.[0]?.level}
+                    sub={sub}
+                    source={source}
+                />
+            ) : (
+                <DegreeImage
+                    honor={honor as unknown as IHonorInfo}
+                    honorGroup={honorGroup as unknown as IHonorGroup | undefined}
+                    honorLevel={honorLevel ?? honor.levels?.[0]?.level}
+                    sub={sub}
+                    source={source}
+                    honorBackgroundId={honorBackgroundId ?? undefined}
+                    honorWordId={honorWordId ?? undefined}
+                />
+            )}
         </span>
     );
 }
@@ -700,7 +723,7 @@ function PlayerFramesContent() {
     /** The card's level and master rank printed on the preview; both are free choices here. */
     const [cardLevel, setCardLevel] = useState(PLACEHOLDER_LEVEL);
     const [masterRank, setMasterRank] = useState(PLACEHOLDER_MASTER_RANK);
-    const [rawHonors, setRawHonors] = useState<{ honors: HonorRow[]; groups: HonorGroupRow[] } | null>(null);
+    const [rawHonors, setRawHonors] = useState<HonorMasters | null>(null);
     const [honorIds, setHonorIds] = useState<(number | null)[]>([null, null, null]);
     /**
      * The level the account has on each title. It picks the art band (a mission title changes its
@@ -806,6 +829,8 @@ function PlayerFramesContent() {
         const restoredStyles = parseHonorStyleParams(
             searchParams.get("honorBg"),
             searchParams.get("honorWord"),
+            searchParams.get("honorBondsWord"),
+            searchParams.get("honorBondsView"),
         );
         if (restoredStyles) setHonorStyles(restoredStyles);
         const frame = Number(searchParams.get("frame"));
@@ -900,12 +925,17 @@ function PlayerFramesContent() {
 
     useEffect(() => {
         let cancelled = false;
+        // The bonds tables only add plates: a server (or a deployment) that lacks one of them still
+        // gets every ordinary title, so each is allowed to answer empty instead of failing the lot.
         Promise.all([
             fetchMasterData<HonorRow[]>("honors.json"),
             fetchMasterData<HonorGroupRow[]>("honorGroups.json"),
+            fetchMasterData<IBondsHonor[]>("bondsHonors.json").catch((): IBondsHonor[] => []),
+            fetchMasterData<IBondsHonorWord[]>("bondsHonorWords.json").catch((): IBondsHonorWord[] => []),
+            fetchMasterData<IGameCharaUnit[]>("gameCharacterUnits.json").catch((): IGameCharaUnit[] => []),
         ])
-            .then(([honors, groups]) => {
-                if (!cancelled) setRawHonors({ honors, groups });
+            .then(([honors, groups, bondsHonors, bondsWords, gameCharaUnits]) => {
+                if (!cancelled) setRawHonors({ honors, groups, bondsHonors, bondsWords, gameCharaUnits });
             })
             .catch(() => {
                 if (!cancelled) setRawHonors(null);
@@ -994,7 +1024,16 @@ function PlayerFramesContent() {
     const effectiveTrained = cardBornTrained || (trained && cardSupportsTraining);
 
     const honorLibrary = useMemo(
-        () => (rawHonors ? buildHonorLibrary(rawHonors.honors, rawHonors.groups, cardCharacterId) : null),
+        () => (rawHonors
+            ? buildHonorLibrary(
+                rawHonors.honors,
+                rawHonors.groups,
+                rawHonors.bondsHonors,
+                rawHonors.bondsWords,
+                rawHonors.gameCharaUnits,
+                cardCharacterId,
+            )
+            : null),
         [rawHonors, cardCharacterId],
     );
 
@@ -1136,6 +1175,13 @@ function PlayerFramesContent() {
         if (honorStyles.some(style => style.wordId !== null)) {
             params.set("honorWord", honorStyles.map(style => style.wordId ?? 0).join(","));
         }
+        // A bonds plate's word and direction: `0` keeps the group's first word, `n` the normal order.
+        if (honorStyles.some(style => style.bondsWordId !== null)) {
+            params.set("honorBondsWord", honorStyles.map(style => style.bondsWordId ?? 0).join(","));
+        }
+        if (honorStyles.some(style => style.bondsViewType === "reverse")) {
+            params.set("honorBondsView", honorStyles.map(style => style.bondsViewType === "reverse" ? "r" : "n").join(","));
+        }
         // The card that is actually drawn goes into the URL, not only a hand-picked one: the auto
         // choice lives in a ref, so without this a refresh (or any reload) re-derives it from Part 1
         // and the face silently changes when the parts change.
@@ -1230,6 +1276,52 @@ function PlayerFramesContent() {
                     // the legacy degree art already carries its word. `DegreeImage` draws the same way,
                     // and both take the actual asset decision from `resolveHonorArt`.
                     const slotStyle = honorStyles[slot] ?? EMPTY_HONOR_STYLE;
+
+                    // A bonds plate is not one sprite but a composition of colours, two SDs, a
+                    // pattern, a frame, a word and the level stars. It is composed into an offscreen
+                    // canvas here, so the frame renderer still receives one finished plate per slot.
+                    if (honor.bonds) {
+                        const bondsSpec = resolveBondsHonorArt({
+                            honor: honor.bonds,
+                            units: slotLibrary?.gameCharaUnits ?? [],
+                            word: bondsWordOf(slotLibrary, honor, slotStyle.bondsWordId),
+                            viewType: slotStyle.bondsViewType,
+                            level: honorLevels[slot] ?? null,
+                            sub,
+                            sources: [slotHonorSource, source],
+                        });
+                        if (!bondsSpec) return null;
+                        const [pattern, leftCharacter, rightCharacter, bondsFrame, bondsWord, levelIcon, levelIconSix] =
+                            await Promise.all([
+                                bondsSpec.patternUrls.length > 0
+                                    ? loadFirstSprite(bondsSpec.patternUrls)
+                                    : Promise.resolve(null),
+                                loadFirstSprite(bondsSpec.leftCharacterUrls),
+                                loadFirstSprite(bondsSpec.rightCharacterUrls),
+                                loadFirstSprite(bondsSpec.frameUrls),
+                                bondsSpec.wordUrls.length > 0
+                                    ? loadFirstSprite(bondsSpec.wordUrls)
+                                    : Promise.resolve(null),
+                                bondsSpec.levelIconUrls.length > 0
+                                    ? loadFirstSprite(bondsSpec.levelIconUrls)
+                                    : Promise.resolve(null),
+                                bondsSpec.levelIconSixUrls.length > 0
+                                    ? loadFirstSprite(bondsSpec.levelIconSixUrls)
+                                    : Promise.resolve(null),
+                            ]);
+                        const composed = composeBondsHonorCanvas(bondsSpec, {
+                            pattern: pattern?.image ?? null,
+                            leftCharacter: leftCharacter?.image ?? null,
+                            rightCharacter: rightCharacter?.image ?? null,
+                            frame: bondsFrame?.image ?? null,
+                            word: bondsWord?.image ?? null,
+                            levelIcon: levelIcon?.image ?? null,
+                            levelIconSix: levelIconSix?.image ?? null,
+                        } satisfies BondsHonorArtImages);
+                        if (!composed) return null;
+                        return { background: composed, frame: null } as PlayerFrameHonorArt;
+                    }
+
                     const slotCharacterStyles = honorStylesForSlot(slot);
                     const stylePicked = supportsHonorStyle(honor, group)
                         && (slotStyle.backgroundId !== null || slotStyle.wordId !== null);
@@ -1443,11 +1535,12 @@ function PlayerFramesContent() {
         ];
         const randomSlots = slotTargets.filter(([, target]) => enabled.has(target));
         if (!honorLibrary || randomSlots.length === 0) return;
-        // Any character's fan plate plus the profile-ish shared families. Events and rank matches are
-        // thousands of plates and would drown the rest out, so they stay a hand-pick choice.
+        // Any character's fan plate, the bonds pairs plus the profile-ish shared families. Events and
+        // rank matches are thousands of plates and would drown the rest out, so they stay a
+        // hand-pick choice.
         const pool = honorLibrary.ordered.filter(honor => {
             const type = honorLibrary.groupById.get(honor.groupId)?.honorType;
-            return type === "character" || type === "achievement" || type === "birthday";
+            return type === "character" || type === "bonds" || type === "achievement" || type === "birthday";
         });
         // The three slots never show the same plate. A slot left out of the scope keeps what it has,
         // so its plate counts as taken too; the rarity of a plate does not matter here.
@@ -1556,12 +1649,25 @@ function PlayerFramesContent() {
                     const seq = Math.round(honor.seq ?? 0);
                     const slot = seq >= 1 && seq <= slots.length ? seq - 1 : index;
                     if (slot < 0 || slot >= slots.length || slots[slot] !== null) return;
-                    slots[slot] = honor.honorId;
-                    // A character honor also carries the background style and word the player picked.
-                    nextStyles[slot] = {
-                        backgroundId: honor.honorBackgroundId ?? null,
-                        wordId: honor.honorWordId ?? null,
-                    };
+                    // A bonds plate is a different table in the game's profile: its id is stored as a
+                    // negative slot id, and its word/direction replace the character style pair.
+                    const bonds = honor.profileHonorType === "bonds";
+                    const honorId = Math.round(honor.honorId ?? 0);
+                    if (honorId <= 0) return;
+                    slots[slot] = bonds ? bondsHonorSlotId(honorId) : honorId;
+                    nextStyles[slot] = bonds
+                        ? {
+                              backgroundId: null,
+                              wordId: null,
+                              bondsWordId: honor.bondsHonorWordId ?? null,
+                              bondsViewType: honor.bondsHonorViewType === "reverse" ? "reverse" : "normal",
+                          }
+                        : {
+                              backgroundId: honor.honorBackgroundId ?? null,
+                              wordId: honor.honorWordId ?? null,
+                              bondsWordId: null,
+                              bondsViewType: "normal",
+                          };
                     // …and every honor its own level, which picks the art band and the level badge.
                     const level = Math.round(honor.honorLevel ?? 0);
                     nextLevels[slot] = Number.isFinite(level) && level > 0 ? level : null;
@@ -1922,7 +2028,8 @@ function PlayerFramesContent() {
 
     /**
      * Every row of the picker: one title each, except that a star character honor contributes one
-     * row per background-style/word pair — the picker treats each of those as its own title.
+     * row per background-style/word pair and a bonds plate one row per word — the picker treats each
+     * of those as its own plate.
      */
     const honorPickerList = useMemo(() => {
         if (!honorLibrary) return { items: [] as HonorPickerItem[], total: 0 };
@@ -1931,11 +2038,29 @@ function PlayerFramesContent() {
         for (const honor of honorLibrary.ordered) {
             const group = honorLibrary.groupById.get(honor.groupId);
             if (honorType !== "all" && (group?.honorType ?? "") !== honorType) continue;
+            const bondsWords = bondsWordsOf(honorLibrary, honor);
             if (
                 query &&
                 !honorName(honor).toLowerCase().includes(query) &&
-                !(group?.name ?? "").toLowerCase().includes(query)
+                !(group?.name ?? "").toLowerCase().includes(query) &&
+                !bondsWords.some(word => (word.name ?? "").toLowerCase().includes(query))
             ) {
+                continue;
+            }
+            if (honor.bonds) {
+                if (bondsWords.length === 0) {
+                    items.push({ key: String(honor.id), honor, style: null, bondsWord: null });
+                    continue;
+                }
+                for (const [index, word] of bondsWords.entries()) {
+                    items.push({
+                        key: `${honor.id}-${word.id}`,
+                        honor,
+                        style: null,
+                        bondsWord: word,
+                        isDefaultStyle: index === 0,
+                    });
+                }
                 continue;
             }
             const combinations = pickerCombinations(honor);
@@ -1991,7 +2116,8 @@ function PlayerFramesContent() {
                 const honor = honorSlotHonors[slot];
                 const style = honorStyles[slot] ?? EMPTY_HONOR_STYLE;
                 const sub = slot > 0;
-                const group = honor ? honorLibraryForSlot(slot)?.groupById.get(honor.groupId) : undefined;
+                const slotLibrary = honorLibraryForSlot(slot);
+                const group = honor ? slotLibrary?.groupById.get(honor.groupId) : undefined;
                 return (
                     <div key={slot} className="flex flex-col gap-1.5">
                         <button
@@ -2015,6 +2141,9 @@ function PlayerFramesContent() {
                                     fluid
                                     honorBackgroundId={supportsHonorStyle(honor, group) ? style.backgroundId : null}
                                     honorWordId={supportsHonorStyle(honor, group) ? style.wordId : null}
+                                    bondsWord={honor.bonds ? bondsWordOf(slotLibrary, honor, style.bondsWordId) : null}
+                                    gameCharaUnits={slotLibrary?.gameCharaUnits}
+                                    bondsViewType={style.bondsViewType}
                                 />
                             ) : (
                                 <span className="flex h-8 min-w-0 flex-1 items-center type-body-s text-on-surface-variant">
@@ -2779,25 +2908,43 @@ function PlayerFramesContent() {
                     <>
                         <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                             {honorPickerList.items.map(item => {
-                                const { honor, style: combination } = item;
+                                const { honor, style: combination, bondsWord } = item;
                                 const slotStyle = honorPickerSlot === null
                                     ? EMPTY_HONOR_STYLE
                                     : honorStyles[honorPickerSlot] ?? EMPTY_HONOR_STYLE;
                                 const slotHonorId = honorPickerSlot === null ? null : effectiveHonorIds[honorPickerSlot] ?? null;
                                 const stylePicked = slotStyle.backgroundId !== null || slotStyle.wordId !== null;
-                                const selected = combination === null || slotHonorId !== honor.id
+                                // A bonds row is identified by its word: null is the group's first one.
+                                const bondsWords = bondsWordsOf(honorLibrary, honor);
+                                const selectedWordId = slotStyle.bondsWordId ?? bondsWords[0]?.id ?? null;
+                                const selected = slotHonorId !== honor.id
                                     ? false
-                                    : stylePicked
-                                        ? (slotStyle.backgroundId ?? null) === combination.backgroundId &&
-                                          (slotStyle.wordId ?? null) === combination.wordId
-                                        : item.isDefaultStyle === true;
+                                    : bondsWord
+                                        ? selectedWordId === bondsWord.id
+                                        : combination === null
+                                            ? false
+                                            : stylePicked
+                                                ? (slotStyle.backgroundId ?? null) === combination.backgroundId &&
+                                                  (slotStyle.wordId ?? null) === combination.wordId
+                                                : item.isDefaultStyle === true;
                                 return (
                                     <button
                                         key={item.key}
                                         type="button"
                                         aria-pressed={selected}
-                                        title={combination?.label ?? honorName(honor)}
-                                        onClick={() => chooseHonor(honor.id, combination ?? undefined)}
+                                        title={bondsWord
+                                            ? `${bondsWord.name}（${honorName(honor)}）`
+                                            : combination?.label ?? honorName(honor)}
+                                        onClick={() => chooseHonor(
+                                            honor.id,
+                                            bondsWord
+                                                // Keep the direction the slot already has: picking another
+                                                // word must not silently flip the two characters.
+                                                ? { ...EMPTY_HONOR_STYLE, bondsWordId: bondsWord.id, bondsViewType: slotStyle.bondsViewType }
+                                                : combination
+                                                    ? { ...EMPTY_HONOR_STYLE, backgroundId: combination.backgroundId, wordId: combination.wordId }
+                                                    : undefined,
+                                        )}
                                         className={cn(
                                             "state-layer focus-ring flex items-center gap-2 rounded-md3-sm px-1 py-1 text-left",
                                             selected && "ring-2 ring-primary",
@@ -2811,8 +2958,20 @@ function PlayerFramesContent() {
                                             width={honorThumbWidth(132, honorPickerSub)}
                                             honorBackgroundId={combination?.backgroundId ?? null}
                                             honorWordId={combination?.wordId ?? null}
+                                            bondsWord={bondsWord}
+                                            gameCharaUnits={honorLibrary?.gameCharaUnits}
+                                            bondsViewType={slotStyle.bondsViewType}
                                         />
-                                        {combination === null ? (
+                                        {bondsWord ? (
+                                            <span className="flex min-w-0 flex-1 flex-col">
+                                                <span className="truncate type-body-s text-on-surface">
+                                                    {bondsWord.name}
+                                                </span>
+                                                <span className="truncate type-label-s text-on-surface-variant">
+                                                    {honorName(honor)}
+                                                </span>
+                                            </span>
+                                        ) : combination === null ? (
                                             <span className="min-w-0 flex-1 truncate type-body-s text-on-surface">
                                                 {honorName(honor)}
                                             </span>

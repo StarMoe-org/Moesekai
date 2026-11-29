@@ -1,5 +1,5 @@
 /**
- * Bonds honor geometry (src/components/honor/bondsHonorLayout.ts) against the game's
+ * Bonds honor geometry (src/lib/bonds-honor-layout.ts) against the game's
  * UIPartsBondsHonorImage prefab: in a sub slot the SDs are scaled 0.77, sit on the bottom edge
  * and are each clipped to a 103.5px strip from their own side, overlapping in the middle.
  * Run with: node --test web/tests/bonds-honor-layout.test.mjs
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { importWebTypeScript } from "./characterization/test-helpers.mjs";
 
-const { getBondsHonorLayout } = await importWebTypeScript("src/components/honor/bondsHonorLayout.ts");
+const { getBondsHonorLayout } = await importWebTypeScript("src/lib/bonds-honor-layout.ts");
 
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≠ ${expected}`);
 

@@ -844,7 +844,7 @@ export const zhCNMessages = {
                 event_point: "活动点数",
                 rank_match: "排位赛",
                 character_rank: "角色",
-                bonds: "绊",
+                bonds: "羁绊",
                 birthday: "生日",
                 license: "许可",
                 unit_rank: "团体等级",

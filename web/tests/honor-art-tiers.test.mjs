@@ -24,8 +24,11 @@ function loadHonorArt() {
     const exports = {};
     // Only asset URL builders are imported at runtime; this test reads tier boundaries, not URLs.
     const assets = new Proxy({}, { get: (_target, key) => () => `https://example.com/${String(key)}` });
+    // The bonds geometry is only read by the bonds resolver, which this test never calls.
+    const bondsLayout = { getBondsHonorLayout: () => ({}) };
     new Function("require", "exports", compiled)((id) => {
         if (id === "@/lib/assets") return assets;
+        if (id === "@/lib/bonds-honor-layout") return bondsLayout;
         throw new Error(`unexpected import ${id}`);
     }, exports);
     return exports;
