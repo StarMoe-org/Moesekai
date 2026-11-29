@@ -12,6 +12,9 @@
  * the title's own region first, then the page's, and the caller takes the first that loads.
  */
 import {
+    getBondsHonorCharacterUrl,
+    getBondsHonorPatternUrl,
+    getBondsHonorWordUrl,
     getHonorBackgroundUrl,
     getHonorBgUrl,
     getHonorBirthdayLevelIconUrl,
@@ -24,6 +27,7 @@ import {
     getHonorRankUrl,
     getHonorWordUrl,
 } from "@/lib/assets";
+import { getBondsHonorLayout, type BondsHonorLayout } from "@/lib/bonds-honor-layout";
 import type { AssetSourceType } from "@/contexts/ThemeContext";
 
 /** Honor rarities map to the suffix their bundles use: low → 1 … highest → 4. */
@@ -312,5 +316,115 @@ function starBadge(count: number, sources: readonly AssetSourceType[]): HonorArt
         count,
         urls: uniqueUrls(sources.map(source => getHonorLevelIconUrl(false, source))),
         urlsSix: uniqueUrls(sources.map(source => getHonorLevelIconUrl(true, source))),
+    };
+}
+
+// ==================== Bonds honors ====================
+
+/** The part of a bonds honor this module reads; `IBondsHonor` satisfies it. */
+export interface BondsHonorArtHonor {
+    id: number;
+    bondsGroupId: number;
+    gameCharacterUnitId1: number;
+    gameCharacterUnitId2: number;
+    honorRarity?: string;
+    levels?: readonly { level: number }[];
+}
+
+/** The part of a `gameCharacterUnits` row the badge needs; `IGameCharaUnit` satisfies it. */
+export interface BondsHonorArtUnit {
+    id: number;
+    gameCharacterId: number;
+    colorCode?: string;
+}
+
+/** The part of a `bondsHonorWords` row the badge prints. */
+export interface BondsHonorArtWord {
+    id: number;
+    assetbundleName?: string;
+}
+
+export interface BondsHonorArtInput {
+    honor: BondsHonorArtHonor;
+    /** The server's game character units; the two the honor names are looked up here. */
+    units: readonly BondsHonorArtUnit[];
+    /** The word to print; absent draws the badge without one (as the sub slots do). */
+    word?: BondsHonorArtWord | null;
+    /** `reverse` swaps the two characters, the direction the game's profile lets a player pick. */
+    viewType?: "normal" | "reverse";
+    /** The level to draw: the player's own, else the honor's first one. */
+    level?: number | null;
+    sub: boolean;
+    sources: readonly AssetSourceType[];
+}
+
+/**
+ * Everything a bonds badge is composed from. Unlike a title, the plate is not one finished sprite:
+ * the game draws the two characters' colours, a shared white pattern, the two SDs, the rarity frame,
+ * a word and the level stars on top of each other. The geometry lives in `bonds-honor-layout.ts`;
+ * this spec only decides which images go in.
+ */
+export interface BondsHonorArtSpec {
+    readonly layout: BondsHonorLayout;
+    readonly leftColor: string | null;
+    readonly rightColor: string | null;
+    readonly patternUrls: readonly string[];
+    readonly leftCharacterUrls: readonly string[];
+    readonly rightCharacterUrls: readonly string[];
+    readonly frameUrls: readonly string[];
+    readonly wordUrls: readonly string[];
+    readonly levelIconUrls: readonly string[];
+    readonly levelIconSixUrls: readonly string[];
+    readonly levelCount: number;
+    readonly levelSixCount: number;
+}
+
+export function resolveBondsHonorArt(input: BondsHonorArtInput): BondsHonorArtSpec | null {
+    const { honor, sub } = input;
+    const reverse = input.viewType === "reverse";
+    const leftUnitId = reverse ? honor.gameCharacterUnitId2 : honor.gameCharacterUnitId1;
+    const rightUnitId = reverse ? honor.gameCharacterUnitId1 : honor.gameCharacterUnitId2;
+    const leftUnit = input.units.find(unit => unit.id === leftUnitId);
+    const rightUnit = input.units.find(unit => unit.id === rightUnitId);
+    // Both characters are required: without one there is neither a colour to fill nor an SD to draw,
+    // and a half-filled badge would read as a broken asset rather than an empty slot.
+    if (!leftUnit || !rightUnit) return null;
+
+    const sources = [...new Set(input.sources)];
+    const rarity = honor.honorRarity || "low";
+    const layout = getBondsHonorLayout(sub);
+
+    // The word has one bundle per rarity; a server whose storage has not caught up with a new rarity
+    // still publishes the low one, so it stands in rather than leaving the badge blank. Only the main
+    // slot prints it — a sub badge is 180 wide and the game leaves the characters unobstructed.
+    const wordBundle = sub ? null : input.word?.assetbundleName || null;
+    const wordUrls = wordBundle
+        ? uniqueUrls(sources.flatMap(source => [rarity, "low"].map(
+            candidate => getBondsHonorWordUrl(wordBundle, candidate, source),
+        )))
+        : [];
+
+    const level = input.level ?? honor.levels?.[0]?.level ?? null;
+    const showLevel = level !== null && level > 0 && (honor.levels?.length ?? 0) > 1;
+    const levelCount = showLevel ? Math.min(5, level) : 0;
+    const levelSixCount = showLevel && level > 5 ? level - 5 : 0;
+
+    return {
+        layout,
+        leftColor: leftUnit.colorCode || null,
+        rightColor: rightUnit.colorCode || null,
+        patternUrls: uniqueUrls(sources.map(source => getBondsHonorPatternUrl(sub, source))),
+        leftCharacterUrls: uniqueUrls(sources.map(source => getBondsHonorCharacterUrl(leftUnit.gameCharacterId, source))),
+        rightCharacterUrls: uniqueUrls(sources.map(source => getBondsHonorCharacterUrl(rightUnit.gameCharacterId, source))),
+        frameUrls: uniqueUrls(sources.map(source => getHonorFrameUrl(rarity, sub, source))),
+        wordUrls,
+        levelIconUrls: levelCount > 0
+            ? uniqueUrls(sources.map(source => getHonorLevelIconUrl(false, source)))
+            : [],
+        levelIconSixUrls: levelSixCount > 0
+            ? uniqueUrls(sources.map(source => getHonorLevelIconUrl(true, source)))
+            : [],
+        levelCount,
+        levelSixCount,
     };
 }
