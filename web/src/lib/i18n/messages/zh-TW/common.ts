@@ -667,7 +667,7 @@ export const zhTWCommon = {
     musicCategories: {
         mv: "3D MV",
         mv_2d: "2D MV",
-        original: "原創 MV",
+        original: "原曲 MV",
         image: "靜態圖片",
     },
     eventTypes: {
