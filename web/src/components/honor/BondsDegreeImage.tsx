@@ -1,31 +1,8 @@
 "use client";
 import React, { useState, useEffect, useId } from "react";
 import { IBondsHonor, IGameCharaUnit } from "@/types/honor";
-import {
-    getBondsHonorCharacterUrl,
-    getBondsHonorPatternUrl,
-    getBondsHonorWordUrl,
-    getHonorFrameUrl,
-    getHonorLevelIconUrl,
-} from "@/lib/assets";
-import { getBondsHonorLayout } from "./bondsHonorLayout";
+import { resolveBondsHonorArt } from "@/lib/honor-art";
 import { AssetSourceType } from "@/contexts/ThemeContext";
-
-function useImageLoaded(url: string | undefined): boolean {
-    const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (!url) return;
-        const targetUrl = url;
-        const img = new Image();
-        img.onload = () => setLoadedUrl(targetUrl);
-        img.onerror = () => setLoadedUrl(prev => (prev === targetUrl ? null : prev));
-        img.src = targetUrl;
-        return () => { img.onload = null; img.onerror = null; };
-    }, [url]);
-
-    return !!url && loadedUrl === url;
-}
 
 interface LoadedImage {
     url: string;
@@ -34,7 +11,7 @@ interface LoadedImage {
 }
 
 /** The first of `urls` that loads, with its natural size; later URLs are fallbacks for missing ones. */
-function useFirstLoadedImage(urls: string[]): LoadedImage | null {
+function useFirstLoadedImage(urls: readonly string[]): LoadedImage | null {
     const key = urls.join("\n");
     const [loaded, setLoaded] = useState<(LoadedImage & { key: string }) | null>(null);
 
@@ -69,6 +46,12 @@ interface BondsDegreeImageProps {
     className?: string;
 }
 
+/**
+ * A bonds honor as SVG. Which art the badge is drawn from — the two units and their order, the
+ * word (main slot only, with its rarity fallback), the pattern, the frame and the level stars — is
+ * decided by `resolveBondsHonorArt()` in `lib/honor-art.ts`, the same helper the player-frame canvas
+ * composes from, so this renderer and the preview cannot drift apart.
+ */
 export default function BondsDegreeImage({
     bondsHonor,
     gameCharaUnits,
@@ -84,55 +67,31 @@ export default function BondsDegreeImage({
     const roundedMaskId = `bonds-rounded-${bondsHonor.id}-${sub ? "s" : "m"}-${uid}`;
     const leftClipId = `bonds-left-clip-${bondsHonor.id}-${uid}`;
     const rightClipId = `bonds-right-clip-${bondsHonor.id}-${uid}`;
-    const layout = getBondsHonorLayout(sub);
+
+    const spec = resolveBondsHonorArt({
+        honor: bondsHonor,
+        units: gameCharaUnits,
+        word: bondsHonorWordAssetbundleName ? { id: 0, assetbundleName: bondsHonorWordAssetbundleName } : null,
+        viewType,
+        level: honorLevel ?? null,
+        sub,
+        sources: [source],
+    });
+
+    // Hooks stay unconditional: a missing unit row makes `spec` null, but every candidate list is
+    // simply empty then.
+    const pattern = useFirstLoadedImage(spec?.patternUrls ?? []);
+    const sdLeft = useFirstLoadedImage(spec?.leftCharacterUrls ?? []);
+    const sdRight = useFirstLoadedImage(spec?.rightCharacterUrls ?? []);
+    const frame = useFirstLoadedImage(spec?.frameUrls ?? []);
+    const word = useFirstLoadedImage(spec?.wordUrls ?? []);
+    const levelIcon = useFirstLoadedImage(spec?.levelIconUrls ?? []);
+    const levelIconSix = useFirstLoadedImage(spec?.levelIconSixUrls ?? []);
+
+    if (!spec) return null;
+
+    const { layout } = spec;
     const { width, height } = layout;
-
-    // Find the two game character units
-    const gcu1 = gameCharaUnits.find(g => g.id === bondsHonor.gameCharacterUnitId1);
-    const gcu2 = gameCharaUnits.find(g => g.id === bondsHonor.gameCharacterUnitId2);
-
-    // Determine left/right based on viewType
-    const leftChara = viewType === "normal" ? gcu1 : gcu2;
-    const rightChara = viewType === "normal" ? gcu2 : gcu1;
-
-    // Character SD URLs
-    const sdLeftUrl = leftChara ? getBondsHonorCharacterUrl(leftChara.gameCharacterId, source) : undefined;
-    const sdRightUrl = rightChara ? getBondsHonorCharacterUrl(rightChara.gameCharacterId, source) : undefined;
-
-    // Word image (the game shows the word only in the main slot), in the honor's rarity style.
-    // If a server's storage has not caught up with a rarity yet, the low one stands in for it.
-    const wordUrls: string[] = [];
-    if (!sub && bondsHonorWordAssetbundleName) {
-        wordUrls.push(getBondsHonorWordUrl(bondsHonorWordAssetbundleName, bondsHonor.honorRarity, source));
-        const lowWordUrl = getBondsHonorWordUrl(bondsHonorWordAssetbundleName, "low", source);
-        if (lowWordUrl !== wordUrls[0]) wordUrls.push(lowWordUrl);
-    }
-
-    // Frame, pattern and level icons — sprites from the client package
-    const frameUrl = getHonorFrameUrl(bondsHonor.honorRarity, sub, source);
-    const patternUrl = getBondsHonorPatternUrl(sub, source);
-    const levelIconUrl = getHonorLevelIconUrl(false, source);
-    const levelIcon6Url = getHonorLevelIconUrl(true, source);
-
-    // Preload images
-    const sdLeftLoaded = useImageLoaded(sdLeftUrl);
-    const sdRightLoaded = useImageLoaded(sdRightUrl);
-    const frameLoaded = useImageLoaded(frameUrl);
-    const patternLoaded = useImageLoaded(patternUrl);
-
-    // The word is drawn at its own size, centred
-    const word = useFirstLoadedImage(wordUrls);
-
-    if (!leftChara || !rightChara) return null;
-
-    const wordOffsetX = word ? (width - word.width) / 2 : 0;
-    const wordOffsetY = word ? (height - word.height) / 2 : 0;
-
-    // Level icons
-    const showLevel = honorLevel && honorLevel > 0 && bondsHonor.levels.length > 1;
-    const levelCount = showLevel ? Math.min(5, honorLevel!) : 0;
-    const level6Count = showLevel && honorLevel! > 5 ? honorLevel! - 5 : 0;
-
     const { leftBackground, leftCharacter, rightCharacter, leftCharacterClip, rightCharacterClip } = layout;
 
     return (
@@ -161,11 +120,11 @@ export default function BondsDegreeImage({
             {/* Badge content, clipped to the badge outline */}
             <g mask={`url(#${roundedMaskId})`}>
                 {/* Right colour fills the badge; the left colour overlaps it past the middle */}
-                <rect x="0" y="0" height={height} width={width} fill={rightChara.colorCode} />
-                <rect {...leftBackground} fill={leftChara.colorCode} />
+                {spec.rightColor && <rect x="0" y="0" height={height} width={width} fill={spec.rightColor} />}
+                {spec.leftColor && <rect {...leftBackground} fill={spec.leftColor} />}
                 {/* Inner ring and shapes; a plain ring until the sprite is in */}
-                {patternLoaded ? (
-                    <image href={patternUrl} x="0" y="0" height={height} width={width} />
+                {pattern ? (
+                    <image href={pattern.url} x="0" y="0" height={height} width={width} />
                 ) : (
                     <rect
                         x="16" y="6"
@@ -178,16 +137,16 @@ export default function BondsDegreeImage({
                     />
                 )}
                 {/* Character SDs: the right one is drawn over the left one */}
-                {sdLeftLoaded && (
+                {sdLeft && (
                     <image
-                        href={sdLeftUrl}
+                        href={sdLeft.url}
                         {...leftCharacter}
                         clipPath={leftCharacterClip ? `url(#${leftClipId})` : undefined}
                     />
                 )}
-                {sdRightLoaded && (
+                {sdRight && (
                     <image
-                        href={sdRightUrl}
+                        href={sdRight.url}
                         {...rightCharacter}
                         clipPath={rightCharacterClip ? `url(#${rightClipId})` : undefined}
                     />
@@ -195,20 +154,24 @@ export default function BondsDegreeImage({
             </g>
 
             {/* Frame overlay */}
-            {frameLoaded && (
-                <image href={frameUrl} x="0" y="0" height={height} width={width} />
-            )}
-            {/* Word (main slot only) */}
+            {frame && <image href={frame.url} x="0" y="0" height={height} width={width} />}
+            {/* Word (main slot only; the resolver leaves this empty for a sub badge) */}
             {word && (
-                <image href={word.url} x={wordOffsetX} y={wordOffsetY} width={word.width} height={word.height} />
+                <image
+                    href={word.url}
+                    x={(width - word.width) / 2}
+                    y={(height - word.height) / 2}
+                    width={word.width}
+                    height={word.height}
+                />
             )}
             {/* Level icons (1-5) */}
-            {levelIconUrl && levelCount > 0 && Array.from({ length: levelCount }).map((_, idx) => (
-                <image key={`lv${idx}`} href={levelIconUrl} {...layout.levelIcon(idx)} />
+            {levelIcon && spec.levelCount > 0 && Array.from({ length: spec.levelCount }).map((_, idx) => (
+                <image key={`lv${idx}`} href={levelIcon.url} {...layout.levelIcon(idx)} />
             ))}
             {/* Level icons (6+) */}
-            {levelIcon6Url && level6Count > 0 && Array.from({ length: level6Count }).map((_, idx) => (
-                <image key={`lv6_${idx}`} href={levelIcon6Url} {...layout.levelIcon(idx)} />
+            {levelIconSix && spec.levelSixCount > 0 && Array.from({ length: spec.levelSixCount }).map((_, idx) => (
+                <image key={`lv6_${idx}`} href={levelIconSix.url} {...layout.levelIcon(idx)} />
             ))}
         </svg>
     );
