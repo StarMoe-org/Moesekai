@@ -673,7 +673,7 @@ export const zhCNMessages = {
         musicCategories: {
             mv: "3D MV",
             mv_2d: "2D MV",
-            original: "原创MV",
+            original: "原曲MV",
             image: "静态图片",
         },
         eventTypes: {
