@@ -30,6 +30,8 @@ export const jaJPMessages = {
     },
     action: {
       close: '閉じる',
+      moveUp: '上へ移動',
+      moveDown: '下へ移動',
       cancel: 'キャンセル',
       confirm: '確認',
       save: '保存',
@@ -1160,6 +1162,15 @@ export const jaJPMessages = {
       label: 'スクロールで自動読み込み',
       description: 'オンにすると、一覧の下端付近までスクロールした際に自動で続きを読み込みます'
     },
+    sidebarOrder: {
+      sectionTitle: 'サイドバー',
+      description: 'サイドバーのグループと各ページの並び順を変更できます。設定はこの端末に保存されます。',
+      open: 'サイドバーの並び替え',
+      title: 'サイドバーの並び替え',
+      groups: 'グループの順番',
+      items: 'グループ内のページ',
+      reset: '初期設定に戻す'
+    },
     ads: {
       title: '広告',
       label: '広告を表示',
@@ -1675,9 +1686,12 @@ export const jaJPMessages = {
         open: 'ホームをカスタマイズ',
         title: 'ホームをカスタマイズ',
         description: '表示する動的セクションと順番を選択できます。この設定はこの端末に保存されます。',
-        moveUp: '上へ移動',
-        moveDown: '下へ移動',
         reset: '初期設定に戻す'
+      },
+      shortcutsCustomize: {
+        open: 'カスタマイズ',
+        title: 'ショートカットのカスタマイズ',
+        description: '表示するショートカットと並び順を選べます。設定はこの端末に保存されます。'
       },
       shortcuts: {
         cards: 'カード',
@@ -1692,7 +1706,9 @@ export const jaJPMessages = {
         costumes: '衣装',
         honors: '称号',
         profile: 'プロフィール',
-        deckRecommend: 'Decks',
+        deckRecommend: '編成',
+        deckComparator: '編成比較',
+        scoreControl: 'スコア調整',
         prediction: 'Predict',
         predictionPlanner: 'プランナー',
         guessWho: 'キャラクター当て',

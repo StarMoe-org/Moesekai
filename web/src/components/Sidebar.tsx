@@ -7,7 +7,6 @@ import { useI18n } from "@/contexts/I18nContext";
 import {
     NAV_ITEM_LABEL_KEYS,
 } from "@/lib/navigation";
-import { LYRICS_ENTRY_VISIBLE } from "@/lib/lyrics-visibility";
 import {
     getShortcutById,
     isEditableEventTarget,
@@ -16,129 +15,9 @@ import {
     parseShortcutCombos,
 } from "@/lib/shortcuts";
 import { Icon, IconButton, NavigationDrawerItem, cn } from "@/components/md3";
-import {
-    mdStyle,
-    mdStyleFill,
-    mdLibraryMusic,
-    mdLibraryMusicFill,
-    mdLyrics,
-    mdLyricsFill,
-    mdQueryStats,
-    mdQueryStatsFill,
-    mdAlbum,
-    mdAlbumFill,
-    mdPerson,
-    mdPersonFill,
-    mdApparel,
-    mdApparelFill,
-    mdMilitaryTech,
-    mdMilitaryTechFill,
-    mdSentimentSatisfied,
-    mdSentimentSatisfiedFill,
-    mdPhotoLibrary,
-    mdPhotoLibraryFill,
-    mdMenuBook,
-    mdMenuBookFill,
-    mdCottage,
-    mdCottageFill,
-    mdInventory2,
-    mdInventory2Fill,
-    mdSwapHoriz,
-    mdSwapHorizFill,
-    mdCelebration,
-    mdCelebrationFill,
-    mdCampaign,
-    mdCampaignFill,
-    mdCasino,
-    mdCasinoFill,
-    mdLiveTv,
-    mdLiveTvFill,
-    mdTrendingUp,
-    mdFlag,
-    mdFlagFill,
-    mdTrendingUpFill,
-    mdLeaderboard,
-    mdLeaderboardFill,
-    mdViewInAr,
-    mdViewInArFill,
-    mdAutoStories,
-    mdAutoStoriesFill,
-    mdEvent,
-    mdEventFill,
-    mdCollectionsBookmark,
-    mdCollectionsBookmarkFill,
-    mdForum,
-    mdForumFill,
-    mdGroups,
-    mdGroupsFill,
-    mdRecordVoiceOver,
-    mdRecordVoiceOverFill,
-    mdStar,
-    mdStarFill,
-    mdRedeem,
-    mdRedeemFill,
-    mdQuiz,
-    mdQuizFill,
-    mdMusicNote,
-    mdMusicNoteFill,
-    mdImageSearch,
-    mdImageSearchFill,
-    mdHistory,
-    mdHistoryFill,
-    mdTune,
-    mdTuneFill,
-    mdCompareArrows,
-    mdCompareArrowsFill,
-    mdScoreboard,
-    mdScoreboardFill,
-    mdAddPhotoAlternate,
-    mdAddPhotoAlternateFill,
-    mdFilterFrames,
-    mdFilterFramesFill,
-    mdPiano,
-    mdPianoFill,
-    mdSmartDisplay,
-    mdSmartDisplayFill,
-    mdMovieEdit,
-    mdMovieEditFill,
-    mdManageSearch,
-    mdManageSearchFill,
-    mdStyler,
-    mdStylerFill,
-    mdFace,
-    mdFaceFill,
-    mdLandscape,
-    mdLandscapeFill,
-    mdAccountCircle,
-    mdAccountCircleFill,
-    mdQueueMusic,
-    mdQueueMusicFill,
-    mdInventory,
-    mdInventoryFill,
-    mdFavorite,
-    mdFavoriteFill,
-    mdInfo,
-    mdInfoFill,
-    mdHome,
-    mdHomeFill,
-    mdKeyboardArrowDown,
-    mdMenuOpen,
-    mdGraphicEq,
-} from "@/components/md3/icons";
-
-interface NavItem {
-    id: string;
-    href: string;
-    /** Material Symbols path (outlined). */
-    icon: string;
-    /** Material Symbols path (filled) for the active state. */
-    activeIcon: string;
-}
-
-interface NavGroup {
-    id: string;
-    items: NavItem[];
-}
+import { mdHome, mdHomeFill, mdKeyboardArrowDown, mdMenuOpen } from "@/components/md3/icons";
+import { navigationGroups, SIDEBAR_GROUP_LABEL_KEYS } from "@/components/navigation-groups";
+import { applySidebarOrder, getServerSidebarOrder, readSidebarOrder, subscribeSidebarOrder } from "@/lib/sidebar-order";
 
 interface SidebarProps {
     isOpen: boolean;
@@ -160,109 +39,6 @@ const SIDEBAR_CLEAR_FOCUS_COMBO = parseShortcutCombos(
     getShortcutById("close-overlay")?.combos ?? []
 )[0] ?? [];
 
-const navigationGroups: NavGroup[] = [
-    {
-        id: "database",
-        items: [
-            { id: "cards", href: "/cards", icon: mdStyle, activeIcon: mdStyleFill },
-            { id: "musicList", href: "/music", icon: mdLibraryMusic, activeIcon: mdLibraryMusicFill },
-            ...(LYRICS_ENTRY_VISIBLE ? [{ id: "lyrics", href: "/lyrics", icon: mdLyrics, activeIcon: mdLyricsFill }] : []),
-            { id: "musicMeta", href: "/music/meta", icon: mdQueryStats, activeIcon: mdQueryStatsFill },
-            { id: "soundtrack", href: "/soundtrack", icon: mdAlbum, activeIcon: mdAlbumFill },
-            { id: "character", href: "/character", icon: mdPerson, activeIcon: mdPersonFill },
-            { id: "costumes", href: "/costumes", icon: mdApparel, activeIcon: mdApparelFill },
-            { id: "honors", href: "/honors", icon: mdMilitaryTech, activeIcon: mdMilitaryTechFill },
-            { id: "sticker", href: "/sticker", icon: mdSentimentSatisfied, activeIcon: mdSentimentSatisfiedFill },
-            { id: "comic", href: "/comic", icon: mdPhotoLibrary, activeIcon: mdPhotoLibraryFill },
-            { id: "manga", href: "/manga", icon: mdMenuBook, activeIcon: mdMenuBookFill },
-            { id: "mysekai", href: "/mysekai", icon: mdCottage, activeIcon: mdCottageFill },
-            { id: "materials", href: "/materials", icon: mdInventory2, activeIcon: mdInventory2Fill },
-            { id: "exchanges", href: "/exchanges", icon: mdSwapHoriz, activeIcon: mdSwapHorizFill },
-        ],
-    },
-    {
-        id: "activity",
-        items: [
-            { id: "events", href: "/events", icon: mdCelebration, activeIcon: mdCelebrationFill },
-            { id: "information", href: "/information", icon: mdCampaign, activeIcon: mdCampaignFill },
-            { id: "gacha", href: "/gacha", icon: mdCasino, activeIcon: mdCasinoFill },
-            { id: "live", href: "/live", icon: mdLiveTv, activeIcon: mdLiveTvFill },
-            { id: "predictionNext", href: "/prediction-next", icon: mdTrendingUp, activeIcon: mdTrendingUpFill },
-            { id: "predictionPlanner", href: "/prediction-next/planner", icon: mdFlag, activeIcon: mdFlagFill },
-            { id: "realtimeRankingNext", href: "/realtime-ranking-next", icon: mdLeaderboard, activeIcon: mdLeaderboardFill },
-            { id: "mysekaiPreview", href: "/mysekai-preview", icon: mdViewInAr, activeIcon: mdViewInArFill },
-        ],
-    },
-    {
-        id: "story",
-        items: [
-            { id: "mainStory", href: "/story/unit", icon: mdAutoStories, activeIcon: mdAutoStoriesFill },
-            { id: "eventStory", href: "/story/event", icon: mdEvent, activeIcon: mdEventFill },
-            { id: "cardStory", href: "/story/card", icon: mdCollectionsBookmark, activeIcon: mdCollectionsBookmarkFill },
-            { id: "areaTalk", href: "/story/area", icon: mdForum, activeIcon: mdForumFill },
-            { id: "mysekai-interactions", href: "/mysekai/interactions", icon: mdGroups, activeIcon: mdGroupsFill },
-            { id: "selfIntro", href: "/story/self", icon: mdRecordVoiceOver, activeIcon: mdRecordVoiceOverFill },
-            { id: "specialStory", href: "/story/special", icon: mdStar, activeIcon: mdStarFill },
-        ],
-    },
-    {
-        id: "community",
-        items: [
-            { id: "community", href: "/community", icon: mdForum, activeIcon: mdForumFill },
-            { id: "communityStories", href: "/community/stories", icon: mdAutoStories, activeIcon: mdAutoStoriesFill },
-        ],
-    },
-    {
-        id: "games",
-        items: [
-            { id: "goodsGacha", href: "/goods-gacha", icon: mdRedeem, activeIcon: mdRedeemFill },
-            { id: "guessWho", href: "/guess-who", icon: mdQuiz, activeIcon: mdQuizFill },
-            { id: "guessJacket", href: "/guess-jacket", icon: mdMusicNote, activeIcon: mdMusicNoteFill },
-            { id: "guessMusic", href: "/guess-music", icon: mdGraphicEq, activeIcon: mdGraphicEq },
-        ],
-    },
-    {
-        id: "tools",
-        items: [
-            { id: "assetViewer", href: "/asset-viewer", icon: mdImageSearch, activeIcon: mdImageSearchFill },
-            { id: "assetVersions", href: "/asset-versions", icon: mdHistory, activeIcon: mdHistoryFill },
-            { id: "gachaSimulator", href: "/gacha-simulator", icon: mdCasino, activeIcon: mdCasinoFill },
-            { id: "deckRecommend", href: "/deck-recommend", icon: mdTune, activeIcon: mdTuneFill },
-            { id: "deckComparator", href: "/deck-comparator", icon: mdCompareArrows, activeIcon: mdCompareArrowsFill },
-            { id: "scoreControl", href: "/score-control", icon: mdScoreboard, activeIcon: mdScoreboardFill },
-            { id: "stickerMaker", href: "/sticker-maker", icon: mdAddPhotoAlternate, activeIcon: mdAddPhotoAlternateFill },
-            { id: "playerFrames", href: "/player-frames", icon: mdFilterFrames, activeIcon: mdFilterFramesFill },
-            { id: "chartPreview", href: "/chart-preview", icon: mdPiano, activeIcon: mdPianoFill },
-            { id: "storyPlayer", href: "/story-player", icon: mdSmartDisplay, activeIcon: mdSmartDisplayFill },
-            { id: "storyMaker", href: "/story-maker", icon: mdMovieEdit, activeIcon: mdMovieEditFill },
-            { id: "storySearch", href: "/story-search", icon: mdManageSearch, activeIcon: mdManageSearchFill },
-            { id: "costume3d", href: "/costume-3d", icon: mdStyler, activeIcon: mdStylerFill },
-            { id: "live2dViewer", href: "/live2d", icon: mdFace, activeIcon: mdFaceFill },
-            { id: "mysekaiPreviewScene", href: "/mysekai-preview/scene", icon: mdLandscape, activeIcon: mdLandscapeFill },
-        ],
-    },
-    {
-        id: "personal",
-        items: [
-            { id: "profile", href: "/profile", icon: mdAccountCircle, activeIcon: mdAccountCircleFill },
-            { id: "myCards", href: "/my-cards", icon: mdStyle, activeIcon: mdStyleFill },
-            { id: "myMusics", href: "/my-musics", icon: mdQueueMusic, activeIcon: mdQueueMusicFill },
-            { id: "myMaterials", href: "/my-materials", icon: mdInventory, activeIcon: mdInventoryFill },
-            { id: "support", href: "/patreon", icon: mdFavorite, activeIcon: mdFavoriteFill },
-            { id: "about", href: "/about", icon: mdInfo, activeIcon: mdInfoFill },
-        ],
-    },
-];
-
-const SIDEBAR_GROUP_LABEL_KEYS: Record<string, string> = {
-    database: "layout.nav.groups.database",
-    activity: "layout.nav.groups.activity",
-    story: "layout.nav.groups.story",
-    community: "layout.nav.groups.community",
-    games: "layout.nav.groups.games",
-    tools: "layout.nav.groups.tools",
-    personal: "layout.nav.groups.personal",
-};
 
 /**
  * Navigation groups the user has explicitly opened or closed, remembered
@@ -378,9 +154,12 @@ export default function Sidebar({
         return bestMatch;
     }, [pathname]);
 
+    // The user's own order for groups and pages (default order on the server and while hydrating).
+    const sidebarOrder = useSyncExternalStore(subscribeSidebarOrder, readSidebarOrder, getServerSidebarOrder);
+    const orderedGroups = useMemo(() => applySidebarOrder(navigationGroups, sidebarOrder), [sidebarOrder]);
     const activeGroupId = useMemo(
-        () => navigationGroups.find((group) => group.items.some((item) => item.href === activeHref))?.id ?? navigationGroups[0]?.id,
-        [activeHref]
+        () => orderedGroups.find((group) => group.items.some((item) => item.href === activeHref))?.id ?? orderedGroups[0]?.id,
+        [activeHref, orderedGroups]
     );
     const groupPreferences = useSyncExternalStore(subscribeGroupPreferences, readGroupPreferences, () => NO_GROUP_PREFERENCES);
     // False while hydrating against the server snapshot. Hydration renders every
@@ -388,8 +167,8 @@ export default function Sidebar({
     // flips this, so layout-dependent work waits for it.
     const hasClientSnapshot = useSyncExternalStore(subscribeNothing, () => true, () => false);
     const expandedGroups = useMemo(
-        () => navigationGroups.map((group) => group.id).filter((id) => groupPreferences[id] ?? id === activeGroupId),
-        [groupPreferences, activeGroupId]
+        () => orderedGroups.map((group) => group.id).filter((id) => groupPreferences[id] ?? id === activeGroupId),
+        [orderedGroups, groupPreferences, activeGroupId]
     );
     const navRef = useRef<HTMLElement>(null);
 
@@ -399,7 +178,7 @@ export default function Sidebar({
     // Build the current visible navigation item list, respecting collapsed groups.
     const visibleItems = useMemo(() => {
         const items: { id: string; href: string }[] = [{ id: "home", href: "/" }];
-        for (const group of navigationGroups) {
+        for (const group of orderedGroups) {
             if (expandedGroups.includes(group.id)) {
                 for (const item of group.items) {
                     items.push({ id: item.id, href: item.href });
@@ -407,7 +186,7 @@ export default function Sidebar({
             }
         }
         return items;
-    }, [expandedGroups]);
+    }, [orderedGroups, expandedGroups]);
 
     // Restore the sidebar scroll position once the groups have their final
     // layout. After a route change the saved offset was measured on the
@@ -600,7 +379,7 @@ export default function Sidebar({
                     />
 
                     {/* Navigation groups */}
-                    {navigationGroups.map((group) => {
+                    {orderedGroups.map((group) => {
                         const isExpanded = expandedGroups.includes(group.id);
                         return (
                             <div key={group.id} className="mt-1 border-t border-outline-variant pt-1">

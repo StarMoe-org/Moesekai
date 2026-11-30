@@ -295,6 +295,15 @@ export const zhTWSettings = {
         label: "觸底自動載入更多",
         description: "啟用後，清單捲動到底部時會自動展開更多內容",
     },
+    sidebarOrder: {
+        sectionTitle: "側邊欄",
+        description: "調整側邊欄中分組與頁面的先後順序。設定會儲存在目前的裝置。",
+        open: "調整側邊欄順序",
+        title: "調整側邊欄順序",
+        groups: "分組順序",
+        items: "分組內的頁面",
+        reset: "恢復預設",
+    },
     ads: {
         title: "廣告",
         label: "顯示廣告",

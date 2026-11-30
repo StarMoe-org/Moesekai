@@ -20,6 +20,7 @@ import {
 import { getCharacterName, SUPPORTED_UI_LOCALES, UI_LOCALE_LABELS, type UiLocale } from "@/lib/i18n";
 import { APP_COMMIT_URL, APP_RELEASE_URL, APP_VERSION } from "@/lib/app-version";
 import ExternalLink from "@/components/ExternalLink";
+import SidebarCustomizeDialog from "@/components/SidebarCustomizeDialog";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
     Banner,
@@ -38,6 +39,7 @@ import {
 import {
     mdBrightnessAuto,
     mdCheck,
+    mdMenuOpen,
     mdDarkMode,
     mdDatabase,
     mdFavoriteFill,
@@ -151,6 +153,7 @@ export default function SettingsPanel({
     const languageOptions = SUPPORTED_UI_LOCALES.map((id) => ({ id, label: UI_LOCALE_LABELS[id] }));
     const isWide = useMediaQuery(WIDE_QUERY, true);
     const [themeExpanded, setThemeExpanded] = useState(false);
+    const [isSidebarCustomizeOpen, setIsSidebarCustomizeOpen] = useState(false);
     const themeOptionsId = useId();
     const prefersReducedMotion = useReducedMotion();
 
@@ -379,6 +382,19 @@ export default function SettingsPanel({
                             description={t("settings.ads.description")}
                         />
                     )}
+                    <section className="pt-1">
+                        <SectionTitle>{t("settings.sidebarOrder.sectionTitle")}</SectionTitle>
+                        <p className="mb-3 type-body-s text-on-surface-variant">{t("settings.sidebarOrder.description")}</p>
+                        <button
+                            type="button"
+                            onClick={() => setIsSidebarCustomizeOpen(true)}
+                            className={buttonClassName({ variant: "tonal", fullWidth: true })}
+                        >
+                            <Icon path={mdMenuOpen} size={20} />
+                            {t("settings.sidebarOrder.open")}
+                        </button>
+                    </section>
+                    <SidebarCustomizeDialog isOpen={isSidebarCustomizeOpen} onClose={() => setIsSidebarCustomizeOpen(false)} />
                 </div>
             )}
 

@@ -24,6 +24,8 @@ export const zhTWCommon = {
     },
     action: {
         close: "關閉",
+        moveUp: "上移",
+        moveDown: "下移",
         cancel: "取消",
         confirm: "確認",
         save: "儲存",
