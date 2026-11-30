@@ -344,9 +344,12 @@ export const zhTWPagePrimary = {
                 open: "自訂首頁",
                 title: "自訂首頁",
                 description: "選擇要顯示的動態區塊並調整順序。設定會儲存在此裝置。",
-                moveUp: "上移",
-                moveDown: "下移",
                 reset: "恢復預設",
+            },
+            shortcutsCustomize: {
+                open: "自訂",
+                title: "自訂快捷入口",
+                description: "選擇要顯示哪些快捷入口，並調整它們的順序。設定會儲存在目前的裝置。",
             },
             shortcuts: {
                 cards: "卡牌",

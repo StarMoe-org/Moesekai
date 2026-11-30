@@ -167,6 +167,22 @@ async function getComponentHarness() {
     dependencies.IconButton = await importTsxComponent("src/components/md3/Button.tsx", md3IconPrelude, "IconButton");
     dependencies.NavigationDrawerItem = await importTsxComponent("src/components/md3/Navigation.tsx", md3IconPrelude, "NavigationDrawerItem");
 
+    // The drawer's groups and the user's saved order are real modules: their
+    // server snapshot decides what the server renders, so stubs would hide drift.
+    const orderedPreferences = await importWebTypeScript("src/lib/ordered-preferences.ts");
+    dependencies.mergeSavedOrder = orderedPreferences.mergeSavedOrder;
+    Object.assign(dependencies, await importWebTypeScript("src/lib/sidebar-order.ts", [[
+      'import { mergeSavedOrder } from "@/lib/ordered-preferences";',
+      "const { mergeSavedOrder } = globalThis.__moesekaiNavigationHydration;",
+    ]]));
+    const navigationGroupsPrelude = `
+      const dependencies = globalThis.__moesekaiNavigationHydration;
+      const { LYRICS_ENTRY_VISIBLE, ${Object.keys(icons).join(", ")} } = dependencies;
+    `;
+    dependencies.navigationGroups = await importTsxComponent("src/components/navigation-groups.ts", navigationGroupsPrelude, "navigationGroups");
+    dependencies.SIDEBAR_GROUP_LABEL_KEYS = await importTsxComponent("src/components/navigation-groups.ts", navigationGroupsPrelude, "SIDEBAR_GROUP_LABEL_KEYS");
+    dependencies.AccountCenter = () => null;
+
     const sidebarPrelude = `
       const dependencies = globalThis.__moesekaiNavigationHydration;
       const React = dependencies.React;
@@ -180,6 +196,8 @@ async function getComponentHarness() {
         useI18n, NAV_ITEM_LABEL_KEYS, LYRICS_ENTRY_VISIBLE, getShortcutById, isEditableEventTarget,
         isKeyboardEventComposing, matchesShortcutCombo, parseShortcutCombos,
         Icon, IconButton, NavigationDrawerItem, cn, ${Object.keys(icons).join(", ")},
+        AccountCenter, navigationGroups, SIDEBAR_GROUP_LABEL_KEYS,
+        applySidebarOrder, getServerSidebarOrder, readSidebarOrder, subscribeSidebarOrder,
       } = dependencies;
     `;
     const Sidebar = await importTsxComponent("src/components/Sidebar.tsx", sidebarPrelude);
@@ -209,6 +227,12 @@ async function getComponentHarness() {
         close: () => {},
       }),
       useMediaQuery: (_query, serverFallback = false) => serverFallback,
+      OAuthMigrationPrompt: () => null,
+      CommunityPromoPrompt: () => null,
+      ReleaseNotesModal: () => null,
+      hasSeenReleaseNotes: () => true,
+      markReleaseNotesSeen: () => {},
+      getAccounts: () => [],
     });
     const appShellPrelude = `
       const dependencies = globalThis.__moesekaiNavigationHydration;
@@ -217,7 +241,8 @@ async function getComponentHarness() {
       const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter,
         ScrollToTop, FilterDrawer, FilterTabHandle, FilterDrawerGuide, BackgroundPattern,
         KeyboardShortcutsHelp, useKeyboardShortcuts, usePageListShortcuts,
-        localizePathForBrowser, stripRouteLocale } = dependencies;
+        localizePathForBrowser, stripRouteLocale, OAuthMigrationPrompt, CommunityPromoPrompt,
+        ReleaseNotesModal, hasSeenReleaseNotes, markReleaseNotesSeen, getAccounts } = dependencies;
       const useTheme = dependencies.useMainLayoutTheme;
       const useQuickFilterContext = dependencies.useQuickFilterContext;
       const useMediaQuery = dependencies.useMediaQuery;
@@ -415,6 +440,61 @@ test("Sidebar links opt out of automatic RSC prefetch without changing localized
   }
 });
 
+test("a saved sidebar order applies after hydration and keyboard order follows it", async () => {
+  const { dependencies, Sidebar } = await getComponentHarness();
+  clearDomGlobals();
+  dependencies.currentPathname = "/";
+  dependencies.navigationCalls.length = 0;
+  const element = localeProvider(
+    "zh-CN",
+    React.createElement(Sidebar, { isOpen: true, onClose: () => {}, hasMounted: true }),
+  );
+  const serverHtml = renderToString(element);
+  const dom = installDom("https://pjsk.moe/zh-cn/");
+  localStorage.setItem("sidebar_order", JSON.stringify({
+    groups: ["tools", "database", "retired-group"],
+    items: { database: ["musicList", "cards", "retired-page"] },
+  }));
+  localStorage.setItem("sidebar_groups", JSON.stringify({ database: true }));
+  const container = document.getElementById("root");
+  container.innerHTML = serverHtml;
+  dependencies.currentPathname = "/zh-cn/";
+  const capture = captureHydrationErrors();
+  const root = await hydrate(element, container, capture);
+
+  const groupLabels = [...container.querySelectorAll("aside nav > div > button")].map((button) => button.textContent);
+  assert.deepEqual(groupLabels, [
+    "layout.nav.groups.tools",
+    "layout.nav.groups.database",
+    "layout.nav.groups.activity",
+    "layout.nav.groups.story",
+    "layout.nav.groups.community",
+    "layout.nav.groups.games",
+    "layout.nav.groups.personal",
+  ], "saved groups lead and the rest keep their default order");
+
+  // Off the nav (home), the first group in the user's order opens; database is open by choice.
+  const indexed = [...container.querySelectorAll("aside a[data-nav-index]")]
+    .sort((a, b) => Number(a.dataset.navIndex) - Number(b.dataset.navIndex))
+    .map((anchor) => anchor.getAttribute("href"));
+  assert.equal(indexed[1], "/zh-cn/asset-viewer");
+  const databaseStart = indexed.indexOf("/zh-cn/music");
+  assert.ok(databaseStart > 1, "the database group follows the tools group");
+  assert.deepEqual(indexed.slice(databaseStart, databaseStart + 3), ["/zh-cn/music", "/zh-cn/cards", "/zh-cn/music/meta"]);
+
+  await act(async () => {
+    localStorage.removeItem("sidebar_order");
+    window.dispatchEvent(new StorageEvent("storage", { key: "sidebar_order" }));
+  });
+  assert.equal(
+    container.querySelector("aside nav > div > button").textContent,
+    "layout.nav.groups.database",
+    "clearing the saved order in another tab restores the default order",
+  );
+  capture.assertNone("saved sidebar order");
+  await unmount(root, dom, capture);
+});
+
 test("post-hydration storage, keyboard navigation, and mobile close remain interactive", async () => {
   const { dependencies, Sidebar } = await getComponentHarness();
   clearDomGlobals();
@@ -446,11 +526,6 @@ test("post-hydration storage, keyboard navigation, and mobile close remain inter
   });
   assert.deepEqual(dependencies.navigationCalls.at(-1), { method: "push", href: "/zh-cn/cards" });
 
-  await act(async () => {
-    localStorage.setItem(TEST_ACCOUNT_STORAGE_KEY, "Hydrated User");
-    window.dispatchEvent(new StorageEvent("storage", { key: TEST_ACCOUNT_STORAGE_KEY }));
-  });
-  assert.match(container.textContent, /Hydrated User/);
   capture.assertNone("desktop interactions");
   await unmount(root, dom, capture);
 

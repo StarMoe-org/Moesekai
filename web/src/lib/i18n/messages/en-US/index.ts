@@ -30,6 +30,8 @@ export const enUSMessages = {
         },
         action: {
             close: "Close",
+            moveUp: "Move up",
+            moveDown: "Move down",
             cancel: "Cancel",
             confirm: "Confirm",
             save: "Save",
@@ -1161,6 +1163,15 @@ export const enUSMessages = {
             label: "Auto-load on scroll",
             description: "When enabled, lists automatically load more items as you scroll near the bottom",
         },
+        sidebarOrder: {
+            sectionTitle: "Sidebar",
+            description: "Change the order of the sidebar's groups and the pages inside them. Saved on this device.",
+            open: "Reorder sidebar",
+            title: "Reorder sidebar",
+            groups: "Group order",
+            items: "Pages in a group",
+            reset: "Reset default",
+        },
         ads: {
             title: "Advertisement",
             label: "Show ads",
@@ -1676,9 +1687,12 @@ export const enUSMessages = {
                 open: "Customize home",
                 title: "Customize home",
                 description: "Choose which dynamic sections to show and arrange their order. Settings are saved on this device.",
-                moveUp: "Move up",
-                moveDown: "Move down",
                 reset: "Reset default",
+            },
+            shortcutsCustomize: {
+                open: "Customize",
+                title: "Customize shortcuts",
+                description: "Choose which shortcuts to show and in what order. Saved on this device.",
             },
             shortcuts: {
                 cards: "Cards",
