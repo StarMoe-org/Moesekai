@@ -1691,6 +1691,8 @@ export const koKRMessages = {
                 honors: "칭호",
                 profile: "프로필",
                 deckRecommend: "덱 추천",
+                deckComparator: "덱 비교",
+                scoreControl: "점수 조절",
                 prediction: "예측",
                 predictionPlanner: "플래너",
                 guessWho: "캐릭터 맞히기",

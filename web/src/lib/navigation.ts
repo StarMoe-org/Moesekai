@@ -213,17 +213,6 @@ const allSearchableNavItems: SearchableNavItem[] = [
 
     { href: "/mysekai/interactions", group: "story", keywords: ["mysekai story", "mysekai stories", "conversation", "interaction", "furniture story", "character activity", "scene", "moly", "weather"] },
 
-    // "\u793e\u533a" / "\u5e7f\u573a" / "\u8ba8\u8bba": community, square, discussion (escaped to keep UI source free of Han text).
-    { href: "/community", group: "community", keywords: ["community", "forum", "square", "posts", "discussion", "comments", "\u793e\u533a", "\u5e7f\u573a", "\u8ba8\u8bba"] },
-    // "\u793e\u533a\u5267\u60c5" / "\u793e\u7fa4\u5287\u60c5" / "\u5267\u60c5": community stories (escaped to keep UI source free of Han text).
-    { href: "/community/stories", group: "community", keywords: ["community stories", "community story", "playable story", "fan story", "custom story", "story", "\u793e\u533a\u5267\u60c5", "\u793e\u7fa4\u5287\u60c5", "\u5267\u60c5"] },
-
-    { href: "/goods-gacha", group: "games", keywords: ["goods gacha", "goods", "blind box"] },
-    { href: "/guess-who", group: "games", keywords: ["guess who", "quiz", "game"] },
-    { href: "/guess-jacket", group: "games", keywords: ["guess jacket", "guess music", "music quiz"] },
-    // "\u731c\u6b4c" is the Chinese for "guess song" (escaped: UI source files stay free of Han text).
-    { href: "/guess-music", group: "games", keywords: ["guess song", "guess music", "music quiz", "\u731c\u6b4c"] },
-
     { href: "/asset-viewer", group: "tools", keywords: ["asset browser", "assets", "explorer", "files", "static"] },
     { href: "/asset-versions", group: "tools", keywords: ["asset versions", "masterdata", "masterdata diff", "ai summary", "changelog", "update history", "diff", "version"] },
     { href: "/gacha-simulator", group: "tools", keywords: ["gacha simulator", "gacha", "pull", "simulator", "diy gacha", "\u62bd\u5361", "\u626d\u86cb\u6a21\u62df"] },
@@ -240,6 +229,17 @@ const allSearchableNavItems: SearchableNavItem[] = [
     { href: "/mysekai-preview/scene", group: "tools", keywords: ["mysekai preview", "scene preview", "mysekai", "3d", "obj", "scene"] },
     { href: "/sticker-maker", group: "tools", keywords: ["sticker maker", "meme"] },
     { href: "/player-frames", group: "tools", keywords: ["player frame", "frame preview", "profile frame"] },
+
+    // "\u793e\u533a" / "\u5e7f\u573a" / "\u8ba8\u8bba": community, square, discussion (escaped to keep UI source free of Han text).
+    { href: "/community", group: "community", keywords: ["community", "forum", "square", "posts", "discussion", "comments", "\u793e\u533a", "\u5e7f\u573a", "\u8ba8\u8bba"] },
+    // "\u793e\u533a\u5267\u60c5" / "\u793e\u7fa4\u5287\u60c5" / "\u5267\u60c5": community stories (escaped to keep UI source free of Han text).
+    { href: "/community/stories", group: "community", keywords: ["community stories", "community story", "playable story", "fan story", "custom story", "story", "\u793e\u533a\u5267\u60c5", "\u793e\u7fa4\u5287\u60c5", "\u5267\u60c5"] },
+
+    { href: "/goods-gacha", group: "games", keywords: ["goods gacha", "goods", "blind box"] },
+    { href: "/guess-who", group: "games", keywords: ["guess who", "quiz", "game"] },
+    { href: "/guess-jacket", group: "games", keywords: ["guess jacket", "guess music", "music quiz"] },
+    // "\u731c\u6b4c" is the Chinese for "guess song" (escaped: UI source files stay free of Han text).
+    { href: "/guess-music", group: "games", keywords: ["guess song", "guess music", "music quiz", "\u731c\u6b4c"] },
 
     { href: "/profile", group: "personal", keywords: ["profile", "user", "player"] },
     { href: "/account", group: "personal", keywords: ["account", "my account", "sign in", "login", "passport", "starmoe", "haruki", "uid", "game account"] },

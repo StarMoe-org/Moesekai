@@ -1694,6 +1694,8 @@ export const enUSMessages = {
                 honors: "Honors",
                 profile: "Profile",
                 deckRecommend: "Decks",
+                deckComparator: "Compare",
+                scoreControl: "Score Control",
                 prediction: "Predict",
                 predictionPlanner: "Planner",
                 guessWho: "Guess Who",

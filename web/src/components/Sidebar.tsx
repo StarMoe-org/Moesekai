@@ -206,22 +206,6 @@ const navigationGroups: NavGroup[] = [
         ],
     },
     {
-        id: "community",
-        items: [
-            { id: "community", href: "/community", icon: mdForum, activeIcon: mdForumFill },
-            { id: "communityStories", href: "/community/stories", icon: mdAutoStories, activeIcon: mdAutoStoriesFill },
-        ],
-    },
-    {
-        id: "games",
-        items: [
-            { id: "goodsGacha", href: "/goods-gacha", icon: mdRedeem, activeIcon: mdRedeemFill },
-            { id: "guessWho", href: "/guess-who", icon: mdQuiz, activeIcon: mdQuizFill },
-            { id: "guessJacket", href: "/guess-jacket", icon: mdMusicNote, activeIcon: mdMusicNoteFill },
-            { id: "guessMusic", href: "/guess-music", icon: mdGraphicEq, activeIcon: mdGraphicEq },
-        ],
-    },
-    {
         id: "tools",
         items: [
             { id: "assetViewer", href: "/asset-viewer", icon: mdImageSearch, activeIcon: mdImageSearchFill },
@@ -239,6 +223,22 @@ const navigationGroups: NavGroup[] = [
             { id: "costume3d", href: "/costume-3d", icon: mdStyler, activeIcon: mdStylerFill },
             { id: "live2dViewer", href: "/live2d", icon: mdFace, activeIcon: mdFaceFill },
             { id: "mysekaiPreviewScene", href: "/mysekai-preview/scene", icon: mdLandscape, activeIcon: mdLandscapeFill },
+        ],
+    },
+    {
+        id: "community",
+        items: [
+            { id: "community", href: "/community", icon: mdForum, activeIcon: mdForumFill },
+            { id: "communityStories", href: "/community/stories", icon: mdAutoStories, activeIcon: mdAutoStoriesFill },
+        ],
+    },
+    {
+        id: "games",
+        items: [
+            { id: "goodsGacha", href: "/goods-gacha", icon: mdRedeem, activeIcon: mdRedeemFill },
+            { id: "guessWho", href: "/guess-who", icon: mdQuiz, activeIcon: mdQuizFill },
+            { id: "guessJacket", href: "/guess-jacket", icon: mdMusicNote, activeIcon: mdMusicNoteFill },
+            { id: "guessMusic", href: "/guess-music", icon: mdGraphicEq, activeIcon: mdGraphicEq },
         ],
     },
     {

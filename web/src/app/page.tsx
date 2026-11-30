@@ -26,6 +26,7 @@ import {
   mdCasino,
   mdChevronRight,
   mdClose,
+  mdCompareArrows,
   mdEvent,
   mdHelp,
   mdHome,
@@ -37,6 +38,7 @@ import {
   mdOpenInNew,
   mdPerson,
   mdPlayCircle,
+  mdScoreboard,
   mdSentimentSatisfied,
   mdSettings,
   mdStyle,
@@ -106,6 +108,9 @@ function BilibiliIcon({ className }: { className?: string }) {
 
 // Shortcut definitions with icons
 const SHORTCUTS: { href: string; labelKey: string; subLabel: string; icon?: string; isExternal?: boolean; badgeKey?: string }[] = [
+  { href: "/deck-recommend", labelKey: "page.home.shortcuts.deckRecommend", subLabel: "DECK", icon: mdAssignmentTurnedIn },
+  { href: "/deck-comparator", labelKey: "page.home.shortcuts.deckComparator", subLabel: "COMPARE", icon: mdCompareArrows },
+  { href: "/score-control", labelKey: "page.home.shortcuts.scoreControl", subLabel: "SCORE", icon: mdScoreboard },
   { href: "/cards", labelKey: "page.home.shortcuts.cards", subLabel: "CARD", icon: mdStyle },
   { href: "/music", labelKey: "page.home.shortcuts.music", subLabel: "MUSIC", icon: mdMusicNote },
   { href: "/events", labelKey: "page.home.shortcuts.events", subLabel: "EVENT", icon: mdCalendarMonth },
@@ -118,7 +123,6 @@ const SHORTCUTS: { href: string; labelKey: string; subLabel: string; icon?: stri
   { href: "/costumes", labelKey: "page.home.shortcuts.costumes", subLabel: "COSTUME", icon: mdApparel },
   { href: "/honors", labelKey: "page.home.shortcuts.honors", subLabel: "HONOR", icon: mdVerified },
   { href: "/profile", labelKey: "page.home.shortcuts.profile", subLabel: "PROFILE", icon: mdAccountCircle },
-  { href: "/deck-recommend", labelKey: "page.home.shortcuts.deckRecommend", subLabel: "DECK", icon: mdAssignmentTurnedIn },
   { href: "/prediction-next", labelKey: "page.home.shortcuts.prediction", subLabel: "PREDICT", icon: mdTrendingUp },
   { href: "/prediction-next/planner", labelKey: "page.home.shortcuts.predictionPlanner", subLabel: "PLANNER", icon: mdFlag },
   { href: "/guess-who", labelKey: "page.home.shortcuts.guessWho", subLabel: "GUESS", icon: mdHelp },
@@ -379,7 +383,7 @@ export default function Home() {
         {/* ─── Shortcuts ─── */}
         <div className="w-full max-w-5xl">
           <SectionHeading>{t("page.home.sections.shortcuts")}</SectionHeading>
-          <div className="grid grid-cols-4 sm:grid-cols-8 md:grid-cols-9 gap-2">
+          <div className="grid grid-cols-4 sm:grid-cols-8 md:grid-cols-10 gap-2">
             {SHORTCUTS.map((shortcut, index) => {
               const content = (
                 <div className={`relative h-full p-3 rounded-md3-lg bg-surface-card flex flex-col items-center gap-1.5 text-center transition-[background-color,box-shadow] duration-200 ease-md3-standard group-hover:shadow-elev-1 ring-1 ${shortcut.isExternal ? "ring-[#fb7299]/40" : "ring-outline-variant/70"}`}>
