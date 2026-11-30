@@ -1706,7 +1706,7 @@ export const jaJPMessages = {
         costumes: '衣装',
         honors: '称号',
         profile: 'プロフィール',
-        deckRecommend: '編成おすすめ',
+        deckRecommend: '編成',
         deckComparator: '編成比較',
         scoreControl: 'スコア調整',
         prediction: 'Predict',
