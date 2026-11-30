@@ -30,6 +30,8 @@ export const zhCNMessages = {
         },
         action: {
             close: "关闭",
+            moveUp: "上移",
+            moveDown: "下移",
             cancel: "取消",
             confirm: "确认",
             save: "保存",
@@ -1160,6 +1162,15 @@ export const zhCNMessages = {
             label: "触底自动加载更多",
             description: "开启后，列表滚动到底部时会自动展开更多内容",
         },
+        sidebarOrder: {
+            sectionTitle: "侧边栏",
+            description: "调整侧边栏中分组和页面的先后顺序。设置会保存在当前设备。",
+            open: "调整侧边栏顺序",
+            title: "调整侧边栏顺序",
+            groups: "分组顺序",
+            items: "分组内的页面",
+            reset: "恢复默认",
+        },
         ads: {
             title: "广告",
             label: "显示广告",
@@ -1675,9 +1686,12 @@ export const zhCNMessages = {
                 open: "自定义主页",
                 title: "自定义主页",
                 description: "选择显示哪些动态区块，并调整它们的顺序。设置会保存在当前设备。",
-                moveUp: "上移",
-                moveDown: "下移",
                 reset: "恢复默认",
+            },
+            shortcutsCustomize: {
+                open: "自定义",
+                title: "自定义快捷入口",
+                description: "选择显示哪些快捷入口，并调整它们的顺序。设置会保存在当前设备。",
             },
             shortcuts: {
                 cards: "卡牌",

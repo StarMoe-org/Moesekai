@@ -35,7 +35,10 @@ test("all five UI locales contain nonempty scoped view, filter range and home cu
         const groups = [
             ["common.view", messages.common.view, ["grid", "table", "label"]],
             ["common.filter", messages.common.filter, ["difficultyRange", "minimum", "maximum", "difficultiesHint", "sortDifficulty"]],
-            ["page.home.customize", messages.page.home.customize, ["open", "title", "description", "moveUp", "moveDown", "reset"]],
+            ["common.action", messages.common.action, ["moveUp", "moveDown"]],
+            ["page.home.customize", messages.page.home.customize, ["open", "title", "description", "reset"]],
+            ["page.home.shortcutsCustomize", messages.page.home.shortcutsCustomize, ["open", "title", "description"]],
+            ["settings.sidebarOrder", messages.settings.sidebarOrder, ["sectionTitle", "description", "open", "title", "groups", "items", "reset"]],
             ["page.honors.badgeVariant", messages.page.honors.badgeVariant, ["label", "main", "sub"]],
         ];
         for (const [prefix, group, keys] of groups) {

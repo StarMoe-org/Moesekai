@@ -237,7 +237,7 @@ test("home customization restores saved layout before writing and persists hide/
     assert.equal(checkboxes.length, 4);
     assert.equal(checkboxes[2].checked, false);
     await click(checkboxes[2]);
-    await click(document.querySelector('[aria-label="page.home.customize.moveDown"]'));
+    await click(document.querySelector('[aria-label="common.action.moveDown: page.home.tabs.music"]'));
     assert.deepEqual(JSON.parse(window.localStorage.getItem(homeStorageKey)), { order: ["event", "music", "cards", "live"], hidden: [] });
     await act(async () => root.unmount());
     root = undefined;
@@ -246,6 +246,34 @@ test("home customization restores saved layout before writing and persists hide/
     await click(buttonWithText("page.home.customize.open"));
     await click(buttonWithText("page.home.customize.reset"));
     assert.deepEqual(JSON.parse(window.localStorage.getItem(homeStorageKey)), { order: ["event", "cards", "music", "live"], hidden: [] });
+});
+
+const homeShortcuts = () => [...host.querySelectorAll('[class*="md:grid-cols-10"] h3')].map((node) => node.textContent.replace("page.home.shortcuts.", ""));
+
+test("home shortcuts lead with the deck and score tools and keep hide/order choices across remounts", async () => {
+    window.localStorage.setItem("moesekai_setup_completed", "true");
+    await render(h(Home));
+    const defaults = homeShortcuts();
+    assert.deepEqual(defaults.slice(0, 4), ["deckRecommend", "deckComparator", "scoreControl", "cards"]);
+    assert.equal(window.localStorage.getItem("home_shortcuts"), null, "an untouched layout is not stored");
+    await click(buttonWithText("page.home.shortcutsCustomize.open"));
+    const dialog = document.querySelector('[role="dialog"]');
+    const checkboxes = [...dialog.querySelectorAll('input[type="checkbox"]')];
+    assert.equal(checkboxes.length, defaults.length, "every shortcut can be shown or hidden");
+    await click(checkboxes[1]);
+    await click(dialog.querySelector('[aria-label="common.action.moveDown: page.home.shortcuts.deckRecommend"]'));
+    const saved = JSON.parse(window.localStorage.getItem("home_shortcuts"));
+    assert.deepEqual(saved.hidden, ["deckComparator"]);
+    assert.deepEqual(saved.order.slice(0, 3), ["deckComparator", "deckRecommend", "scoreControl"]);
+    assert.deepEqual(homeShortcuts().slice(0, 3), ["deckRecommend", "scoreControl", "cards"]);
+    await act(async () => root.unmount());
+    root = undefined;
+    await render(h(Home));
+    assert.deepEqual(homeShortcuts().slice(0, 3), ["deckRecommend", "scoreControl", "cards"]);
+    await click(buttonWithText("page.home.shortcutsCustomize.open"));
+    await click(buttonWithText("page.home.customize.reset"));
+    assert.deepEqual(homeShortcuts(), defaults);
+    assert.equal(window.localStorage.getItem("home_shortcuts"), null, "resetting forgets the stored layout");
 });
 
 test("home customization rejects corrupted data and fills missing or duplicate section IDs", async () => {

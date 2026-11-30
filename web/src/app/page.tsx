@@ -14,9 +14,11 @@ import BirthdaySection from "@/components/home/BirthdaySection";
 import { MOE_LOGO_URL } from "@/lib/assets";
 import { MOESEKAI_BILIBILI_SPACE_URL } from "@/lib/team-links";
 import { useI18n } from "@/contexts/I18nContext";
+import ReorderList from "@/components/common/ReorderList";
+import { keepKnownIds, mergeSavedOrder, moveListItem, sameOrder } from "@/lib/ordered-preferences";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { getMotionTransition } from "@/lib/motion";
-import { Button, Dialog, Icon, Checkbox } from "@/components/md3";
+import { Button, Dialog, Icon } from "@/components/md3";
 import {
   mdAccountCircle,
   mdApparel,
@@ -30,8 +32,6 @@ import {
   mdEvent,
   mdHelp,
   mdHome,
-  mdKeyboardArrowDown,
-  mdKeyboardArrowUp,
   mdLiveTv,
   mdMenuBook,
   mdMusicNote,
@@ -64,19 +64,14 @@ const HOME_SECTIONS: HomeSectionConfig[] = [
 const HOME_LAYOUT_STORAGE_KEY = "home_dynamic_sections";
 
 function getInitialHomeLayout(): { order: HomeSectionId[]; hidden: HomeSectionId[] } {
-  const fallback = { order: HOME_SECTIONS.map((section) => section.id), hidden: [] as HomeSectionId[] };
+  const sectionIds = HOME_SECTIONS.map((section) => section.id);
+  const fallback = { order: sectionIds, hidden: [] as HomeSectionId[] };
   if (typeof window === "undefined") return fallback;
   try {
     const saved = localStorage.getItem(HOME_LAYOUT_STORAGE_KEY);
     if (!saved) return fallback;
-    const parsed = JSON.parse(saved) as { order?: HomeSectionId[]; hidden?: HomeSectionId[] };
-    const validIds = new Set(HOME_SECTIONS.map((section) => section.id));
-    const savedOrder = Array.isArray(parsed?.order) ? [...new Set(parsed.order.filter((id) => validIds.has(id)))] : [];
-    const missingIds = HOME_SECTIONS.map((section) => section.id).filter((id) => !savedOrder.includes(id));
-    return {
-      order: [...savedOrder, ...missingIds],
-      hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter((id) => validIds.has(id)) : [],
-    };
+    const parsed = JSON.parse(saved) as { order?: unknown; hidden?: unknown } | null;
+    return { order: mergeSavedOrder(parsed?.order, sectionIds), hidden: keepKnownIds(parsed?.hidden, sectionIds) };
   } catch {
     return fallback;
   }
@@ -107,27 +102,31 @@ function BilibiliIcon({ className }: { className?: string }) {
 }
 
 // Shortcut definitions with icons
-const SHORTCUTS: { href: string; labelKey: string; subLabel: string; icon?: string; isExternal?: boolean; badgeKey?: string }[] = [
-  { href: "/deck-recommend", labelKey: "page.home.shortcuts.deckRecommend", subLabel: "DECK", icon: mdAssignmentTurnedIn },
-  { href: "/deck-comparator", labelKey: "page.home.shortcuts.deckComparator", subLabel: "COMPARE", icon: mdCompareArrows },
-  { href: "/score-control", labelKey: "page.home.shortcuts.scoreControl", subLabel: "SCORE", icon: mdScoreboard },
-  { href: "/cards", labelKey: "page.home.shortcuts.cards", subLabel: "CARD", icon: mdStyle },
-  { href: "/music", labelKey: "page.home.shortcuts.music", subLabel: "MUSIC", icon: mdMusicNote },
-  { href: "/events", labelKey: "page.home.shortcuts.events", subLabel: "EVENT", icon: mdCalendarMonth },
-  { href: "/gacha", labelKey: "page.home.shortcuts.gacha", subLabel: "GACHA", icon: mdCasino },
-  { href: "/character", labelKey: "page.home.shortcuts.character", subLabel: "CHARA", icon: mdPerson },
-  { href: "/sticker", labelKey: "page.home.shortcuts.sticker", subLabel: "STICKER", icon: mdSentimentSatisfied },
-  { href: "/comic", labelKey: "page.home.shortcuts.comic", subLabel: "COMIC", icon: mdMenuBook },
-  { href: "/live", labelKey: "page.home.shortcuts.live", subLabel: "LIVE", icon: mdLiveTv },
-  { href: "/mysekai", labelKey: "page.home.shortcuts.mysekai", subLabel: "MYSEKAI", icon: mdHome },
-  { href: "/costumes", labelKey: "page.home.shortcuts.costumes", subLabel: "COSTUME", icon: mdApparel },
-  { href: "/honors", labelKey: "page.home.shortcuts.honors", subLabel: "HONOR", icon: mdVerified },
-  { href: "/profile", labelKey: "page.home.shortcuts.profile", subLabel: "PROFILE", icon: mdAccountCircle },
-  { href: "/prediction-next", labelKey: "page.home.shortcuts.prediction", subLabel: "PREDICT", icon: mdTrendingUp },
-  { href: "/prediction-next/planner", labelKey: "page.home.shortcuts.predictionPlanner", subLabel: "PLANNER", icon: mdFlag },
-  { href: "/guess-who", labelKey: "page.home.shortcuts.guessWho", subLabel: "GUESS", icon: mdHelp },
-  { href: "/chart-preview", labelKey: "page.home.shortcuts.chartPreview", subLabel: "CHART", icon: mdPlayCircle },
+type HomeShortcut = { id: string; href: string; labelKey: string; subLabel: string; icon?: string; isExternal?: boolean; badgeKey?: string };
+
+// Default shortcuts in their default order; people can hide and reorder them.
+const SHORTCUTS: HomeShortcut[] = [
+  { id: "deckRecommend", href: "/deck-recommend", labelKey: "page.home.shortcuts.deckRecommend", subLabel: "DECK", icon: mdAssignmentTurnedIn },
+  { id: "deckComparator", href: "/deck-comparator", labelKey: "page.home.shortcuts.deckComparator", subLabel: "COMPARE", icon: mdCompareArrows },
+  { id: "scoreControl", href: "/score-control", labelKey: "page.home.shortcuts.scoreControl", subLabel: "SCORE", icon: mdScoreboard },
+  { id: "cards", href: "/cards", labelKey: "page.home.shortcuts.cards", subLabel: "CARD", icon: mdStyle },
+  { id: "music", href: "/music", labelKey: "page.home.shortcuts.music", subLabel: "MUSIC", icon: mdMusicNote },
+  { id: "events", href: "/events", labelKey: "page.home.shortcuts.events", subLabel: "EVENT", icon: mdCalendarMonth },
+  { id: "gacha", href: "/gacha", labelKey: "page.home.shortcuts.gacha", subLabel: "GACHA", icon: mdCasino },
+  { id: "character", href: "/character", labelKey: "page.home.shortcuts.character", subLabel: "CHARA", icon: mdPerson },
+  { id: "sticker", href: "/sticker", labelKey: "page.home.shortcuts.sticker", subLabel: "STICKER", icon: mdSentimentSatisfied },
+  { id: "comic", href: "/comic", labelKey: "page.home.shortcuts.comic", subLabel: "COMIC", icon: mdMenuBook },
+  { id: "live", href: "/live", labelKey: "page.home.shortcuts.live", subLabel: "LIVE", icon: mdLiveTv },
+  { id: "mysekai", href: "/mysekai", labelKey: "page.home.shortcuts.mysekai", subLabel: "MYSEKAI", icon: mdHome },
+  { id: "costumes", href: "/costumes", labelKey: "page.home.shortcuts.costumes", subLabel: "COSTUME", icon: mdApparel },
+  { id: "honors", href: "/honors", labelKey: "page.home.shortcuts.honors", subLabel: "HONOR", icon: mdVerified },
+  { id: "profile", href: "/profile", labelKey: "page.home.shortcuts.profile", subLabel: "PROFILE", icon: mdAccountCircle },
+  { id: "prediction", href: "/prediction-next", labelKey: "page.home.shortcuts.prediction", subLabel: "PREDICT", icon: mdTrendingUp },
+  { id: "predictionPlanner", href: "/prediction-next/planner", labelKey: "page.home.shortcuts.predictionPlanner", subLabel: "PLANNER", icon: mdFlag },
+  { id: "guessWho", href: "/guess-who", labelKey: "page.home.shortcuts.guessWho", subLabel: "GUESS", icon: mdHelp },
+  { id: "chartPreview", href: "/chart-preview", labelKey: "page.home.shortcuts.chartPreview", subLabel: "CHART", icon: mdPlayCircle },
   {
+    id: "bilibili",
     href: MOESEKAI_BILIBILI_SPACE_URL,
     labelKey: "page.home.shortcuts.bilibili",
     subLabel: "BILIBILI",
@@ -135,6 +134,21 @@ const SHORTCUTS: { href: string; labelKey: string; subLabel: string; icon?: stri
     badgeKey: "page.home.shortcuts.bilibiliBadge",
   },
 ];
+const SHORTCUT_IDS = SHORTCUTS.map((shortcut) => shortcut.id);
+const HOME_SHORTCUTS_STORAGE_KEY = "home_shortcuts";
+
+function getInitialShortcutLayout(): { order: string[]; hidden: string[] } {
+  const fallback = { order: SHORTCUT_IDS, hidden: [] as string[] };
+  if (typeof window === "undefined") return fallback;
+  try {
+    const saved = localStorage.getItem(HOME_SHORTCUTS_STORAGE_KEY);
+    if (!saved) return fallback;
+    const parsed = JSON.parse(saved) as { order?: unknown; hidden?: unknown } | null;
+    return { order: mergeSavedOrder(parsed?.order, SHORTCUT_IDS), hidden: keepKnownIds(parsed?.hidden, SHORTCUT_IDS) };
+  } catch {
+    return fallback;
+  }
+}
 
 function SectionHeading({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
   return (
@@ -166,16 +180,25 @@ export default function Home() {
   const [hiddenHomeSections, setHiddenHomeSections] = useState<HomeSectionId[]>([]);
   const [layoutReady, setLayoutReady] = useState(false);
 
+  const [shortcutOrder, setShortcutOrder] = useState<string[]>(SHORTCUT_IDS);
+  const [hiddenShortcuts, setHiddenShortcuts] = useState<string[]>([]);
+
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const layout = getInitialHomeLayout();
       setHomeOrder(layout.order);
       setHiddenHomeSections(layout.hidden);
+      const shortcutLayout = getInitialShortcutLayout();
+      setShortcutOrder(shortcutLayout.order);
+      setHiddenShortcuts(shortcutLayout.hidden);
       setLayoutReady(true);
     });
     return () => cancelAnimationFrame(frame);
   }, []);
   const [isHomeCustomizeOpen, setIsHomeCustomizeOpen] = useState(false);
+  const [isShortcutCustomizeOpen, setIsShortcutCustomizeOpen] = useState(false);
+  const orderedShortcuts = shortcutOrder.flatMap((id) => SHORTCUTS.filter((shortcut) => shortcut.id === id));
+  const visibleShortcuts = orderedShortcuts.filter((shortcut) => !hiddenShortcuts.includes(shortcut.id));
   const [showSetup, setShowSetup] = useState(false);
   const [showSettingsHint, setShowSettingsHint] = useState(false);
   const prefersReducedMotion = useReducedMotion();
@@ -201,6 +224,20 @@ export default function Home() {
       // Ignore storage failures (private mode/quota).
     }
   }, [homeOrder, hiddenHomeSections, layoutReady]);
+
+  useEffect(() => {
+    if (!layoutReady) return;
+    try {
+      // Only a changed layout is stored, so people who never customized get later default changes.
+      if (hiddenShortcuts.length === 0 && sameOrder(shortcutOrder, SHORTCUT_IDS)) {
+        localStorage.removeItem(HOME_SHORTCUTS_STORAGE_KEY);
+      } else {
+        localStorage.setItem(HOME_SHORTCUTS_STORAGE_KEY, JSON.stringify({ order: shortcutOrder, hidden: hiddenShortcuts }));
+      }
+    } catch {
+      // Ignore storage failures (private mode/quota).
+    }
+  }, [shortcutOrder, hiddenShortcuts, layoutReady]);
 
   useEffect(() => {
     if (!showSettingsHint) return;
@@ -321,49 +358,17 @@ export default function Home() {
           syncHistory={false}
         >
           <p className="mb-4 type-body-m text-on-surface-variant">{t("page.home.customize.description")}</p>
-          <div className="space-y-2">
-            {homeOrder.map((id, index) => {
+          <ReorderList
+            items={homeOrder.flatMap((id) => {
               const section = HOME_SECTIONS.find((item) => item.id === id);
-              if (!section) return null;
-              const isHidden = hiddenHomeSections.includes(id);
-              return (
-                <div key={id} className="flex items-center gap-2 rounded-md3-md bg-surface-container-low px-3 py-2">
-                  <Checkbox
-                    checked={!isHidden}
-                    onCheckedChange={(checked) => setHiddenHomeSections((current) => checked ? current.filter((item) => item !== id) : [...current, id])}
-                    label={t(section.labelKey)}
-                    className="min-w-0 flex-1"
-                  />
-                  <button
-                    type="button"
-                    disabled={index === 0}
-                    onClick={() => setHomeOrder((current) => {
-                      const next = [...current];
-                      [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                      return next;
-                    })}
-                    className="state-layer focus-ring flex h-9 w-9 items-center justify-center rounded-full text-on-surface-variant disabled:opacity-38"
-                    aria-label={t("page.home.customize.moveUp")}
-                  >
-                    <Icon path={mdKeyboardArrowUp} size={20} />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={index === homeOrder.length - 1}
-                    onClick={() => setHomeOrder((current) => {
-                      const next = [...current];
-                      [next[index], next[index + 1]] = [next[index + 1], next[index]];
-                      return next;
-                    })}
-                    className="state-layer focus-ring flex h-9 w-9 items-center justify-center rounded-full text-on-surface-variant disabled:opacity-38"
-                    aria-label={t("page.home.customize.moveDown")}
-                  >
-                    <Icon path={mdKeyboardArrowDown} size={20} />
-                  </button>
-                </div>
-              );
+              return section ? [{ id, label: t(section.labelKey), icon: section.icon }] : [];
             })}
-          </div>
+            onMove={(index, offset) => setHomeOrder((current) => moveListItem(current, index, offset))}
+            hidden={hiddenHomeSections}
+            onToggle={(id, visible) => setHiddenHomeSections((current) => visible
+              ? current.filter((item) => item !== id)
+              : [...current, id as HomeSectionId])}
+          />
           <div className="mt-5 flex justify-end gap-2">
             <Button
               variant="text"
@@ -382,9 +387,17 @@ export default function Home() {
 
         {/* ─── Shortcuts ─── */}
         <div className="w-full max-w-5xl">
-          <SectionHeading>{t("page.home.sections.shortcuts")}</SectionHeading>
+          <SectionHeading
+            actions={
+              <Button variant="tonal" size="xs" icon={mdSettings} onClick={() => setIsShortcutCustomizeOpen(true)}>
+                {t("page.home.shortcutsCustomize.open")}
+              </Button>
+            }
+          >
+            {t("page.home.sections.shortcuts")}
+          </SectionHeading>
           <div className="grid grid-cols-4 sm:grid-cols-8 md:grid-cols-10 gap-2">
-            {SHORTCUTS.map((shortcut, index) => {
+            {visibleShortcuts.map((shortcut) => {
               const content = (
                 <div className={`relative h-full p-3 rounded-md3-lg bg-surface-card flex flex-col items-center gap-1.5 text-center transition-[background-color,box-shadow] duration-200 ease-md3-standard group-hover:shadow-elev-1 ring-1 ${shortcut.isExternal ? "ring-[#fb7299]/40" : "ring-outline-variant/70"}`}>
                   {shortcut.badgeKey && (
@@ -404,20 +417,52 @@ export default function Home() {
 
               if (shortcut.isExternal) {
                 return (
-                  <ExternalLink key={index} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
+                  <ExternalLink key={shortcut.id} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
                     {content}
                   </ExternalLink>
                 );
               }
 
               return (
-                <Link key={index} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
+                <Link key={shortcut.id} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
                   {content}
                 </Link>
               );
             })}
           </div>
         </div>
+
+        <Dialog
+          isOpen={isShortcutCustomizeOpen}
+          onClose={() => setIsShortcutCustomizeOpen(false)}
+          title={t("page.home.shortcutsCustomize.title")}
+          size="sm"
+          syncHistory={false}
+          actions={
+            <>
+              <Button
+                variant="text"
+                onClick={() => {
+                  setShortcutOrder(SHORTCUT_IDS);
+                  setHiddenShortcuts([]);
+                }}
+              >
+                {t("page.home.customize.reset")}
+              </Button>
+              <Button variant="filled" onClick={() => setIsShortcutCustomizeOpen(false)}>
+                {t("common.action.close")}
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-4 type-body-m text-on-surface-variant">{t("page.home.shortcutsCustomize.description")}</p>
+          <ReorderList
+            items={orderedShortcuts.map((shortcut) => ({ id: shortcut.id, label: t(shortcut.labelKey), icon: shortcut.icon }))}
+            onMove={(index, offset) => setShortcutOrder((current) => moveListItem(current, index, offset))}
+            hidden={hiddenShortcuts}
+            onToggle={(id, visible) => setHiddenShortcuts((current) => visible ? current.filter((item) => item !== id) : [...current, id])}
+          />
+        </Dialog>
 
         {/* ─── Announcements ─── */}
         <div className="w-full max-w-5xl text-left space-y-3">
