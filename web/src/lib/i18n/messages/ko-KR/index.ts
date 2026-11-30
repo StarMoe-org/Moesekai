@@ -28,6 +28,8 @@ export const koKRMessages = {
         },
         action: {
             close: "닫기",
+            moveUp: "위로 이동",
+            moveDown: "아래로 이동",
             cancel: "취소",
             confirm: "확인",
             save: "저장",
@@ -1158,6 +1160,15 @@ export const koKRMessages = {
             label: "스크롤 시 자동 더 보기",
             description: "켜면 목록 하단 근처까지 스크롤할 때 자동으로 더 많은 항목을 불러옵니다."
         },
+        sidebarOrder: {
+            sectionTitle: "사이드바",
+            description: "사이드바의 그룹과 그 안의 페이지 순서를 바꿉니다. 설정은 이 기기에 저장됩니다.",
+            open: "사이드바 순서 변경",
+            title: "사이드바 순서 변경",
+            groups: "그룹 순서",
+            items: "그룹 안의 페이지",
+            reset: "기본값으로 되돌리기",
+        },
         ads: {
             title: "광고",
             label: "광고 표시",
@@ -1673,9 +1684,12 @@ export const koKRMessages = {
                 open: "홈 화면 맞춤 설정",
                 title: "홈 화면 맞춤 설정",
                 description: "표시할 섹션과 순서를 고르세요. 설정은 이 기기에 저장됩니다.",
-                moveUp: "위로 이동",
-                moveDown: "아래로 이동",
                 reset: "기본값으로 되돌리기"
+            },
+            shortcutsCustomize: {
+                open: "사용자 지정",
+                title: "바로가기 사용자 지정",
+                description: "표시할 바로가기와 순서를 선택합니다. 설정은 이 기기에 저장됩니다.",
             },
             shortcuts: {
                 cards: "카드",
@@ -1691,6 +1705,8 @@ export const koKRMessages = {
                 honors: "칭호",
                 profile: "프로필",
                 deckRecommend: "덱 추천",
+                deckComparator: "덱 비교",
+                scoreControl: "점수 조절",
                 prediction: "예측",
                 predictionPlanner: "플래너",
                 guessWho: "캐릭터 맞히기",
