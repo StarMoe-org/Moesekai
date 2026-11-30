@@ -319,72 +319,6 @@ export default function Home() {
           <HeroCarousel />
         </div>
 
-        {/* ─── Dynamic home sections ─── */}
-        <div className="w-full max-w-5xl">
-          <SectionHeading
-            actions={
-              <Button variant="tonal" size="xs" icon={mdSettings} onClick={() => setIsHomeCustomizeOpen(true)}>
-                {t("page.home.customize.open")}
-              </Button>
-            }
-          >
-            {t("page.home.sections.latest")}
-          </SectionHeading>
-
-          <Suspense fallback={<TabLoading />}>
-            <div className="space-y-6 text-left">
-              {homeOrder.filter((id) => !hiddenHomeSections.includes(id)).map((id) => {
-                const section = HOME_SECTIONS.find((item) => item.id === id);
-                if (!section) return null;
-                return (
-                  <section key={id} aria-labelledby={`home-section-${id}`}>
-                    <div className="mb-3 flex items-center gap-2">
-                      <Icon path={section.icon} size={20} className="text-primary" />
-                      <h3 id={`home-section-${id}`} className="type-title-m text-on-surface">{t(section.labelKey)}</h3>
-                    </div>
-                    <DynamicHomeSection section={id} />
-                  </section>
-                );
-              })}
-            </div>
-          </Suspense>
-        </div>
-
-        <Dialog
-          isOpen={isHomeCustomizeOpen}
-          onClose={() => setIsHomeCustomizeOpen(false)}
-          title={t("page.home.customize.title")}
-          size="sm"
-          syncHistory={false}
-        >
-          <p className="mb-4 type-body-m text-on-surface-variant">{t("page.home.customize.description")}</p>
-          <ReorderList
-            items={homeOrder.flatMap((id) => {
-              const section = HOME_SECTIONS.find((item) => item.id === id);
-              return section ? [{ id, label: t(section.labelKey), icon: section.icon }] : [];
-            })}
-            onMove={(index, offset) => setHomeOrder((current) => moveListItem(current, index, offset))}
-            hidden={hiddenHomeSections}
-            onToggle={(id, visible) => setHiddenHomeSections((current) => visible
-              ? current.filter((item) => item !== id)
-              : [...current, id as HomeSectionId])}
-          />
-          <div className="mt-5 flex justify-end gap-2">
-            <Button
-              variant="text"
-              onClick={() => {
-                setHomeOrder(HOME_SECTIONS.map((section) => section.id));
-                setHiddenHomeSections([]);
-              }}
-            >
-              {t("page.home.customize.reset")}
-            </Button>
-            <Button variant="filled" onClick={() => setIsHomeCustomizeOpen(false)}>
-              {t("common.action.close")}
-            </Button>
-          </div>
-        </Dialog>
-
         {/* ─── Shortcuts ─── */}
         <div className="w-full max-w-5xl">
           <SectionHeading
@@ -462,6 +396,72 @@ export default function Home() {
             hidden={hiddenShortcuts}
             onToggle={(id, visible) => setHiddenShortcuts((current) => visible ? current.filter((item) => item !== id) : [...current, id])}
           />
+        </Dialog>
+
+        {/* ─── Dynamic home sections ─── */}
+        <div className="w-full max-w-5xl">
+          <SectionHeading
+            actions={
+              <Button variant="tonal" size="xs" icon={mdSettings} onClick={() => setIsHomeCustomizeOpen(true)}>
+                {t("page.home.customize.open")}
+              </Button>
+            }
+          >
+            {t("page.home.sections.latest")}
+          </SectionHeading>
+
+          <Suspense fallback={<TabLoading />}>
+            <div className="space-y-6 text-left">
+              {homeOrder.filter((id) => !hiddenHomeSections.includes(id)).map((id) => {
+                const section = HOME_SECTIONS.find((item) => item.id === id);
+                if (!section) return null;
+                return (
+                  <section key={id} aria-labelledby={`home-section-${id}`}>
+                    <div className="mb-3 flex items-center gap-2">
+                      <Icon path={section.icon} size={20} className="text-primary" />
+                      <h3 id={`home-section-${id}`} className="type-title-m text-on-surface">{t(section.labelKey)}</h3>
+                    </div>
+                    <DynamicHomeSection section={id} />
+                  </section>
+                );
+              })}
+            </div>
+          </Suspense>
+        </div>
+
+        <Dialog
+          isOpen={isHomeCustomizeOpen}
+          onClose={() => setIsHomeCustomizeOpen(false)}
+          title={t("page.home.customize.title")}
+          size="sm"
+          syncHistory={false}
+        >
+          <p className="mb-4 type-body-m text-on-surface-variant">{t("page.home.customize.description")}</p>
+          <ReorderList
+            items={homeOrder.flatMap((id) => {
+              const section = HOME_SECTIONS.find((item) => item.id === id);
+              return section ? [{ id, label: t(section.labelKey), icon: section.icon }] : [];
+            })}
+            onMove={(index, offset) => setHomeOrder((current) => moveListItem(current, index, offset))}
+            hidden={hiddenHomeSections}
+            onToggle={(id, visible) => setHiddenHomeSections((current) => visible
+              ? current.filter((item) => item !== id)
+              : [...current, id as HomeSectionId])}
+          />
+          <div className="mt-5 flex justify-end gap-2">
+            <Button
+              variant="text"
+              onClick={() => {
+                setHomeOrder(HOME_SECTIONS.map((section) => section.id));
+                setHiddenHomeSections([]);
+              }}
+            >
+              {t("page.home.customize.reset")}
+            </Button>
+            <Button variant="filled" onClick={() => setIsHomeCustomizeOpen(false)}>
+              {t("common.action.close")}
+            </Button>
+          </div>
         </Dialog>
 
         {/* ─── Announcements ─── */}

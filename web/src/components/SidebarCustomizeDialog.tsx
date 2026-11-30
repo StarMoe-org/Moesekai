@@ -42,7 +42,8 @@ export default function SidebarCustomizeDialog({ isOpen, onClose }: SidebarCusto
     const { t } = useI18n();
     const order = useSyncExternalStore(subscribeSidebarOrder, readSidebarOrder, getServerSidebarOrder);
     const groups = useMemo(() => applySidebarOrder(navigationGroups, order), [order]);
-    const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+    // Fixed once chosen, so moving groups above does not switch the page list below.
+    const [selectedGroupId, setSelectedGroupId] = useState<string | undefined>(() => groups[0]?.id);
     const selectedGroup = groups.find((group) => group.id === selectedGroupId) ?? groups[0];
     const groupLabel = (id: string) => t(SIDEBAR_GROUP_LABEL_KEYS[id] ?? id);
 
