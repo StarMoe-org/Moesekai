@@ -1690,8 +1690,8 @@ export const zhCNMessages = {
             },
             shortcutsCustomize: {
                 open: "自定义",
-                title: "自定义快捷入口",
-                description: "选择显示哪些快捷入口，并调整它们的顺序。设置会保存在当前设备。",
+                title: "自定义捷径",
+                description: "选择显示哪些捷径，并调整它们的顺序。设置会保存在当前设备。",
             },
             shortcuts: {
                 cards: "卡牌",
