@@ -1,9 +1,10 @@
 "use client";
-import React, { useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import Modal from "@/components/common/Modal";
-import { SegmentedButton } from "@/components/md3";
+import { Radio, SegmentedButton } from "@/components/md3";
 import { IBondsHonor, IBondsHonorWord, IGameCharaUnit } from "@/types/honor";
 import BondsDegreeImage from "./BondsDegreeImage";
+import HonorLevelPicker, { useHonorLevelPreview } from "./HonorLevelPicker";
 import { AssetSourceType } from "@/contexts/ThemeContext";
 import { useSvgPreviewActions } from "@/hooks/useSvgPreviewActions";
 import { useI18n } from "@/contexts/I18nContext";
@@ -31,7 +32,10 @@ export default function BondsHonorDetailDialog({
     const { t } = useI18n();
     const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>("main");
     const isSub = badgeVariant === "sub";
+    const [selectedWordId, setSelectedWordId] = useState<number>();
+    const wordGroupName = useId();
     const previewRef = useRef<HTMLDivElement>(null);
+    const { level, pickerProps } = useHonorLevelPreview(bondsHonor?.levels);
     const { headerActions, errorMessage } = useSvgPreviewActions({
         isOpen: open,
         previewRef,
@@ -43,9 +47,8 @@ export default function BondsHonorDetailDialog({
     const gcu2 = bondsHonor
         ? gameCharaUnits.find(g => g.id === bondsHonor.gameCharacterUnitId2)
         : undefined;
-    const defaultWord = bondsHonor
-        ? bondsHonorWords.find(w => w.bondsGroupId === bondsHonor.bondsGroupId)
-        : undefined;
+    const words = bondsHonorWords.filter(word => word.bondsGroupId === bondsHonor?.bondsGroupId);
+    const selectedWord = words.find(word => word.id === selectedWordId) ?? words[0];
 
     return (
         <Modal
@@ -63,9 +66,9 @@ export default function BondsHonorDetailDialog({
                                 <BondsDegreeImage
                                     bondsHonor={bondsHonor}
                                     gameCharaUnits={gameCharaUnits}
-                                    bondsHonorWordAssetbundleName={defaultWord?.assetbundleName}
+                                    bondsHonorWordAssetbundleName={isSub ? undefined : selectedWord?.assetbundleName}
                                     viewType="normal"
-                                    honorLevel={bondsHonor.levels.length > 0 ? bondsHonor.levels[0].level : undefined}
+                                    honorLevel={level?.level}
                                     sub={isSub}
                                     source={source}
                                 />
@@ -96,40 +99,44 @@ export default function BondsHonorDetailDialog({
                         )}
                     </div>
 
-                    {bondsHonor.levels.length > 0 && (
-                        <div>
-                            <h3 className="mb-3 type-title-s text-on-surface">{t("common.field.levelDetails")}</h3>
-                            <div className="space-y-3">
-                                {bondsHonor.levels.map(level => (
-                                    <div key={level.level} className="space-y-2 rounded-md3-md bg-surface-container p-4">
-                                        <div className="flex items-center justify-between">
-                                            <span className="type-label-l text-primary">Lv.{level.level}</span>
-                                        </div>
-                                        {level.description && (
-                                            <p className="type-body-m text-on-surface-variant">{level.description}</p>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
+                    {level && (
+                        <div className="space-y-2">
+                            <HonorLevelPicker {...pickerProps} />
+                            {level.description && <p className="type-body-m text-on-surface-variant">{level.description}</p>}
                         </div>
                     )}
 
-                    {bondsHonorWords.filter(w => w.bondsGroupId === bondsHonor.bondsGroupId).length > 0 && (
-                        <div>
-                            <h3 className="mb-3 type-title-s text-on-surface">{t("common.field.availableWords")}</h3>
+                    {!isSub && words.length > 0 && (
+                        <fieldset className="min-w-0">
+                            <legend className="mb-3 type-title-s text-on-surface">{t("common.field.availableWords")}</legend>
                             <div className="space-y-2">
-                                {bondsHonorWords
-                                    .filter(w => w.bondsGroupId === bondsHonor.bondsGroupId)
-                                    .map(word => (
-                                        <div key={word.id} className="rounded-md3-md bg-surface-container p-3">
-                                            <p className="type-body-m text-on-surface">{word.name}</p>
-                                            {word.description && (
-                                                <p className="mt-1 type-body-s text-on-surface-variant">{word.description}</p>
+                                {words.map(word => {
+                                    const selected = word.id === selectedWord?.id;
+                                    return (
+                                        <Radio
+                                            key={word.id}
+                                            name={wordGroupName}
+                                            value={word.id}
+                                            checked={selected}
+                                            onSelect={() => setSelectedWordId(word.id)}
+                                            className={"flex w-full gap-2 rounded-md3-md py-2 pl-2 pr-3 " + (selected
+                                                ? "bg-primary-container text-on-primary-container"
+                                                : "bg-surface-container hover:bg-surface-container-high")}
+                                            label={(
+                                                <span className="min-w-0 py-1">
+                                                    <span className="block type-body-m">{word.name}</span>
+                                                    {word.description && (
+                                                        <span className={"mt-1 block type-body-s" + (selected ? "" : " text-on-surface-variant")}>
+                                                            {word.description}
+                                                        </span>
+                                                    )}
+                                                </span>
                                             )}
-                                        </div>
-                                    ))}
+                                        />
+                                    );
+                                })}
                             </div>
-                        </div>
+                        </fieldset>
                     )}
 
                     {errorMessage && <p className="type-body-s text-error">{errorMessage}</p>}

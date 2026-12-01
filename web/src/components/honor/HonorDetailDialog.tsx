@@ -1,9 +1,10 @@
 "use client";
-import React, { useId, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import Modal from "@/components/common/Modal";
-import { Button, SegmentedButton, TextField } from "@/components/md3";
+import { SegmentedButton } from "@/components/md3";
 import { IHonorInfo, IHonorGroup, IHonorMission } from "@/types/honor";
 import DegreeImage from "./DegreeImage";
+import HonorLevelPicker, { useHonorLevelPreview } from "./HonorLevelPicker";
 import { AssetSourceType } from "@/contexts/ThemeContext";
 import { useSvgPreviewActions } from "@/hooks/useSvgPreviewActions";
 import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
@@ -33,18 +34,14 @@ export default function HonorDetailDialog({
 }: HonorDetailDialogProps) {
     const { t } = useI18n();
     const previewRef = useRef<HTMLDivElement>(null);
-    const levelInputId = useId();
     // The compact badge is the same title in the 180x80 slot; it carries no word, so the look's
     // background is kept and only the word is dropped.
     const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>("main");
     const isSub = badgeVariant === "sub";
-    const [previewLevel, setPreviewLevel] = useState<number>();
-    const [levelInput, setLevelInput] = useState<string>();
     const [backgroundId, setBackgroundId] = useState("");
     const [wordId, setWordId] = useState("");
     const levels = honor?.levels;
-    const levelIndex = Math.max(0, levels?.findIndex((level) => level.level === previewLevel) ?? 0);
-    const level = levels?.[levelIndex];
+    const { level, selectLevel, pickerProps } = useHonorLevelPreview(levels);
     const currentLevel = level?.level ?? 0;
     const requirement = honor && level ? getHonorLevelSongRequirement(honor, level, honorMissions) : undefined;
     const styleTables = useCharacterHonorStyles(undefined, open && supportsHonorStyle(honor, honorGroup));
@@ -72,24 +69,9 @@ export default function HonorDetailDialog({
     function changeStyle(value: string, options: typeof backgrounds, setStyleId: (id: string) => void) {
         const requiredLevel = options.find((option) => option.value === value)?.requiredLevel;
         if (requiredLevel !== undefined && requiredLevel > currentLevel) {
-            setPreviewLevel(requiredLevel);
-            setLevelInput(undefined);
+            selectLevel(requiredLevel);
         }
         setStyleId(value);
-    }
-
-    function changeLevelInput(value: string) {
-        setLevelInput(value);
-        if (/^\d+$/.test(value) && levels?.some((entry) => entry.level === Number(value))) {
-            setPreviewLevel(Number(value));
-        }
-    }
-
-    function stepLevel(step: -1 | 1) {
-        const next = levels?.[levelIndex + step];
-        if (!next) return;
-        setPreviewLevel(next.level);
-        setLevelInput(undefined);
     }
 
     const styleSuffix = background
@@ -154,52 +136,7 @@ export default function HonorDetailDialog({
                         )}
                     </div>
 
-                    {level && (
-                        <div className="flex items-center justify-between gap-3">
-                            <label htmlFor={levelInputId} className="shrink-0 type-title-s text-on-surface">
-                                {t("page.honors.levelPreview.label")}
-                            </label>
-                            <div className="flex min-w-0 items-center gap-2">
-                                <Button
-                                    variant="outlined"
-                                    className="shrink-0"
-                                    aria-label={t("page.honors.levelPreview.decrease")}
-                                    disabled={!levels?.[levelIndex - 1]}
-                                    onClick={() => stepLevel(-1)}
-                                >
-                                    −1
-                                </Button>
-                                <TextField
-                                    id={levelInputId}
-                                    className="min-w-0 max-w-28"
-                                    type="text"
-                                    inputMode="numeric"
-                                    prefixText="Lv."
-                                    value={levelInput ?? String(level.level)}
-                                    onValueChange={changeLevelInput}
-                                    onBlur={() => setLevelInput(undefined)}
-                                    onKeyDown={(event) => {
-                                        if (event.key === "Enter") {
-                                            event.preventDefault();
-                                            setLevelInput(undefined);
-                                        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                                            event.preventDefault();
-                                            stepLevel(event.key === "ArrowUp" ? 1 : -1);
-                                        }
-                                    }}
-                                />
-                                <Button
-                                    variant="outlined"
-                                    className="shrink-0"
-                                    aria-label={t("page.honors.levelPreview.increase")}
-                                    disabled={!levels?.[levelIndex + 1]}
-                                    onClick={() => stepLevel(1)}
-                                >
-                                    +1
-                                </Button>
-                            </div>
-                        </div>
-                    )}
+                    <HonorLevelPicker {...pickerProps} />
 
                     {(backgrounds.length > 1 || (!isSub && words.length > 1)) && (
                         <div className="grid gap-3">

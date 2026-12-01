@@ -628,6 +628,7 @@ function HonorsContent() {
             <BondsHonorDetailDialog
                 open={isBondsDialogOpen}
                 onClose={() => setIsBondsDialogOpen(false)}
+                key={selectedBondsHonor?.id}
                 bondsHonor={selectedBondsHonor}
                 bondsHonorWords={bondsHonorWords}
                 gameCharaUnits={gameCharaUnits}
