@@ -19,11 +19,22 @@ import {
 } from "@/types/honor";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
+import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
+import { characterHonorStyleOptions, getCharacterHonorStyleRequiredLevel } from "@/lib/character-honor-styles";
+import { supportsHonorStyle } from "@/lib/honor-art";
 import { getCharacterIconUrl } from "@/lib/assets";
 import { getCharacterName } from "@/lib/i18n";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader, SegmentedButton } from "@/components/md3";
 
 type HonorTab = "normal" | "bonds";
+
+interface HonorListPreview {
+    key: string;
+    level?: number;
+    backgroundId?: number;
+    wordId?: number;
+    caption?: string;
+}
 type TranslationFn = ReturnType<typeof useI18n>["t"];
 
 function formatFallbackLabel(value: string): string {
@@ -59,6 +70,7 @@ function HonorsContent() {
     const [filtersInitialized, setFiltersInitialized] = useState(false);
 
     const [selectedHonor, setSelectedHonor] = useState<IHonorInfo | undefined>();
+    const [selectedPreview, setSelectedPreview] = useState<HonorListPreview>();
     const [isDialogOpen, setIsDialogOpen] = useState(false);
 
     const [searchQuery, setSearchQuery] = useState("");
@@ -245,6 +257,16 @@ function HonorsContent() {
         return Array.from(new Set(honorGroups.map(g => g.honorType)));
     }, [honorGroups]);
 
+    const honorStyles = useCharacterHonorStyles(undefined, activeTab === "normal");
+    const styleOptionsByGroup = useMemo(() => {
+        const options = new Map<number, ReturnType<typeof characterHonorStyleOptions>>();
+        if (!honorStyles) return options;
+        for (const group of honorGroups) {
+            if (group.honorType === "character") options.set(group.id, characterHonorStyleOptions(honorStyles, group.id));
+        }
+        return options;
+    }, [honorStyles, honorGroups]);
+
     const filteredHonors = useMemo(() => {
         let result = [...honors];
 
@@ -368,8 +390,9 @@ function HonorsContent() {
         resetDisplayCount();
     };
 
-    const handleHonorClick = (honor: IHonorInfo) => {
+    const handleHonorClick = (honor: IHonorInfo, preview: HonorListPreview) => {
         setSelectedHonor(honor);
+        setSelectedPreview(preview);
         setIsDialogOpen(true);
     };
 
@@ -516,31 +539,53 @@ function HonorsContent() {
                     ) : (
                         <>
                             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-                                {displayedHonors.map(honor => {
+                                {displayedHonors.flatMap(honor => {
                                     const group = honorGroupMap.get(honor.groupId);
                                     const level = honor.levels[0];
                                     const songRequirement = level ? getHonorLevelSongRequirement(honor, level, honorMissions) : undefined;
-                                    return (
+                                    const options = supportsHonorStyle(honor, group) ? styleOptionsByGroup.get(honor.groupId) : undefined;
+                                    const previews = options ? [...options.backgrounds].reverse().flatMap(background => {
+                                        const word = options.words.find(word => word.seq === background.seq);
+                                        if (!word) return [];
+                                        return [{
+                                            key: [honor.id, background.id, word.id].join("-"),
+                                            level: Math.max(
+                                                level?.level ?? 1,
+                                                getCharacterHonorStyleRequiredLevel(honor.levels, background) ?? 0,
+                                                getCharacterHonorStyleRequiredLevel(honor.levels, word) ?? 0,
+                                            ),
+                                            backgroundId: background.id,
+                                            wordId: word.id,
+                                            caption: background.name + " · " + word.name,
+                                        }];
+                                    }) : [];
+                                    const cards: HonorListPreview[] = previews.length > 1
+                                        ? previews
+                                        : [{ key: String(honor.id), level: level?.level }];
+                                    return cards.map(preview => (
                                         <Card
                                             variant="elevated"
-                                            key={honor.id}
-                                            onClick={() => handleHonorClick(honor)}
+                                            key={preview.key}
+                                            onClick={() => handleHonorClick(honor, preview)}
                                             data-shortcut-item="true"
-                                            className="group p-4"
+                                            className={preview.caption ? "group p-3" : "group p-4"}
                                         >
-                                            <div className="mb-3">
+                                            <div className={preview.caption ? "mb-2" : "mb-3"}>
                                                 <DegreeImage
                                                     honor={honor}
                                                     honorGroup={group}
-                                                    honorLevel={level?.level}
+                                                    honorLevel={preview.level}
+                                                    honorBackgroundId={preview.backgroundId}
+                                                    honorWordId={preview.wordId}
                                                     fcapCount={songRequirement}
                                                     source={assetSource}
                                                 />
                                             </div>
                                             <h3 className="mb-1 type-title-s text-on-surface">{honor.name}</h3>
+                                            {preview.caption && <p className="mb-1 type-label-s text-on-surface-variant">{preview.caption}</p>}
                                             <HonorChips group={group} rarity={honor.honorRarity} />
                                         </Card>
-                                    );
+                                    ));
                                 })}
                             </div>
 
@@ -626,8 +671,11 @@ function HonorsContent() {
             <HonorDetailDialog
                 open={isDialogOpen}
                 onClose={() => setIsDialogOpen(false)}
-                key={selectedHonor?.id}
+                key={selectedPreview?.key}
                 honor={selectedHonor}
+                initialLevel={selectedPreview?.level}
+                initialBackgroundId={selectedPreview?.backgroundId}
+                initialWordId={selectedPreview?.wordId}
                 honorGroup={selectedHonor ? honorGroupMap.get(selectedHonor.groupId) : undefined}
                 honorMissions={honorMissions}
                 levelDescriptions={selectedHonor ? honorLevelDescriptions.get(selectedHonor.id) : undefined}

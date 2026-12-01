@@ -10,7 +10,7 @@ import { useSvgPreviewActions } from "@/hooks/useSvgPreviewActions";
 import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
 import { useI18n } from "@/contexts/I18nContext";
 import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
-import { characterHonorStyleOptions } from "@/lib/character-honor-styles";
+import { characterHonorStyleOptions, getCharacterHonorStyleRequiredLevel } from "@/lib/character-honor-styles";
 import { supportsHonorStyle } from "@/lib/honor-art";
 
 type HonorBadgeVariant = "main" | "sub";
@@ -23,6 +23,9 @@ interface HonorDetailDialogProps {
     source?: AssetSourceType;
     honorMissions: readonly IHonorMission[];
     levelDescriptions?: readonly string[];
+    initialLevel?: number;
+    initialBackgroundId?: number;
+    initialWordId?: number;
 }
 
 export default function HonorDetailDialog({
@@ -33,6 +36,9 @@ export default function HonorDetailDialog({
     source = "main-jp",
     honorMissions,
     levelDescriptions,
+    initialLevel,
+    initialBackgroundId,
+    initialWordId,
 }: HonorDetailDialogProps) {
     const { t } = useI18n();
     const previewRef = useRef<HTMLDivElement>(null);
@@ -40,10 +46,10 @@ export default function HonorDetailDialog({
     // background is kept and only the word is dropped.
     const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>("main");
     const isSub = badgeVariant === "sub";
-    const [backgroundId, setBackgroundId] = useState("");
-    const [wordId, setWordId] = useState("");
+    const [backgroundId, setBackgroundId] = useState(initialBackgroundId?.toString() ?? "");
+    const [wordId, setWordId] = useState(initialWordId?.toString() ?? "");
     const levels = honor?.levels;
-    const { level, levelIndex, selectLevel, pickerProps } = useHonorLevelPreview(levels);
+    const { level, levelIndex, selectLevel, pickerProps } = useHonorLevelPreview(levels, initialLevel);
     const resolvedDescriptions = levelDescriptions?.length === levels?.length ? levelDescriptions : undefined;
     const description = resolvedDescriptions?.[levelIndex] ?? level?.description;
     const currentLevel = level?.level ?? 0;
@@ -51,18 +57,12 @@ export default function HonorDetailDialog({
     const styleTables = useCharacterHonorStyles(undefined, open && supportsHonorStyle(honor, honorGroup));
     const styles = honor && styleTables ? characterHonorStyleOptions(styleTables, honor.groupId) : undefined;
 
-    function styleSegments(rows: readonly { id: number; name: string; description: string }[]) {
-        return rows.map((row, index) => {
-            // Both masterdata rows share the rank requirement when a style unlocks at that level.
-            const requiredLevel = index > 0 && row.description
-                ? levels?.find((entry) => entry.description === row.description)?.level
-                : undefined;
-            return {
-                value: String(row.id),
-                label: row.name,
-                requiredLevel,
-            };
-        });
+    function styleSegments(rows: readonly { id: number; name: string; seq: number; description: string }[]) {
+        return rows.map((row) => ({
+            value: String(row.id),
+            label: row.name,
+            requiredLevel: getCharacterHonorStyleRequiredLevel(levels, row),
+        }));
     }
 
     const backgrounds = styleSegments(styles?.backgrounds ?? []);
