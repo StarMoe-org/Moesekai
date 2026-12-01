@@ -261,13 +261,31 @@ test("honor detail dialogs toggle between main and sub badge previews and export
             name: "TestHonor",
             honorRarity: "high",
             levels: [
-                { honorId: 42, level: 1, bonus: 10, description: "Lv1", assetbundleName: "honor_lv1" },
+                { honorId: 42, level: 1, bonus: 10, description: "Original requirement", assetbundleName: "honor_lv1" },
+                { honorId: 42, level: 2, bonus: 10, description: "Original requirement", assetbundleName: "honor_lv1" },
             ],
         };
 
+        const step = async (direction) => {
+            await act(async () => {
+                container.querySelector('button[aria-label="page.honors.levelPreview.' + direction + '"]').click();
+            });
+        };
+
         await act(async () => {
-            root.render(React.createElement(HonorDetailDialog, { open: true, onClose: () => {}, honor: sampleHonor }));
+            root.render(React.createElement(HonorDetailDialog, {
+                open: true,
+                onClose: () => {},
+                honor: sampleHonor,
+                honorMissions: [],
+                levelDescriptions: ["Recovered first requirement", "Recovered second requirement"],
+            }));
         });
+        assert.match(container.textContent, /Recovered first requirement/);
+        assert.doesNotMatch(container.textContent, /Original requirement|Recovered second requirement/);
+        await step("increase");
+        assert.match(container.textContent, /Recovered second requirement/);
+        assert.doesNotMatch(container.textContent, /Recovered first requirement/);
         assert.equal(lastPreviewFileName, "TestHonor_42");
         assert.deepEqual(
             [...container.querySelectorAll("svg[data-degree-sub]")].map((el) => el.getAttribute("data-degree-sub")),
@@ -325,14 +343,12 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.equal(secondOption(1).textContent, "BG2");
         assert.equal(secondOption(2).textContent, "Oshi");
 
-        const step = async (direction) => {
-            await act(async () => {
-                container.querySelector('button[aria-label="page.honors.levelPreview.' + direction + '"]').click();
-            });
-        };
         assert.equal(preview().honorLevel, 1);
+        assert.match(container.textContent, /Rank 5/);
         await pickIn(1, "11702");
         assert.equal(preview().honorLevel, 11);
+        assert.match(container.textContent, /Rank 180/);
+        assert.doesNotMatch(container.textContent, /Rank 5/);
         assert.equal(container.querySelector("input").value, "11");
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11701]);
 

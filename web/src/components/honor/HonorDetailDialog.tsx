@@ -22,6 +22,7 @@ interface HonorDetailDialogProps {
     honorGroup?: IHonorGroup;
     source?: AssetSourceType;
     honorMissions: readonly IHonorMission[];
+    levelDescriptions?: readonly string[];
 }
 
 export default function HonorDetailDialog({
@@ -31,6 +32,7 @@ export default function HonorDetailDialog({
     honorGroup,
     source = "main-jp",
     honorMissions,
+    levelDescriptions,
 }: HonorDetailDialogProps) {
     const { t } = useI18n();
     const previewRef = useRef<HTMLDivElement>(null);
@@ -41,7 +43,9 @@ export default function HonorDetailDialog({
     const [backgroundId, setBackgroundId] = useState("");
     const [wordId, setWordId] = useState("");
     const levels = honor?.levels;
-    const { level, selectLevel, pickerProps } = useHonorLevelPreview(levels);
+    const { level, levelIndex, selectLevel, pickerProps } = useHonorLevelPreview(levels);
+    const resolvedDescriptions = levelDescriptions?.length === levels?.length ? levelDescriptions : undefined;
+    const description = resolvedDescriptions?.[levelIndex] ?? level?.description;
     const currentLevel = level?.level ?? 0;
     const requirement = honor && level ? getHonorLevelSongRequirement(honor, level, honorMissions) : undefined;
     const styleTables = useCharacterHonorStyles(undefined, open && supportsHonorStyle(honor, honorGroup));
@@ -136,7 +140,12 @@ export default function HonorDetailDialog({
                         )}
                     </div>
 
-                    <HonorLevelPicker {...pickerProps} />
+                    {level && (
+                        <div className="space-y-2">
+                            <HonorLevelPicker {...pickerProps} />
+                            {description && <p className="type-body-m text-on-surface-variant">{description}</p>}
+                        </div>
+                    )}
 
                     {(backgrounds.length > 1 || (!isSub && words.length > 1)) && (
                         <div className="grid gap-3">

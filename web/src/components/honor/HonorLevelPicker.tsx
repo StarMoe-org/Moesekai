@@ -35,6 +35,7 @@ export function useHonorLevelPreview<T extends { level: number }>(levels?: reado
 
     return {
         level,
+        levelIndex,
         selectLevel,
         pickerProps: {
             value: level ? levelInput ?? String(level.level) : undefined,
