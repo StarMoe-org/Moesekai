@@ -37,6 +37,15 @@ export function loadCharacterHonorStyles(server?: ServerSourceType): Promise<Cha
     return pending;
 }
 
+/** Style unlocks match the requirement text of the honor level awarded at that rank. */
+export function getCharacterHonorStyleRequiredLevel(
+    levels: readonly { level: number; description: string }[] | undefined,
+    style: { seq: number; description: string },
+): number | undefined {
+    if (style.seq <= 1 || !style.description) return undefined;
+    return levels?.find((level) => level.description === style.description)?.level;
+}
+
 const bySeq = (a: { seq: number }, b: { seq: number }) => a.seq - b.seq;
 
 /** The backgrounds and words of one character honor group, in the game's order. */

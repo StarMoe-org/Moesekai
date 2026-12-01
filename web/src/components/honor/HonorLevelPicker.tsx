@@ -4,8 +4,8 @@ import React, { useId, useState } from "react";
 import { Button, TextField } from "@/components/md3";
 import { useI18n } from "@/contexts/I18nContext";
 
-export function useHonorLevelPreview<T extends { level: number }>(levels?: readonly T[]) {
-    const [previewLevel, setPreviewLevel] = useState<number>();
+export function useHonorLevelPreview<T extends { level: number }>(levels?: readonly T[], initialLevel?: number) {
+    const [previewLevel, setPreviewLevel] = useState(initialLevel);
     const [levelInput, setLevelInput] = useState<string>();
     const levelIndex = Math.max(0, levels?.findIndex((entry) => entry.level === previewLevel) ?? 0);
     const level = levels?.[levelIndex];

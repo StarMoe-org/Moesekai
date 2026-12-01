@@ -374,6 +374,23 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.equal(preview().honorLevel, 10);
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11701, 11701]);
 
+        await act(async () => {
+            root.render(React.createElement(HonorDetailDialog, {
+                key: "68-11702-11701",
+                open: true,
+                onClose: () => {},
+                honor: characterHonor(68),
+                honorGroup: characterGroup,
+                honorMissions: [],
+                initialLevel: 11,
+                initialBackgroundId: 11702,
+                initialWordId: 11701,
+            }));
+        });
+        assert.equal(preview().honorLevel, 11);
+        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11701]);
+        assert.match(container.textContent, /Rank 180/);
+
         // The game's fallback: an id the group doesn't have resolves to its first row.
         const resolved = honorStyles.resolveCharacterHonorStyle(honorStyleTables, 17, 99999, 11702);
         assert.deepEqual([resolved.background.id, resolved.word.id], [11701, 11702]);
