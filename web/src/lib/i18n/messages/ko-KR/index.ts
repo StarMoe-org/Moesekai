@@ -3476,6 +3476,12 @@ export const koKRMessages = {
             },
             normalDetailTitle: "칭호 상세",
             bondsDetailTitle: "인연 칭호 상세",
+            swapBondsCharacters: "위치 바꾸기",
+            levelPreview: {
+                label: "칭호 레벨",
+                decrease: "레벨 1 낮추기",
+                increase: "레벨 1 높이기",
+            },
             badgeVariant: {
                 label: "칭호 크기",
                 main: "메인",

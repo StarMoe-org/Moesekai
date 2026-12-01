@@ -152,13 +152,24 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         if (id === "@/lib/fetch") return { fetchMasterData: async () => [], getCurrentServer: () => "jp" };
         return require(id);
     });
+    const assets = new Proxy({}, { get: (_target, name) => () => "https://example.com/" + String(name) + ".webp" });
+    const bondsLayout = compile("src/lib/bonds-honor-layout.ts", require);
+    const honorArt = compile("src/lib/honor-art.ts", (id) => {
+        if (id === "@/lib/bonds-honor-layout") return bondsLayout;
+        if (id === "@/lib/assets") return assets;
+        return require(id);
+    });
     const degreeProps = [];
-    const makeResolve = () => (id) => {
+    const resolve = (id) => {
+        if (id === "./HonorLevelPicker") return honorLevelPicker;
         if (id === "react") return React;
         if (id === "@/hooks/useCharacterHonorStyles") {
             return { useCharacterHonorStyles: (_server, enabled) => (enabled ? honorStyleTables : null) };
         }
         if (id === "@/lib/character-honor-styles") return honorStyles;
+        if (id === "@/components/md3/icons") return { mdSwapHoriz: "M0 0" };
+        if (id === "@/lib/honor-art") return honorArt;
+        if (id === "@/lib/honor-level-descriptions") return { getHonorLevelSongRequirement: () => undefined };
         if (id === "@/contexts/I18nContext") return { useI18n: () => ({ t: (key) => key }) };
         if (id === "@/lib/i18n") return { getCharacterName: (_t, charId) => `Chara${charId}` };
         if (id === "@/hooks/useSvgPreviewActions") {
@@ -177,6 +188,13 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         }
         if (id === "@/components/md3") {
             return {
+                Button: ({ children, disabled, onClick, selected, "aria-label": label }) => React.createElement(
+                    "button", { disabled, onClick, "aria-label": label, "aria-pressed": selected }, children,
+                ),
+                Radio: ({ name, value, checked, onSelect, label }) => React.createElement(
+                    "label", null, React.createElement("input", { type: "radio", name, value, checked, onChange: onSelect }), label,
+                ),
+                TextField: ({ id, type, value, onValueChange }) => React.createElement("input", { id, type, value, onInput: (event) => onValueChange(event.target.value), onChange: () => {} }),
                 SegmentedButton: ({ value, onValueChange, options }) =>
                     React.createElement(
                         "div",
@@ -188,6 +206,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
                                     key: opt.value,
                                     type: "button",
                                     "data-segment": opt.value,
+                                    disabled: opt.disabled,
                                     "aria-checked": String(value === opt.value),
                                     onClick: () => onValueChange(opt.value),
                                 },
@@ -210,14 +229,18 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         if (id === "./BondsDegreeImage") {
             return {
                 __esModule: true,
-                default: ({ sub = false }) => React.createElement("svg", { "data-bonds-sub": String(sub) }),
+                default: ({ sub = false, honorLevel, bondsHonorWordAssetbundleName, viewType }) => React.createElement("svg", {
+                    "data-bonds-sub": String(sub), "data-level": String(honorLevel), "data-word": bondsHonorWordAssetbundleName,
+                    "data-view-type": viewType,
+                }),
             };
         }
         return require(id);
     };
 
-    const { default: HonorDetailDialog } = compile("src/components/honor/HonorDetailDialog.tsx", makeResolve());
-    const { default: BondsHonorDetailDialog } = compile("src/components/honor/BondsHonorDetailDialog.tsx", makeResolve());
+    const honorLevelPicker = compile("src/components/honor/HonorLevelPicker.tsx", resolve);
+    const { default: HonorDetailDialog } = compile("src/components/honor/HonorDetailDialog.tsx", resolve);
+    const { default: BondsHonorDetailDialog } = compile("src/components/honor/BondsHonorDetailDialog.tsx", resolve);
 
     const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
     const prevWindow = globalThis.window;
@@ -238,17 +261,35 @@ test("honor detail dialogs toggle between main and sub badge previews and export
             name: "TestHonor",
             honorRarity: "high",
             levels: [
-                { honorId: 42, level: 1, bonus: 10, description: "Lv1", assetbundleName: "honor_lv1" },
+                { honorId: 42, level: 1, bonus: 10, description: "Original requirement", assetbundleName: "honor_lv1" },
+                { honorId: 42, level: 2, bonus: 10, description: "Original requirement", assetbundleName: "honor_lv1" },
             ],
         };
 
+        const step = async (direction) => {
+            await act(async () => {
+                container.querySelector('button[aria-label="page.honors.levelPreview.' + direction + '"]').click();
+            });
+        };
+
         await act(async () => {
-            root.render(React.createElement(HonorDetailDialog, { open: true, onClose: () => {}, honor: sampleHonor }));
+            root.render(React.createElement(HonorDetailDialog, {
+                open: true,
+                onClose: () => {},
+                honor: sampleHonor,
+                honorMissions: [],
+                levelDescriptions: ["Recovered first requirement", "Recovered second requirement"],
+            }));
         });
+        assert.match(container.textContent, /Recovered first requirement/);
+        assert.doesNotMatch(container.textContent, /Original requirement|Recovered second requirement/);
+        await step("increase");
+        assert.match(container.textContent, /Recovered second requirement/);
+        assert.doesNotMatch(container.textContent, /Recovered first requirement/);
         assert.equal(lastPreviewFileName, "TestHonor_42");
         assert.deepEqual(
             [...container.querySelectorAll("svg[data-degree-sub]")].map((el) => el.getAttribute("data-degree-sub")),
-            ["false", "false"],
+            ["false"],
         );
 
         await act(async () => {
@@ -257,7 +298,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.equal(lastPreviewFileName, "TestHonor_42_sub");
         assert.deepEqual(
             [...container.querySelectorAll("svg[data-degree-sub]")].map((el) => el.getAttribute("data-degree-sub")),
-            ["true", "true"],
+            ["true"],
         );
 
         // Character honors pick a background style (both slots) and a word (main slot only).
@@ -268,7 +309,12 @@ test("honor detail dialogs toggle between main and sub badge previews and export
             groupId: 17,
             name: "KanadeFan",
             honorRarity: "highest",
-            levels: [{ honorId: id, level: 1, bonus: 0, description: "Lv1" }],
+            levels: [
+                { honorId: id, level: 1, bonus: 0, description: "Rank 5" },
+                { honorId: id, level: 10, bonus: 0, description: "Rank 175" },
+                { honorId: id, level: 11, bonus: 0, description: "Rank 180" },
+                { honorId: id, level: 12, bonus: 0, description: "Rank 185" },
+            ],
         });
         const preview = () => degreeProps[degreeProps.length - 1];
         const groups = () => container.querySelectorAll('[role="radiogroup"]');
@@ -281,30 +327,52 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         await act(async () => {
             root.render(React.createElement(HonorDetailDialog, { open: true, onClose: () => {}, honor: characterHonor(68), honorGroup: characterGroup }));
         });
-        // Still on the sub badge from above: background picker only, defaults to the group's first rows.
         assert.equal(groups().length, 2);
         assert.equal(preview().honorBackgroundId, 11701);
-        assert.equal(lastPreviewFileName, "KanadeFan_68_1_sub");
+        assert.equal(lastPreviewFileName, "KanadeFan_68_11701_sub");
 
-        await act(async () => {
-            container.querySelector('button[data-segment="main"]').click();
-        });
+        await pickIn(0, "main");
         assert.equal(groups().length, 3);
+        assert.equal(container.querySelector("select"), null);
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11701, 11701]);
-        assert.equal(lastPreviewFileName, "KanadeFan_68_1-1");
+        assert.equal(lastPreviewFileName, "KanadeFan_68_11701-11701");
 
+        const secondOption = (groupIndex) => groups()[groupIndex].querySelector('button[data-segment="11702"]');
+        assert.equal(secondOption(1).disabled, false);
+        assert.equal(secondOption(2).disabled, false);
+        assert.equal(secondOption(1).textContent, "BG2");
+        assert.equal(secondOption(2).textContent, "Oshi");
+
+        assert.equal(preview().honorLevel, 1);
+        assert.match(container.textContent, /Rank 5/);
         await pickIn(1, "11702");
+        assert.equal(preview().honorLevel, 11);
+        assert.match(container.textContent, /Rank 180/);
+        assert.doesNotMatch(container.textContent, /Rank 5/);
+        assert.equal(container.querySelector("input").value, "11");
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11701]);
-        await pickIn(2, "11702");
-        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11702]);
-        assert.equal(lastPreviewFileName, "KanadeFan_68_2-2");
 
-        // Another rarity of the same character keeps the pick.
-        await act(async () => {
-            root.render(React.createElement(HonorDetailDialog, { open: true, onClose: () => {}, honor: characterHonor(65), honorGroup: characterGroup }));
-        });
+        await step("decrease");
+        await pickIn(1, "11701");
+        assert.equal(preview().honorLevel, 10);
+        await pickIn(2, "11702");
+        assert.equal(preview().honorLevel, 11);
+        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11701, 11702]);
+
+        await step("increase");
+        await pickIn(1, "11702");
+        assert.equal(preview().honorLevel, 12);
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11702]);
-        assert.equal(lastPreviewFileName, "KanadeFan_65_2-2");
+        assert.equal(lastPreviewFileName, "KanadeFan_68_11702-11702");
+
+        await pickIn(0, "sub");
+        assert.equal(groups().length, 2);
+        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, undefined]);
+        await step("decrease");
+        await step("decrease");
+        await pickIn(0, "main");
+        assert.equal(preview().honorLevel, 10);
+        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11701, 11701]);
 
         // The game's fallback: an id the group doesn't have resolves to its first row.
         const resolved = honorStyles.resolveCharacterHonorStyle(honorStyleTables, 17, 99999, 11702);
@@ -319,24 +387,83 @@ test("honor detail dialogs toggle between main and sub badge previews and export
             gameCharacterUnitId2: 2,
             honorRarity: "middle",
             name: "TestBonds",
-            levels: [{ id: 1, bondsHonorId: 99, level: 1, description: "Lv1" }],
+            levels: [
+                { id: 1, bondsHonorId: 99, level: 1, description: "Reach bond rank 80" },
+                { id: 2, bondsHonorId: 99, level: 2, description: "Reach bond rank 85" },
+                { id: 3, bondsHonorId: 99, level: 3, description: "Reach bond rank 90" },
+            ],
         };
         const gameCharaUnits = [
             { id: 1, gameCharacterId: 1, unit: "light_sound", colorCode: "#33aaee", skinColorCode: "#fff", skinShadowColorCode: "#ccc" },
             { id: 2, gameCharacterId: 2, unit: "light_sound", colorCode: "#ffdd44", skinColorCode: "#fff", skinShadowColorCode: "#ccc" },
         ];
 
+        const bondsHonorWords = [
+            { id: 1, seq: 1, bondsGroupId: 5, assetbundleName: "word_1", name: "First word", description: "Reach bond rank 5" },
+            { id: 2, seq: 2, bondsGroupId: 5, assetbundleName: "word_2", name: "Second word", description: "Reach bond rank 26" },
+            { id: 3, seq: 1, bondsGroupId: 6, assetbundleName: "other_word", name: "Another group", description: "" },
+        ];
         await act(async () => {
-            root.render(React.createElement(BondsHonorDetailDialog, { open: true, onClose: () => {}, bondsHonor: sampleBondsHonor, gameCharaUnits }));
+            root.render(React.createElement(BondsHonorDetailDialog, { open: true, onClose: () => {}, bondsHonor: sampleBondsHonor, bondsHonorWords, gameCharaUnits }));
         });
         assert.equal(lastPreviewFileName, "TestBonds_99");
-        assert.equal(container.querySelector("svg[data-bonds-sub]").getAttribute("data-bonds-sub"), "false");
+        const bondsPreview = () => container.querySelector("svg[data-bonds-sub]").dataset;
+        const bondsLevelInput = container.querySelector('input[type="text"]');
+        const swapButton = [...container.querySelectorAll("button")].find(button => button.textContent === "page.honors.swapBondsCharacters");
+        assert.equal(swapButton.getAttribute("aria-pressed"), "false");
+        assert.equal(bondsPreview().viewType, "normal");
+        const wordOptions = () => [...container.querySelectorAll('input[type="radio"]')];
+        assert.equal(bondsPreview().bondsSub, "false");
+        assert.equal(bondsPreview().level, "1");
+        assert.equal(bondsLevelInput.value, "1");
+        assert.match(container.textContent, /Reach bond rank 80/);
+        assert.doesNotMatch(container.textContent, /Reach bond rank 85/);
+        assert.equal(bondsPreview().word, "word_1");
+        assert.deepEqual(wordOptions().map(option => option.checked), [true, false]);
+        assert.match(container.textContent, /Reach bond rank 26/);
+        await act(async () => wordOptions()[1].click());
+        assert.equal(bondsPreview().word, "word_2");
+        assert.equal(bondsPreview().level, "1");
+        assert.deepEqual(wordOptions().map(option => option.checked), [false, true]);
+
+        await step("increase");
+        assert.equal(bondsPreview().level, "2");
+        assert.equal(bondsLevelInput.value, "2");
+        assert.match(container.textContent, /Reach bond rank 85/);
+        assert.doesNotMatch(container.textContent, /Reach bond rank 80/);
+
+        await act(async () => swapButton.click());
+        assert.equal(swapButton.getAttribute("aria-pressed"), "true");
+        assert.equal(bondsPreview().viewType, "reverse");
+        assert.equal(bondsPreview().level, "2");
+        assert.equal(bondsPreview().word, "word_2");
 
         await act(async () => {
             container.querySelector('button[data-segment="sub"]').click();
         });
         assert.equal(lastPreviewFileName, "TestBonds_99_sub");
-        assert.equal(container.querySelector("svg[data-bonds-sub]").getAttribute("data-bonds-sub"), "true");
+        assert.equal(bondsPreview().bondsSub, "true");
+        assert.equal(bondsPreview().level, "2");
+        assert.equal(bondsPreview().word, undefined);
+        assert.equal(wordOptions().length, 0);
+        assert.equal(bondsPreview().viewType, "reverse");
+        await act(async () => swapButton.click());
+        assert.equal(swapButton.getAttribute("aria-pressed"), "false");
+        assert.equal(bondsPreview().viewType, "normal");
+
+        await act(async () => {
+            bondsLevelInput.value = "3";
+            bondsLevelInput.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+        });
+        assert.equal(bondsPreview().level, "3");
+        await step("increase");
+        assert.equal(bondsPreview().level, "3");
+        await step("decrease");
+        assert.equal(bondsPreview().level, "2");
+        assert.equal(bondsLevelInput.value, "2");
+        await pickIn(0, "main");
+        assert.equal(bondsPreview().word, "word_2");
+        assert.deepEqual(wordOptions().map(option => option.checked), [false, true]);
 
         await act(async () => {
             root.unmount();
@@ -344,14 +471,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
 
         const { default: RealBondsDegreeImage } = compile("src/components/honor/BondsDegreeImage.tsx", (id) => {
             if (id === "react") return React;
-            if (id === "@/lib/assets") {
-                return {
-                    getBondsHonorCharacterUrl: () => "https://example.com/chara.webp",
-                    getBondsHonorWordUrl: () => "https://example.com/word.webp",
-                    getHonorFrameUrl: () => "https://example.com/frame.webp",
-                    getHonorLevelIconUrl: () => "https://example.com/lv.webp",
-                };
-            }
+            if (id === "@/lib/honor-art") return honorArt;
             return require(id);
         });
         const twoBadgesMarkup = renderToStaticMarkup(
@@ -362,9 +482,9 @@ test("honor detail dialogs toggle between main and sub badge previews and export
                 React.createElement(RealBondsDegreeImage, { bondsHonor: sampleBondsHonor, gameCharaUnits, sub: true }),
             ),
         );
-        const maskIds = [...twoBadgesMarkup.matchAll(/<mask id="([^"]+)"/g)].map((m) => m[1]);
-        assert.equal(maskIds.length, 6);
-        assert.equal(new Set(maskIds).size, 6, "duplicate BondsDegreeImage instances must not share SVG mask IDs");
+        const svgIds = [...twoBadgesMarkup.matchAll(/<(?:mask|clipPath) id="([^"]+)"/g)].map((m) => m[1]);
+        assert.equal(svgIds.length, 6);
+        assert.equal(new Set(svgIds).size, 6, "duplicate BondsDegreeImage instances must not share SVG mask or clip path IDs");
     } finally {
         globalThis.window = prevWindow;
         globalThis.document = prevDocument;

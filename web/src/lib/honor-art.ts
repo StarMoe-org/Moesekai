@@ -70,11 +70,6 @@ export interface HonorArtInput {
     sources: readonly AssetSourceType[];
     /** A character honor's style, when the tables are loaded and the honor supports one. */
     style?: HonorArtStyle | null;
-    /**
-     * The chosen style is the "oshi" variant (honorWords / honorBackgrounds seq 2, which the game
-     * unlocks at character rank 180). It is what adds the medal, so a fan title keeps the plain look.
-     */
-    oshiStyle?: boolean;
 }
 
 export interface HonorArtLevelBadge {
@@ -135,11 +130,10 @@ export function honorFcapTextAnchor(
     return { x: anchor.x + 50, baselineY: 69, fontSize: 22 };
 }
 
-/**
- * The medal a character honor's "oshi" style draws over the badge's left edge. One sprite for both
- * slots and the main slot only, pasted at its native 64x72 size like the game does.
- */
-export const HONOR_MEDAL_ART = { x: 0, y: 4, width: 64, height: 72 } as const;
+/** The same medal uses a smaller placement box on the compact badge. */
+export function honorMedalBox(sub: boolean) {
+    return { x: 0, y: 4, width: sub ? 52 : 64, height: sub ? 58 : 72 };
+}
 
 export interface HonorArtSpec {
     readonly rarity: string;
@@ -156,7 +150,7 @@ export interface HonorArtSpec {
     readonly backgrounds: readonly string[];
     /** The rarity frame: the family's own one first, then the default sprite. */
     readonly frames: readonly string[];
-    /** The "oshi" medal, drawn over everything else at `HONOR_MEDAL_ART`; empty otherwise. */
+    /** The level medal drawn over everything else; empty when the honor has no medal. */
     readonly medal: readonly string[];
     readonly overlay: HonorArtOverlay | null;
     readonly levelBadge: HonorArtLevelBadge | null;
@@ -188,15 +182,14 @@ export function honorBundleOf(honor: HonorArtHonor, level?: number | null): stri
     return honor.assetbundleName || entry?.assetbundleName || levels[0]?.assetbundleName || null;
 }
 
-/**
- * Whether the level at `index` opens a new art tier — the first level whose badge differs from the
- * one before it. Only the difficulty-score family (3009-3014, 4700-4701) carries per-level bundles
- * (`honor_3014_100` … `_800`, one tier per 10 levels); every other honor keeps one badge for its
- * whole range, so it never opens a second tier.
- */
-export function startsHonorArtTier(levels: readonly { assetbundleName?: string }[], index: number): boolean {
-    const bundle = levels[index]?.assetbundleName;
-    return Boolean(bundle) && bundle !== levels[index - 1]?.assetbundleName;
+/** 18px Live Master stars positioned relative to the main slot's scroll anchor. */
+export const LIVE_MASTER_STAR_POSITIONS = [
+    [5, 57], [-2, 45], [-10, 31], [-2, 16], [5, 2],
+    [77, 57], [86, 45], [93, 31], [85, 16], [77, 2],
+] as const;
+
+export function getLiveMasterHonorStarCount(level: number | null): number {
+    return level !== null && Number.isFinite(level) && level >= 1 ? (Math.floor(level) - 1) % 10 + 1 : 0;
 }
 
 export function resolveHonorArt(input: HonorArtInput): HonorArtSpec {
@@ -277,22 +270,24 @@ export function resolveHonorArt(input: HonorArtInput): HonorArtSpec {
                     urls: uniqueUrls(sources.map(source => getHonorBirthdayLevelIconUrl(frameName, rarity, source))),
                 };
             }
-        } else if (honorType === "event" || honorType === "rank_match") {
-            // The event and rank-match badges print their rank, not their level.
+        } else if (overlay?.kind === "scroll" || honorType === "event" || honorType === "rank_match") {
+            // Scroll badges have dedicated stars; event and rank-match badges show placement.
             levelBadge = null;
         } else if (honorType === "achievement") {
             levelBadge = starsAllowed && group?.id !== undefined && ACHIEVEMENT_LEVEL_WHITELIST.has(group.id)
                 ? starBadge(count, sources)
                 : null;
         } else if (starsAllowed) {
-            levelBadge = starBadge(count, sources);
+            const starCount = honorType === "character" ? (count - 1) % 10 + 1 : count;
+            levelBadge = starBadge(starCount, sources);
         }
     }
 
-    // ── Medal: the "oshi" style marker, main slot of a composed character honor only ──
-    const medal = supportsHonorStyle(honor, group) && !sub && group?.isMedalDisplayed === true
-        && input.oshiStyle === true
-        ? uniqueUrls(sources.map(source => getHonorMedalUrl(source)))
+    // The medal marks each new block of ten levels independently of the chosen look.
+    const medalTier = Math.min(9, Math.floor((count - 1) / 10));
+    const medal = starsAllowed && supportsHonorStyle(honor, group)
+        && group?.isMedalDisplayed === true && medalTier > 0
+        ? uniqueUrls(sources.map(source => getHonorMedalUrl(source, medalTier)))
         : [];
 
     return {

@@ -6,7 +6,9 @@ import { mdMilitaryTech } from "@/components/md3/icons";
 import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
 import { resolveCharacterHonorStyle } from "@/lib/character-honor-styles";
 import {
-    HONOR_MEDAL_ART,
+    honorMedalBox,
+    LIVE_MASTER_STAR_POSITIONS,
+    getLiveMasterHonorStarCount,
     honorFcapTextAnchor,
     honorOverlayAnchor,
     resolveHonorArt,
@@ -79,9 +81,8 @@ interface DegreeImageProps {
     /** The server whose masterdata the honor comes from; the current one when omitted. */
     server?: ServerSourceType;
     /**
-     * The count an FC/AP honor prints on its scroll plate (`lib/music-clear-status.ts` decides which
-     * number and how it is counted). Absent: the plate stays empty, which is what every caller that
-     * has no account data to tally (the title lists, the detail dialogs) passes.
+     * The FC/AP count printed on the scroll: the player's tally or the preview level's threshold.
+     * With no count available, the ribbon stays empty.
      */
     fcapCount?: number | null;
 }
@@ -120,9 +121,6 @@ export default function DegreeImage({
         level: honorLevel ?? null,
         sub,
         sources: [source],
-        // The "oshi" style is the second background/word (unlocked at character rank 180); it is what
-        // adds the medal, so a fan title keeps the plain look.
-        oshiStyle: !!style && Math.max(style.background?.seq ?? 1, style.word?.seq ?? 1) > 1,
         style: style?.background
             ? {
                   backgroundAssetbundleName: style.background.assetbundleName,
@@ -182,15 +180,18 @@ export default function DegreeImage({
     const levelCount = Math.min(5, starCount);
     const level6Count = starCount > 5 ? starCount - 5 : 0;
 
-    // ── Medal: the "oshi" style marker over the badge's left edge ──
+    // ── Level medal ──
+    const medalBox = honorMedalBox(sub);
     const medalUrl = spec.medal[0];
     const medalLoaded = useImageStatus(medalUrl) === "loaded";
 
     // ── FC/AP count: the difficulty tally written on the scroll plate ──
     // Only where the plate itself is there: the number belongs on the ribbon, not on a bare badge.
     const fcapAnchor = honorFcapTextAnchor(sub);
+    const isScroll = spec.overlay?.kind === "scroll";
+    const liveMasterStarCount = getLiveMasterHonorStarCount(spec.level);
     const showFcapCount = overlayLoaded
-        && spec.overlay?.kind === "scroll"
+        && isScroll
         && typeof fcapCount === "number"
         && Number.isFinite(fcapCount);
 
@@ -287,12 +288,24 @@ export default function DegreeImage({
             {medalUrl && medalLoaded && (
                 <image
                     href={medalUrl}
-                    x={HONOR_MEDAL_ART.x}
-                    y={HONOR_MEDAL_ART.y}
-                    width={HONOR_MEDAL_ART.width}
-                    height={HONOR_MEDAL_ART.height}
+                    x={medalBox.x}
+                    y={medalBox.y}
+                    width={medalBox.width}
+                    height={medalBox.height}
                 />
             )}
+            {overlayLoaded && isScroll && !sub && liveMasterStarCount > 0 && LIVE_MASTER_STAR_POSITIONS.map(([x, y], index) => (
+                <image
+                    key={index}
+                    href={index < liveMasterStarCount
+                        ? "/assets/honor/live_master_honor_star_1.png"
+                        : "/assets/honor/live_master_honor_star_2.png"}
+                    x={anchor.x + x}
+                    y={anchor.y + y}
+                    width="18"
+                    height="18"
+                />
+            ))}
             {/* FC/AP count, written on the scroll plate the way the game writes it */}
             {showFcapCount && (
                 <text
