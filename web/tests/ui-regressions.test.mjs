@@ -152,6 +152,13 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         if (id === "@/lib/fetch") return { fetchMasterData: async () => [], getCurrentServer: () => "jp" };
         return require(id);
     });
+    const assets = new Proxy({}, { get: (_target, name) => () => "https://example.com/" + String(name) + ".webp" });
+    const bondsLayout = compile("src/lib/bonds-honor-layout.ts", require);
+    const honorArt = compile("src/lib/honor-art.ts", (id) => {
+        if (id === "@/lib/bonds-honor-layout") return bondsLayout;
+        if (id === "@/lib/assets") return assets;
+        return require(id);
+    });
     const degreeProps = [];
     const makeResolve = () => (id) => {
         if (id === "react") return React;
@@ -159,6 +166,8 @@ test("honor detail dialogs toggle between main and sub badge previews and export
             return { useCharacterHonorStyles: (_server, enabled) => (enabled ? honorStyleTables : null) };
         }
         if (id === "@/lib/character-honor-styles") return honorStyles;
+        if (id === "@/lib/honor-art") return honorArt;
+        if (id === "@/lib/honor-level-descriptions") return { getHonorLevelSongRequirement: () => undefined };
         if (id === "@/contexts/I18nContext") return { useI18n: () => ({ t: (key) => key }) };
         if (id === "@/lib/i18n") return { getCharacterName: (_t, charId) => `Chara${charId}` };
         if (id === "@/hooks/useSvgPreviewActions") {
@@ -177,6 +186,8 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         }
         if (id === "@/components/md3") {
             return {
+                Button: ({ children, disabled, onClick, "aria-label": label }) => React.createElement("button", { disabled, onClick, "aria-label": label }, children),
+                TextField: ({ id, value, onValueChange }) => React.createElement("input", { id, value, onChange: (event) => onValueChange(event.target.value) }),
                 SegmentedButton: ({ value, onValueChange, options }) =>
                     React.createElement(
                         "div",
@@ -188,6 +199,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
                                     key: opt.value,
                                     type: "button",
                                     "data-segment": opt.value,
+                                    disabled: opt.disabled,
                                     "aria-checked": String(value === opt.value),
                                     onClick: () => onValueChange(opt.value),
                                 },
@@ -248,7 +260,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.equal(lastPreviewFileName, "TestHonor_42");
         assert.deepEqual(
             [...container.querySelectorAll("svg[data-degree-sub]")].map((el) => el.getAttribute("data-degree-sub")),
-            ["false", "false"],
+            ["false"],
         );
 
         await act(async () => {
@@ -257,7 +269,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.equal(lastPreviewFileName, "TestHonor_42_sub");
         assert.deepEqual(
             [...container.querySelectorAll("svg[data-degree-sub]")].map((el) => el.getAttribute("data-degree-sub")),
-            ["true", "true"],
+            ["true"],
         );
 
         // Character honors pick a background style (both slots) and a word (main slot only).
@@ -268,7 +280,12 @@ test("honor detail dialogs toggle between main and sub badge previews and export
             groupId: 17,
             name: "KanadeFan",
             honorRarity: "highest",
-            levels: [{ honorId: id, level: 1, bonus: 0, description: "Lv1" }],
+            levels: [
+                { honorId: id, level: 1, bonus: 0, description: "Rank 5" },
+                { honorId: id, level: 10, bonus: 0, description: "Rank 175" },
+                { honorId: id, level: 11, bonus: 0, description: "Rank 180" },
+                { honorId: id, level: 12, bonus: 0, description: "Rank 185" },
+            ],
         });
         const preview = () => degreeProps[degreeProps.length - 1];
         const groups = () => container.querySelectorAll('[role="radiogroup"]');
@@ -281,30 +298,54 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         await act(async () => {
             root.render(React.createElement(HonorDetailDialog, { open: true, onClose: () => {}, honor: characterHonor(68), honorGroup: characterGroup }));
         });
-        // Still on the sub badge from above: background picker only, defaults to the group's first rows.
         assert.equal(groups().length, 2);
         assert.equal(preview().honorBackgroundId, 11701);
-        assert.equal(lastPreviewFileName, "KanadeFan_68_1_sub");
+        assert.equal(lastPreviewFileName, "KanadeFan_68_11701_sub");
 
-        await act(async () => {
-            container.querySelector('button[data-segment="main"]').click();
-        });
+        await pickIn(0, "main");
         assert.equal(groups().length, 3);
+        assert.equal(container.querySelector("select"), null);
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11701, 11701]);
-        assert.equal(lastPreviewFileName, "KanadeFan_68_1-1");
+        assert.equal(lastPreviewFileName, "KanadeFan_68_11701-11701");
 
+        const secondOption = (groupIndex) => groups()[groupIndex].querySelector('button[data-segment="11702"]');
+        assert.equal(secondOption(1).disabled, false);
+        assert.equal(secondOption(2).disabled, false);
+        assert.equal(secondOption(1).textContent, "BG2");
+        assert.equal(secondOption(2).textContent, "Oshi");
+
+        const step = async (direction) => {
+            await act(async () => {
+                container.querySelector('button[aria-label="page.honors.levelPreview.' + direction + '"]').click();
+            });
+        };
+        assert.equal(preview().honorLevel, 1);
         await pickIn(1, "11702");
+        assert.equal(preview().honorLevel, 11);
+        assert.equal(container.querySelector("input").value, "11");
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11701]);
-        await pickIn(2, "11702");
-        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11702]);
-        assert.equal(lastPreviewFileName, "KanadeFan_68_2-2");
 
-        // Another rarity of the same character keeps the pick.
-        await act(async () => {
-            root.render(React.createElement(HonorDetailDialog, { open: true, onClose: () => {}, honor: characterHonor(65), honorGroup: characterGroup }));
-        });
+        await step("decrease");
+        await pickIn(1, "11701");
+        assert.equal(preview().honorLevel, 10);
+        await pickIn(2, "11702");
+        assert.equal(preview().honorLevel, 11);
+        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11701, 11702]);
+
+        await step("increase");
+        await pickIn(1, "11702");
+        assert.equal(preview().honorLevel, 12);
         assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, 11702]);
-        assert.equal(lastPreviewFileName, "KanadeFan_65_2-2");
+        assert.equal(lastPreviewFileName, "KanadeFan_68_11702-11702");
+
+        await pickIn(0, "sub");
+        assert.equal(groups().length, 2);
+        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11702, undefined]);
+        await step("decrease");
+        await step("decrease");
+        await pickIn(0, "main");
+        assert.equal(preview().honorLevel, 10);
+        assert.deepEqual([preview().honorBackgroundId, preview().honorWordId], [11701, 11701]);
 
         // The game's fallback: an id the group doesn't have resolves to its first row.
         const resolved = honorStyles.resolveCharacterHonorStyle(honorStyleTables, 17, 99999, 11702);
@@ -344,14 +385,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
 
         const { default: RealBondsDegreeImage } = compile("src/components/honor/BondsDegreeImage.tsx", (id) => {
             if (id === "react") return React;
-            if (id === "@/lib/assets") {
-                return {
-                    getBondsHonorCharacterUrl: () => "https://example.com/chara.webp",
-                    getBondsHonorWordUrl: () => "https://example.com/word.webp",
-                    getHonorFrameUrl: () => "https://example.com/frame.webp",
-                    getHonorLevelIconUrl: () => "https://example.com/lv.webp",
-                };
-            }
+            if (id === "@/lib/honor-art") return honorArt;
             return require(id);
         });
         const twoBadgesMarkup = renderToStaticMarkup(
@@ -362,9 +396,9 @@ test("honor detail dialogs toggle between main and sub badge previews and export
                 React.createElement(RealBondsDegreeImage, { bondsHonor: sampleBondsHonor, gameCharaUnits, sub: true }),
             ),
         );
-        const maskIds = [...twoBadgesMarkup.matchAll(/<mask id="([^"]+)"/g)].map((m) => m[1]);
-        assert.equal(maskIds.length, 6);
-        assert.equal(new Set(maskIds).size, 6, "duplicate BondsDegreeImage instances must not share SVG mask IDs");
+        const svgIds = [...twoBadgesMarkup.matchAll(/<(?:mask|clipPath) id="([^"]+)"/g)].map((m) => m[1]);
+        assert.equal(svgIds.length, 6);
+        assert.equal(new Set(svgIds).size, 6, "duplicate BondsDegreeImage instances must not share SVG mask or clip path IDs");
     } finally {
         globalThis.window = prevWindow;
         globalThis.document = prevDocument;

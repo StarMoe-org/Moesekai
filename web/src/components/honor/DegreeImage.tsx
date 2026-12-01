@@ -6,7 +6,7 @@ import { mdMilitaryTech } from "@/components/md3/icons";
 import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
 import { resolveCharacterHonorStyle } from "@/lib/character-honor-styles";
 import {
-    HONOR_MEDAL_ART,
+    honorMedalBox,
     LIVE_MASTER_STAR_POSITIONS,
     getLiveMasterHonorStarCount,
     honorFcapTextAnchor,
@@ -121,9 +121,6 @@ export default function DegreeImage({
         level: honorLevel ?? null,
         sub,
         sources: [source],
-        // The "oshi" style is the second background/word (unlocked at character rank 180); it is what
-        // adds the medal, so a fan title keeps the plain look.
-        oshiStyle: !!style && Math.max(style.background?.seq ?? 1, style.word?.seq ?? 1) > 1,
         style: style?.background
             ? {
                   backgroundAssetbundleName: style.background.assetbundleName,
@@ -183,7 +180,8 @@ export default function DegreeImage({
     const levelCount = Math.min(5, starCount);
     const level6Count = starCount > 5 ? starCount - 5 : 0;
 
-    // ── Medal: the "oshi" style marker over the badge's left edge ──
+    // ── Level medal ──
+    const medalBox = honorMedalBox(sub);
     const medalUrl = spec.medal[0];
     const medalLoaded = useImageStatus(medalUrl) === "loaded";
 
@@ -290,10 +288,10 @@ export default function DegreeImage({
             {medalUrl && medalLoaded && (
                 <image
                     href={medalUrl}
-                    x={HONOR_MEDAL_ART.x}
-                    y={HONOR_MEDAL_ART.y}
-                    width={HONOR_MEDAL_ART.width}
-                    height={HONOR_MEDAL_ART.height}
+                    x={medalBox.x}
+                    y={medalBox.y}
+                    width={medalBox.width}
+                    height={medalBox.height}
                 />
             )}
             {overlayLoaded && isScroll && !sub && liveMasterStarCount > 0 && LIVE_MASTER_STAR_POSITIONS.map(([x, y], index) => (
