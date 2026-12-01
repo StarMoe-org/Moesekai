@@ -188,15 +188,14 @@ export function honorBundleOf(honor: HonorArtHonor, level?: number | null): stri
     return honor.assetbundleName || entry?.assetbundleName || levels[0]?.assetbundleName || null;
 }
 
-/**
- * Whether the level at `index` opens a new art tier — the first level whose badge differs from the
- * one before it. Only the difficulty-score family (3009-3014, 4700-4701) carries per-level bundles
- * (`honor_3014_100` … `_800`, one tier per 10 levels); every other honor keeps one badge for its
- * whole range, so it never opens a second tier.
- */
-export function startsHonorArtTier(levels: readonly { assetbundleName?: string }[], index: number): boolean {
-    const bundle = levels[index]?.assetbundleName;
-    return Boolean(bundle) && bundle !== levels[index - 1]?.assetbundleName;
+/** 18px Live Master stars positioned relative to the main slot's scroll anchor. */
+export const LIVE_MASTER_STAR_POSITIONS = [
+    [5, 57], [-2, 45], [-10, 31], [-2, 16], [5, 2],
+    [77, 57], [86, 45], [93, 31], [85, 16], [77, 2],
+] as const;
+
+export function getLiveMasterHonorStarCount(level: number | null): number {
+    return level !== null && Number.isFinite(level) && level >= 1 ? (Math.floor(level) - 1) % 10 + 1 : 0;
 }
 
 export function resolveHonorArt(input: HonorArtInput): HonorArtSpec {
@@ -277,8 +276,8 @@ export function resolveHonorArt(input: HonorArtInput): HonorArtSpec {
                     urls: uniqueUrls(sources.map(source => getHonorBirthdayLevelIconUrl(frameName, rarity, source))),
                 };
             }
-        } else if (honorType === "event" || honorType === "rank_match") {
-            // The event and rank-match badges print their rank, not their level.
+        } else if (overlay?.kind === "scroll" || honorType === "event" || honorType === "rank_match") {
+            // Scroll badges have dedicated stars; event and rank-match badges show placement.
             levelBadge = null;
         } else if (honorType === "achievement") {
             levelBadge = starsAllowed && group?.id !== undefined && ACHIEVEMENT_LEVEL_WHITELIST.has(group.id)

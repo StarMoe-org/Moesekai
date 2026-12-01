@@ -13,7 +13,6 @@ import BaseFilters, { FilterSection, FilterToggle } from "@/components/common/Ba
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { fetchMasterData } from "@/lib/fetch";
-import { resolveHonorLevelDescriptions } from "@/lib/honor-level-descriptions";
 import {
     IHonorInfo, IHonorGroup, IHonorMission, IBondsHonor, IBondsHonorWord, IBond, IGameCharaUnit,
 } from "@/types/honor";
@@ -56,11 +55,7 @@ function HonorsContent() {
     // ==================== Normal Honor State ====================
     const [honors, setHonors] = useState<IHonorInfo[]>([]);
     const [honorGroups, setHonorGroups] = useState<IHonorGroup[]>([]);
-    /**
-     * honor id → the level wording that belongs on it, for the regions whose masterdata repeats one
-     * sentence on every level (see lib/honor-level-descriptions.ts). Empty everywhere else.
-     */
-    const [honorLevelText, setHonorLevelText] = useState<Map<number, string[]>>(() => new Map());
+    const [honorMissions, setHonorMissions] = useState<IHonorMission[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filtersInitialized, setFiltersInitialized] = useState(false);
@@ -189,17 +184,15 @@ function HonorsContent() {
                 const [honorsData, groupsData, missionsData] = await Promise.all([
                     fetchMasterData<IHonorInfo[]>("honors.json"),
                     fetchMasterData<IHonorGroup[]>("honorGroups.json"),
-                    // Optional: only feeds the level wording that CN masterdata collapses, so a
-                    // failure here must not take the whole list down. ~300-400 KB per region, fetched
-                    // in parallel so the list never waits on it.
+                    // The badge list is still usable if the preview's mission thresholds are unavailable.
                     fetchMasterData<IHonorMission[]>("honorMissions.json").catch((err) => {
-                        console.warn("honorMissions.json unavailable, honor levels stay as-is:", err);
+                        console.warn("honorMissions.json unavailable for honor previews:", err);
                         return [] as IHonorMission[];
                     }),
                 ]);
                 setHonors(honorsData || []);
                 setHonorGroups(groupsData || []);
-                setHonorLevelText(resolveHonorLevelDescriptions(honorsData || [], missionsData || []));
+                setHonorMissions(missionsData || []);
                 setError(null);
             } catch (err) {
                 console.error("Error fetching honor data:", err);
@@ -692,10 +685,10 @@ function HonorsContent() {
             <HonorDetailDialog
                 open={isDialogOpen}
                 onClose={() => setIsDialogOpen(false)}
-                key={selectedLook ? `${selectedLook.backgroundId}-${selectedLook.wordId ?? 0}` : "default"}
+                key={`${selectedHonor?.id ?? ""}:${selectedLook?.backgroundId ?? ""}:${selectedLook?.wordId ?? ""}`}
                 honor={selectedHonor}
                 honorGroup={selectedHonor ? honorGroupMap.get(selectedHonor.groupId) : undefined}
-                levelDescriptions={selectedHonor ? honorLevelText.get(selectedHonor.id) : undefined}
+                honorMissions={honorMissions}
                 initialBackgroundId={selectedLook?.backgroundId}
                 initialWordId={selectedLook?.wordId}
                 source={assetSource}

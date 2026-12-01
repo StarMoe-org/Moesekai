@@ -2116,6 +2116,11 @@ export const zhTWPagePrimary = {
 
             normalDetailTitle: "稱號詳細資訊",
             bondsDetailTitle: "羈絆稱號詳細資訊",
+            levelPreview: {
+                label: "稱號等級",
+                decrease: "等級減一",
+                increase: "等級加一",
+            },
             badgeVariant: {
                 label: "稱號樣式",
                 main: "主牌",
