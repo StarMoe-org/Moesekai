@@ -8,6 +8,9 @@ import { AssetSourceType } from "@/contexts/ThemeContext";
 import { useSvgPreviewActions } from "@/hooks/useSvgPreviewActions";
 import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
 import { useI18n } from "@/contexts/I18nContext";
+import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
+import { characterHonorStyleOptions } from "@/lib/character-honor-styles";
+import { supportsHonorStyle } from "@/lib/honor-art";
 
 type HonorBadgeVariant = "main" | "sub";
 
@@ -18,13 +21,6 @@ interface HonorDetailDialogProps {
     honorGroup?: IHonorGroup;
     source?: AssetSourceType;
     honorMissions: readonly IHonorMission[];
-    /**
-     * The look the visitor clicked in the grid. The list already lists one card per background/word
-     * pairing, so the dialog only shows that pairing instead of offering the same choice again;
-     * absent means the honor is drawn with its own default art.
-     */
-    initialBackgroundId?: number;
-    initialWordId?: number;
 }
 
 export default function HonorDetailDialog({
@@ -34,8 +30,6 @@ export default function HonorDetailDialog({
     honorGroup,
     source = "main-jp",
     honorMissions,
-    initialBackgroundId,
-    initialWordId,
 }: HonorDetailDialogProps) {
     const { t } = useI18n();
     const previewRef = useRef<HTMLDivElement>(null);
@@ -46,10 +40,43 @@ export default function HonorDetailDialog({
     const isSub = badgeVariant === "sub";
     const [previewLevel, setPreviewLevel] = useState<number>();
     const [levelInput, setLevelInput] = useState<string>();
+    const [backgroundId, setBackgroundId] = useState("");
+    const [wordId, setWordId] = useState("");
     const levels = honor?.levels;
     const levelIndex = Math.max(0, levels?.findIndex((level) => level.level === previewLevel) ?? 0);
     const level = levels?.[levelIndex];
+    const currentLevel = level?.level ?? 0;
     const requirement = honor && level ? getHonorLevelSongRequirement(honor, level, honorMissions) : undefined;
+    const styleTables = useCharacterHonorStyles(undefined, open && supportsHonorStyle(honor, honorGroup));
+    const styles = honor && styleTables ? characterHonorStyleOptions(styleTables, honor.groupId) : undefined;
+
+    function styleSegments(rows: readonly { id: number; name: string; description: string }[]) {
+        return rows.map((row, index) => {
+            // Both masterdata rows share the rank requirement when a style unlocks at that level.
+            const requiredLevel = index > 0 && row.description
+                ? levels?.find((entry) => entry.description === row.description)?.level
+                : undefined;
+            return {
+                value: String(row.id),
+                label: row.name,
+                requiredLevel,
+            };
+        });
+    }
+
+    const backgrounds = styleSegments(styles?.backgrounds ?? []);
+    const words = styleSegments(styles?.words ?? []);
+    const background = backgrounds.find((option) => option.value === backgroundId && (option.requiredLevel ?? 0) <= currentLevel) ?? backgrounds[0];
+    const word = words.find((option) => option.value === wordId && (option.requiredLevel ?? 0) <= currentLevel) ?? words[0];
+
+    function changeStyle(value: string, options: typeof backgrounds, setStyleId: (id: string) => void) {
+        const requiredLevel = options.find((option) => option.value === value)?.requiredLevel;
+        if (requiredLevel !== undefined && requiredLevel > currentLevel) {
+            setPreviewLevel(requiredLevel);
+            setLevelInput(undefined);
+        }
+        setStyleId(value);
+    }
 
     function changeLevelInput(value: string) {
         setLevelInput(value);
@@ -65,9 +92,9 @@ export default function HonorDetailDialog({
         setLevelInput(undefined);
     }
 
-    const styleSuffix = initialBackgroundId === undefined
-        ? ""
-        : `_${initialBackgroundId}${isSub || initialWordId === undefined ? "" : `-${initialWordId}`}`;
+    const styleSuffix = background
+        ? `_${background.value}${isSub || !word ? "" : `-${word.value}`}`
+        : "";
 
     const { headerActions, errorMessage } = useSvgPreviewActions({
         isOpen: open,
@@ -95,8 +122,8 @@ export default function HonorDetailDialog({
                                     fcapCount={requirement}
                                     sub={isSub}
                                     source={source}
-                                    honorBackgroundId={initialBackgroundId}
-                                    honorWordId={isSub ? undefined : initialWordId}
+                                    honorBackgroundId={background ? Number(background.value) : undefined}
+                                    honorWordId={isSub || !word ? undefined : Number(word.value)}
                                 />
                             </div>
                         </div>
@@ -171,6 +198,35 @@ export default function HonorDetailDialog({
                                     +1
                                 </Button>
                             </div>
+                        </div>
+                    )}
+
+                    {(backgrounds.length > 1 || (!isSub && words.length > 1)) && (
+                        <div className="grid gap-3">
+                            {background && backgrounds.length > 1 && (
+                                <div className="space-y-1.5">
+                                    <p className="type-label-l text-on-surface-variant">{t("page.honors.characterStyle.background")}</p>
+                                    <SegmentedButton
+                                        density={-1}
+                                        aria-label={t("page.honors.characterStyle.background")}
+                                        value={background.value}
+                                        onValueChange={(value) => changeStyle(value, backgrounds, setBackgroundId)}
+                                        options={backgrounds}
+                                    />
+                                </div>
+                            )}
+                            {!isSub && word && words.length > 1 && (
+                                <div className="space-y-1.5">
+                                    <p className="type-label-l text-on-surface-variant">{t("page.honors.characterStyle.word")}</p>
+                                    <SegmentedButton
+                                        density={-1}
+                                        aria-label={t("page.honors.characterStyle.word")}
+                                        value={word.value}
+                                        onValueChange={(value) => changeStyle(value, words, setWordId)}
+                                        options={words}
+                                    />
+                                </div>
+                            )}
                         </div>
                     )}
 

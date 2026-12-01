@@ -27,7 +27,7 @@ export interface IHonorGroup {
     honorType: string;
     backgroundAssetbundleName?: string;
     frameName?: string;
-    /** True for the 26 character groups whose "oshi" style draws a medal over the badge's left edge. */
+    /** Whether this group draws a medal when the honor reaches the required level. */
     isMedalDisplayed?: boolean;
 }
 

@@ -512,8 +512,8 @@ export interface PlayerFrameHonorArt {
      */
     readonly fcapCount?: PlayerFrameHonorFcapCount | null;
     /**
-     * A character title's oshi-style medal, drawn over everything else. Same fractional-box shape as
-     * `overlay`; the anchor and native size come from `HONOR_MEDAL_ART` in `honor-art.ts`.
+     * A character title's level medal, drawn over everything else. Its fractional box uses the
+     * same position and size as the SVG renderer.
      */
     readonly medal?: {
         readonly image: CanvasImageSource;
