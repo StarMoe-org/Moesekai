@@ -1,12 +1,3 @@
-/**
- * Pins where a level badge is repeated in the honor detail dialog.
- *
- * Masterdata only carries per-level art for the difficulty-score honors, and only changes it every
- * ten levels (`honor_3014_100` … `_800`). Printing the same badge on all 80 level cards loads 80
- * images for 8 distinct ones, so the dialog inserts it where `startsHonorArtTier()` says the art
- * changes - and never for the honors whose levels share one bundle or carry none at all.
- * Run with: node --test web/tests/honor-art-tiers.test.mjs
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -22,7 +13,7 @@ function loadHonorArt() {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText;
     const exports = {};
-    // Only asset URL builders are imported at runtime; this test reads tier boundaries, not URLs.
+    // The resolver's URL builders are stubbed so the test needs no asset connection.
     const assets = new Proxy({}, { get: (_target, key) => () => `https://example.com/${String(key)}` });
     // The bonds geometry is only read by the bonds resolver, which this test never calls.
     const bondsLayout = { getBondsHonorLayout: () => ({}) };
@@ -42,29 +33,25 @@ function leveledTiers() {
     }));
 }
 
-test("art tiers open every 10 levels for the difficulty-score family, 8 times over 80 levels", () => {
-    const { startsHonorArtTier } = loadHonorArt();
-    const levels = leveledTiers();
+test("Live Master previews advance the art tier and restart the scroll stars after ten levels", () => {
+    const { resolveHonorArt, getLiveMasterHonorStarCount, honorBundleOf } = loadHonorArt();
+    const honor = { honorMissionType: "master_full_perfect", levels: leveledTiers() };
 
-    const openings = levels.filter((_level, index) => startsHonorArtTier(levels, index)).map((level) => level.level);
-    assert.deepEqual(openings, [1, 11, 21, 31, 41, 51, 61, 71]);
-    assert.equal(new Set(levels.map((level) => level.assetbundleName)).size, openings.length);
+    for (const [level, tier, stars] of [[1, 100, 1], [2, 100, 2], [10, 100, 10], [11, 200, 1], [80, 800, 10]]) {
+        const spec = resolveHonorArt({ honor, group: { id: 305, honorType: "achievement" }, level, sub: false, sources: ["main-jp"] });
+        assert.equal(spec.overlay?.kind, "scroll");
+        assert.equal(spec.levelBadge, null);
+        assert.equal(getLiveMasterHonorStarCount(spec.level), stars);
+        assert.equal(honorBundleOf(honor, level), "honor_3014_" + tier);
+    }
+
+    assert.equal(getLiveMasterHonorStarCount(null), 0);
+    assert.equal(getLiveMasterHonorStarCount(0), 0);
 });
 
-test("an honor whose levels carry no bundle never opens a tier", () => {
-    const { startsHonorArtTier } = loadHonorArt();
-    // 333 of the 341 CN multi-level honors look like this: one badge lives on the honor itself.
-    const shared = Array.from({ length: 10 }, (_, index) => ({ level: index + 1 }));
-
-    assert.equal(shared.filter((_level, index) => startsHonorArtTier(shared, index)).length, 0);
-});
-
-test("a bundle repeated on every level still opens exactly one tier", () => {
-    const { startsHonorArtTier } = loadHonorArt();
-    const repeated = Array.from({ length: 5 }, (_, index) => ({ level: index + 1, assetbundleName: "honor_y_1" }));
-
-    assert.deepEqual(
-        repeated.filter((_level, index) => startsHonorArtTier(repeated, index)).map((level) => level.level),
-        [1],
-    );
+test("other honors keep a shared bundle across their levels", () => {
+    const { honorBundleOf } = loadHonorArt();
+    const levels = Array.from({ length: 5 }, (_, index) => ({ level: index + 1 }));
+    const honor = { assetbundleName: "honor_y_1", levels };
+    assert.equal(honorBundleOf(honor, 1), honorBundleOf(honor, 5));
 });

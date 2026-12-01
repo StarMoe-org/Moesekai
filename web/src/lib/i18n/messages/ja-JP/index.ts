@@ -3478,6 +3478,11 @@ export const jaJPMessages = {
       },
       normalDetailTitle: 'Honor Details',
       bondsDetailTitle: 'Bonds Honor Details',
+      levelPreview: {
+        label: '称号レベル',
+        decrease: 'レベルを1下げる',
+        increase: 'レベルを1上げる',
+      },
       badgeVariant: {
         label: '称号サイズ',
         main: 'メイン',

@@ -3455,6 +3455,11 @@ export const enUSMessages = {
             },
             normalDetailTitle: "Honor Details",
             bondsDetailTitle: "Bonds Honor Details",
+            levelPreview: {
+                label: "Honor level",
+                decrease: "Decrease level by one",
+                increase: "Increase level by one",
+            },
             badgeVariant: {
                 label: "Honor Size",
                 main: "Main",

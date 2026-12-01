@@ -7,6 +7,8 @@ import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
 import { resolveCharacterHonorStyle } from "@/lib/character-honor-styles";
 import {
     HONOR_MEDAL_ART,
+    LIVE_MASTER_STAR_POSITIONS,
+    getLiveMasterHonorStarCount,
     honorFcapTextAnchor,
     honorOverlayAnchor,
     resolveHonorArt,
@@ -79,9 +81,8 @@ interface DegreeImageProps {
     /** The server whose masterdata the honor comes from; the current one when omitted. */
     server?: ServerSourceType;
     /**
-     * The count an FC/AP honor prints on its scroll plate (`lib/music-clear-status.ts` decides which
-     * number and how it is counted). Absent: the plate stays empty, which is what every caller that
-     * has no account data to tally (the title lists, the detail dialogs) passes.
+     * The FC/AP count printed on the scroll: the player's tally or the preview level's threshold.
+     * With no count available, the ribbon stays empty.
      */
     fcapCount?: number | null;
 }
@@ -189,8 +190,10 @@ export default function DegreeImage({
     // ── FC/AP count: the difficulty tally written on the scroll plate ──
     // Only where the plate itself is there: the number belongs on the ribbon, not on a bare badge.
     const fcapAnchor = honorFcapTextAnchor(sub);
+    const isScroll = spec.overlay?.kind === "scroll";
+    const liveMasterStarCount = getLiveMasterHonorStarCount(spec.level);
     const showFcapCount = overlayLoaded
-        && spec.overlay?.kind === "scroll"
+        && isScroll
         && typeof fcapCount === "number"
         && Number.isFinite(fcapCount);
 
@@ -293,6 +296,18 @@ export default function DegreeImage({
                     height={HONOR_MEDAL_ART.height}
                 />
             )}
+            {overlayLoaded && isScroll && !sub && liveMasterStarCount > 0 && LIVE_MASTER_STAR_POSITIONS.map(([x, y], index) => (
+                <image
+                    key={index}
+                    href={index < liveMasterStarCount
+                        ? "/assets/honor/live_master_honor_star_1.png"
+                        : "/assets/honor/live_master_honor_star_2.png"}
+                    x={anchor.x + x}
+                    y={anchor.y + y}
+                    width="18"
+                    height="18"
+                />
+            ))}
             {/* FC/AP count, written on the scroll plate the way the game writes it */}
             {showFcapCount && (
                 <text
