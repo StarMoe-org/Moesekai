@@ -1,7 +1,8 @@
 "use client";
 import React, { useId, useRef, useState } from "react";
 import Modal from "@/components/common/Modal";
-import { Radio, SegmentedButton } from "@/components/md3";
+import { Button, Radio, SegmentedButton } from "@/components/md3";
+import { mdSwapHoriz } from "@/components/md3/icons";
 import { IBondsHonor, IBondsHonorWord, IGameCharaUnit } from "@/types/honor";
 import BondsDegreeImage from "./BondsDegreeImage";
 import HonorLevelPicker, { useHonorLevelPreview } from "./HonorLevelPicker";
@@ -32,6 +33,7 @@ export default function BondsHonorDetailDialog({
     const { t } = useI18n();
     const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>("main");
     const isSub = badgeVariant === "sub";
+    const [reversed, setReversed] = useState(false);
     const [selectedWordId, setSelectedWordId] = useState<number>();
     const wordGroupName = useId();
     const previewRef = useRef<HTMLDivElement>(null);
@@ -61,13 +63,22 @@ export default function BondsHonorDetailDialog({
             {bondsHonor ? (
                 <div className="space-y-5">
                     <div className="flex flex-col items-center gap-3">
+                        <Button
+                            size="xs"
+                            className="h-9 shrink-0"
+                            icon={mdSwapHoriz}
+                            selected={reversed}
+                            onClick={() => setReversed(value => !value)}
+                        >
+                            {t("page.honors.swapBondsCharacters")}
+                        </Button>
                         <div className="flex min-h-[80px] w-full items-center justify-center">
                             <div ref={previewRef} className={isSub ? "w-full max-w-[180px]" : "w-full max-w-[380px]"}>
                                 <BondsDegreeImage
                                     bondsHonor={bondsHonor}
                                     gameCharaUnits={gameCharaUnits}
                                     bondsHonorWordAssetbundleName={isSub ? undefined : selectedWord?.assetbundleName}
-                                    viewType="normal"
+                                    viewType={reversed ? "reverse" : "normal"}
                                     honorLevel={level?.level}
                                     sub={isSub}
                                     source={source}
