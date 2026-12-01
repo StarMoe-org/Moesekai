@@ -3478,6 +3478,7 @@ export const jaJPMessages = {
       },
       normalDetailTitle: 'Honor Details',
       bondsDetailTitle: 'Bonds Honor Details',
+      swapBondsCharacters: '左右を入れ替え',
       levelPreview: {
         label: '称号レベル',
         decrease: 'レベルを1下げる',

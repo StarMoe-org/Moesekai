@@ -167,6 +167,7 @@ test("honor detail dialogs toggle between main and sub badge previews and export
             return { useCharacterHonorStyles: (_server, enabled) => (enabled ? honorStyleTables : null) };
         }
         if (id === "@/lib/character-honor-styles") return honorStyles;
+        if (id === "@/components/md3/icons") return { mdSwapHoriz: "M0 0" };
         if (id === "@/lib/honor-art") return honorArt;
         if (id === "@/lib/honor-level-descriptions") return { getHonorLevelSongRequirement: () => undefined };
         if (id === "@/contexts/I18nContext") return { useI18n: () => ({ t: (key) => key }) };
@@ -187,7 +188,9 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         }
         if (id === "@/components/md3") {
             return {
-                Button: ({ children, disabled, onClick, "aria-label": label }) => React.createElement("button", { disabled, onClick, "aria-label": label }, children),
+                Button: ({ children, disabled, onClick, selected, "aria-label": label }) => React.createElement(
+                    "button", { disabled, onClick, "aria-label": label, "aria-pressed": selected }, children,
+                ),
                 Radio: ({ name, value, checked, onSelect, label }) => React.createElement(
                     "label", null, React.createElement("input", { type: "radio", name, value, checked, onChange: onSelect }), label,
                 ),
@@ -226,8 +229,9 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         if (id === "./BondsDegreeImage") {
             return {
                 __esModule: true,
-                default: ({ sub = false, honorLevel, bondsHonorWordAssetbundleName }) => React.createElement("svg", {
+                default: ({ sub = false, honorLevel, bondsHonorWordAssetbundleName, viewType }) => React.createElement("svg", {
                     "data-bonds-sub": String(sub), "data-level": String(honorLevel), "data-word": bondsHonorWordAssetbundleName,
+                    "data-view-type": viewType,
                 }),
             };
         }
@@ -389,6 +393,9 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.equal(lastPreviewFileName, "TestBonds_99");
         const bondsPreview = () => container.querySelector("svg[data-bonds-sub]").dataset;
         const bondsLevelInput = container.querySelector('input[type="text"]');
+        const swapButton = [...container.querySelectorAll("button")].find(button => button.textContent === "page.honors.swapBondsCharacters");
+        assert.equal(swapButton.getAttribute("aria-pressed"), "false");
+        assert.equal(bondsPreview().viewType, "normal");
         const wordOptions = () => [...container.querySelectorAll('input[type="radio"]')];
         assert.equal(bondsPreview().bondsSub, "false");
         assert.equal(bondsPreview().level, "1");
@@ -409,6 +416,12 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.match(container.textContent, /Reach bond rank 85/);
         assert.doesNotMatch(container.textContent, /Reach bond rank 80/);
 
+        await act(async () => swapButton.click());
+        assert.equal(swapButton.getAttribute("aria-pressed"), "true");
+        assert.equal(bondsPreview().viewType, "reverse");
+        assert.equal(bondsPreview().level, "2");
+        assert.equal(bondsPreview().word, "word_2");
+
         await act(async () => {
             container.querySelector('button[data-segment="sub"]').click();
         });
@@ -417,6 +430,10 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         assert.equal(bondsPreview().level, "2");
         assert.equal(bondsPreview().word, undefined);
         assert.equal(wordOptions().length, 0);
+        assert.equal(bondsPreview().viewType, "reverse");
+        await act(async () => swapButton.click());
+        assert.equal(swapButton.getAttribute("aria-pressed"), "false");
+        assert.equal(bondsPreview().viewType, "normal");
 
         await act(async () => {
             bondsLevelInput.value = "3";
