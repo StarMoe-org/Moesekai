@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, Suspense, type ReactNode } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, Suspense, type ReactNode } from "react";
 
 import MainLayout from "@/components/MainLayout";
 import BaseFilters, { FilterSection, FilterButton } from "@/components/common/BaseFilters";
@@ -470,6 +470,24 @@ function AssetVersionsContent() {
                 : hasMasterdataForSelected
                     ? "masterdata"
                     : "assets";
+
+    // The pill bar scrolls sideways on narrow screens instead of widening the page, so the active
+    // pill — and the version badge it carries — would otherwise start out clipped at the edge.
+    // Layout effect so the bar is positioned before the first paint instead of jumping.
+    const pageTabListRef = useRef<HTMLDivElement | null>(null);
+    useLayoutEffect(() => {
+        const list = pageTabListRef.current;
+        if (!list || list.scrollWidth <= list.clientWidth) return;
+        const active = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+        if (!active) return;
+        const listRect = list.getBoundingClientRect();
+        const rect = active.getBoundingClientRect();
+        if (rect.left < listRect.left) {
+            list.scrollLeft -= listRect.left - rect.left;
+        } else if (rect.right > listRect.right) {
+            list.scrollLeft += rect.right - listRect.right;
+        }
+    }, [supportsMasterdata, effectivePageTab, selectedNode?.id]);
 
     // Once initial version lists settle, normalize version/sha state to the resolved unified node
     // so paired versions automatically show both Asset and Masterdata updates.
@@ -1109,10 +1127,13 @@ function AssetVersionsContent() {
             {/* Primary 2-Tab Switcher (Glassential Pill Bar): Masterdata Summary & Diff vs Asset Package Changes */}
             {supportsMasterdata && (
                 <div className="mb-4 flex items-center justify-between gap-3">
+                    {/* Narrow phones cannot fit both pills plus their version badges, so the bar
+                        scrolls inside its own pill instead of widening the whole page. */}
                     <div
+                        ref={pageTabListRef}
                         role="tablist"
                         aria-label={t("page.assetVersions.title")}
-                        className="glass inline-flex max-w-full items-center gap-1 rounded-full p-1"
+                        className="glass scrollbar-hide inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full p-1"
                     >
                         <button
                             type="button"
@@ -1120,7 +1141,7 @@ function AssetVersionsContent() {
                             aria-selected={effectivePageTab === "masterdata"}
                             disabled={!hasMasterdataForSelected}
                             onClick={() => setPageTab("masterdata")}
-                            className={`state-layer focus-ring inline-flex h-9 items-center gap-2 rounded-full px-4 type-label-l transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                            className={`state-layer focus-ring inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-4 type-label-l transition-colors disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-offset-[-3px] ${
                                 effectivePageTab === "masterdata"
                                     ? "glass-selected font-semibold text-on-surface"
                                     : "text-on-surface-variant hover:bg-surface-container/40 hover:text-on-surface"
@@ -1151,7 +1172,7 @@ function AssetVersionsContent() {
                             aria-selected={effectivePageTab === "assets"}
                             disabled={!hasAssetForSelected}
                             onClick={() => setPageTab("assets")}
-                            className={`state-layer focus-ring inline-flex h-9 items-center gap-2 rounded-full px-4 type-label-l transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                            className={`state-layer focus-ring inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-4 type-label-l transition-colors disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-offset-[-3px] ${
                                 effectivePageTab === "assets"
                                     ? "glass-selected font-semibold text-on-surface"
                                     : "text-on-surface-variant hover:bg-surface-container/40 hover:text-on-surface"
