@@ -2,12 +2,16 @@
 import React, { useRef, useState } from "react";
 import Modal from "@/components/common/Modal";
 import { SegmentedButton } from "@/components/md3";
-import { IHonorInfo, IHonorGroup } from "@/types/honor";
+import { IHonorInfo, IHonorGroup, IHonorMission } from "@/types/honor";
 import DegreeImage from "./DegreeImage";
+import HonorLevelPicker, { useHonorLevelPreview } from "./HonorLevelPicker";
 import { AssetSourceType } from "@/contexts/ThemeContext";
 import { useSvgPreviewActions } from "@/hooks/useSvgPreviewActions";
-import { startsHonorArtTier } from "@/lib/honor-art";
+import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
 import { useI18n } from "@/contexts/I18nContext";
+import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
+import { characterHonorStyleOptions } from "@/lib/character-honor-styles";
+import { supportsHonorStyle } from "@/lib/honor-art";
 
 type HonorBadgeVariant = "main" | "sub";
 
@@ -17,18 +21,8 @@ interface HonorDetailDialogProps {
     honor?: IHonorInfo;
     honorGroup?: IHonorGroup;
     source?: AssetSourceType;
-    /**
-     * Per-level descriptions from the generated table (`lib/honor-level-descriptions.ts`), used where
-     * CN masterdata repeats one sentence on every level. Absent: the masterdata text is shown.
-     */
-    levelDescriptions?: string[];
-    /**
-     * The look the visitor clicked in the grid. The list already lists one card per background/word
-     * pairing, so the dialog only shows that pairing instead of offering the same choice again;
-     * absent means the honor is drawn with its own default art.
-     */
-    initialBackgroundId?: number;
-    initialWordId?: number;
+    honorMissions: readonly IHonorMission[];
+    levelDescriptions?: readonly string[];
 }
 
 export default function HonorDetailDialog({
@@ -37,9 +31,8 @@ export default function HonorDetailDialog({
     honor,
     honorGroup,
     source = "main-jp",
+    honorMissions,
     levelDescriptions,
-    initialBackgroundId,
-    initialWordId,
 }: HonorDetailDialogProps) {
     const { t } = useI18n();
     const previewRef = useRef<HTMLDivElement>(null);
@@ -47,13 +40,47 @@ export default function HonorDetailDialog({
     // background is kept and only the word is dropped.
     const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>("main");
     const isSub = badgeVariant === "sub";
+    const [backgroundId, setBackgroundId] = useState("");
+    const [wordId, setWordId] = useState("");
+    const levels = honor?.levels;
+    const { level, levelIndex, selectLevel, pickerProps } = useHonorLevelPreview(levels);
+    const resolvedDescriptions = levelDescriptions?.length === levels?.length ? levelDescriptions : undefined;
+    const description = resolvedDescriptions?.[levelIndex] ?? level?.description;
+    const currentLevel = level?.level ?? 0;
+    const requirement = honor && level ? getHonorLevelSongRequirement(honor, level, honorMissions) : undefined;
+    const styleTables = useCharacterHonorStyles(undefined, open && supportsHonorStyle(honor, honorGroup));
+    const styles = honor && styleTables ? characterHonorStyleOptions(styleTables, honor.groupId) : undefined;
 
-    const styleSuffix = initialBackgroundId === undefined
-        ? ""
-        : `_${initialBackgroundId}${isSub || initialWordId === undefined ? "" : `-${initialWordId}`}`;
-    // The list is indexed by level, so a mismatched one would put the wrong sentence on every level.
-    const resolvedDescriptions =
-        honor && levelDescriptions && levelDescriptions.length === honor.levels.length ? levelDescriptions : undefined;
+    function styleSegments(rows: readonly { id: number; name: string; description: string }[]) {
+        return rows.map((row, index) => {
+            // Both masterdata rows share the rank requirement when a style unlocks at that level.
+            const requiredLevel = index > 0 && row.description
+                ? levels?.find((entry) => entry.description === row.description)?.level
+                : undefined;
+            return {
+                value: String(row.id),
+                label: row.name,
+                requiredLevel,
+            };
+        });
+    }
+
+    const backgrounds = styleSegments(styles?.backgrounds ?? []);
+    const words = styleSegments(styles?.words ?? []);
+    const background = backgrounds.find((option) => option.value === backgroundId && (option.requiredLevel ?? 0) <= currentLevel) ?? backgrounds[0];
+    const word = words.find((option) => option.value === wordId && (option.requiredLevel ?? 0) <= currentLevel) ?? words[0];
+
+    function changeStyle(value: string, options: typeof backgrounds, setStyleId: (id: string) => void) {
+        const requiredLevel = options.find((option) => option.value === value)?.requiredLevel;
+        if (requiredLevel !== undefined && requiredLevel > currentLevel) {
+            selectLevel(requiredLevel);
+        }
+        setStyleId(value);
+    }
+
+    const styleSuffix = background
+        ? `_${background.value}${isSub || !word ? "" : `-${word.value}`}`
+        : "";
 
     const { headerActions, errorMessage } = useSvgPreviewActions({
         isOpen: open,
@@ -77,11 +104,12 @@ export default function HonorDetailDialog({
                                 <DegreeImage
                                     honor={honor}
                                     honorGroup={honorGroup}
-                                    honorLevel={honor.levels.length > 0 ? honor.levels[0].level : undefined}
+                                    honorLevel={level?.level}
+                                    fcapCount={requirement}
                                     sub={isSub}
                                     source={source}
-                                    honorBackgroundId={initialBackgroundId}
-                                    honorWordId={isSub ? undefined : initialWordId}
+                                    honorBackgroundId={background ? Number(background.value) : undefined}
+                                    honorWordId={isSub || !word ? undefined : Number(word.value)}
                                 />
                             </div>
                         </div>
@@ -112,42 +140,39 @@ export default function HonorDetailDialog({
                         )}
                     </div>
 
-                    {honor.levels.length > 0 && (
-                        <div>
-                            <h3 className="mb-3 type-title-s text-on-surface">{t("common.field.levelDetails")}</h3>
-                            <div className="space-y-4">
-                                {honor.levels.map((level, index) => {
-                                    const description = resolvedDescriptions?.[index] ?? level.description;
-                                    // One badge covers a whole tier, so the thumbnail belongs where the art
-                                    // actually changes — not on all 80 levels that share it.
-                                    const isNewTier = startsHonorArtTier(honor.levels, index);
-                                    return (
-                                    <div key={level.level} className="space-y-2 rounded-md3-md bg-surface-container p-4">
-                                        <div className="flex items-center justify-between">
-                                            <span className="type-label-l text-primary">Lv.{level.level}</span>
-                                            {level.honorRarity && (
-                                                <span className="rounded-md3-sm bg-secondary-container px-2 py-0.5 type-label-m text-on-secondary-container">
-                                                    {t(`common.honor.rarities.${level.honorRarity}`) === `common.honor.rarities.${level.honorRarity}` ? level.honorRarity : t(`common.honor.rarities.${level.honorRarity}`)}
-                                                </span>
-                                            )}
-                                        </div>
-                                        {description && (
-                                            <p className="type-body-m text-on-surface-variant">{description}</p>
-                                        )}
-                                        {isNewTier && level.assetbundleName && (
-                                            <div className="mt-2 max-w-[380px]">
-                                                <DegreeImage
-                                                    honor={{ ...honor, assetbundleName: level.assetbundleName }}
-                                                    honorGroup={honorGroup}
-                                                    honorLevel={level.level}
-                                                    source={source}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
-                                    );
-                                })}
-                            </div>
+                    {level && (
+                        <div className="space-y-2">
+                            <HonorLevelPicker {...pickerProps} />
+                            {description && <p className="type-body-m text-on-surface-variant">{description}</p>}
+                        </div>
+                    )}
+
+                    {(backgrounds.length > 1 || (!isSub && words.length > 1)) && (
+                        <div className="grid gap-3">
+                            {background && backgrounds.length > 1 && (
+                                <div className="space-y-1.5">
+                                    <p className="type-label-l text-on-surface-variant">{t("page.honors.characterStyle.background")}</p>
+                                    <SegmentedButton
+                                        density={-1}
+                                        aria-label={t("page.honors.characterStyle.background")}
+                                        value={background.value}
+                                        onValueChange={(value) => changeStyle(value, backgrounds, setBackgroundId)}
+                                        options={backgrounds}
+                                    />
+                                </div>
+                            )}
+                            {!isSub && word && words.length > 1 && (
+                                <div className="space-y-1.5">
+                                    <p className="type-label-l text-on-surface-variant">{t("page.honors.characterStyle.word")}</p>
+                                    <SegmentedButton
+                                        density={-1}
+                                        aria-label={t("page.honors.characterStyle.word")}
+                                        value={word.value}
+                                        onValueChange={(value) => changeStyle(value, words, setWordId)}
+                                        options={words}
+                                    />
+                                </div>
+                            )}
                         </div>
                     )}
 

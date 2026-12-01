@@ -3454,6 +3454,12 @@ export const zhCNMessages = {
             },
             normalDetailTitle: "称号详情",
             bondsDetailTitle: "羁绊称号详情",
+            swapBondsCharacters: "交换位置",
+            levelPreview: {
+                label: "称号等级",
+                decrease: "等级减一",
+                increase: "等级加一",
+            },
             badgeVariant: {
                 label: "称号样式",
                 main: "主牌",

@@ -30,7 +30,26 @@
  *
  * Pure functions, zero runtime imports (types are type-only) so this stays unit-testable.
  */
-import type { IHonorInfo, IHonorMission } from "@/types/honor";
+import type { IHonorInfo, IHonorLevel, IHonorMission } from "@/types/honor";
+
+/** The song threshold printed on a Live Master badge in the encyclopedia preview. */
+export function getHonorLevelSongRequirement(
+    honor: IHonorInfo,
+    level: IHonorLevel,
+    missions: readonly IHonorMission[],
+): number | undefined {
+    if (honor.assetbundleName || !honor.honorMissionType) return undefined;
+
+    const mission = missions.find((row) =>
+        row.honorMissionType === honor.honorMissionType && row.seq === level.level
+    );
+    if (mission) return mission.requirement;
+
+    // Some regions repeat the first threshold for every level in honors.json.
+    if (level !== honor.levels[0] && hasCollapsedLevelDescriptions(honor)) return undefined;
+    const counts = numbersIn(level.description ?? "");
+    return counts.length === 1 ? counts[0] : undefined;
+}
 
 /** True when an honor repeats a single non-empty sentence across two or more levels. */
 export function hasCollapsedLevelDescriptions(honor: Pick<IHonorInfo, "levels">): boolean {

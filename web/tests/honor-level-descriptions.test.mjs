@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 
 import { importWebTypeScript } from "./characterization/test-helpers.mjs";
 
-const { hasCollapsedLevelDescriptions, resolveHonorLevelDescriptions } =
+const { getHonorLevelSongRequirement, hasCollapsedLevelDescriptions, resolveHonorLevelDescriptions } =
     await importWebTypeScript("src/lib/honor-level-descriptions.ts");
 
 const honor = (id, groupId, descriptions, honorMissionType) => ({
@@ -30,6 +30,18 @@ const mission = (honorMissionType, seq, requirement, sentence) => ({
     honorMissionType,
     requirement,
     sentence,
+});
+
+test("Live Master preview reads the selected threshold and falls back to distinct level text", () => {
+    const type = "master_full_perfect";
+    const title = honor(3014, 305, ["難易度MASTERで5曲ALL PERFECT", "難易度MASTERで5曲ALL PERFECT"], type);
+    const rows = [mission(type, 1, 5, ""), mission(type, 2, 10, "")];
+
+    assert.equal(getHonorLevelSongRequirement(title, title.levels[1], rows), 10);
+    assert.equal(getHonorLevelSongRequirement(title, title.levels[1], []), undefined);
+    assert.equal(getHonorLevelSongRequirement(title, title.levels[0], []), 5);
+    title.levels[1].description = "難易度MASTERで10曲ALL PERFECT";
+    assert.equal(getHonorLevelSongRequirement(title, title.levels[1], []), 10);
 });
 
 test("collapsed detection only fires on a repeated non-empty sentence across levels", () => {

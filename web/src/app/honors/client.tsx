@@ -13,15 +13,12 @@ import BaseFilters, { FilterSection, FilterToggle } from "@/components/common/Ba
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { fetchMasterData } from "@/lib/fetch";
-import { resolveHonorLevelDescriptions } from "@/lib/honor-level-descriptions";
+import { getHonorLevelSongRequirement, resolveHonorLevelDescriptions } from "@/lib/honor-level-descriptions";
 import {
     IHonorInfo, IHonorGroup, IHonorMission, IBondsHonor, IBondsHonorWord, IBond, IGameCharaUnit,
 } from "@/types/honor";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
-import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
-import { characterHonorStyleOptions } from "@/lib/character-honor-styles";
-import { supportsHonorStyle } from "@/lib/honor-art";
 import { getCharacterIconUrl } from "@/lib/assets";
 import { getCharacterName } from "@/lib/i18n";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader, SegmentedButton } from "@/components/md3";
@@ -56,18 +53,12 @@ function HonorsContent() {
     // ==================== Normal Honor State ====================
     const [honors, setHonors] = useState<IHonorInfo[]>([]);
     const [honorGroups, setHonorGroups] = useState<IHonorGroup[]>([]);
-    /**
-     * honor id → the level wording that belongs on it, for the regions whose masterdata repeats one
-     * sentence on every level (see lib/honor-level-descriptions.ts). Empty everywhere else.
-     */
-    const [honorLevelText, setHonorLevelText] = useState<Map<number, string[]>>(() => new Map());
+    const [honorMissions, setHonorMissions] = useState<IHonorMission[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filtersInitialized, setFiltersInitialized] = useState(false);
 
     const [selectedHonor, setSelectedHonor] = useState<IHonorInfo | undefined>();
-    /** The background/word pairing the visitor clicked in the grid, so the dialog opens on it. */
-    const [selectedLook, setSelectedLook] = useState<{ backgroundId: number; wordId?: number } | null>(null);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
 
     const [searchQuery, setSearchQuery] = useState("");
@@ -189,17 +180,15 @@ function HonorsContent() {
                 const [honorsData, groupsData, missionsData] = await Promise.all([
                     fetchMasterData<IHonorInfo[]>("honors.json"),
                     fetchMasterData<IHonorGroup[]>("honorGroups.json"),
-                    // Optional: only feeds the level wording that CN masterdata collapses, so a
-                    // failure here must not take the whole list down. ~300-400 KB per region, fetched
-                    // in parallel so the list never waits on it.
+                    // The badge list is still usable if the preview's mission thresholds are unavailable.
                     fetchMasterData<IHonorMission[]>("honorMissions.json").catch((err) => {
-                        console.warn("honorMissions.json unavailable, honor levels stay as-is:", err);
+                        console.warn("honorMissions.json unavailable for honor previews:", err);
                         return [] as IHonorMission[];
                     }),
                 ]);
                 setHonors(honorsData || []);
                 setHonorGroups(groupsData || []);
-                setHonorLevelText(resolveHonorLevelDescriptions(honorsData || [], missionsData || []));
+                setHonorMissions(missionsData || []);
                 setError(null);
             } catch (err) {
                 console.error("Error fetching honor data:", err);
@@ -241,6 +230,11 @@ function HonorsContent() {
     }, [activeTab, bondsDataLoaded]);
 
     // ==================== Normal: Derived data ====================
+    const honorLevelDescriptions = useMemo(
+        () => resolveHonorLevelDescriptions(honors, honorMissions),
+        [honors, honorMissions],
+    );
+
     const honorGroupMap = useMemo(() => {
         const map = new Map<number, IHonorGroup>();
         honorGroups.forEach(g => map.set(g.id, g));
@@ -250,21 +244,6 @@ function HonorsContent() {
     const availableTypes = useMemo(() => {
         return Array.from(new Set(honorGroups.map(g => g.honorType)));
     }, [honorGroups]);
-
-    // A character honor's look is a background style plus a word (both unlocked by character rank),
-    // and the highest-rarity one of each group can show any pairing of the two. Those are listed as
-    // separate cards below, so a visitor sees every look without opening the detail dialog.
-    const honorStyles = useCharacterHonorStyles(undefined, activeTab === "normal");
-    const styleOptionsByGroup = useMemo(() => {
-        const map = new Map<number, ReturnType<typeof characterHonorStyleOptions>>();
-        if (!honorStyles) return map;
-        for (const group of honorGroups) {
-            if (group.honorType !== "character") continue;
-            const options = characterHonorStyleOptions(honorStyles, group.id);
-            if (options.backgrounds.length > 1 || options.words.length > 1) map.set(group.id, options);
-        }
-        return map;
-    }, [honorStyles, honorGroups]);
 
     const filteredHonors = useMemo(() => {
         let result = [...honors];
@@ -389,8 +368,7 @@ function HonorsContent() {
         resetDisplayCount();
     };
 
-    const handleHonorClick = (honor: IHonorInfo, look?: { backgroundId: number; wordId?: number }) => {
-        setSelectedLook(look ?? null);
+    const handleHonorClick = (honor: IHonorInfo) => {
         setSelectedHonor(honor);
         setIsDialogOpen(true);
     };
@@ -538,75 +516,31 @@ function HonorsContent() {
                     ) : (
                         <>
                             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-                                {displayedHonors.flatMap(honor => {
+                                {displayedHonors.map(honor => {
                                     const group = honorGroupMap.get(honor.groupId);
-                                    const options = supportsHonorStyle(honor, group) ? styleOptionsByGroup.get(honor.groupId) : undefined;
-                                    // A character honor with several styles gets one card per look: every
-                                    // background paired with every word, the latest unlock first (a group's
-                                    // seq 2 style/word needs character rank 180 against rank 5 for seq 1).
-                                    // The compact badge is left out — it carries no word (and no medal), so
-                                    // both of its styles render as the same picture and would only pad the
-                                    // grid.
-                                    const looks = options
-                                        ? [...options.backgrounds]
-                                              .sort((a, b) => b.seq - a.seq)
-                                              .flatMap(background =>
-                                                  [...options.words]
-                                                      .sort((a, b) => b.seq - a.seq)
-                                                      .map(word => ({
-                                                          key: `${honor.id}-${background.id}-${word.id}`,
-                                                          backgroundId: background.id,
-                                                          wordId: word.id,
-                                                          caption: `${background.name} · ${word.name}`,
-                                                      })),
-                                              )
-                                        : null;
-                                    if (!looks) {
-                                        return [(
-                                            <Card
-                                                variant="elevated"
-                                                key={honor.id}
-                                                onClick={() => handleHonorClick(honor)}
-                                                data-shortcut-item="true"
-                                                className="group p-4"
-                                            >
-                                                <div className="mb-3">
-                                                    <DegreeImage
-                                                        honor={honor}
-                                                        honorGroup={group}
-                                                        honorLevel={honor.levels.length > 0 ? honor.levels[0].level : undefined}
-                                                        source={assetSource}
-                                                    />
-                                                </div>
-                                                <h3 className="mb-1 type-title-s text-on-surface">
-                                                    {honor.name}
-                                                </h3>
-                                                <HonorChips group={group} rarity={honor.honorRarity} />
-                                            </Card>
-                                        )];
-                                    }
-                                    return looks.map(look => (
+                                    const level = honor.levels[0];
+                                    const songRequirement = level ? getHonorLevelSongRequirement(honor, level, honorMissions) : undefined;
+                                    return (
                                         <Card
                                             variant="elevated"
-                                            key={look.key}
-                                            onClick={() => handleHonorClick(honor, look)}
-                                            className="group p-3"
+                                            key={honor.id}
+                                            onClick={() => handleHonorClick(honor)}
+                                            data-shortcut-item="true"
+                                            className="group p-4"
                                         >
-                                            <div className="mb-2">
+                                            <div className="mb-3">
                                                 <DegreeImage
                                                     honor={honor}
                                                     honorGroup={group}
-                                                    honorLevel={honor.levels.length > 0 ? honor.levels[0].level : undefined}
+                                                    honorLevel={level?.level}
+                                                    fcapCount={songRequirement}
                                                     source={assetSource}
-                                                    honorBackgroundId={look.backgroundId}
-                                                    honorWordId={look.wordId}
                                                 />
                                             </div>
-                                            <h3 className="mb-0.5 type-title-s text-on-surface">{honor.name}</h3>
-                                            <p className="mb-1 type-label-s text-on-surface-variant">{look.caption}</p>
+                                            <h3 className="mb-1 type-title-s text-on-surface">{honor.name}</h3>
                                             <HonorChips group={group} rarity={honor.honorRarity} />
                                         </Card>
-                                    ));
+                                    );
                                 })}
                             </div>
 
@@ -692,12 +626,11 @@ function HonorsContent() {
             <HonorDetailDialog
                 open={isDialogOpen}
                 onClose={() => setIsDialogOpen(false)}
-                key={selectedLook ? `${selectedLook.backgroundId}-${selectedLook.wordId ?? 0}` : "default"}
+                key={selectedHonor?.id}
                 honor={selectedHonor}
                 honorGroup={selectedHonor ? honorGroupMap.get(selectedHonor.groupId) : undefined}
-                levelDescriptions={selectedHonor ? honorLevelText.get(selectedHonor.id) : undefined}
-                initialBackgroundId={selectedLook?.backgroundId}
-                initialWordId={selectedLook?.wordId}
+                honorMissions={honorMissions}
+                levelDescriptions={selectedHonor ? honorLevelDescriptions.get(selectedHonor.id) : undefined}
                 source={assetSource}
             />
 
@@ -705,6 +638,7 @@ function HonorsContent() {
             <BondsHonorDetailDialog
                 open={isBondsDialogOpen}
                 onClose={() => setIsBondsDialogOpen(false)}
+                key={selectedBondsHonor?.id}
                 bondsHonor={selectedBondsHonor}
                 bondsHonorWords={bondsHonorWords}
                 gameCharaUnits={gameCharaUnits}

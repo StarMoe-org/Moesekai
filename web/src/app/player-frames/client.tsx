@@ -47,7 +47,7 @@ import {
 } from "@/lib/assets";
 import {
     HONOR_ART_CANVAS,
-    HONOR_MEDAL_ART,
+    honorMedalBox,
     honorFcapTextAnchor,
     honorOverlayAnchor,
     resolveBondsHonorArt,
@@ -1341,9 +1341,6 @@ function PlayerFramesContent() {
                         // The title's own region first, then the page's: a server only publishes its
                         // own art, and a CN-only title is a 404 on the JP site.
                         sources: [slotHonorSource, source],
-                        // The "oshi" style is the second background/word; it is what adds the medal.
-                        oshiStyle: !!characterStyle
-                            && Math.max(characterStyle.background?.seq ?? 1, characterStyle.word?.seq ?? 1) > 1,
                         style: characterStyle?.background
                             ? {
                                   backgroundAssetbundleName: characterStyle.background.assetbundleName,
@@ -1375,6 +1372,7 @@ function PlayerFramesContent() {
                         : null);
                     if (!background && !frame) return null;
                     const overlayKind = spec.overlay?.kind ?? null;
+                    const medalBox = honorMedalBox(sub);
                     return {
                         background: background?.image ?? null,
                         word: styleBackground && word ? word.image : null,
@@ -1410,16 +1408,15 @@ function PlayerFramesContent() {
                                   artWidth: sub ? 180 : 380,
                                   artHeight: 80,
                               },
-                        // A character title's "oshi" style carries a medal over the badge's left edge;
-                        // the anchor and native size live in `HONOR_MEDAL_ART`.
+                        // Use the same medal box as the SVG renderer.
                         medal: medal
                             ? {
                                   image: medal.image,
                                   box: [
-                                      HONOR_MEDAL_ART.x / (sub ? 180 : 380),
-                                      HONOR_MEDAL_ART.y / 80,
-                                      HONOR_MEDAL_ART.width / (sub ? 180 : 380),
-                                      HONOR_MEDAL_ART.height / 80,
+                                      medalBox.x / (sub ? 180 : 380),
+                                      medalBox.y / 80,
+                                      medalBox.width / (sub ? 180 : 380),
+                                      medalBox.height / 80,
                                   ],
                               }
                             : null,
