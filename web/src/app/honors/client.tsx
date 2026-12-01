@@ -13,6 +13,7 @@ import BaseFilters, { FilterSection, FilterToggle } from "@/components/common/Ba
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { fetchMasterData } from "@/lib/fetch";
+import { getHonorLevelSongRequirement, resolveHonorLevelDescriptions } from "@/lib/honor-level-descriptions";
 import {
     IHonorInfo, IHonorGroup, IHonorMission, IBondsHonor, IBondsHonorWord, IBond, IGameCharaUnit,
 } from "@/types/honor";
@@ -229,6 +230,11 @@ function HonorsContent() {
     }, [activeTab, bondsDataLoaded]);
 
     // ==================== Normal: Derived data ====================
+    const honorLevelDescriptions = useMemo(
+        () => resolveHonorLevelDescriptions(honors, honorMissions),
+        [honors, honorMissions],
+    );
+
     const honorGroupMap = useMemo(() => {
         const map = new Map<number, IHonorGroup>();
         honorGroups.forEach(g => map.set(g.id, g));
@@ -512,6 +518,8 @@ function HonorsContent() {
                             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
                                 {displayedHonors.map(honor => {
                                     const group = honorGroupMap.get(honor.groupId);
+                                    const level = honor.levels[0];
+                                    const songRequirement = level ? getHonorLevelSongRequirement(honor, level, honorMissions) : undefined;
                                     return (
                                         <Card
                                             variant="elevated"
@@ -524,7 +532,8 @@ function HonorsContent() {
                                                 <DegreeImage
                                                     honor={honor}
                                                     honorGroup={group}
-                                                    honorLevel={honor.levels[0]?.level}
+                                                    honorLevel={level?.level}
+                                                    fcapCount={songRequirement}
                                                     source={assetSource}
                                                 />
                                             </div>
@@ -621,6 +630,7 @@ function HonorsContent() {
                 honor={selectedHonor}
                 honorGroup={selectedHonor ? honorGroupMap.get(selectedHonor.groupId) : undefined}
                 honorMissions={honorMissions}
+                levelDescriptions={selectedHonor ? honorLevelDescriptions.get(selectedHonor.id) : undefined}
                 source={assetSource}
             />
 
