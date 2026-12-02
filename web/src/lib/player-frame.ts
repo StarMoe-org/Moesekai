@@ -566,6 +566,12 @@ export interface PlayerFrameCardArt {
     readonly name?: string | null;
     /** The client's text font family once loaded; falls back to the page stack. */
     readonly fontFamily?: string | null;
+    /**
+     * The face an FC/AP honor prints its count with. The title lists draw that number in an SVG whose
+     * text inherits the page font, so a caller that wants the two to read identically passes the page
+     * stack here; without it the count keeps the card's own face.
+     */
+    readonly honorCountFontFamily?: string | null;
 }
 
 export interface PlayerFrameDrawOptions {
@@ -824,6 +830,8 @@ export function drawPlayerFrame(context: CanvasRenderingContext2D, options: Play
     const scale = cell.scale;
     // `fontFamily` is a whole CSS font stack, picked by the page's UI language.
     const fontStack = art?.fontFamily?.trim() ? art.fontFamily : DEFAULT_FONT_STACK;
+    // The honor count follows the title list's own face, never the card's, when the page says so.
+    const honorFontStack = art?.honorCountFontFamily?.trim() ? art.honorCountFontFamily : fontStack;
     const body = scaled(cell.body, scale);
     const radius = cell.bodyRadius * scale;
 
@@ -917,7 +925,7 @@ export function drawPlayerFrame(context: CanvasRenderingContext2D, options: Play
             if (honor.frame) drawContained(context, honor.frame, target);
             if (honor.levelBadge) drawHonorLevelBadge(context, honor.levelBadge, target);
             if (honor.overlay) drawHonorOverlay(context, honor.overlay, target);
-            if (honor.fcapCount) drawHonorFcapCount(context, honor.fcapCount, target, fontStack);
+            if (honor.fcapCount) drawHonorFcapCount(context, honor.fcapCount, target, honorFontStack);
             if (honor.medal) drawHonorOverlay(context, honor.medal, target);
         });
         context.restore();
@@ -958,7 +966,7 @@ export function drawPlayerFrame(context: CanvasRenderingContext2D, options: Play
             if (honor.frame) drawContained(context, honor.frame, box);
             if (honor.levelBadge) drawHonorLevelBadge(context, honor.levelBadge, box);
             if (honor.overlay) drawHonorOverlay(context, honor.overlay, box);
-            if (honor.fcapCount) drawHonorFcapCount(context, honor.fcapCount, box, fontStack);
+            if (honor.fcapCount) drawHonorFcapCount(context, honor.fcapCount, box, honorFontStack);
             if (honor.medal) drawHonorOverlay(context, honor.medal, box);
         });
         if (cell.comment) {

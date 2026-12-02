@@ -1,5 +1,5 @@
 "use client";
-import React, { useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Modal from "@/components/common/Modal";
 import { Button, Radio, SegmentedButton } from "@/components/md3";
 import { mdSwapHoriz } from "@/components/md3/icons";
@@ -17,9 +17,30 @@ interface BondsHonorDetailDialogProps {
     open: boolean;
     onClose: () => void;
     bondsHonor?: IBondsHonor;
-    bondsHonorWords?: IBondsHonorWord[];
+    bondsHonorWords?: readonly IBondsHonorWord[];
     gameCharaUnits: IGameCharaUnit[];
     source?: AssetSourceType;
+    /** The plate the caller already shows, so the dialog opens on it instead of the group's first word. */
+    initialLevel?: number;
+    initialWordId?: number;
+    initialReversed?: boolean;
+    /** The badge size the caller already shows; the frame preview opens a sub slot on the sub badge. */
+    initialBadgeVariant?: HonorBadgeVariant;
+    /**
+     * Report the values back while the dialog is open. The encyclopedia passes nothing and keeps the
+     * preview to itself; the player-frame preview mirrors them into the slot it is filling.
+     */
+    onLevelChange?: (level: number) => void;
+    onWordChange?: (wordId: number) => void;
+    onViewChange?: (viewType: "normal" | "reverse") => void;
+    /** A footer button that closes the dialog; the encyclopedia passes nothing and uses the header X. */
+    doneLabel?: string;
+    /** A footer back button, for a caller that stepped in from a list of its own. */
+    onBack?: () => void;
+    /** Label for that footer back button; without it no back button is drawn. */
+    backLabel?: string;
+    /** Hide the copy/download header actions where the badge is not the thing being exported. */
+    showPreviewActions?: boolean;
 }
 
 export default function BondsHonorDetailDialog({
@@ -29,15 +50,26 @@ export default function BondsHonorDetailDialog({
     bondsHonorWords = [],
     gameCharaUnits,
     source = "main-jp",
+    initialLevel,
+    initialWordId,
+    initialReversed,
+    initialBadgeVariant = "main",
+    onLevelChange,
+    onWordChange,
+    onViewChange,
+    doneLabel,
+    onBack,
+    backLabel,
+    showPreviewActions = true,
 }: BondsHonorDetailDialogProps) {
     const { t } = useI18n();
-    const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>("main");
+    const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>(initialBadgeVariant);
     const isSub = badgeVariant === "sub";
-    const [reversed, setReversed] = useState(false);
-    const [selectedWordId, setSelectedWordId] = useState<number>();
+    const [reversed, setReversed] = useState(initialReversed ?? false);
+    const [selectedWordId, setSelectedWordId] = useState<number | undefined>(initialWordId);
     const wordGroupName = useId();
     const previewRef = useRef<HTMLDivElement>(null);
-    const { level, pickerProps } = useHonorLevelPreview(bondsHonor?.levels);
+    const { level, pickerProps } = useHonorLevelPreview(bondsHonor?.levels, initialLevel);
     const { headerActions, errorMessage } = useSvgPreviewActions({
         isOpen: open,
         previewRef,
@@ -52,13 +84,32 @@ export default function BondsHonorDetailDialog({
     const words = bondsHonorWords.filter(word => word.bondsGroupId === bondsHonor?.bondsGroupId);
     const selectedWord = words.find(word => word.id === selectedWordId) ?? words[0];
 
+    // Mirror the resolved values into whoever asked for them (the player-frame preview's slot).
+    useEffect(() => {
+        if (open && level?.level) onLevelChange?.(level.level);
+    }, [open, level?.level, onLevelChange]);
+    useEffect(() => {
+        if (open && selectedWord) onWordChange?.(selectedWord.id);
+    }, [open, selectedWord, onWordChange]);
+    useEffect(() => {
+        if (open) onViewChange?.(reversed ? "reverse" : "normal");
+    }, [open, reversed, onViewChange]);
+
     return (
         <Modal
             isOpen={open}
             onClose={onClose}
             title={bondsHonor?.name ?? t("page.honors.bondsDetailTitle")}
             size="md"
-            headerActions={headerActions}
+            headerActions={showPreviewActions ? headerActions : null}
+            actions={doneLabel || (onBack && backLabel) ? (
+                <>
+                    {onBack && backLabel && (
+                        <Button variant="text" onClick={onBack}>{backLabel}</Button>
+                    )}
+                    {doneLabel && <Button variant="filled" onClick={onClose}>{doneLabel}</Button>}
+                </>
+            ) : undefined}
         >
             {bondsHonor ? (
                 <div className="space-y-5">

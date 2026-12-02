@@ -11,6 +11,8 @@ interface ModalProps {
     size?: "sm" | "md" | "lg" | "xl";
     /** Optional action buttons shown in header, left of close */
     headerActions?: React.ReactNode;
+    /** Buttons shown in the dialog footer, right-aligned. */
+    actions?: React.ReactNode;
     /** Whether to sync modal open state to browser history. Default: true */
     syncHistory?: boolean;
 }
@@ -26,6 +28,7 @@ export default function Modal({
     children,
     size = "md",
     headerActions,
+    actions,
     syncHistory = true,
 }: ModalProps) {
     return (
@@ -35,6 +38,7 @@ export default function Modal({
             title={title}
             size={size}
             headerActions={headerActions}
+            actions={actions}
             syncHistory={syncHistory}
             showClose
             fullscreenOnMobile={size === "lg" || size === "xl"}
