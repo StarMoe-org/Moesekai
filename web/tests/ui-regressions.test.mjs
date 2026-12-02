@@ -508,3 +508,61 @@ test("honor detail dialogs toggle between main and sub badge previews and export
         globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
     }
 });
+
+test("an oshi style plate is previewed at the rank that unlocks it, so its medal survives", () => {
+    const compile = (relativePath, resolve) => {
+        const output = ts.transpileModule(readWeb(relativePath), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+        }).outputText;
+        const exports = {};
+        new Function("require", "exports", output)(resolve, exports);
+        return exports;
+    };
+
+    const styles = compile("src/lib/character-honor-styles.ts", (id) => {
+        if (id === "@/lib/fetch") return { fetchMasterData: async () => [], getCurrentServer: () => "jp" };
+        return require(id);
+    });
+    const honorArt = compile("src/lib/honor-art.ts", (id) => {
+        if (id === "@/lib/bonds-honor-layout") return { getBondsHonorLayout: () => ({}) };
+        if (id === "@/lib/assets") {
+            return new Proxy({}, { get: (_target, name) => (_source, tier) => `https://example.com/${String(name)}/${tier}` });
+        }
+        return require(id);
+    });
+
+    // A star character title's own levels mirror the character rank it asks for: honor_0004
+    // ("一歌ファン", `highest`) runs level 1 → rank 130 up to level 16 → rank 205 in steps of five,
+    // so the style's "rank 180" sentence lands on level 11 — the level its medal starts at.
+    const rank = (value) => `星乃一歌のキャラクターランクを${value}まで上げよう。`;
+    const levels = Array.from({ length: 16 }, (_unused, index) => ({
+        level: index + 1,
+        description: rank(130 + index * 5),
+        honorRarity: "highest",
+    }));
+    const fan = { seq: 1, description: rank(5) };
+    const oshi = { seq: 2, description: rank(180) };
+
+    assert.equal(levels[10].description, rank(180));
+
+    // The plain plate keeps the title's first level, the look the game shows at rank 130.
+    assert.equal(styles.characterHonorStyleLevel(levels, fan, fan), undefined);
+    // An "oshi" plate cannot exist below the rank that unlocks it, and that level carries the medal.
+    assert.equal(styles.characterHonorStyleLevel(levels, oshi, fan), 11);
+    assert.equal(styles.characterHonorStyleLevel(levels, fan, oshi), 11);
+    assert.equal(styles.characterHonorStyleLevel(levels, oshi, oshi), 11);
+    assert.equal(styles.characterHonorStyleLevel([{ level: 1, description: rank(130) }], oshi, oshi), undefined);
+
+    const honor = { honorRarity: "highest", assetbundleName: "honor_0004", levels };
+    const group = { id: 1, honorType: "character", isMedalDisplayed: true };
+    const medalAt = (level) => honorArt.resolveHonorArt({ honor, group, level, sub: false, sources: ["main-jp"] }).medal;
+
+    // Level 1 draws no medal, the oshi plate's level does: a plate drawn at level 1 loses its medal.
+    assert.deepEqual(medalAt(1), []);
+    assert.deepEqual(medalAt(10), []);
+    assert.deepEqual(
+        medalAt(styles.characterHonorStyleLevel(levels, oshi, oshi)),
+        ["https://example.com/getHonorMedalUrl/1"],
+    );
+
+});

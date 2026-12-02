@@ -21,13 +21,14 @@ import {
     TextField,
     cn,
 } from "@/components/md3";
-import { mdCheck, mdDownload, mdEdit, mdPerson, mdRestartAlt, mdShuffle, mdTune } from "@/components/md3/icons";
+import { mdCheck, mdDownload, mdEdit, mdPerson, mdRestartAlt, mdShuffle, mdSwapHoriz, mdTune } from "@/components/md3/icons";
 import { FilterSection, getFilterChipStateClasses } from "@/components/common/BaseFilters";
 import SekaiCardThumbnail from "@/components/cards/SekaiCardThumbnail";
 import { fetchProfileExtras, PROFILE_CORE_KEYS, type ProfileCardState } from "@/hooks/useProfileExtras";
 import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
 import { useStarMoeAccountSync } from "@/hooks/useStarMoeAccountSync";
 import {
+    characterHonorStyleLevel,
     characterHonorStyleOptions,
     resolveCharacterHonorStyle,
 } from "@/lib/character-honor-styles";
@@ -35,6 +36,8 @@ import { getLeaderCardId, normalizeAccountDataError, type MoesekaiAccount } from
 import { useViewedGameAccount } from "@/lib/account/hooks";
 import DegreeImage from "@/components/honor/DegreeImage";
 import BondsDegreeImage from "@/components/honor/BondsDegreeImage";
+import BondsHonorDetailDialog from "@/components/honor/BondsHonorDetailDialog";
+import HonorDetailDialog from "@/components/honor/HonorDetailDialog";
 import { useI18n } from "@/contexts/I18nContext";
 import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import {
@@ -94,7 +97,8 @@ import {
     type PlayerFrameSize,
 } from "@/lib/player-frame";
 import { CHAR_COLORS, ATTR_NAMES, UNIT_DATA, UNIT_ICON_FILES, UNIT_ID_LABEL_KEYS, getCardDefaultTrainedStatus, type CardAttribute, type CardRarityType, type ICardInfo } from "@/types/types";
-import type { IBondsHonor, IBondsHonorWord, IGameCharaUnit, IHonorGroup, IHonorInfo } from "@/types/honor";
+import type { IBondsHonor, IBondsHonorWord, IGameCharaUnit, IHonorGroup, IHonorInfo, IHonorMission } from "@/types/honor";
+import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
 
 /** A sprite plus the natural size the composition needs. */
 interface Sprite extends PlayerFrameSize {
@@ -433,6 +437,14 @@ function honorName(honor: HonorRow | null | undefined): string {
     return honor?.name ?? "";
 }
 
+/**
+ * Whether a title has a level to pick. Only a title with several levels gets the picker's second
+ * step — a single-level title has nothing to ask, so its row applies straight away.
+ */
+function honorLevelSteps(honor: HonorRow | null | undefined): boolean {
+    return (honor?.levels?.length ?? 0) > 1;
+}
+
 /** The client's rarity word for an honor; the servers reuse one background per rarity band. */
 function honorRarityLabel(t: (key: string) => string, rarity: string | undefined): string {
     if (!rarity) return "";
@@ -449,11 +461,6 @@ function honorTypeLabel(t: (key: string) => string, type: string | undefined): s
     return label === key ? type : label;
 }
 
-/**
- * The medallions a character honor can show: every background style paired with every word (two
- * of each, so four plates). The sub slots draw the style alone, so they offer one plate per style.
- * `null` ids mean "the honor's own default", which the plate itself never needs to draw.
- */
 /** One plate a character honor can show, with the two masterdata names that make it up. */
 interface HonorStyleCombination {
     backgroundId: number | null;
@@ -462,36 +469,42 @@ interface HonorStyleCombination {
     wordName: string | null;
     /** Both names, for a tooltip. */
     label: string;
+    /**
+     * The title level this plate is previewed at, the same one the title encyclopedia draws it at:
+     * the rank its background and word unlock at, so the "oshi" plate starts on its medal. Absent
+     * keeps the title's first level, the plain "fan" plate.
+     */
+    level?: number;
+    /** The pair an untouched slot draws: the first background with the first word. */
+    isDefault?: boolean;
 }
 
 /**
- * The medallions a character honor can show: every background style paired with every word (two of
- * each, so four plates). Every slot offers the same four — a sub slot simply draws the style half of
- * the pair, exactly like the game does.
+ * The plates a character title can show — the same ones the title encyclopedia lists for it. A
+ * background and a word unlock together at the same character rank, so the tables' `seq` pairs them:
+ * the first style with the first word, then the second style with the second word. A cross pairing
+ * (a "fan" word over the "oshi" background) is not a plate the game offers, so it is not listed.
  */
-function honorStyleCombinations(options: CharacterHonorStyleOptions): HonorStyleCombination[] {
+function honorStyleCombinations(
+    options: CharacterHonorStyleOptions,
+    levels?: readonly { level: number; description?: string }[],
+): HonorStyleCombination[] {
     if (options.backgrounds.length === 0) return [];
+    const defaultBackground = options.backgrounds[0];
+    const defaultWord = options.words[0];
     const combinations: HonorStyleCombination[] = [];
     for (const background of options.backgrounds) {
-        if (options.words.length === 0) {
-            combinations.push({
-                backgroundId: background.id,
-                wordId: null,
-                backgroundName: background.name,
-                wordName: null,
-                label: background.name,
-            });
-            continue;
-        }
-        for (const word of options.words) {
-            combinations.push({
-                backgroundId: background.id,
-                wordId: word.id,
-                backgroundName: background.name,
-                wordName: word.name,
-                label: `${word.name}（${background.name}）`,
-            });
-        }
+        const word = options.words.find(item => item.seq === background.seq);
+        if (!word) continue;
+        combinations.push({
+            backgroundId: background.id,
+            wordId: word.id,
+            backgroundName: background.name,
+            wordName: word.name,
+            label: `${word.name}（${background.name}）`,
+            level: characterHonorStyleLevel(levels, background, word),
+            isDefault: background.id === defaultBackground?.id && word.id === defaultWord?.id,
+        });
     }
     return combinations;
 }
@@ -555,6 +568,11 @@ interface HonorThumbProps {
     bondsViewType?: BondsHonorViewType;
     /** The level to draw: the player's own, else the honor's first one. */
     honorLevel?: number;
+    /**
+     * The count printed on an FC/AP title's scroll plate: the player's own tally, else the level's
+     * song threshold — the number the title encyclopedia prints on the same badge.
+     */
+    fcapCount?: number | null;
 }
 
 /** What an account's own server publishes, so its ids mean what the game means by them. */
@@ -572,6 +590,8 @@ interface HonorMasters {
     bondsHonors: IBondsHonor[];
     bondsWords: IBondsHonorWord[];
     gameCharaUnits: IGameCharaUnit[];
+    /** The FC/AP mission ladder, so a Live Master badge prints its level's song count. */
+    missions: IHonorMission[];
 }
 
 /**
@@ -601,6 +621,7 @@ function HonorThumb({
     bondsWord,
     gameCharaUnits,
     bondsViewType,
+    fcapCount,
 }: HonorThumbProps) {
     return (
         <span
@@ -624,6 +645,7 @@ function HonorThumb({
                     honor={honor as unknown as IHonorInfo}
                     honorGroup={honorGroup as unknown as IHonorGroup | undefined}
                     honorLevel={honorLevel ?? honor.levels?.[0]?.level}
+                    fcapCount={fcapCount ?? undefined}
                     sub={sub}
                     source={source}
                     honorBackgroundId={honorBackgroundId ?? undefined}
@@ -758,6 +780,15 @@ function PlayerFramesContent() {
     const [reloadToken, setReloadToken] = useState(0);
     const [cardPickerOpen, setCardPickerOpen] = useState(false);
     const [honorPickerSlot, setHonorPickerSlot] = useState<number | null>(null);
+    /**
+     * The slot whose detail dialog is open — the encyclopedia's own `HonorDetailDialog`, reused as the
+     * picker's second step. `lastHonorStep` remembers where the visitor left off, so reopening a slot
+     * lands on the title list or straight on that dialog.
+     */
+    const [honorDetailSlot, setHonorDetailSlot] = useState<number | null>(null);
+    const [lastHonorStep, setLastHonorStep] = useState<"list" | "detail">("list");
+    /** Bumped on every open: the dialog keeps its own level/style state, so it must remount per visit. */
+    const [honorDetailSession, setHonorDetailSession] = useState(0);
     const [honorQuery, setHonorQuery] = useState("");
     /** Which honor family the picker lists; "all" keeps the whole masterdata browsable. */
     const [honorType, setHonorType] = useState<string>("all");
@@ -933,9 +964,11 @@ function PlayerFramesContent() {
             fetchMasterData<IBondsHonor[]>("bondsHonors.json").catch((): IBondsHonor[] => []),
             fetchMasterData<IBondsHonorWord[]>("bondsHonorWords.json").catch((): IBondsHonorWord[] => []),
             fetchMasterData<IGameCharaUnit[]>("gameCharacterUnits.json").catch((): IGameCharaUnit[] => []),
+            // The FC/AP ladder prints its song count on the badge; without it the plate stays blank.
+            fetchMasterData<IHonorMission[]>("honorMissions.json").catch((): IHonorMission[] => []),
         ])
-            .then(([honors, groups, bondsHonors, bondsWords, gameCharaUnits]) => {
-                if (!cancelled) setRawHonors({ honors, groups, bondsHonors, bondsWords, gameCharaUnits });
+            .then(([honors, groups, bondsHonors, bondsWords, gameCharaUnits, missions]) => {
+                if (!cancelled) setRawHonors({ honors, groups, bondsHonors, bondsWords, gameCharaUnits, missions });
             })
             .catch(() => {
                 if (!cancelled) setRawHonors(null);
@@ -1038,6 +1071,24 @@ function PlayerFramesContent() {
     );
 
     /**
+     * The number an FC/AP title prints on its scroll plate, exactly as the title encyclopedia resolves
+     * it: the level's own song threshold from the mission ladder. A slot still holding the account's
+     * title prints the player's tally instead (see the composition below).
+     */
+    const honorFcapThreshold = useCallback(
+        (honor: HonorRow | null | undefined, level: number | null | undefined): number | null => {
+            const row = honor?.levels?.find(entry => entry.level === level) ?? honor?.levels?.[0];
+            if (!honor || !row) return null;
+            return getHonorLevelSongRequirement(
+                honor as unknown as IHonorInfo,
+                row as unknown as Parameters<typeof getHonorLevelSongRequirement>[1],
+                rawHonors?.missions ?? [],
+            ) ?? null;
+        },
+        [rawHonors],
+    );
+
+    /**
      * The honors come from the current server's masterdata, and a server only publishes its own
      * honor art: a CN-only title (`honor_story_before_1`, `honor_skill_1`, and so on) is a 404 on the JP
      * asset site. Reading the art from the masterdata's own region is what makes every title in the
@@ -1111,7 +1162,7 @@ function PlayerFramesContent() {
     /**
      * The style tables only ship with the JP masterdata, and the two places need different servers:
      * the picker lists the page's titles, so it reads the page's tables (loaded together with the
-     * honor list, so its star rows open into their four plates without a re-render); a slot showing an
+     * honor list, so its star rows open into their style plates without a re-render); a slot showing an
      * account's title reads the account's tables. Both are cached per server, and an empty answer
      * simply means that server has no such tables — a CN account never has the new plates.
      */
@@ -1348,12 +1399,14 @@ function PlayerFramesContent() {
                               }
                             : null,
                     });
-                    // An FC/AP title prints the account's tally of its difficulty — but only while the
-                    // slot still holds the title the account equipped: a hand-picked title prints
-                    // nothing. See `accountHonorIds`.
-                    const fcapCount = accountHonorIds[slot] === honorId
+                    // An FC/AP title prints a count on its scroll plate: the account's own tally while
+                    // the slot still holds the title the account equipped, and the level's song
+                    // threshold otherwise — the number the title encyclopedia prints on the same badge.
+                    // See `accountHonorIds`.
+                    const fcapCount = (accountHonorIds[slot] === honorId
                         ? honorMissionCountFromTable(accountClearStatus, honor.honorMissionType)
-                        : null;
+                        : null)
+                        ?? honorFcapThreshold(honor, honorLevels[slot] ?? null);
                     const [styleBackground, frame, overlay, word, badge, badgeSix, medal] = await Promise.all([
                         spec.styleBackgrounds.length > 0
                             ? loadFirstSprite(spec.styleBackgrounds)
@@ -1446,6 +1499,11 @@ function PlayerFramesContent() {
                     // The UI language decides the face; the sprite only says whether the client's
                     // font is available at all (it is skipped for the CJK languages).
                     fontFamily: cardFontStack,
+                    // The FC/AP count prints in the title list's face (an SVG that inherits the page
+                    // font), so the canvas takes that same stack instead of the card's game face.
+                    honorCountFontFamily: typeof window === "undefined"
+                        ? null
+                        : getComputedStyle(document.body).fontFamily,
                 },
             });
             setStatus("ready");
@@ -1468,6 +1526,7 @@ function PlayerFramesContent() {
         honorLibraryForSlot,
         honorSourceForSlot,
         honorStylesForSlot,
+        honorFcapThreshold,
         cardIndex,
         reloadToken,
         cardCharacterId,
@@ -1733,8 +1792,20 @@ function PlayerFramesContent() {
         setNoAccountOpen(true);
     }, [viewedAccount, fillFromAccount]);
 
+    /**
+     * Opens the encyclopedia's detail dialog on one slot. The component keeps its own level and style
+     * state (`useState(initial…)`), so every visit remounts it through `honorDetailSession` — otherwise
+     * a slot would open with the previous slot's values.
+     */
+    const openHonorDetail = useCallback((slot: number) => {
+        setLastHonorStep("detail");
+        setHonorDetailSession(current => current + 1);
+        setHonorPickerSlot(null);
+        setHonorDetailSlot(slot);
+    }, []);
+
     const chooseHonor = useCallback(
-        (honorId: number | null, style?: HonorSlotStyle) => {
+        (honorId: number | null, style?: HonorSlotStyle, level?: number | null) => {
             if (honorPickerSlot === null) return;
             const slot = honorPickerSlot;
             const previousGroupId = honorSlotHonors[slot]?.groupId ?? null;
@@ -1745,9 +1816,15 @@ function PlayerFramesContent() {
                 next[slot] = honorId;
                 return next;
             });
-            // A title picked by hand carries no level: it starts from its own first one.
-            if (effectiveHonorIds[slot] !== honorId) {
-                setHonorLevels(current => current.map((level, index) => (index === slot ? null : level)));
+            // A plate carries its own level: the rank its style unlocks at, else the title's first one
+            // (`null`). A row that names a level — including that explicit `null` — always replaces the
+            // slot's, so re-picking the "fan" plate drops a level the "oshi" plate had raised; a row
+            // that names none (a title listed on its own) keeps the slot's, and a different title
+            // starts over from its own first level.
+            if (level !== undefined) {
+                setHonorLevels(current => current.map((value, index) => (index === slot ? level : value)));
+            } else if (effectiveHonorIds[slot] !== honorId) {
+                setHonorLevels(current => current.map((value, index) => (index === slot ? null : value)));
             }
             if (style) {
                 // A star plate's row writes its own style/word pair together with the title.
@@ -1759,18 +1836,33 @@ function PlayerFramesContent() {
                 );
             }
             setHonorPicked(true);
+            // A title with several levels hands over to the encyclopedia's own detail dialog, which is
+            // where its level and its background/word pair are picked. A single-level title has
+            // nothing to ask, so the picker just closes.
             setHonorPickerSlot(null);
+            if (honorLevelSteps(honorId === null ? null : (honorLibraryForSlot(slot)?.byId.get(honorId) ?? null))) {
+                openHonorDetail(slot);
+            } else {
+                setLastHonorStep("list");
+            }
         },
-        [honorPickerSlot, effectiveHonorIds, honorSlotHonors, honorLibrary],
+        [honorPickerSlot, effectiveHonorIds, honorSlotHonors, honorLibrary, honorLibraryForSlot, openHonorDetail],
     );
 
-    /** Opens the picker on one slot, from the top of the unfiltered list. */
+    /**
+     * Opens the slot's title step. When the visitor last left off in the detail dialog and this slot's
+     * title still has a level to pick, that dialog opens straight away instead of the list.
+     */
     const openHonorPicker = useCallback((slot: number) => {
+        if (lastHonorStep === "detail" && honorLevelSteps(honorSlotHonors[slot])) {
+            openHonorDetail(slot);
+            return;
+        }
         setHonorQuery("");
         setHonorType("all");
         setHonorLimit(HONOR_PAGE_SIZE);
         setHonorPickerSlot(slot);
-    }, []);
+    }, [lastHonorStep, honorSlotHonors, openHonorDetail]);
 
     const download = useCallback(async () => {
         if (!preview || isExporting) return;
@@ -2008,21 +2100,70 @@ function PlayerFramesContent() {
     }, [honorLibrary]);
 
     /**
-     * The star plate of one character honor, expanded into the four medallions it can show. Lower
-     * rarities are one finished image, so they answer with an empty list. The picker lists the
-     * page's titles, so it reads the page's style tables — an account on another server does not
-     * decide what the picker can offer.
+     * The plates of one character title, exactly the ones the title encyclopedia lists: the paired
+     * style/word rows `honorStyleCombinations` builds. Lower rarities are one finished image, so they
+     * answer with an empty list and the picker lists the title itself. The picker lists the page's
+     * titles, so it reads the page's style tables — an account on another server does not decide what
+     * the picker can offer.
      */
     const pickerCombinations = useCallback(
         (honor: HonorRow): HonorStyleCombination[] => {
             if (!pageHonorStyles || honorPickerSlot === null) return [];
             const group = honorLibrary?.groupById.get(honor.groupId);
             if (!supportsHonorStyle(honor, group)) return [];
-            return honorStyleCombinations(characterHonorStyleOptions(pageHonorStyles, honor.groupId));
+            return honorStyleCombinations(characterHonorStyleOptions(pageHonorStyles, honor.groupId), honor.levels);
         },
         [pageHonorStyles, honorLibrary, honorPickerSlot],
     );
 
+    /**
+     * The slot the encyclopedia's own `HonorDetailDialog` is filling. Its level and its background/word
+     * pair are picked there, by the very component the title encyclopedia uses, so both places can
+     * never drift apart; this page only mirrors the result into the slot's state.
+     */
+    const honorDetailHonor = honorDetailSlot === null ? null : (honorSlotHonors[honorDetailSlot] ?? null);
+    const honorDetailGroup = !honorDetailHonor || honorDetailSlot === null
+        ? undefined
+        : honorLibraryForSlot(honorDetailSlot)?.groupById.get(honorDetailHonor.groupId);
+    const honorDetailStyle = honorDetailSlot === null
+        ? EMPTY_HONOR_STYLE
+        : (honorStyles[honorDetailSlot] ?? EMPTY_HONOR_STYLE);
+
+    /** Back from the detail dialog to the title list it was opened from. */
+    const backToHonorList = useCallback(() => {
+        const slot = honorDetailSlot;
+        setHonorDetailSlot(null);
+        if (slot === null) return;
+        setLastHonorStep("list");
+        setHonorPickerSlot(slot);
+    }, [honorDetailSlot]);
+
+    const changeHonorDetailLevel = useCallback((level: number) => {
+        if (honorDetailSlot === null) return;
+        setHonorLevels(current => current.map((value, index) => (index === honorDetailSlot ? level : value)));
+    }, [honorDetailSlot]);
+
+    const changeHonorDetailStyle = useCallback((style: { backgroundId?: number; wordId?: number }) => {
+        if (honorDetailSlot === null) return;
+        setHonorStyles(current => current.map((item, index) => (index === honorDetailSlot
+            ? { ...item, backgroundId: style.backgroundId ?? null, wordId: style.wordId ?? null }
+            : item)));
+    }, [honorDetailSlot]);
+
+    /** A bonds plate's word and direction, reported by `BondsHonorDetailDialog`. */
+    const changeHonorDetailWord = useCallback((wordId: number) => {
+        if (honorDetailSlot === null) return;
+        setHonorStyles(current => current.map((item, index) => (
+            index === honorDetailSlot ? { ...item, bondsWordId: wordId } : item
+        )));
+    }, [honorDetailSlot]);
+
+    const changeHonorDetailView = useCallback((viewType: "normal" | "reverse") => {
+        if (honorDetailSlot === null) return;
+        setHonorStyles(current => current.map((item, index) => (
+            index === honorDetailSlot ? { ...item, bondsViewType: viewType } : item
+        )));
+    }, [honorDetailSlot]);
     /**
      * Every row of the picker: one title each, except that a star character honor contributes one
      * row per background-style/word pair and a bonds plate one row per word — the picker treats each
@@ -2065,12 +2206,12 @@ function PlayerFramesContent() {
                 items.push({ key: String(honor.id), honor, style: null });
                 continue;
             }
-            for (const [index, style] of combinations.entries()) {
+            for (const style of combinations) {
                 items.push({
                     key: `${honor.id}-${style.backgroundId ?? 0}-${style.wordId ?? 0}`,
                     honor,
                     style,
-                    isDefaultStyle: index === 0,
+                    isDefaultStyle: style.isDefault === true,
                 });
             }
         }
@@ -2105,8 +2246,26 @@ function PlayerFramesContent() {
 
     /**
      * The three honor slots, shared by both layouts. The medallion shows the title as it currently
-     * looks; the four style combinations are chosen in the picker, next to the titles themselves.
+     * looks; its style plate is chosen in the picker, next to the titles themselves.
      */
+    /**
+     * Swaps two slots whole — title, level and style together — so the three titles a visitor already
+     * picked can be rearranged without picking them again. A main↔sub swap covers the common case; two
+     * swaps move a sub title through the middle slot.
+     */
+    const swapHonorSlots = useCallback((left: number, right: number) => {
+        if (left === right) return;
+        const swap = <T,>(list: readonly T[]): T[] => {
+            const next = [...list];
+            [next[left], next[right]] = [next[right], next[left]];
+            return next;
+        };
+        setHonorIds(() => swap(effectiveHonorIds));
+        setHonorLevels(current => swap(current));
+        setHonorStyles(current => swap(current));
+        setHonorPicked(true);
+    }, [effectiveHonorIds]);
+
     const renderHonorSlots = () => (
         <div className="flex flex-col gap-2">
             {Array.from({ length: HONOR_SLOT_COUNT }, (_unused, slot) => {
@@ -2116,11 +2275,11 @@ function PlayerFramesContent() {
                 const slotLibrary = honorLibraryForSlot(slot);
                 const group = honor ? slotLibrary?.groupById.get(honor.groupId) : undefined;
                 return (
-                    <div key={slot} className="flex flex-col gap-1.5">
+                    <div key={slot} className="flex items-center gap-1">
                         <button
                             type="button"
                             onClick={() => openHonorPicker(slot)}
-                            className="state-layer focus-ring flex items-center gap-3 rounded-md3-md px-1 py-1 text-left"
+                            className="state-layer focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-md3-md px-1 py-1 text-left"
                         >
                             <span className="w-16 shrink-0 type-label-m text-on-surface-variant">
                                 {slot === 0
@@ -2132,6 +2291,7 @@ function PlayerFramesContent() {
                                     honor={honor}
                                     honorGroup={group}
                                     honorLevel={honorLevels[slot] ?? undefined}
+                                    fcapCount={honorFcapThreshold(honor, honorLevels[slot] ?? null)}
                                     sub={sub}
                                     source={honorSourceForSlot(slot)}
                                     width={honorThumbWidth(171, sub)}
@@ -2148,6 +2308,17 @@ function PlayerFramesContent() {
                                 </span>
                             )}
                         </button>
+                        {/* A sub slot trades places with the main one, title and looks together. */}
+                        {sub && editable && (
+                            <IconButton
+                                icon={mdSwapHoriz}
+                                size="s"
+                                variant="standard"
+                                label={t("page.playerFrames.honor.swapWithMain")}
+                                disabled={!honor}
+                                onClick={() => swapHonorSlots(0, slot)}
+                            />
+                        )}
                     </div>
                 );
             })}
@@ -2941,6 +3112,10 @@ function PlayerFramesContent() {
                                                 : combination
                                                     ? { ...EMPTY_HONOR_STYLE, backgroundId: combination.backgroundId, wordId: combination.wordId }
                                                     : undefined,
+                                            // The plate's own level: the rank its style unlocks at, and
+                                            // an explicit `null` (the "fan" plate) for Lv.1 — so picking
+                                            // either row always lands on that row's level.
+                                            combination ? (combination.level ?? null) : bondsWord ? null : undefined,
                                         )}
                                         className={cn(
                                             "state-layer focus-ring flex items-center gap-2 rounded-md3-sm px-1 py-1 text-left",
@@ -2955,6 +3130,8 @@ function PlayerFramesContent() {
                                             width={honorThumbWidth(132, honorPickerSub)}
                                             honorBackgroundId={combination?.backgroundId ?? null}
                                             honorWordId={combination?.wordId ?? null}
+                                            honorLevel={combination?.level}
+                                            fcapCount={honorFcapThreshold(honor, combination?.level ?? honor.levels?.[0]?.level ?? null)}
                                             bondsWord={bondsWord}
                                             gameCharaUnits={honorLibrary?.gameCharaUnits}
                                             bondsViewType={slotStyle.bondsViewType}
@@ -3006,6 +3183,67 @@ function PlayerFramesContent() {
                     </>
                 )}
             </Dialog>
+
+            {/* The picker's second step is the title encyclopedia's own detail dialog — the same
+                component per kind, as the encyclopedia itself: bonds plates get
+                `BondsHonorDetailDialog` (swap, word radios, level) and every other title
+                `HonorDetailDialog` (style pair, level, metadata). Their changes are mirrored into the
+                slot being filled, so the frame draws exactly what the dialog shows. */}
+            {honorDetailHonor?.bonds ? (
+                <BondsHonorDetailDialog
+                    key={honorDetailSession}
+                    open={honorDetailSlot !== null}
+                    onClose={() => {
+                        setHonorDetailSlot(null);
+                        setLastHonorStep("list");
+                    }}
+                    bondsHonor={honorDetailHonor.bonds}
+                    bondsHonorWords={bondsWordsOf(
+                        honorDetailSlot === null ? null : honorLibraryForSlot(honorDetailSlot),
+                        honorDetailHonor,
+                    )}
+                    gameCharaUnits={(honorDetailSlot === null
+                        ? honorLibrary?.gameCharaUnits
+                        : honorLibraryForSlot(honorDetailSlot)?.gameCharaUnits) ?? []}
+                    source={honorDetailSlot === null ? source : honorSourceForSlot(honorDetailSlot)}
+                    initialLevel={honorDetailSlot === null ? undefined : (honorLevels[honorDetailSlot] ?? undefined)}
+                    initialWordId={honorDetailStyle.bondsWordId ?? undefined}
+                    initialReversed={honorDetailStyle.bondsViewType === "reverse"}
+                    initialBadgeVariant={honorDetailSlot !== null && honorDetailSlot > 0 ? "sub" : "main"}
+                    onLevelChange={changeHonorDetailLevel}
+                    onWordChange={changeHonorDetailWord}
+                    onViewChange={changeHonorDetailView}
+                    doneLabel={t("common.action.confirm")}
+                    onBack={backToHonorList}
+                    backLabel={t("common.action.back")}
+                    showPreviewActions={false}
+                />
+            ) : (
+                <HonorDetailDialog
+                    key={honorDetailSession}
+                    open={honorDetailSlot !== null && honorDetailHonor !== null}
+                    onClose={() => {
+                        setHonorDetailSlot(null);
+                        setLastHonorStep("list");
+                    }}
+                    honor={honorDetailHonor as unknown as IHonorInfo | undefined}
+                    honorGroup={honorDetailGroup as unknown as IHonorGroup | undefined}
+                    source={honorDetailSlot === null ? source : honorSourceForSlot(honorDetailSlot)}
+                    honorMissions={rawHonors?.missions ?? []}
+                    initialLevel={honorDetailSlot === null
+                        ? undefined
+                        : (honorLevels[honorDetailSlot] ?? honorDetailHonor?.levels?.[0]?.level)}
+                    initialBackgroundId={honorDetailStyle.backgroundId ?? undefined}
+                    initialWordId={honorDetailStyle.wordId ?? undefined}
+                    initialBadgeVariant={honorDetailSlot !== null && honorDetailSlot > 0 ? "sub" : "main"}
+                    onLevelChange={changeHonorDetailLevel}
+                    onStyleChange={changeHonorDetailStyle}
+                    doneLabel={t("common.action.confirm")}
+                    onBack={backToHonorList}
+                    backLabel={t("common.action.back")}
+                    showPreviewActions={false}
+                />
+            )}
 
             {/* Nothing to sync: the same words the profile page uses when there is no account yet.
                 Not a navigable state, and its action navigates on to /account: with a history entry

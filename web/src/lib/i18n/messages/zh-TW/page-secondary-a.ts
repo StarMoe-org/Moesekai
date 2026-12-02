@@ -399,6 +399,7 @@ export const zhTWPageSecondaryA = {
             searchPlaceholder: "搜尋稱號名稱…",
             noResult: "沒有符合的稱號",
             loadMore: "載入更多（{loaded}/{total}）",
+            swapWithMain: "與主稱號交換",
         },
         parts: {
             title: "部件",
