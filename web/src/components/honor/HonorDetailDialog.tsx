@@ -1,7 +1,7 @@
 "use client";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Modal from "@/components/common/Modal";
-import { SegmentedButton } from "@/components/md3";
+import { Button, SegmentedButton } from "@/components/md3";
 import { IHonorInfo, IHonorGroup, IHonorMission } from "@/types/honor";
 import DegreeImage from "./DegreeImage";
 import HonorLevelPicker, { useHonorLevelPreview } from "./HonorLevelPicker";
@@ -26,6 +26,23 @@ interface HonorDetailDialogProps {
     initialLevel?: number;
     initialBackgroundId?: number;
     initialWordId?: number;
+    /** The badge size the caller already shows; the frame preview opens a sub slot on the sub badge. */
+    initialBadgeVariant?: HonorBadgeVariant;
+    /**
+     * Report the values back while the dialog is open. The encyclopedia passes nothing and keeps the
+     * preview to itself; the player-frame preview mirrors them into the slot it is filling, so the
+     * frame there draws exactly what this dialog shows.
+     */
+    onLevelChange?: (level: number) => void;
+    onStyleChange?: (style: { backgroundId?: number; wordId?: number }) => void;
+    /** A footer button that closes the dialog; the encyclopedia passes nothing and uses the header X. */
+    doneLabel?: string;
+    /** A footer back button, for a caller that stepped in from a list of its own. */
+    onBack?: () => void;
+    /** Label for that footer back button; without it no back button is drawn. */
+    backLabel?: string;
+    /** Hide the copy/download header actions where the badge is not the thing being exported. */
+    showPreviewActions?: boolean;
 }
 
 export default function HonorDetailDialog({
@@ -39,12 +56,19 @@ export default function HonorDetailDialog({
     initialLevel,
     initialBackgroundId,
     initialWordId,
+    initialBadgeVariant = "main",
+    onLevelChange,
+    onStyleChange,
+    doneLabel,
+    onBack,
+    backLabel,
+    showPreviewActions = true,
 }: HonorDetailDialogProps) {
     const { t } = useI18n();
     const previewRef = useRef<HTMLDivElement>(null);
     // The compact badge is the same title in the 180x80 slot; it carries no word, so the look's
     // background is kept and only the word is dropped.
-    const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>("main");
+    const [badgeVariant, setBadgeVariant] = useState<HonorBadgeVariant>(initialBadgeVariant);
     const isSub = badgeVariant === "sub";
     const [backgroundId, setBackgroundId] = useState(initialBackgroundId?.toString() ?? "");
     const [wordId, setWordId] = useState(initialWordId?.toString() ?? "");
@@ -78,6 +102,22 @@ export default function HonorDetailDialog({
         setStyleId(value);
     }
 
+    // Mirror what the dialog shows into whoever asked for it (the player-frame preview's slot). Both
+    // effects report the *resolved* values, so a style the level has not unlocked reports the
+    // fallback the badge itself is drawn with instead of the stored choice.
+    useEffect(() => {
+        if (open && level?.level) onLevelChange?.(level.level);
+    }, [open, level?.level, onLevelChange]);
+    useEffect(() => {
+        if (!open) return;
+        onStyleChange?.({
+            backgroundId: background ? Number(background.value) : undefined,
+            wordId: word ? Number(word.value) : undefined,
+        });
+        // `background` / `word` are rebuilt on every render; their ids are what actually changes.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, background?.value, word?.value, onStyleChange]);
+
     const styleSuffix = background
         ? `_${background.value}${isSub || !word ? "" : `-${word.value}`}`
         : "";
@@ -94,7 +134,15 @@ export default function HonorDetailDialog({
             onClose={onClose}
             title={honor?.name ?? t("page.honors.normalDetailTitle")}
             size="md"
-            headerActions={headerActions}
+            headerActions={showPreviewActions ? headerActions : null}
+            actions={doneLabel || (onBack && backLabel) ? (
+                <>
+                    {onBack && backLabel && (
+                        <Button variant="text" onClick={onBack}>{backLabel}</Button>
+                    )}
+                    {doneLabel && <Button variant="filled" onClick={onClose}>{doneLabel}</Button>}
+                </>
+            ) : undefined}
         >
             {honor ? (
                 <div className="space-y-5">

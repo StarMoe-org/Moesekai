@@ -4981,6 +4981,7 @@ export const enUSMessages = {
                 searchPlaceholder: "Search titles…",
                 noResult: "No matching titles",
                 loadMore: "Load more ({loaded}/{total})",
+                swapWithMain: "Swap with the main title",
             },
             parts: {
                 title: "Parts",

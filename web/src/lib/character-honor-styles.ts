@@ -39,11 +39,28 @@ export function loadCharacterHonorStyles(server?: ServerSourceType): Promise<Cha
 
 /** Style unlocks match the requirement text of the honor level awarded at that rank. */
 export function getCharacterHonorStyleRequiredLevel(
-    levels: readonly { level: number; description: string }[] | undefined,
-    style: { seq: number; description: string },
+    levels: readonly { level: number; description?: string }[] | undefined,
+    style: { seq: number; description?: string },
 ): number | undefined {
     if (style.seq <= 1 || !style.description) return undefined;
     return levels?.find((level) => level.description === style.description)?.level;
+}
+
+/**
+ * The level a plate is drawn at when nobody picked one: the later of the ranks its background and its
+ * word unlock at. That is the game's own look for the style — an "oshi" plate cannot exist below the
+ * rank that unlocks it — and it is the level that carries the honor's medal onto the badge.
+ * `undefined` keeps the honor's first level, the plain "fan" look of the plate.
+ */
+export function characterHonorStyleLevel(
+    levels: readonly { level: number; description?: string }[] | undefined,
+    background?: { seq: number; description?: string } | null,
+    word?: { seq: number; description?: string } | null,
+): number | undefined {
+    const ranks = [background, word]
+        .map((style) => (style ? getCharacterHonorStyleRequiredLevel(levels, style) : undefined))
+        .filter((rank): rank is number => typeof rank === "number");
+    return ranks.length > 0 ? Math.max(...ranks) : undefined;
 }
 
 const bySeq = (a: { seq: number }, b: { seq: number }) => a.seq - b.seq;

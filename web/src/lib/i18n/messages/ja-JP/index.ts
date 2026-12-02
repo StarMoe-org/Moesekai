@@ -5004,6 +5004,7 @@ export const jaJPMessages = {
         searchPlaceholder: '称号名を検索…',
         noResult: '一致する称号がありません',
         loadMore: 'さらに読み込む（{loaded}/{total}）',
+        swapWithMain: 'メイン称号と入れ替え',
       },
       parts: {
         title: 'パーツ',
