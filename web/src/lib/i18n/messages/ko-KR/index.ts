@@ -5002,6 +5002,7 @@ export const koKRMessages = {
                 searchPlaceholder: "칭호 이름 검색…",
                 noResult: "일치하는 칭호가 없습니다",
                 loadMore: "더 불러오기 ({loaded}/{total})",
+                swapWithMain: "메인 칭호와 교체",
             },
             parts: {
                 title: "파츠",

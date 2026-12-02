@@ -4980,7 +4980,8 @@ export const zhCNMessages = {
                 searchPlaceholder: "搜索称号名称…",
                 noResult: "没有匹配的称号",
                 loadMore: "加载更多（{loaded}/{total}）",
-            },
+                    swapWithMain: "与主称号交换",
+                        },
             parts: {
                 title: "部件",
                 tab: "Part {index}",
