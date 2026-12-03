@@ -387,7 +387,35 @@ check('养成配置逐稀有度下发', () => {
     const { options } = pipeline({ mode: 'event', eventId: '200', musicId: '74' });
     return eq(Object.keys(options).filter((k) => k.endsWith('Config')).sort(), [
         'rarity1Config', 'rarity2Config', 'rarity3Config', 'rarity4Config', 'rarityBirthdayConfig',
-    ], '养成配置键');
+    ], '养成配置键')
+        ?? eq(options.rarity4Config?.canvas, false, 'rarity4Config.canvas 默认关闭');
+});
+
+check('画布加成随稀有度配置下发', () => {
+    const { options } = pipeline({
+        mode: 'event', eventId: '200', musicId: '74',
+        cardConfig: {
+            ...DEFAULT_DECK_FORM_STATE.cardConfig,
+            rarity_4: { ...DEFAULT_DECK_FORM_STATE.cardConfig.rarity_4, canvas: true },
+        },
+    });
+    return eq(options.rarity4Config?.canvas, true, 'rarity4Config.canvas')
+        ?? eq(options.rarity1Config?.canvas, false, 'rarity1Config.canvas');
+});
+
+check('多张单卡覆盖逐条透传', () => {
+    const { args, options } = pipeline({
+        mode: 'event', eventId: '200', musicId: '74',
+        singleCardOverrides: [
+            { cardId: 1, level: 1 },
+            { cardId: 2, level: 60, canvas: true },
+        ],
+    });
+    return eq(args.singleCardOverrides?.length, 2, 'worker 入参条数')
+        ?? eq(options.singleCardConfigs?.length, 2, '引擎条数')
+        ?? eq(options.singleCardConfigs?.[1]?.cardId, 2, '第二张卡')
+        ?? eq(options.singleCardConfigs?.[1]?.config?.level, 60, '第二张卡等级')
+        ?? eq(options.singleCardConfigs?.[1]?.config?.canvas, true, '第二张卡画布');
 });
 
 check('特定技能顺序从 1-based 换成引擎的 0-based', () => {

@@ -107,6 +107,16 @@ function buildMatrix(mod, decks, ctx) {
             expect: '4 星不按满级/满破/剧情计算，综合力不升',
         },
         {
+            name: 'rarityConfig.canvas',
+            base: BASE_EVENT,
+            patch: { rarity4Config: { ...ALL_RARITY_DEFAULTS.rarity4Config, canvas: true } },
+            assert: (r) => {
+                const fourStars = r.decks.flatMap((deck) => deck.cards).filter((card) => card.rarity === 'rarity_4');
+                return fourStars.length > 0 && fourStars.every((card) => card.has_canvas_bonus === true);
+            },
+            expect: '4 星卡全部按画布加成计算',
+        },
+        {
             name: 'singleCardConfigs',
             base: { ...BASE_EVENT, fixedCards: [topCard] },
             patch: { singleCardConfigs: [{ cardId: topCard, config: { level: 1 } }] },
@@ -599,7 +609,7 @@ console.log('3C) 展示解码逐模式校验…');
         'supportMasterMax', 'supportSkillMax', 'filterOtherUnit',
         'fixedCards', 'fixedCharacters', 'excludedCards', 'singleCardConfigs',
         'custom_bonus_character_ids', 'custom_bonus_attr', 'custom_bonus_character_support_units',
-        'target_bonus_list', 'rarity1Config', 'rarity4Config', 'forced_leader_character_id',
+        'target_bonus_list', 'rarity1Config', 'rarity4Config', 'canvas', 'forced_leader_character_id',
         'music_id', 'music_diff', 'live_type',
         'userDataOverrides', 'applyUserDataOverrides', 'characterFilterIds',
     ];

@@ -4166,6 +4166,8 @@ export const jaJPMessages = {
                 episodes: 'エピソード',
                 master: '特訓 MAX',
                 skill: 'スキル MAX',
+                canvas: 'キャンバスボーナス',
+                canvasHint: 'すべてのレアリティにキャンバスボーナスを一括で適用します。',
                 rarities: {
                     rarity_1: '星1',
                     rarity_2: '星2',

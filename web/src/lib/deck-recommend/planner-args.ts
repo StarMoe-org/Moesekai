@@ -62,7 +62,14 @@ export function parseSavedDeckConfig(raw: string | null): Partial<DeckFormState>
     if (!raw) return null;
     try {
         const parsed = JSON.parse(raw) as Partial<DeckFormState>;
-        return { ...parsed, cardConfig: { ...DEFAULT_CARD_CONFIG, ...(parsed.cardConfig ?? {}) } };
+        // Older saved configs have no `canvas` field in their rarity entries:
+        // merge each entry over the defaults so a restored config cannot
+        // silently drop a newly added training assumption.
+        const cardConfig: DeckFormState["cardConfig"] = { ...DEFAULT_CARD_CONFIG };
+        for (const [key, config] of Object.entries(parsed.cardConfig ?? {})) {
+            cardConfig[key] = { ...DEFAULT_CARD_CONFIG[key], ...config };
+        }
+        return { ...parsed, cardConfig };
     } catch {
         return null;
     }

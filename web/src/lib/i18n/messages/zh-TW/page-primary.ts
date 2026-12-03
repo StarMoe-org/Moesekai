@@ -2805,6 +2805,8 @@ export const zhTWPagePrimary = {
                     episodes: "前後篇",
                     master: "滿突破",
                     skill: "滿技能",
+                    canvas: "畫布加成",
+                    canvasHint: "一鍵為所有稀有度套用畫布加成。",
                     rarities: {
                         rarity_1: "一星",
                         rarity_2: "二星",

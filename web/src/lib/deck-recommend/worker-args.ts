@@ -90,11 +90,11 @@ export interface DeckFormState {
 
 /** 各稀有度的默认养成假设（满级 + 已读前后篇）。 */
 export const DEFAULT_CARD_CONFIG: Record<string, DeckTrainingConfig> = {
-    rarity_1: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false },
-    rarity_2: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false },
-    rarity_3: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false },
-    rarity_4: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false },
-    rarity_birthday: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false },
+    rarity_1: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false, canvas: false },
+    rarity_2: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false, canvas: false },
+    rarity_3: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false, canvas: false },
+    rarity_4: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false, canvas: false },
+    rarity_birthday: { disable: false, levelMax: true, episodeRead: true, masterMax: false, skillMax: false, canvas: false },
 };
 
 /** 表单初始值；测试与页面共用同一份，避免两边漂移。 */

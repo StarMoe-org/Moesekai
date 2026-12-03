@@ -99,6 +99,7 @@ export function buildEngineOptions(
             episodeRead: config.episodeRead,
             masterMax: config.masterMax,
             skillMax: config.skillMax,
+            canvas: config.canvas,
         };
     }
 
