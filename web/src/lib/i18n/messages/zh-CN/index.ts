@@ -4142,6 +4142,8 @@ export const zhCNMessages = {
                     episodes: "前后篇",
                     master: "满突破",
                     skill: "满技能",
+                    canvas: "画布加成",
+                    canvasHint: "一键按已开启画布加成计算所有稀有度的卡牌。",
                     rarities: {
                         rarity_1: "一星",
                         rarity_2: "二星",

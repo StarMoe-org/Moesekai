@@ -22,6 +22,8 @@ export interface DeckTrainingConfig {
     episodeRead: boolean;
     masterMax: boolean;
     skillMax: boolean;
+    /** 按已开启画布加成计算。 */
+    canvas: boolean;
 }
 
 /** 养成配置：稀有度 key（rarity_1..rarity_birthday）→ 开关。 */

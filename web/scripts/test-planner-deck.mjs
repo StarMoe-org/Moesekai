@@ -494,6 +494,7 @@ console.log('\n==== E) planner-args ====');
     const parsed = planner.parseSavedDeckConfig(JSON.stringify({ cardConfig: { rarity_4: ALL_MAX }, liveType: 'solo' }));
     check('已保存配置：缺的稀有度按默认补齐',
         parsed.cardConfig.rarity_4.masterMax === true && parsed.cardConfig.rarity_1.masterMax === false && parsed.liveType === 'solo');
+    check('已保存配置：旧配置缺 canvas 时按默认补齐', parsed.cardConfig.rarity_4.canvas === false);
     check('已保存配置：缺失或损坏返回 null', planner.parseSavedDeckConfig(null) === null && planner.parseSavedDeckConfig('{') === null);
     const noSaved = planner.buildPlannerWorkerArgs({
         server: 'jp', userId: '1', eventId: 217, eventType: 'marathon', liveType: 'multi', musicId: 74, difficulty: 'master', boost: 0,
