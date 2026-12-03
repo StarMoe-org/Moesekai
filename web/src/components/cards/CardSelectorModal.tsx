@@ -36,6 +36,8 @@ export interface CardSelectorModalProps {
     rarityRates?: Partial<Record<CardRarityType, number>>;
     selectedCardIds?: number[];
     maxSelectCount?: number;
+    /** Hide the "select all filtered" shortcut (e.g. per-card overrides where bulk-add is meaningless). */
+    hideSelectAll?: boolean;
     selectionLabel?: string;
     onToggleCardSelect?: (card: ICardInfo) => void;
     onSelectCards?: (cards: ICardInfo[]) => void;
@@ -55,6 +57,7 @@ export default function CardSelectorModal({
     rarityRates,
     selectedCardIds,
     maxSelectCount,
+    hideSelectAll = false,
     selectionLabel,
     onToggleCardSelect,
     onSelectCards,
@@ -387,7 +390,7 @@ export default function CardSelectorModal({
                             {maxSelectCount || "∞"}
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
-                            {!maxSelectCount && filteredPool.length > 0 && (
+                            {!maxSelectCount && !hideSelectAll && filteredPool.length > 0 && (
                                 <button
                                     type="button"
                                     disabled={unselectedFilteredCards.length === 0}

@@ -4143,6 +4143,8 @@ export const enUSMessages = {
                     episodes: "Episodes",
                     master: "Max Master Rank",
                     skill: "Max skill",
+                    canvas: "Canvas bonus",
+                    canvasHint: "Apply the MySekai canvas bonus to all rarities at once.",
                     rarities: {
                         rarity_1: "1 star",
                         rarity_2: "2 stars",

@@ -4164,6 +4164,8 @@ export const koKRMessages = {
                     episodes: "에피소드",
                     master: "마스터 MAX",
                     skill: "스킬 MAX",
+                    canvas: "캔버스 보너스",
+                    canvasHint: "모든 레어리티에 캔버스 보너스를 한 번에 적용합니다.",
                     rarities: {
                         rarity_1: "1성",
                         rarity_2: "2성",

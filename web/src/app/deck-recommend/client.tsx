@@ -861,6 +861,24 @@ export default function DeckRecommendClient() {
         }));
     }, []);
 
+    /** 一键开关：画布加成对所有稀有度同时生效。 */
+    const updateAllCanvas = useCallback((value: boolean) => {
+        setState((prev) => {
+            const cardConfig = { ...prev.cardConfig };
+            for (const { key } of RARITY_CONFIG_KEYS) {
+                cardConfig[key] = { ...cardConfig[key], canvas: value };
+            }
+            return {
+                ...prev,
+                cardConfig,
+                // 单卡覆盖会整份替换稀有度配置，画布假设也要跟着全局开关走。
+                singleCardOverrides: prev.singleCardOverrides.map((entry) => ({ ...entry, canvas: value })),
+            };
+        });
+    }, []);
+
+    const canvasAllEnabled = RARITY_CONFIG_KEYS.every(({ key }) => cardConfig[key]?.canvas === true);
+
     const handleEventSelect = useCallback((id: string, evType?: string) => {
         patch({ eventId: id, selectedEventType: evType ?? null });
     }, [patch]);
@@ -1648,7 +1666,20 @@ export default function DeckRecommendClient() {
 
                     {mode !== "weakest" && (
                         <div className="mb-5">
-                            <SectionTitle text={t("page.deckRecommend.config.trainingTitle")} />
+                            <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
+                                <SectionTitle text={t("page.deckRecommend.config.trainingTitle")} />
+                                <div className="flex items-center gap-2">
+                                    <span className="type-label-l text-on-surface-variant">
+                                        {t("page.deckRecommend.config.training.canvas")}
+                                    </span>
+                                    <Switch
+                                        checked={canvasAllEnabled}
+                                        onCheckedChange={updateAllCanvas}
+                                        title={t("page.deckRecommend.config.training.canvasHint")}
+                                        aria-label={t("page.deckRecommend.config.training.canvas")}
+                                    />
+                                </div>
+                            </div>
                             <div className="overflow-x-auto">
                                 <table className="ds-config-table w-full text-sm">
                                     <thead>
@@ -1792,12 +1823,21 @@ export default function DeckRecommendClient() {
                         : t("page.deckRecommend.config.singleCardTitle")}
                 cards={cardsMaster}
                 assetSource={cardAssetSource}
-                maxSelectCount={cardModal === "fixed" ? 5 : cardModal === "single" ? 1 : undefined}
+                maxSelectCount={cardModal === "fixed" ? 5 : undefined}
+                hideSelectAll={cardModal === "single"}
                 selectedCardIds={cardModal === "fixed" ? fixedCards : cardModal === "excluded" ? excludedCards : singleCardOverrides.map((e) => e.cardId)}
                 onToggleCardSelect={(card) => {
                     if (cardModal === "single") {
-                        setState((prev) => ({ ...prev, singleCardOverrides: [{ cardId: card.id }] }));
-                        setCardModal(null);
+                        // 单卡覆盖可叠加多张；再次点击已选卡即移除。
+                        setState((prev) => {
+                            const exists = prev.singleCardOverrides.some((entry) => entry.cardId === card.id);
+                            return {
+                                ...prev,
+                                singleCardOverrides: exists
+                                    ? prev.singleCardOverrides.filter((entry) => entry.cardId !== card.id)
+                                    : [...prev.singleCardOverrides, { cardId: card.id, canvas: canvasAllEnabled }],
+                            };
+                        });
                         return;
                     }
                     const key = cardModal === "fixed" ? "fixedCards" : "excludedCards";
