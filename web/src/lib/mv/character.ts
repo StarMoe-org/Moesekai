@@ -242,7 +242,8 @@ const LAMBERT = "_LAMBERT";
 /**
  * The middle of the head from its joint, in the joint's own space and Unity's coordinates. The
  * game keeps it with the hair of each face (`SekaiCharacterHair`), where the published models do
- * not carry it; this is the one of the faces looked at so far.
+ * not carry it; it is the same on every face looked at, the default face of each character among
+ * them.
  */
 const HEAD_CENTER: readonly [number, number, number] = [-0.07, 0, 0];
 

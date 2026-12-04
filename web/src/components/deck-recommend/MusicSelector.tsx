@@ -32,6 +32,8 @@ interface MusicSelectorProps {
     recommendMode?: "event" | "challenge";
     liveType?: string;
     server?: ServerSourceType;
+    /** Only the musics this accepts can be chosen; pass a function that stays the same between renders. */
+    filter?: (music: IMusicInfo) => boolean;
 }
 
 interface RecommendationItem {
@@ -58,6 +60,7 @@ export default function MusicSelector({
     recommendMode: _recommendMode = "event",
     liveType = "multi",
     server = "jp",
+    filter,
 }: MusicSelectorProps) {
     const { assetSource: themeAssetSource, isShowSpoiler } = useTheme();
     const assetSource = useMemo(() => replaceAssetSourceRegion(themeAssetSource, server), [themeAssetSource, server]);
@@ -271,7 +274,7 @@ export default function MusicSelector({
 
     // Filter musics
     const filteredMusics = useMemo(() => {
-        let result = musics.filter((music) => matchesLevel(music.id));
+        let result = musics.filter((music) => matchesLevel(music.id) && (!filter || filter(music)));
 
         // Tag filter
         if (selectedTag !== "all") {
@@ -317,7 +320,7 @@ export default function MusicSelector({
         });
 
         return result;
-    }, [matchesLevel, musics, musicTags, selectedTag, selectedCategories, searchQuery, sortBy, sortOrder, translations, isShowSpoiler, now]);
+    }, [matchesLevel, musics, musicTags, selectedTag, selectedCategories, searchQuery, sortBy, sortOrder, translations, isShowSpoiler, now, filter]);
 
     const shownMusicCount = Math.min(displayCount, filteredMusics.length);
     const hasMoreMusics = filteredMusics.length > displayCount;

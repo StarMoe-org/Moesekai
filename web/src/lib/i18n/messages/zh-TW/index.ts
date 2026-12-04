@@ -1,6 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
 import { costume3dMessages } from "./costume3d";
+import { mvMessages } from "./mv";
 import { mysekaiWorkspaceMessages } from "./mysekai-workspace";
 import { storyMakerMessages } from "@moesekai/story-editor/messages/zh-TW";
 import type { MessageTree } from "../types";
@@ -30,6 +31,7 @@ export const zhTWMessages = {
     page: {
         mysekaiWorkspace: mysekaiWorkspaceMessages,
         costume3d: costume3dMessages,
+        mv: mvMessages,
         storyMaker: {
             ...storyMakerMessages,
             audioUpload: {

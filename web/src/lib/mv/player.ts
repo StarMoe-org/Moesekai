@@ -75,9 +75,23 @@ export interface MvPerformer {
     skin: MvCharacterSetup["skin"];
 }
 
+/** What the loading of a video is busy with. */
+export type MvLoadPhase = "timelines" | "models" | "motions" | "shaders";
+
 export interface MvPlayerOptions {
     signal?: AbortSignal;
     bind?: MvBindOptions;
+    /**
+     * Told how far the loading is: of `total`, `done` are there. The timelines and the models are
+     * counted, the motions are measured in bytes, and the shaders are one step.
+     */
+    onProgress?: (phase: MvLoadPhase, done: number, total: number) => void;
+}
+
+/** The bytes of the clips a video plays: how many there are, and how many have arrived. */
+interface Motions {
+    done: number;
+    total: number;
 }
 
 /** A performer on the stage. */
@@ -196,10 +210,14 @@ export class MvPlayer {
     ): Promise<MvPlayer> {
         const { signal } = options;
         const stats = renderer.stats;
+        const progress = options.onProgress ?? (() => {});
+        let timelines = 0;
+        progress("timelines", 0, MV_DRIVEN_PARTS.length);
         const read = await Promise.all(MV_DRIVEN_PARTS.map(async (name): Promise<Part | null> => {
             const asset = await publication.timelineAsset(mvId, name);
-            if (!asset) return null;
-            return { name, asset, director: new MvDirector(parseTimeline(await publication.timeline(asset, { signal }))) };
+            const part = asset && { name, asset, director: new MvDirector(parseTimeline(await publication.timeline(asset, { signal }))) };
+            progress("timelines", ++timelines, MV_DRIVEN_PARTS.length);
+            return part;
         }));
         const parts = read.filter((part): part is Part => part !== null);
         if (parts.length === 0) throw new Error(`mv_player:video ${mvId} has no timeline`);
@@ -212,13 +230,19 @@ export class MvPlayer {
             return presence !== "absent";
         }).sort((a, b) => a.slot.formation - b.slot.formation);
 
-        const loaded = await Promise.allSettled(onStage.map(performer => MvCharacter.load(renderer, models, performer.parts, {
-            place: performer.slot.formation,
-            height: performer.height,
-            heelOffset: !!performer.slot.info.isHeelOffset,
-            skin: performer.skin,
-            hairShadow: !!performer.slot.info.useHairShadow,
-        }, signal)));
+        let modelled = 0;
+        progress("models", 0, onStage.length);
+        const loaded = await Promise.allSettled(onStage.map(async performer => {
+            const character = await MvCharacter.load(renderer, models, performer.parts, {
+                place: performer.slot.formation,
+                height: performer.height,
+                heelOffset: !!performer.slot.info.isHeelOffset,
+                skin: performer.skin,
+                hairShadow: !!performer.slot.info.useHairShadow,
+            }, signal);
+            progress("models", ++modelled, onStage.length);
+            return character;
+        }));
         const characters = loaded.flatMap(result => (result.status === "fulfilled" ? [result.value] : []));
         const failed = loaded.find(result => result.status === "rejected");
         try {
@@ -228,9 +252,18 @@ export class MvPlayer {
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
             const player = new MvPlayer(renderer, parts, staged, cast);
-            await Promise.all(parts.map(part => player.bind(publication, part, options)));
+            // Every clip is asked for before the first arrives, so the total is known from the start.
+            const motions: Motions = { done: 0, total: 0 };
+            const bound = parts.map(part => player.bind(publication, part, options, motions));
+            progress("motions", 0, motions.total);
+            await Promise.all(bound);
+            signal?.throwIfAborted();
+            // Building the programs holds the page up for a moment: it is given the time to say so first.
+            progress("shaders", 0, 1);
+            await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
             renderer.prepare(player.characters);
+            progress("shaders", 1, 1);
             return player;
         } catch (error) {
             for (const character of characters) character.dispose();
@@ -238,13 +271,22 @@ export class MvPlayer {
         }
     }
 
-    /** Binds the outputs of one timeline to what their tracks name, reading the clips they play. */
-    private async bind(publication: MvPublication, part: Part, options: MvPlayerOptions): Promise<void> {
+    /** Binds the outputs of one timeline to what their tracks name, reading the clips they play; `motions` counts their bytes. */
+    private async bind(publication: MvPublication, part: Part, options: MvPlayerOptions, motions: Motions): Promise<void> {
         const stats = this.renderer.stats;
         const clips = new Map<string, Promise<MvClip>>();
         const clipOf = (member: string): Promise<MvClip> => {
             let clip = clips.get(member);
-            if (!clip) clips.set(member, clip = publication.clip(part.asset, member, { signal: options.signal }));
+            if (!clip) {
+                const size = publication.size(part.asset, member);
+                motions.total += size;
+                clip = publication.clip(part.asset, member, { signal: options.signal }).then(data => {
+                    motions.done += size;
+                    options.onProgress?.("motions", motions.done, motions.total);
+                    return data;
+                });
+                clips.set(member, clip);
+            }
             return clip;
         };
         const pending: Array<Promise<void>> = [];

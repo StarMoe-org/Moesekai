@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { MvDocumentError, MvPublication } from "../src/lib/mv/publication.ts";
-import { MvFormatError } from "../src/lib/mv/core/config.ts";
+import { MvFormatError, mvFailureOf } from "../src/lib/mv/core/config.ts";
 import { encodeClip } from "./mv-helpers.mjs";
 
 const ROOT = "https://assets.example/jp@v1/";
@@ -153,4 +153,22 @@ test("a model is published when its asset is one that was converted, and the ans
     await assert.rejects(publication.hasModel(flaky), /offline/);
     offline = false;
     assert.equal(await publication.hasModel(flaky), true);
+});
+
+
+test("a failed load is told by what can be done about it", () => {
+    // Not among the published, or not converted when the output was made: trying again does not help.
+    assert.equal(mvFailureOf(Object.assign(new Error("mv_stage:unpublished:2"), { reason: "unpublished" })), "notPublished");
+    assert.equal(mvFailureOf(new Missing("costume3d_document:missing:live_pv/model/x")), "notPublished");
+    assert.equal(mvFailureOf(new MvDocumentError("failed", "live_pv/timeline/0767/character/timeline unsupported")), "notPublished");
+    assert.equal(mvFailureOf(new MvDocumentError("missing", "live_pv/timeline/0001/camera/timeline#clip/3")), "notPublished");
+    // Published as this player does not read it.
+    assert.equal(mvFailureOf(new MvDocumentError("format", "live_pv/mv_data/0001/data music-video-data 2")), "incompatible");
+    assert.equal(mvFailureOf(new MvFormatError("clip", "version 2")), "incompatible");
+    // Anything else may pass.
+    assert.equal(mvFailureOf(new TypeError("Failed to fetch")), "loadFailed");
+    assert.equal(mvFailureOf(new Error("503 https://assets.example/a.mp3")), "loadFailed");
+    assert.equal(mvFailureOf(Object.assign(new Error("costume3d_unavailable:network"), { reason: "network" })), "loadFailed");
+    assert.equal(mvFailureOf(null), "loadFailed");
+    assert.equal(mvFailureOf("a string"), "loadFailed");
 });

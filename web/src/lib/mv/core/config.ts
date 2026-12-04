@@ -55,3 +55,22 @@ export class MvFormatError extends Error {
         this.what = what;
     }
 }
+
+/** Why a video could not be put on the stage, as far as it matters to whoever wanted to watch it. */
+export type MvFailure = "notPublished" | "incompatible" | "loadFailed";
+
+/**
+ * What kind of failure a failed load is. The readers of the published output give their errors
+ * a `reason`, whichever of them it is:
+ *
+ * - `notPublished`: the video, or something it needs, is not among the published, or could not
+ *   be converted when the output was made. Trying again does not help.
+ * - `incompatible`: it is published in a form or version this player does not read.
+ * - `loadFailed`: anything else, such as a request that failed. It may pass.
+ */
+export function mvFailureOf(error: unknown): MvFailure {
+    const reason = (error as { reason?: unknown } | null)?.reason;
+    if (reason === "unpublished" || reason === "missing" || reason === "failed") return "notPublished";
+    if (error instanceof MvFormatError || reason === "format") return "incompatible";
+    return "loadFailed";
+}
