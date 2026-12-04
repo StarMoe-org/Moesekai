@@ -150,3 +150,33 @@ export function encodeClip({
     words.forEach((value, i) => view.setUint32(16 + text.length + i * 4, value, true));
     return bytes;
 }
+
+/**
+ * The state of a pass as a shader document stores it (docs/spec/shader-program.md): back faces
+ * culled, depth tested and written, nothing blended, no stencil test. `changes` replaces members.
+ */
+export function passState(changes = {}) {
+    const untouched = { comp: 8, pass: 0, fail: 0, z_fail: 0 };
+    return {
+        cull: 2, z_test: 4, z_write: 1, z_clip: 1, conservative: 0, offset_factor: 0, offset_units: 0, alpha_to_mask: 0,
+        blend: [{ src: 1, dst: 0, src_alpha: 1, dst_alpha: 0, op: 0, op_alpha: 0, color_mask: 15 }],
+        stencil: { ref: 0, read_mask: 255, write_mask: 255, both: { ...untouched }, front: { ...untouched }, back: { ...untouched } },
+        ...changes,
+    };
+}
+
+/**
+ * A stand-in for a WebGL2 context that keeps the calls made on it: a constant reads as its own
+ * name, and any other member is a function that records `[name, ...arguments]` in `calls`.
+ */
+export function recordingContext() {
+    const calls = [];
+    return new Proxy({ calls }, {
+        get(target, key) {
+            if (key in target) return target[key];
+            if (typeof key !== "string") return undefined;
+            if (/^[A-Z][A-Z0-9_]*$/.test(key)) return key;
+            return (...args) => { calls.push([key, ...args]); };
+        },
+    });
+}

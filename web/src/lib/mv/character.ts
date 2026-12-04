@@ -1,0 +1,453 @@
+/**
+ * A character of a video: the models of its look put together (`costume3d/assembly.ts`), and its
+ * materials dressed for drawing as the game dresses them.
+ *
+ * A material arrives with the values its file stores. On top of those the game sets, once:
+ *
+ * - the place of the character on the stage, by which the shaders pick its lights;
+ * - the order it is drawn in and its use of the stencil buffer, by the kind of the material: each
+ *   character owns one bit of the stencil, which its eyes, brows and lashes mark and its hair
+ *   leaves standing, so that the stage after the opaque one can draw them again through the hair;
+ * - the three colours of the character's skin, which belong to the character and not to the model;
+ *
+ * and every frame:
+ *
+ * - how the shadows are drawn and tinted, from the light all characters share;
+ * - on the face, the way the head faces and how the light falls across it, for the shadow that is
+ *   drawn from a map of the face instead of from its surface.
+ *
+ * A primitive that follows the skeleton is posed in the space of the scene and drawn with the
+ * identity as its object-to-world matrix; one that hangs from a node, like most of what is worn
+ * on the head, is drawn with the matrix of that node (`skinCpu.ts`).
+ */
+import * as THREE from "three";
+import type { Costume3dPartModel } from "@/types/costume3d";
+import { assemble, disposeGroup, loadPart, type Part } from "../costume3d/assembly.ts";
+import type { Costume3dPublication } from "../costume3d/publication.ts";
+import { MV_STENCIL_KEEP, materialType, stencilSetup, type MvColor, type MvMaterialType } from "./core/material.ts";
+import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
+import type { MvUniformSource, MvValue } from "./gl/program.ts";
+import type { MvSampler, MvTexture } from "./gl/texture.ts";
+import type { MvRenderer } from "./renderer.ts";
+import type { MvShader } from "./shaderProgram.ts";
+import { MvCpuSkin, readChannel } from "./skinCpu.ts";
+import { unityYaw } from "./space.ts";
+
+/** How the light all characters share has their shadows drawn (`SekaiCharacterDirectionalLight`). */
+export interface MvCharacterShading {
+    /** Whether the shadow on a face is kept within a range, and that range. */
+    useFaceShadowLimiter: boolean;
+    faceShadowLimitRange: number;
+    shadowTexWeight: number;
+    useShadowFade: boolean;
+    /** 0 the shadow fades out, 1 it spreads. */
+    fade: number;
+    shadowWidth: number;
+    /** Whether hue, saturation, value and contrast are adjusted, and by how much, each from 0 to 1. */
+    useHsvControl: boolean;
+    hue: number;
+    saturation: number;
+    value: number;
+    contrast: number;
+}
+
+/** What the component is set to when a video starts. */
+export const MV_CHARACTER_SHADING: Readonly<MvCharacterShading> = {
+    useFaceShadowLimiter: true,
+    faceShadowLimitRange: 0,
+    shadowTexWeight: 1,
+    useShadowFade: false,
+    fade: 1,
+    shadowWidth: 0,
+    useHsvControl: false,
+    hue: 0,
+    saturation: 0.5,
+    value: 0.5,
+    contrast: 0.5,
+};
+
+/** The Unity side of a material of a model file (`extras.unity`). */
+interface UnityMaterial {
+    shader?: string;
+    keywords?: { valid?: string[] };
+    textures?: Record<string, { texture?: number | null; scale?: [number, number]; offset?: [number, number] }>;
+    floats?: Record<string, number>;
+    ints?: Record<string, number>;
+    colors?: Record<string, number[]>;
+}
+
+/** The JSON of a model file, as far as its textures go. */
+interface TexturedJson {
+    textures?: Array<{ source?: number; sampler?: number }>;
+    samplers?: MvSampler[];
+}
+
+const UNIT_TILING: readonly number[] = [1, 1, 0, 0];
+const TILING = "_ST";
+
+/**
+ * One material of a character and everything a program reads through it: what the game set on
+ * it, what its file stores, what its shader declares, and what is set for all shaders, in that
+ * order. The matrices of the primitive that is drawn are not the material's (`MvDraw`).
+ */
+export class MvMaterial implements MvUniformSource {
+    readonly name: string;
+    readonly type: MvMaterialType;
+    readonly shader: MvShader;
+    /** Unity's render queue: the lower is drawn first. */
+    queue = 2000;
+    /** Counts the changes of the keywords, for whoever keeps what follows from them. */
+    revision = 0;
+    private readonly switched = new Set<string>();
+    private readonly renderer: MvRenderer;
+    private readonly values = new Map<string, MvValue>();
+    private readonly textures = new Map<string, { texture: MvTexture | null; tiling: number[] }>();
+
+    constructor(renderer: MvRenderer, name: string, shader: MvShader, stored: UnityMaterial, textures: Array<MvTexture | null>) {
+        this.renderer = renderer;
+        this.name = name;
+        this.type = materialType(name);
+        this.shader = shader;
+        for (const keyword of stored.keywords?.valid ?? []) this.switched.add(keyword);
+        for (const [property, color] of Object.entries(stored.colors ?? {})) this.values.set(property, color);
+        for (const [property, value] of Object.entries(stored.ints ?? {})) this.values.set(property, value);
+        for (const [property, value] of Object.entries(stored.floats ?? {})) this.values.set(property, value);
+        for (const [property, slot] of Object.entries(stored.textures ?? {})) {
+            this.textures.set(property, {
+                texture: slot.texture == null ? null : textures[slot.texture] ?? null,
+                tiling: [...(slot.scale ?? [1, 1]), ...(slot.offset ?? [0, 0])],
+            });
+        }
+    }
+
+    /** Sets a property, as a script of the game does. */
+    set(property: string, value: MvValue): void {
+        this.values.set(property, value);
+    }
+
+    /** The keywords that are switched on for the material. */
+    get keywords(): ReadonlySet<string> {
+        return this.switched;
+    }
+
+    /** Switches a keyword on or off. */
+    keyword(name: string, on: boolean): void {
+        if (this.switched.has(name) === on) return;
+        if (on) this.switched.add(name);
+        else this.switched.delete(name);
+        this.revision++;
+    }
+
+    value(name: string): MvValue | undefined {
+        const set = this.values.get(name);
+        if (set !== undefined) return set;
+        if (name.endsWith(TILING)) {
+            // The scale and offset of a texture property.
+            const property = name.slice(0, -TILING.length);
+            const slot = this.textures.get(property);
+            if (slot) return slot.tiling;
+            if (this.shader.properties.get(property)?.texture) return UNIT_TILING;
+        }
+        return this.shader.properties.get(name)?.default ?? this.renderer.globals.value(name);
+    }
+
+    /** The value of a property a pass state names: a number. */
+    number(name: string): number {
+        const value = this.value(name);
+        return typeof value === "number" ? value : value?.[0] ?? 0;
+    }
+
+    texture(name: string, target: number): WebGLTexture | null {
+        if (target !== this.renderer.gl.TEXTURE_2D) return null;
+        const texture = this.textures.get(name)?.texture;
+        if (texture) return texture.handle;
+        // A material without the texture reads the one its shader names for the property, and grey where the shader has no such property.
+        const property = this.shader.properties.get(name);
+        if (!property) this.renderer.stats.note("sampler", name);
+        return this.renderer.textures.named(property?.texture?.name ?? "");
+    }
+}
+
+/** One primitive of a character and the material it is drawn with. */
+export interface MvDraw {
+    /** The primitive in the scene: it is drawn while it and the nodes above it are visible. */
+    mesh: THREE.Mesh;
+    material: MvMaterial;
+    skin: MvCpuSkin;
+    buffers: MvMeshBuffers;
+    /** From the space of the vertices to that of the scene, and back: 16 numbers each, a column after another. */
+    objectToWorld: Float32Array;
+    worldToObject: Float32Array;
+}
+
+/** The matrices of every primitive that is posed in the space of the scene. */
+const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+/** The models of a character's look: its body, its face with its hair, and what it wears on its head. */
+export interface MvCharacterParts {
+    body: Costume3dPartModel;
+    face: string | null;
+    accessory: { model: Costume3dPartModel; attach: string | null } | null;
+}
+
+/** What the game knows of a character when it puts it on the stage. */
+export interface MvCharacterSetup {
+    /** The place of the character on the stage, from 0: its bit of the stencil, and its entry in the lights of characters. */
+    place: number;
+    /** The character's height in metres; the models are one unit tall. */
+    height: number;
+    /** Whether the skeleton is lifted by the height of the shoes (`isHeelOffset` of the video's data). */
+    heelOffset: boolean;
+    /** The colours of the character's skin in light and in the two depths of shadow; null leaves the models' own. */
+    skin: { base: MvColor; shadow1: MvColor; shadow2: MvColor } | null;
+}
+
+/** The nodes the game finds by name, wherever they are in a model. */
+const HEIGHT_NODE = "Position";
+const HEEL_NODE = "PositionOffset";
+const HEAD_NODE = "Head";
+/** The node whose mesh the game treats apart: the face. */
+const FACE_RENDERER = "Face";
+
+const FACE_SHADOW_LIMIT = "_FACE_SHADOW_RANGE_LIMIT";
+
+/** The name a model file gives a node; the loader keeps it apart from the name it makes unique. */
+const fileName = (object: THREE.Object3D): string | undefined => (object.userData as { name?: string }).name;
+
+/** A character on the stage. */
+export class MvCharacter {
+    /** The root of the character in the scene. */
+    readonly group: THREE.Group;
+    /** The nodes of the character by their path below its root, as a clip names them. */
+    readonly paths: ReadonlyMap<string, THREE.Object3D>;
+    /** The primitives of the character, in the order of its models. */
+    readonly draws: readonly MvDraw[];
+    readonly setup: MvCharacterSetup;
+    private readonly renderer: MvRenderer;
+    private readonly head: THREE.Object3D | null;
+    private readonly materials: MvMaterial[];
+    private readonly faceMaterials: MvMaterial[];
+    private readonly headForward = new THREE.Vector3();
+    private readonly headUp = new THREE.Vector3();
+    private readonly inverse = new THREE.Matrix4();
+
+    private constructor(renderer: MvRenderer, group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], faceMaterials: MvMaterial[], head: THREE.Object3D | null, setup: MvCharacterSetup) {
+        this.renderer = renderer;
+        this.group = group;
+        this.paths = paths;
+        this.draws = draws;
+        this.materials = [...new Set(draws.map(draw => draw.material))];
+        this.faceMaterials = faceMaterials;
+        this.head = head;
+        this.setup = setup;
+    }
+
+    /**
+     * Reads the models of a look and puts the character together. A material whose shader the
+     * player has no document for is left out, with a note.
+     */
+    static async load(renderer: MvRenderer, publication: Costume3dPublication, parts: MvCharacterParts, setup: MvCharacterSetup, signal?: AbortSignal): Promise<MvCharacter> {
+        const [bodyPart, facePart, accessoryPart] = await Promise.all([
+            loadPart(publication, parts.body.asset),
+            parts.face ? loadPart(publication, parts.face) : null,
+            parts.accessory ? loadPart(publication, parts.accessory.model.asset) : null,
+        ]);
+        signal?.throwIfAborted();
+        const loaded = [bodyPart, facePart, accessoryPart].filter((part): part is Part => part !== null);
+
+        // What each mesh is drawn with is settled part by part, before the parts become one tree.
+        const meshes: Array<{ mesh: THREE.Mesh; material: Promise<MvMaterial | null>; owner: string }> = [];
+        for (const part of loaded) {
+            const json = part.model.parser.json as TexturedJson;
+            const associations = part.model.parser.associations;
+            const textures = (json.textures ?? []).map(texture => {
+                const file = texture.source === undefined ? null : part.images[texture.source];
+                return file ? renderer.textures.load(file, json.samplers?.[texture.sampler ?? -1], signal) : Promise.resolve(null);
+            });
+            const ofFile = new Map<number | THREE.Material, Promise<MvMaterial | null>>();
+            part.model.scene.traverse(object => {
+                const mesh = object as THREE.Mesh;
+                if (!mesh.isMesh) return;
+                const source = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material;
+                // The loader may hand out copies of one material of the file; they are one material here.
+                const key = associations.get(source)?.materials ?? source;
+                let material = ofFile.get(key);
+                if (!material) {
+                    const stored = ((source.userData as { unity?: UnityMaterial }).unity ?? {}) as UnityMaterial;
+                    material = Promise.all([renderer.shaders.load(stored.shader ?? ""), Promise.all(textures)])
+                        .then(([shader, read]) => (shader ? new MvMaterial(renderer, source.name, shader, stored, read) : null));
+                    ofFile.set(key, material);
+                }
+                // A mesh of several materials is a group of primitives under the node; one of a single material is the node.
+                const node = associations.get(mesh)?.nodes !== undefined ? mesh : mesh.parent;
+                meshes.push({ mesh, material, owner: (node && fileName(node)) ?? "" });
+            });
+        }
+        const materials = await Promise.all(meshes.map(entry => entry.material));
+        signal?.throwIfAborted();
+
+        // The game lifts the skeleton by the height of the shoes only where the video asks for it.
+        const heel = bodyPart.model.scene.getObjectByName(HEEL_NODE);
+        const flat = heel?.position.clone();
+        const { group, bodyRoot } = assemble(bodyPart, facePart, accessoryPart, null, parts.accessory?.attach);
+        if (heel && flat && !setup.heelOffset) heel.position.copy(flat);
+
+        // The parts are one object to the game: a path of a clip starts at the root of any of them.
+        const paths = new Map<string, THREE.Object3D>();
+        const walk = (object: THREE.Object3D, prefix: string): void => {
+            for (const child of object.children) {
+                const name = fileName(child);
+                if (name === undefined) {
+                    walk(child, prefix);
+                    continue;
+                }
+                const path = prefix ? `${prefix}/${name}` : name;
+                if (!paths.has(path)) paths.set(path, child);
+                walk(child, path);
+            }
+        };
+        walk(bodyRoot, "");
+        if (facePart) walk(facePart.model.scene.getObjectByName("face") ?? facePart.model.scene, "");
+        const named = (name: string): THREE.Object3D | null => {
+            let found: THREE.Object3D | null = null;
+            group.traverse(object => { if (!found && fileName(object) === name) found = object; });
+            return found;
+        };
+        named(HEIGHT_NODE)?.scale.setScalar(setup.height);
+
+        const draws: MvDraw[] = [];
+        const faceMaterials = new Set<MvMaterial>();
+        const dressed = new Set<MvMaterial>();
+        try {
+            meshes.forEach(({ mesh, owner }, i) => {
+                const material = materials[i];
+                if (!material) return;
+                if (!dressed.has(material)) {
+                    dressed.add(material);
+                    dress(material, setup);
+                }
+                if (owner === FACE_RENDERER) faceMaterials.add(material);
+                const skin = new MvCpuSkin(mesh);
+                draws.push({
+                    mesh, material, skin, buffers: buffersOf(renderer.gl, mesh, skin),
+                    objectToWorld: skin.skinned ? IDENTITY : new Float32Array(16),
+                    worldToObject: skin.skinned ? IDENTITY : new Float32Array(16),
+                });
+            });
+        } catch (error) {
+            for (const draw of draws) draw.buffers.dispose();
+            disposeGroup(group);
+            throw error;
+        }
+        return new MvCharacter(renderer, group, paths, draws, [...faceMaterials], named(HEAD_NODE), setup);
+    }
+
+    /**
+     * What the game sets on the materials every frame, from the light all characters share:
+     * `forward` is the way it shines. The world matrices of the scene must be current.
+     */
+    update(forward: THREE.Vector3, shading: MvCharacterShading): void {
+        const hue = shading.hue * 2 * Math.PI;
+        for (const material of this.materials) {
+            material.set("_ShadowTexWeight", shading.shadowTexWeight);
+            if (shading.useShadowFade) material.set("_FadeMode", shading.fade);
+            material.set("_ShadowWidth", shading.useShadowFade ? shading.shadowWidth : 0);
+            material.set("_HueSinAngle", shading.useHsvControl ? Math.sin(hue) : 0);
+            material.set("_HueCosAngle", shading.useHsvControl ? Math.cos(hue) : 1);
+            material.set("_Saturation", shading.useHsvControl ? shading.saturation : 0.5);
+            material.set("_Value", shading.useHsvControl ? shading.value : 0.5);
+            material.set("_Contrast", shading.useHsvControl ? shading.contrast : 0.5);
+        }
+        if (!this.head || this.faceMaterials.length === 0) return;
+        const world = this.head.matrixWorld;
+        const headForward = this.headForward.setFromMatrixColumn(world, 2).normalize();
+        const headUp = this.headUp.setFromMatrixColumn(world, 1).normalize();
+        // Seen from above: how far the light comes from the top of the head, and how far around the head it stands.
+        const upLength = Math.hypot(headUp.x, headUp.z), lightLength = Math.hypot(forward.x, forward.z);
+        const upX = upLength > 1e-5 ? -headUp.x / upLength : 0, upZ = upLength > 1e-5 ? -headUp.z / upLength : 0;
+        const lightX = lightLength > 1e-5 ? forward.x / lightLength : 0, lightZ = lightLength > 1e-5 ? forward.z / lightLength : 0;
+        const across = upX * lightX + upZ * lightZ;
+        const around = Math.abs(Math.abs(unityYaw(forward) - unityYaw(headForward)) - 180) / -180 + 1;
+        for (const material of this.faceMaterials) {
+            material.set("_FaceFront", [headForward.x, headForward.y, headForward.z, 0]);
+            material.keyword(FACE_SHADOW_LIMIT, shading.useFaceShadowLimiter);
+            material.set("_RangeLimit", shading.faceShadowLimitRange);
+            material.set("_HeadDotDirectionalLightValues", [across, around, 0, 0]);
+        }
+    }
+
+    /** Poses every primitive that is shown: its vertices, or the matrix it is drawn with. The world matrices of the scene must be current. */
+    pose(): void {
+        for (const draw of this.draws) {
+            if (!shown(draw.mesh)) continue;
+            if (draw.skin.moves) {
+                draw.skin.update();
+                draw.buffers.update("in_POSITION0", draw.skin.position);
+                draw.buffers.update("in_NORMAL0", draw.skin.normal);
+            }
+            if (!draw.skin.skinned) {
+                draw.objectToWorld.set(draw.mesh.matrixWorld.elements);
+                draw.worldToObject.set(this.inverse.copy(draw.mesh.matrixWorld).invert().elements);
+            }
+        }
+    }
+
+    /** Releases the buffers of the character; its textures stay with the player. */
+    dispose(): void {
+        for (const draw of this.draws) draw.buffers.dispose();
+        this.group.removeFromParent();
+        disposeGroup(this.group);
+    }
+}
+
+/** Whether an object is shown: it and every node above it is visible. */
+export function shown(object: THREE.Object3D): boolean {
+    for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
+    return true;
+}
+
+/** What the game sets on a material once, when it puts the character on the stage. */
+function dress(material: MvMaterial, setup: MvCharacterSetup): void {
+    const { queue, base, overlay } = stencilSetup(material.type, setup.place);
+    material.queue = queue;
+    material.set("_CharacterId", setup.place);
+    material.set("_Stencil", base.reference);
+    material.set("_ReadMask", base.readMask);
+    material.set("_WriteMask", base.writeMask);
+    material.set("_StencilComp", base.comparison);
+    material.set("_StencilOp", base.pass);
+    material.set("_StencilFail", MV_STENCIL_KEEP);
+    material.set("_StencilZFail", MV_STENCIL_KEEP);
+    material.set("_EyelashStencil", overlay.reference);
+    material.set("_EyelashReadMask", overlay.readMask);
+    material.set("_EyelashWriteMask", overlay.writeMask);
+    material.set("_EyelashStencilComp", overlay.comparison);
+    material.set("_EyelashStencilOp", overlay.pass);
+    material.set("_EyelashStencilFail", MV_STENCIL_KEEP);
+    material.set("_EyelashStencilZFail", MV_STENCIL_KEEP);
+    if (setup.skin) {
+        material.set("_DefaultSkinColor", setup.skin.base);
+        material.set("_Shadow1SkinColor", setup.skin.shadow1);
+        material.set("_Shadow2SkinColor", setup.skin.shadow2);
+    }
+}
+
+/** The buffers of a primitive. Texture coordinates go back to Unity's, whose v grows upwards. */
+function buffersOf(gl: WebGL2RenderingContext, mesh: THREE.Mesh, skin: MvCpuSkin): MvMeshBuffers {
+    const geometry = mesh.geometry;
+    const count = geometry.attributes.position.count;
+    const channels: MvVertexChannel[] = [
+        { name: "in_POSITION0", data: skin.position, size: 3, changes: skin.moves },
+        { name: "in_NORMAL0", data: skin.normal, size: 3, changes: skin.moves },
+    ];
+    if (geometry.attributes.color) channels.push({ name: "in_COLOR0", data: readChannel(geometry.attributes.color, count, 4, [1, 1, 1, 1]), size: 4 });
+    for (const [attribute, name] of [["uv", "in_TEXCOORD0"], ["uv1", "in_TEXCOORD1"], ["uv2", "in_TEXCOORD2"]]) {
+        if (!geometry.attributes[attribute]) continue;
+        const data = readChannel(geometry.attributes[attribute], count, 2, [0, 0]);
+        for (let i = 0; i < count; i++) data[i * 2 + 1] = 1 - data[i * 2 + 1];
+        channels.push({ name, data, size: 2 });
+    }
+    const index = geometry.index?.array;
+    if (!index) throw new Error("mv_character:mesh without indices");
+    return new MvMeshBuffers(gl, channels, index instanceof Uint32Array || index instanceof Uint16Array ? index : Uint16Array.from(index));
+}

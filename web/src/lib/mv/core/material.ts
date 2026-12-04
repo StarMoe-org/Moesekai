@@ -1,0 +1,72 @@
+/**
+ * The rules by which the game dresses the materials of a character: what kind a material is, when
+ * it is drawn and how it uses the stencil buffer, and how the master data writes a colour.
+ */
+
+/** A colour as the game holds it: red, green, blue and alpha, used as stored. */
+export type MvColor = readonly [number, number, number, number];
+
+/** A colour code of the master data, `#rrggbb` or `#rrggbbaa`, as a colour; null for anything else. */
+export function colorOfCode(code: string): MvColor | null {
+    const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i.exec(code.trim());
+    if (!match) return null;
+    return [parseInt(match[1], 16) / 255, parseInt(match[2], 16) / 255, parseInt(match[3], 16) / 255, match[4] === undefined ? 1 : parseInt(match[4], 16) / 255];
+}
+
+/** The kinds of materials the game tells apart, by the name of the material. */
+export type MvMaterialType = "Face" | "Eye" | "Eyebrow" | "Eyelash" | "EyeHighlight" | "Hair" | "Body" | "Acc" | "Other";
+
+const MATERIAL_TYPES: Readonly<Record<string, MvMaterialType>> = {
+    mtl_chr_00: "Face",
+    mtl_chr_eye_00: "Eye",
+    mtl_chr_eyebrow_00: "Eyebrow",
+    mtl_chr_eyelash_00: "Eyelash",
+    mtl_chr_ehl_00: "EyeHighlight",
+    mtl_chr_hair_00: "Hair",
+};
+
+/** The kind of the material named `name`. */
+export function materialType(name: string): MvMaterialType {
+    const lower = name.toLowerCase();
+    return MATERIAL_TYPES[lower] ?? (/mtl_bdy_[0-9]+/.test(lower) ? "Body" : /mtl_chr_acc_[0-9]+/.test(lower) ? "Acc" : "Other");
+}
+
+/** One use of the stencil buffer: the reference, the two masks, the comparison and what a pixel that is drawn does (Unity's numbers). */
+export interface MvStencilUse {
+    reference: number;
+    readMask: number;
+    writeMask: number;
+    comparison: number;
+    pass: number;
+}
+
+/** Unity's numbers of the comparisons and operations the game uses here. */
+const COMPARE_DISABLED = 0, COMPARE_EQUAL = 3, COMPARE_ALWAYS = 8;
+const OPERATION_ZERO = 1, OPERATION_REPLACE = 2;
+/** The operation that leaves the stencil buffer as it is: what the game sets for a pixel that fails a test. */
+export const MV_STENCIL_KEEP = 0;
+
+/**
+ * When a material of `type` is drawn (Unity's render queue, lower first) and how it uses the
+ * stencil buffer, in the opaque stage (`base`) and in the stage that draws through the hair
+ * (`overlay`), for the character at `place` on the stage.
+ *
+ * Eyes, brows and lashes mark the character's bit where they are seen; the hair, drawn last,
+ * clears every bit but that one; the overlay then draws where the bit still stands and clears
+ * it. Everything else clears all bits.
+ */
+export function stencilSetup(type: MvMaterialType, place: number): { queue: number; base: MvStencilUse; overlay: MvStencilUse } {
+    const bit = 1 << place;
+    if (type === "Eye" || type === "Eyebrow" || type === "Eyelash") {
+        return {
+            queue: type === "Eye" ? 2002 : 2001,
+            base: { reference: 255, readMask: 255, writeMask: bit, comparison: COMPARE_ALWAYS, pass: OPERATION_REPLACE },
+            overlay: { reference: bit, readMask: bit, writeMask: bit, comparison: COMPARE_EQUAL, pass: OPERATION_ZERO },
+        };
+    }
+    return {
+        queue: type === "Hair" ? 2451 : 2000,
+        base: { reference: 0, readMask: 255, writeMask: type === "Hair" ? ~bit & 255 : 255, comparison: COMPARE_ALWAYS, pass: OPERATION_REPLACE },
+        overlay: { reference: 0, readMask: 255, writeMask: 255, comparison: COMPARE_DISABLED, pass: MV_STENCIL_KEEP },
+    };
+}

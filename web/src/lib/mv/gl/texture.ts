@@ -1,0 +1,117 @@
+/**
+ * The textures of a player: those of the models, read once each from the published files, and the
+ * ones Unity puts where a material has none.
+ *
+ * The project works in gamma space: a texture is used as stored, without conversion from sRGB.
+ * Rows are turned upside down as they are read, so that a texture coordinate means what it means
+ * in Unity, where the first row is the bottom one.
+ */
+import type { Costume3dFile } from "@/types/costume3d";
+
+/** How a texture is sampled: a sampler of a glTF file, in GL's numbers. */
+export interface MvSampler {
+    wrapS?: number;
+    wrapT?: number;
+    minFilter?: number;
+    magFilter?: number;
+}
+
+/** A texture and what it holds, for the accounts of memory. */
+export interface MvTexture {
+    handle: WebGLTexture;
+    width: number;
+    height: number;
+}
+
+type Request = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
+
+/** The pixels of the textures Unity uses by name where a material has none. */
+const BUILT_IN: Readonly<Record<string, readonly [number, number, number, number]>> = {
+    white: [255, 255, 255, 255],
+    black: [0, 0, 0, 255],
+    gray: [128, 128, 128, 255],
+    bump: [128, 128, 255, 128],
+    red: [255, 0, 0, 255],
+};
+
+/** The textures of one context. */
+export class MvTextures {
+    private readonly gl: WebGL2RenderingContext;
+    private readonly request: Request;
+    private readonly builtIn = new Map<string, WebGLTexture>();
+    private readonly loaded = new Map<string, Promise<MvTexture>>();
+    private bytes = 0;
+
+    constructor(gl: WebGL2RenderingContext, request: Request = (url, init) => fetch(url, init)) {
+        this.gl = gl;
+        this.request = request;
+    }
+
+    /** The memory the textures read so far take, in bytes, with their smaller copies. */
+    get size(): number {
+        return this.bytes;
+    }
+
+    /**
+     * The texture Unity uses for a property whose default is `name`: `white`, `black`, `gray`,
+     * `bump` or `red`. Any other name, the empty one included, is `gray`.
+     */
+    named(name: string): WebGLTexture {
+        const key = name in BUILT_IN ? name : "gray";
+        let texture = this.builtIn.get(key);
+        if (!texture) {
+            const gl = this.gl;
+            texture = gl.createTexture() as WebGLTexture;
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(BUILT_IN[key]));
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            this.builtIn.set(key, texture);
+        }
+        return texture;
+    }
+
+    /**
+     * The texture of an image file, sampled as `sampler` says. A file is read once for each way it
+     * is sampled, whichever models name it; one that failed is read again on the next call.
+     */
+    load(file: Costume3dFile, sampler: MvSampler = {}, signal?: AbortSignal): Promise<MvTexture> {
+        const key = `${file.sha256} ${sampler.wrapS ?? ""} ${sampler.wrapT ?? ""} ${sampler.minFilter ?? ""} ${sampler.magFilter ?? ""}`;
+        let pending = this.loaded.get(key);
+        if (!pending) {
+            pending = this.read(file.url, sampler, signal);
+            pending.catch(() => this.loaded.delete(key));
+            this.loaded.set(key, pending);
+        }
+        return pending;
+    }
+
+    private async read(url: string, sampler: MvSampler, signal?: AbortSignal): Promise<MvTexture> {
+        const response = await this.request(url, { signal });
+        if (!response.ok) throw new Error(`${response.status} ${url}`);
+        const bitmap = await createImageBitmap(await response.blob(), { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+        const gl = this.gl;
+        const handle = gl.createTexture() as WebGLTexture;
+        gl.bindTexture(gl.TEXTURE_2D, handle);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, sampler.wrapS ?? gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, sampler.wrapT ?? gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, sampler.minFilter ?? gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, sampler.magFilter ?? gl.LINEAR);
+        const texture = { handle, width: bitmap.width, height: bitmap.height };
+        bitmap.close();
+        // Four bytes a pixel, and a third more for the smaller copies.
+        this.bytes += Math.ceil(texture.width * texture.height * 4 * 4 / 3);
+        return texture;
+    }
+
+    /** Releases every texture. */
+    dispose(): void {
+        for (const texture of this.builtIn.values()) this.gl.deleteTexture(texture);
+        this.builtIn.clear();
+        for (const pending of this.loaded.values()) pending.then(texture => this.gl.deleteTexture(texture.handle), () => undefined);
+        this.loaded.clear();
+        this.bytes = 0;
+    }
+}

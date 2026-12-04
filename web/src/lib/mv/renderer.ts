@@ -1,0 +1,197 @@
+/**
+ * Draws the characters of a video with the game's own programs.
+ *
+ * A frame is drawn in the stages of the game's renderer for live shows. Each stage goes over the
+ * materials in the order of their queues and draws the pass they have for it:
+ *
+ * 1. the opaque picture;
+ * 2. the outlines: the same vertices pushed outwards, with the faces towards the camera left out;
+ * 3. eyes, brows and lashes again where the character's bit of the stencil still stands after
+ *    its hair was drawn, so that they show through the hair. Only the materials whose queue lies
+ *    between the face's and the hair's take part.
+ *
+ * The frame is drawn into a target of its own and copied to the canvas.
+ */
+import type { MvShaderStateValue } from "@/types/mv";
+import { shown, type MvCharacter, type MvDraw, type MvMaterial } from "./character.ts";
+import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
+import { MvPassState } from "./gl/state.ts";
+import { MvRenderTarget } from "./gl/target.ts";
+import { MvTextures } from "./gl/texture.ts";
+import { MvGlobals } from "./globals.ts";
+import type { MvPublication } from "./publication.ts";
+import { MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, passOf, pickVariant, type MvPass, type MvVariant } from "./shaderProgram.ts";
+import { MvStats } from "./stats.ts";
+
+/** A stage of the frame: the passes it draws, and the queues of the materials that take part. */
+interface Stage {
+    tag: string;
+    from: number;
+    to: number;
+}
+
+/** Unity's queues of opaque materials end here. */
+const OPAQUE_END = 2500;
+
+const STAGES: readonly Stage[] = [
+    { tag: MV_STAGE_BASE, from: 0, to: OPAQUE_END },
+    { tag: MV_STAGE_OUTLINE, from: 0, to: OPAQUE_END },
+    { tag: MV_STAGE_EYELASH, from: 2001, to: 2450 },
+];
+
+/** What a program reads for one draw: the matrices of the primitive, and everything else through its material. */
+class DrawSource implements MvUniformSource {
+    draw: MvDraw | null = null;
+
+    value(name: string): MvValue | undefined {
+        if (name === "hlslcc_mtx4x4unity_ObjectToWorld") return this.draw?.objectToWorld;
+        if (name === "hlslcc_mtx4x4unity_WorldToObject") return this.draw?.worldToObject;
+        return this.draw?.material.value(name);
+    }
+
+    texture(name: string, target: number): WebGLTexture | null {
+        return this.draw?.material.texture(name, target) ?? null;
+    }
+}
+
+/** One draw as it was made, for a debugging view. */
+export interface MvDrawRecord {
+    stage: string;
+    material: MvMaterial;
+    pass: MvPass;
+    variant: MvVariant;
+    triangles: number;
+}
+
+export interface MvRendererOptions {
+    /** How many of the colours the game's programs write are kept (`gl/target.ts`); 1 without post-processing. */
+    colors?: number;
+}
+
+/** The renderer of one canvas. */
+export class MvRenderer {
+    readonly gl: WebGL2RenderingContext;
+    readonly stats = new MvStats();
+    readonly globals = new MvGlobals();
+    readonly textures: MvTextures;
+    readonly shaders: MvShaderLibrary;
+    /** The colour behind the characters. */
+    background: [number, number, number] = [0, 0, 0];
+    /** Which of the target's colours is shown: 0, the picture. */
+    shownColor = 0;
+    /** Called for every draw of a frame while set. */
+    record: ((draw: MvDrawRecord) => void) | null = null;
+    private readonly state: MvPassState;
+    private readonly target: MvRenderTarget;
+    /** The programs built so far, by the variant they were built from; null for one that does not build on this device. */
+    private readonly programs = new Map<string, MvProgram | null>();
+    /** For each material and pass, the variant its keywords choose. */
+    private readonly chosen = new WeakMap<MvMaterial, Map<MvPass, { revision: number; variant: MvVariant | null }>>();
+    private readonly order: MvDraw[] = [];
+    private readonly source = new DrawSource();
+
+    /** The shaders are read from `publication`; the picture is `width` by `height` pixels. */
+    constructor(gl: WebGL2RenderingContext, publication: MvPublication, width: number, height: number, options: MvRendererOptions = {}) {
+        this.gl = gl;
+        this.textures = new MvTextures(gl);
+        this.shaders = new MvShaderLibrary(asset => publication.shader(asset), this.stats);
+        this.state = new MvPassState(gl);
+        this.target = new MvRenderTarget(gl, width, height, options.colors ?? 1);
+    }
+
+    get width(): number {
+        return this.target.width;
+    }
+
+    get height(): number {
+        return this.target.height;
+    }
+
+    /** Gives the picture a new size. */
+    resize(width: number, height: number): void {
+        this.target.resize(width, height);
+    }
+
+    /** The variant of `pass` the keywords of `material` choose; found again only when the keywords change. */
+    private variant(material: MvMaterial, pass: MvPass): MvVariant | null {
+        let passes = this.chosen.get(material);
+        if (!passes) this.chosen.set(material, passes = new Map());
+        let choice = passes.get(pass);
+        if (!choice || choice.revision !== material.revision) passes.set(pass, choice = { revision: material.revision, variant: pickVariant(pass, material.keywords) });
+        return choice.variant;
+    }
+
+    /** The program of a variant, built the first time it is asked for. One that does not build is noted and skipped from then on. */
+    private program(pass: MvPass, variant: MvVariant): MvProgram | null {
+        let program = this.programs.get(variant.id);
+        if (program === undefined) {
+            try {
+                program = MvProgram.build(this.gl, `${pass.shader}/${pass.name}`, variant.vertex, variant.fragment, this.stats);
+            } catch (error) {
+                this.stats.note("program", error instanceof Error ? error.message : String(error));
+                program = null;
+            }
+            this.programs.set(variant.id, program);
+        }
+        return program;
+    }
+
+    /** Builds the programs the characters are drawn with as they stand, so that their first frame does not wait for them. */
+    prepare(characters: Iterable<MvCharacter>): void {
+        for (const character of characters) {
+            for (const draw of character.draws) {
+                for (const stage of STAGES) {
+                    const pass = passOf(draw.material.shader, stage.tag);
+                    const variant = pass && this.variant(draw.material, pass);
+                    if (pass && variant) this.program(pass, variant);
+                }
+            }
+        }
+    }
+
+    /**
+     * Draws a frame and shows it. The characters must be posed (`MvCharacter.pose`), and the
+     * camera and the lights set on `globals`.
+     */
+    render(characters: Iterable<MvCharacter>): void {
+        const gl = this.gl;
+        const order = this.order;
+        order.length = 0;
+        for (const character of characters) {
+            for (const draw of character.draws) if (shown(draw.mesh)) order.push(draw);
+        }
+        // Sorting keeps the order of the characters and of their primitives within a queue.
+        order.sort((a, b) => a.material.queue - b.material.queue);
+
+        this.state.reset();
+        this.target.begin(this.background);
+        for (const stage of STAGES) {
+            for (const draw of order) {
+                const material = draw.material;
+                if (material.queue < stage.from || material.queue > stage.to) continue;
+                const pass = passOf(material.shader, stage.tag);
+                const variant = pass && this.variant(material, pass);
+                const program = pass && variant ? this.program(pass, variant) : null;
+                if (!pass || !variant || !program) continue;
+                program.use();
+                this.target.select(program.outputs);
+                this.state.apply(pass.state, (value: MvShaderStateValue) => (typeof value === "object" ? material.number(value.property) : value));
+                this.source.draw = draw;
+                program.apply(this.source, this.stats);
+                draw.buffers.draw(program);
+                this.record?.({ stage: stage.tag, material, pass, variant, triangles: draw.buffers.triangles });
+            }
+        }
+        this.source.draw = null;
+        gl.bindVertexArray(null);
+        this.target.present(this.shownColor);
+    }
+
+    /** Releases everything the renderer made on the context. */
+    dispose(): void {
+        for (const program of this.programs.values()) program?.dispose();
+        this.programs.clear();
+        this.textures.dispose();
+        this.target.dispose();
+    }
+}
