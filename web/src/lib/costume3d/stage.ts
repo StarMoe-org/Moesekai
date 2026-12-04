@@ -1,28 +1,18 @@
 /**
- * The 3D costume stage: one character on a round platform, with its costume shop motion.
- *
- * Assembly:
- * - the body's skeleton leads: the face's bones are swapped for the body's bones of the same
- *   name, and the face's own nodes (hair bones, attach points) move under the body bone their
- *   parent names;
- * - another character's hair (cross-role) is that character's face without its face, attached
- *   like the face, whose own hair is taken off;
- * - the accessory hangs from its attach point (`Head/aNN`);
- * - the body's `OffsetValue` holds the shoe height, by which the game lifts the skeleton through
- *   `PositionOffset`;
- * - a node the model marks inactive, or whose renderer it marks disabled, is not shown.
+ * The 3D costume stage: one character on a round platform, with its costume shop motion. The
+ * character is put together as `assembly.ts` describes.
  *
  * The renderer is transparent: the page paints the background. Rendering stops while the stage
  * is off screen or the tab is hidden.
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile, Costume3dPartModel, StageLoad } from "@/types/costume3d";
+import type { Costume3dFile, Costume3dPartModel, StageLoad } from "@/types/costume3d";
 import type { Costume3dPublication } from "./publication";
-import { addOutlines, dress, imageMembers, type ColorTextures } from "./materials";
+import { assemble, disposeGroup, loadPart, type Part } from "./assembly";
+import { addOutlines, dress, type ColorTextures } from "./materials";
 import { bindClip, clipOf, MotionPlayer, rigOf, type Clip, type ClipPair, type MotionPhase } from "./motion";
-import { Costume3dPhysics, pinned, resolverFor, type PhysicsSource } from "./physics";
+import { Costume3dPhysics } from "./physics";
 
 const STAGE_RADIUS = 0.5;
 const STAGE_HEIGHT = 0.04;
@@ -30,8 +20,6 @@ const STAGE_HEIGHT = 0.04;
 const BODY_VIEW = { target: new THREE.Vector3(0, 0.5, 0), from: new THREE.Vector3(0.32, 0.36, 1).normalize(), distance: 3.1 };
 /** Textures kept for later looks; beyond this, those the current look does not use are released. */
 const TEXTURE_CACHE_LIMIT = 160;
-/** A 1×1 transparent PNG, standing in for the images a GLB names. */
-const BLANK_IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 /** The clips of the costume screen, by their name in the role document. */
 const CLIPS = ["motion", "face", "motion_loop", "face_loop"] as const;
 
@@ -92,57 +80,6 @@ function platformSideTexture(): THREE.CanvasTexture {
     }, 4, 64);
 }
 
-/** Face onto body (see the module comment); returns how many face nodes moved. */
-function attachFace(body: THREE.Object3D, face: THREE.Object3D): number {
-    const bodyNodes = new Map<string, THREE.Object3D>();
-    body.traverse(object => { if (object !== body && !bodyNodes.has(object.name)) bodyNodes.set(object.name, object); });
-    face.traverse(object => {
-        const mesh = object as THREE.SkinnedMesh;
-        if (!mesh.isSkinnedMesh) return;
-        const bones = mesh.skeleton.bones.map(bone => (bodyNodes.get(bone.name) as THREE.Bone | undefined) ?? bone);
-        mesh.bind(new THREE.Skeleton(bones, mesh.skeleton.boneInverses), mesh.bindMatrix);
-    });
-    const moves: Array<[THREE.Object3D, THREE.Object3D]> = [];
-    face.traverse(object => {
-        if (object === face || bodyNodes.has(object.name) || !object.parent || object.parent === face || (object as THREE.Mesh).isMesh) return;
-        const target = bodyNodes.get(object.parent.name);
-        if (target) moves.push([object, target]);
-    });
-    for (const [node, target] of moves) target.add(node);
-    return moves.length;
-}
-
-/** The nodes of a face that are its hair (`Acc`: what the hairstyle wears); the rest is the face. */
-const HAIR_NODES = new Set(["Hair", "Acc"]);
-
-/** Takes the meshes off `model` that `drop` names, before outlines are added. */
-function removeMeshes(model: THREE.Object3D, drop: (name: string) => boolean): void {
-    const meshes: THREE.Mesh[] = [];
-    model.traverse(object => { if ((object as THREE.Mesh).isMesh && drop(object.name)) meshes.push(object as THREE.Mesh); });
-    for (const mesh of meshes) {
-        mesh.removeFromParent();
-        disposeGroup(mesh);
-    }
-}
-
-function disposeGroup(group: THREE.Object3D): void {
-    group.traverse(object => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        if (!mesh.userData.isOutline) mesh.geometry.dispose();
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const material of materials) material.dispose();
-    });
-}
-
-/** Hides the nodes and renderers that the model marks inactive or disabled. */
-function applyState(root: THREE.Object3D): void {
-    root.traverse(object => {
-        const extras = object.userData as { active?: boolean; enabled?: boolean };
-        if (extras.active === false || extras.enabled === false) object.visible = false;
-    });
-}
-
 export interface StageLoadOptions {
     signal?: AbortSignal;
     /** Parts done out of parts to fetch (models, colour textures, motion). */
@@ -158,21 +95,6 @@ export class Costume3dStageAbortedError extends Error {
 export interface Costume3dStageOptions {
     /** Start paused on the first frame of the loop (reduced motion). */
     still?: boolean;
-}
-
-/** The JSON chunk of a model file, as far as the stage reads it. */
-interface ModelJson {
-    images?: Array<{ uri?: string }>;
-}
-
-/** A `costume-model` asset of a look: its GLB, its component document and its images. */
-interface Part {
-    asset: Costume3dAssetDocument;
-    model: GLTF;
-    json: ModelJson;
-    components: Costume3dComponent[];
-    /** For each image of the GLB, the member that holds it. */
-    images: Array<Costume3dFile | null>;
 }
 
 export class Costume3dStage {
@@ -403,26 +325,6 @@ export class Costume3dStage {
         }
     }
 
-    /** The GLB of a `costume-model` asset, whose images are the asset's `texture/<n>` members. */
-    private async part(publication: Costume3dPublication, name: string): Promise<Part> {
-        const asset = await publication.asset(name);
-        // The GLB's images are its own members, held by the texture cache and used by the toon
-        // materials; the loader gets a blank image for each of them.
-        const url = publication.member(asset, "model").url;
-        const manager = new THREE.LoadingManager();
-        manager.setURLModifier(requested => (requested === url ? url : BLANK_IMAGE));
-        const model = await new GLTFLoader(manager).loadAsync(url);
-        applyState(model.scene);
-        const json = model.parser.json as ModelJson;
-        return {
-            asset,
-            model,
-            json,
-            components: (await publication.components(asset)).components,
-            images: imageMembers(json.images ?? [], role => publication.file(asset, role)),
-        };
-    }
-
     /** The colour-variation textures of a part: `_C` → `_MainTex`, `_S` → `_ShadowTex`, `_H` → `_ValueTex`, read once. */
     private colors(publication: Costume3dPublication, colors: Costume3dPartModel["colors"]): ColorTextures | null {
         if (!colors) return null;
@@ -454,7 +356,7 @@ export class Costume3dStage {
      * colour keeps the motion where it is.
      */
     async show({ publication, body, face, accessory, hair, motions, skin }: StageLoad, { signal, onProgress }: StageLoadOptions = {}): Promise<void> {
-        const part = (name: string | null | undefined) => (name ? this.part(publication, name) : Promise.resolve(null));
+        const part = (name: string | null | undefined) => (name ? loadPart(publication, name) : Promise.resolve(null));
         const tasks: Array<Promise<unknown>> = [
             part(body.asset), part(face), part(accessory?.model.asset), part(hair),
             ...CLIPS.map(name => (motions[name] ? this.clip(publication, motions[name]) : Promise.resolve(null))),
@@ -479,49 +381,8 @@ export class Costume3dStage {
             throw new Costume3dStageAbortedError();
         }
 
-        const group = new THREE.Group();
+        const { group, bodyRoot, faceMeshes, physicsSources } = assemble(bodyPart, facePart, accessoryPart, hairPart, accessory?.attach);
         group.position.y = STAGE_HEIGHT;
-        const faceMeshes: THREE.Mesh[] = [];
-        // The components name nodes by path below each prefab's root; the face's are found before
-        // attachFace moves them, and the bones it shares with the body are the body's.
-        const bodyRoot = bodyPart.model.scene.getObjectByName("body") ?? bodyPart.model.scene;
-        const physicsSources: PhysicsSource[] = [];
-        if (bodyPart.components.length) {
-            physicsSources.push({ components: bodyPart.components, resolve: pinned(bodyPart.components, resolverFor(bodyRoot)) });
-        }
-        const bodyNodes = new Map<string, THREE.Object3D>();
-        bodyRoot.traverse(object => { if (object !== bodyRoot && !bodyNodes.has(object.name)) bodyNodes.set(object.name, object); });
-        for (const source of [facePart, hairPart]) {
-            if (!source || !source.components.length) continue;
-            const root = source.model.scene.getObjectByName("face") ?? source.model.scene;
-            physicsSources.push({ components: source.components, resolve: pinned(source.components, resolverFor(root, bodyNodes)) });
-        }
-        if (facePart && hairPart) {
-            removeMeshes(facePart.model.scene, name => HAIR_NODES.has(name));
-            removeMeshes(hairPart.model.scene, name => !HAIR_NODES.has(name));
-        }
-        group.add(bodyPart.model.scene);
-        if (facePart) {
-            facePart.model.scene.traverse(object => {
-                const mesh = object as THREE.Mesh;
-                if (mesh.isMesh && mesh.morphTargetDictionary) faceMeshes.push(mesh);
-            });
-            group.add(facePart.model.scene);
-            attachFace(bodyPart.model.scene, facePart.model.scene);
-        }
-        if (hairPart) {
-            group.add(hairPart.model.scene);
-            attachFace(bodyPart.model.scene, hairPart.model.scene);
-        }
-        if (accessoryPart) {
-            const attach = accessory?.attach;
-            let anchor: THREE.Object3D | null = null;
-            group.traverse(object => { if (!anchor && attach && object.name === attach) anchor = object; });
-            (anchor ?? group).add(accessoryPart.model.scene);
-        }
-        const offsetValue = bodyPart.model.scene.getObjectByName("OffsetValue");
-        const positionOffset = bodyPart.model.scene.getObjectByName("PositionOffset");
-        if (offsetValue && positionOffset) positionOffset.position.copy(offsetValue.position);
         addOutlines(group);
         group.traverse(object => { if (object.userData.isOutline) object.visible = this.outlines; });
 

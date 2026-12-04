@@ -134,14 +134,6 @@ export interface ColorTextures {
     value: TextureSource;
 }
 
-/** For each image of a `costume-model`'s GLB (`texture/<n>.<extension>`), the asset's member `texture/<n>` as `member` gives it. */
-export function imageMembers(images: Array<{ uri?: string }>, member: (role: string) => Costume3dFile | null): Array<Costume3dFile | null> {
-    return images.map(image => {
-        const n = /^texture\/(\d+)\.\w+$/.exec(image.uri ?? "")?.[1];
-        return n == null ? null : member(`texture/${n}`);
-    });
-}
-
 interface UnityMaterial {
     shader?: string;
     textures?: Record<string, { texture?: number | null }>;
