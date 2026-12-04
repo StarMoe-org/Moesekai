@@ -9,12 +9,14 @@
  *   character owns one bit of the stencil, which its eyes, brows and lashes mark and its hair
  *   leaves standing, so that the stage after the opaque one can draw them again through the hair;
  * - the three colours of the character's skin, which belong to the character and not to the model;
+ * - whether the hair is shaded around the head, which the video says and not the model;
  *
  * and every frame:
  *
  * - how the shadows are drawn and tinted, from the light all characters share;
  * - on the face, the way the head faces and how the light falls across it, for the shadow that is
- *   drawn from a map of the face instead of from its surface.
+ *   drawn from a map of the face instead of from its surface;
+ * - on hair that is shaded around the head, where the middle of the head is.
  *
  * A primitive that follows the skeleton is posed in the space of the scene and drawn with the
  * identity as its object-to-world matrix; one that hangs from a node, like most of what is worn
@@ -31,7 +33,7 @@ import type { MvSampler, MvTexture } from "./gl/texture.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
 import { MvCpuSkin, readChannel } from "./skinCpu.ts";
-import { unityYaw } from "./space.ts";
+import { setUnityVector, unityYaw } from "./space.ts";
 
 /** How the light all characters share has their shadows drawn (`SekaiCharacterDirectionalLight`). */
 export interface MvCharacterShading {
@@ -157,6 +159,14 @@ export class MvMaterial implements MvUniformSource {
         return typeof value === "number" ? value : value?.[0] ?? 0;
     }
 
+    /** Moves a texture across its surface: Unity's `SetTextureOffset`. */
+    offset(property: string, x: number, y: number): void {
+        let slot = this.textures.get(property);
+        if (!slot) this.textures.set(property, slot = { texture: null, tiling: [1, 1, 0, 0] });
+        slot.tiling[2] = x;
+        slot.tiling[3] = y;
+    }
+
     texture(name: string, target: number): WebGLTexture | null {
         if (target !== this.renderer.gl.TEXTURE_2D) return null;
         const texture = this.textures.get(name)?.texture;
@@ -170,14 +180,27 @@ export class MvMaterial implements MvUniformSource {
 
 /** One primitive of a character and the material it is drawn with. */
 export interface MvDraw {
-    /** The primitive in the scene: it is drawn while it and the nodes above it are visible. */
+    /** The primitive in the scene: it is drawn while its renderer is enabled, and it and the nodes above it are visible. */
     mesh: THREE.Mesh;
+    /** The node whose mesh the primitive is of. */
+    renderer: MvCharacterRenderer;
     material: MvMaterial;
     skin: MvCpuSkin;
     buffers: MvMeshBuffers;
     /** From the space of the vertices to that of the scene, and back: 16 numbers each, a column after another. */
     objectToWorld: Float32Array;
     worldToObject: Float32Array;
+}
+
+/** A node of a character that draws a mesh: a renderer of Unity's. */
+export interface MvCharacterRenderer {
+    node: THREE.Object3D;
+    /** The primitives of the mesh, one for each of its materials. */
+    meshes: THREE.Mesh[];
+    /** The materials the player draws, each once, in the order of the primitives. */
+    materials: MvMaterial[];
+    /** Unity's `Renderer.enabled`: whether the mesh is drawn. The node stays in the scene with what hangs from it. */
+    enabled: boolean;
 }
 
 /** The matrices of every primitive that is posed in the space of the scene. */
@@ -200,16 +223,28 @@ export interface MvCharacterSetup {
     heelOffset: boolean;
     /** The colours of the character's skin in light and in the two depths of shadow; null leaves the models' own. */
     skin: { base: MvColor; shadow1: MvColor; shadow2: MvColor } | null;
+    /** Whether the hair is shaded around the head (`useHairShadow` of the video's data); null leaves the hair as its model has it. */
+    hairShadow: boolean | null;
 }
 
 /** The nodes the game finds by name, wherever they are in a model. */
 const HEIGHT_NODE = "Position";
 const HEEL_NODE = "PositionOffset";
 const HEAD_NODE = "Head";
-/** The node whose mesh the game treats apart: the face. */
+/** The nodes whose meshes the game treats apart: the face, and the hair. */
 const FACE_RENDERER = "Face";
+const HAIR_RENDERER = "Hair";
 
 const FACE_SHADOW_LIMIT = "_FACE_SHADOW_RANGE_LIMIT";
+/** The two keywords of hair that is shaded around the head: the game switches both on or both off. */
+const HAIR_SHADOW = "_HAIR_SHADOW";
+const LAMBERT = "_LAMBERT";
+/**
+ * The middle of the head from its joint, in the joint's own space and Unity's coordinates. The
+ * game keeps it with the hair of each face (`SekaiCharacterHair`), where the published models do
+ * not carry it; this is the one of the faces looked at so far.
+ */
+const HEAD_CENTER: readonly [number, number, number] = [-0.07, 0, 0];
 
 /** The name a model file gives a node; the loader keeps it apart from the name it makes unique. */
 const fileName = (object: THREE.Object3D): string | undefined => (object.userData as { name?: string }).name;
@@ -222,24 +257,60 @@ export class MvCharacter {
     readonly paths: ReadonlyMap<string, THREE.Object3D>;
     /** The primitives of the character, in the order of its models. */
     readonly draws: readonly MvDraw[];
+    /** The nodes that draw, in the order of the models. */
+    readonly renderers: readonly MvCharacterRenderer[];
     readonly setup: MvCharacterSetup;
-    private readonly renderer: MvRenderer;
-    private readonly head: THREE.Object3D | null;
+    /** The joint of the head. */
+    readonly head: THREE.Object3D | null;
+    /** How far the shoes lift the skeleton, in the units of the model; 0 for a character the video does not lift. */
+    readonly heelOffset: number;
     private readonly materials: MvMaterial[];
-    private readonly faceMaterials: MvMaterial[];
+    private readonly faceMaterials: readonly MvMaterial[];
+    private readonly hairMaterials: readonly MvMaterial[];
     private readonly headForward = new THREE.Vector3();
     private readonly headUp = new THREE.Vector3();
+    private readonly headCenter = new THREE.Vector3();
     private readonly inverse = new THREE.Matrix4();
 
-    private constructor(renderer: MvRenderer, group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], faceMaterials: MvMaterial[], head: THREE.Object3D | null, setup: MvCharacterSetup) {
-        this.renderer = renderer;
+    private constructor(
+        group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvCharacterRenderer[], head: THREE.Object3D | null,
+        heelOffset: number, setup: MvCharacterSetup,
+    ) {
         this.group = group;
+        this.heelOffset = heelOffset;
         this.paths = paths;
         this.draws = draws;
+        this.renderers = renderers;
         this.materials = [...new Set(draws.map(draw => draw.material))];
-        this.faceMaterials = faceMaterials;
+        this.faceMaterials = this.rendererOf(FACE_RENDERER)?.materials ?? [];
+        this.hairMaterials = this.rendererOf(HAIR_RENDERER)?.materials ?? [];
         this.head = head;
         this.setup = setup;
+        // The game sets the hair of a character up once, by what the video says of it.
+        if (setup.hairShadow !== null) {
+            for (const material of this.hairMaterials) {
+                material.keyword(HAIR_SHADOW, setup.hairShadow);
+                material.keyword(LAMBERT, setup.hairShadow);
+            }
+        }
+    }
+
+    /** The first node of the name a model file gives it that draws, as the game finds the face and the hair of a character. */
+    rendererOf(name: string): MvCharacterRenderer | null {
+        return this.renderers.find(renderer => fileName(renderer.node) === name) ?? null;
+    }
+
+    /**
+     * Shows or hides every mesh of the character, as the game does with a performer that waits
+     * out of sight: the character itself stays in the scene, and is animated like any other.
+     */
+    show(visible: boolean): void {
+        for (const renderer of this.renderers) renderer.enabled = visible;
+    }
+
+    /** Whether anything of the character is drawn: it is in the scene (`group.visible`), and a mesh of it is shown. */
+    get visible(): boolean {
+        return this.group.visible && this.renderers.some(renderer => renderer.enabled);
     }
 
     /**
@@ -256,7 +327,7 @@ export class MvCharacter {
         const loaded = [bodyPart, facePart, accessoryPart].filter((part): part is Part => part !== null);
 
         // What each mesh is drawn with is settled part by part, before the parts become one tree.
-        const meshes: Array<{ mesh: THREE.Mesh; material: Promise<MvMaterial | null>; owner: string }> = [];
+        const meshes: Array<{ mesh: THREE.Mesh; material: Promise<MvMaterial | null>; owner: THREE.Object3D }> = [];
         for (const part of loaded) {
             const json = part.model.parser.json as TexturedJson;
             const associations = part.model.parser.associations;
@@ -280,7 +351,7 @@ export class MvCharacter {
                 }
                 // A mesh of several materials is a group of primitives under the node; one of a single material is the node.
                 const node = associations.get(mesh)?.nodes !== undefined ? mesh : mesh.parent;
-                meshes.push({ mesh, material, owner: (node && fileName(node)) ?? "" });
+                meshes.push({ mesh, material, owner: node ?? mesh });
             });
         }
         const materials = await Promise.all(meshes.map(entry => entry.material));
@@ -316,20 +387,23 @@ export class MvCharacter {
         named(HEIGHT_NODE)?.scale.setScalar(setup.height);
 
         const draws: MvDraw[] = [];
-        const faceMaterials = new Set<MvMaterial>();
+        const renderers = new Map<THREE.Object3D, MvCharacterRenderer>();
         const dressed = new Set<MvMaterial>();
         try {
             meshes.forEach(({ mesh, owner }, i) => {
+                let drawn = renderers.get(owner);
+                if (!drawn) renderers.set(owner, drawn = { node: owner, meshes: [], materials: [], enabled: true });
+                drawn.meshes.push(mesh);
                 const material = materials[i];
                 if (!material) return;
                 if (!dressed.has(material)) {
                     dressed.add(material);
                     dress(material, setup);
                 }
-                if (owner === FACE_RENDERER) faceMaterials.add(material);
+                if (!drawn.materials.includes(material)) drawn.materials.push(material);
                 const skin = new MvCpuSkin(mesh);
                 draws.push({
-                    mesh, material, skin, buffers: buffersOf(renderer.gl, mesh, skin),
+                    mesh, renderer: drawn, material, skin, buffers: buffersOf(renderer.gl, mesh, skin),
                     objectToWorld: skin.skinned ? IDENTITY : new Float32Array(16),
                     worldToObject: skin.skinned ? IDENTITY : new Float32Array(16),
                 });
@@ -339,7 +413,7 @@ export class MvCharacter {
             disposeGroup(group);
             throw error;
         }
-        return new MvCharacter(renderer, group, paths, draws, [...faceMaterials], named(HEAD_NODE), setup);
+        return new MvCharacter(group, paths, draws, [...renderers.values()], named(HEAD_NODE), heel && setup.heelOffset ? heel.position.y : 0, setup);
     }
 
     /**
@@ -358,8 +432,13 @@ export class MvCharacter {
             material.set("_Value", shading.useHsvControl ? shading.value : 0.5);
             material.set("_Contrast", shading.useHsvControl ? shading.contrast : 0.5);
         }
-        if (!this.head || this.faceMaterials.length === 0) return;
+        if (!this.head) return;
         const world = this.head.matrixWorld;
+        if (this.setup.hairShadow) {
+            const center = setUnityVector(this.headCenter, HEAD_CENTER[0], HEAD_CENTER[1], HEAD_CENTER[2]).applyMatrix4(world);
+            for (const material of this.hairMaterials) material.set("_HeadPosition", [center.x, center.y, center.z, 0]);
+        }
+        if (this.faceMaterials.length === 0) return;
         const headForward = this.headForward.setFromMatrixColumn(world, 2).normalize();
         const headUp = this.headUp.setFromMatrixColumn(world, 1).normalize();
         // Seen from above: how far the light comes from the top of the head, and how far around the head it stands.
@@ -379,7 +458,7 @@ export class MvCharacter {
     /** Poses every primitive that is shown: its vertices, or the matrix it is drawn with. The world matrices of the scene must be current. */
     pose(): void {
         for (const draw of this.draws) {
-            if (!shown(draw.mesh)) continue;
+            if (!drawn(draw)) continue;
             if (draw.skin.moves) {
                 draw.skin.update();
                 draw.buffers.update("in_POSITION0", draw.skin.position);
@@ -400,9 +479,10 @@ export class MvCharacter {
     }
 }
 
-/** Whether an object is shown: it and every node above it is visible. */
-export function shown(object: THREE.Object3D): boolean {
-    for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
+/** Whether a primitive is drawn: its renderer is enabled, and it and every node above it is visible. */
+export function drawn(draw: MvDraw): boolean {
+    if (!draw.renderer.enabled) return false;
+    for (let node: THREE.Object3D | null = draw.mesh; node; node = node.parent) if (!node.visible) return false;
     return true;
 }
 

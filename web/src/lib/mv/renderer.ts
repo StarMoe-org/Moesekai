@@ -13,7 +13,7 @@
  * The frame is drawn into a target of its own and copied to the canvas.
  */
 import type { MvShaderStateValue } from "@/types/mv";
-import { shown, type MvCharacter, type MvDraw, type MvMaterial } from "./character.ts";
+import { drawn, type MvCharacter, type MvDraw, type MvMaterial } from "./character.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
 import { MvPassState } from "./gl/state.ts";
 import { MvRenderTarget } from "./gl/target.ts";
@@ -158,7 +158,7 @@ export class MvRenderer {
         const order = this.order;
         order.length = 0;
         for (const character of characters) {
-            for (const draw of character.draws) if (shown(draw.mesh)) order.push(draw);
+            for (const draw of character.draws) if (drawn(draw)) order.push(draw);
         }
         // Sorting keeps the order of the characters and of their primitives within a queue.
         order.sort((a, b) => a.material.queue - b.material.queue);

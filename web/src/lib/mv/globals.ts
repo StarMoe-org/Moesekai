@@ -3,8 +3,8 @@
  * game sets these for all shaders at once, each light from its own component; here every setter
  * does what one of those components does each frame.
  *
- * A light of a character lights the characters of one place on the stage: its values sit in
- * arrays of twelve, one entry a place, and a material reads the entry of its own character.
+ * A light of a character lights the character at one position of the video: its values sit in
+ * arrays of twelve, one entry a position, and a material reads the entry of its own character.
  *
  * Directions and positions are those of the scene (`space.ts`).
  */
@@ -22,7 +22,16 @@ export interface MvDirectionalLight {
     shadowThreshold: number;
 }
 
-/** The ambient light of the characters of one place (`SekaiCharacterAmbientLight`). */
+/** The fog and the strength of all lights (`SekaiGlobalSettings`). */
+export interface MvGlobalSettings {
+    fogColor: MvColor;
+    /** The distances from the camera between which the fog thickens. No fog where the end is not past the start. */
+    fogStart: number;
+    fogEnd: number;
+    intensity: number;
+}
+
+/** The ambient light of the character at one position (`SekaiCharacterAmbientLight`). */
 export interface MvCharacterAmbientLight {
     ambientColor: MvColor;
     intensity: number;
@@ -31,7 +40,7 @@ export interface MvCharacterAmbientLight {
     outlineBlending: number;
 }
 
-/** The rim light of the characters of one place (`SekaiCharacterRimLight`). */
+/** The rim light of the character at one position (`SekaiCharacterRimLight`). */
 export interface MvCharacterRimLight {
     /** The way the light shines; any length. */
     direction: THREE.Vector3;
@@ -77,7 +86,7 @@ export class MvGlobals {
     private readonly scratch = new THREE.Vector3();
 
     constructor() {
-        // What nothing in a video without a stage sets: no fog, no spot light, the lights at full strength.
+        // Until the components of a video set them: no fog, no spot light, the lights at full strength.
         this.set("unity_OrthoParams", [0, 0, 0, 0]);
         this.set("_GlobalMipBias", [0, 0]);
         this.set("_SekaiAllLightIntensity", 1);
@@ -154,6 +163,14 @@ export class MvGlobals {
         this.set("_Time", [seconds / 20, seconds, seconds * 2, seconds * 3]);
     }
 
+    setGlobalSettings(settings: MvGlobalSettings): void {
+        const { fogStart, fogEnd } = settings;
+        // How clear the air is at a distance: 1 up to the start, 0 from the end on.
+        this.set("_SekaiFogFactor", fogStart < fogEnd ? [fogEnd / (fogEnd - fogStart), 1 / (fogEnd - fogStart)] : [1, 0]);
+        this.set("_SekaiFogColor", settings.fogColor);
+        this.set("_SekaiAllLightIntensity", settings.intensity);
+    }
+
     setDirectionalLight(light: MvDirectionalLight): void {
         const forward = [light.forward.x, light.forward.y, light.forward.z, 0];
         this.set("_WorldSpaceLightPos0", forward);
@@ -162,7 +179,7 @@ export class MvGlobals {
         this.set("_SekaiShadowThreshold", light.shadowThreshold);
     }
 
-    /** `place`: the number of the light among those of its kind, from 0 (`MvSlot.lightIndex`). */
+    /** `place`: the position of the character the light is for (`MvSlot.formation`), below `MV_CHARACTER_LIGHTS`. */
     setCharacterAmbientLight(place: number, light: MvCharacterAmbientLight): void {
         this.array("_SekaiCharacterAmbientLightIntensityArray")[place] = light.intensity;
         this.array("_SekaiCharacterAmbientLightColorArray").set(light.ambientColor, place * 4);

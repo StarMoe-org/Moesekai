@@ -188,12 +188,33 @@ export class MvOutputState {
     }
 }
 
+/** Unity's `ActivationTrack.PostPlaybackState`; any other value leaves the object as the end of the timeline left it. */
+const AFTER_ACTIVE = 0, AFTER_INACTIVE = 1, AFTER_REVERT = 2;
+
+/**
+ * Whether the object of an activation track is there. While its timeline plays, it is while a
+ * clip of the track plays. A timeline that has played to its end stops, and the track then
+ * leaves its object as its `m_PostPlaybackState` says: there, gone, as it was before the timeline
+ * (`initial`), or as the end left it.
+ */
+export function activationOf(state: MvOutputState, ended: boolean, initial: boolean): boolean {
+    if (ended) {
+        const after = state.track.fields.m_PostPlaybackState;
+        if (after === AFTER_ACTIVE) return true;
+        if (after === AFTER_INACTIVE) return false;
+        if (after === AFTER_REVERT) return initial;
+    }
+    return state.playing;
+}
+
 /** Evaluates one timeline. */
 export class MvDirector {
     readonly timeline: MvTimeline;
     readonly outputs: readonly MvOutputState[];
     /** The time last evaluated, within the timeline; NaN before the first. */
     time = NaN;
+    /** Whether the time last asked for was at or past the end: the timeline has played, and Unity's director has stopped. */
+    ended = false;
 
     constructor(timeline: MvTimeline) {
         this.timeline = timeline;
@@ -211,6 +232,7 @@ export class MvDirector {
         const tick = timelineTick(t);
         for (const output of this.outputs) output.evaluate(t, tick);
         this.time = t;
+        this.ended = time >= duration;
     }
 
     /** The outputs bound by `name`. Tracks may share a name, and then they share what they are bound to. */

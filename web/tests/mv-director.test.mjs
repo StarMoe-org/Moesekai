@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MvDirector, clipLocalTime, clipPlays, clipWeight } from "../src/lib/mv/core/director.ts";
+import { MvDirector, activationOf, clipLocalTime, clipPlays, clipWeight } from "../src/lib/mv/core/director.ts";
 import { parseTimeline } from "../src/lib/mv/core/timeline.ts";
 import {
     ACTIVATION_ASSET, ACTIVATION_TRACK, ANIMATION_TRACK, DOF_CLIP, DOF_TRACK, MESH_OFF_CLIP, MESH_OFF_TRACK, TimelineBuilder,
@@ -216,6 +216,25 @@ test("an activation track is on while a clip plays", () => {
     assert.deepEqual([2.9, 3, 4.99, 5, 7, 8.5, 9].map(on), [false, true, true, false, false, true, false]);
     director.evaluate(3);
     assert.equal(output.layers[0].weights[0], 1, "an activation clip does not blend");
+});
+
+test("when its timeline has played, an activation track leaves its object as its post-playback state says", () => {
+    // A clip from 2 to 6, on a timeline that plays for `length` seconds.
+    const track = (after, length, initial = false) => {
+        const director = direct(b => [b.track(ACTIVATION_TRACK, "Character0", {
+            clips: [b.clip({ start: 2, duration: 4, asset: b.asset(ACTIVATION_ASSET) })], fields: after === undefined ? {} : { m_PostPlaybackState: after },
+        })], length);
+        const output = director.named("Character0")[0];
+        return time => { director.evaluate(time); return activationOf(output, director.ended, initial); };
+    };
+    const ACTIVE = 0, INACTIVE = 1, REVERT = 2, LEAVE = 3;
+    assert.deepEqual([1, 3, 7, 9.99, 10, 12].map(track(LEAVE, 10, true)), [false, true, false, false, false, false], "left as the end found it: gone");
+    assert.deepEqual([1, 3, 5.99, 6, 8].map(track(LEAVE, 6)), [false, true, true, true, true], "left as the end found it: there");
+    assert.deepEqual([1, 3, 6, 8].map(track(undefined, 6)), [false, true, true, true], "a track that does not say leaves it");
+    assert.deepEqual([7, 9.99, 10, 12].map(track(ACTIVE, 10)), [false, false, true, true]);
+    assert.deepEqual([3, 5.99, 6, 8].map(track(INACTIVE, 6, true)), [true, true, false, false]);
+    assert.deepEqual([3, 7, 10, 12].map(track(REVERT, 10, true)), [true, false, true, true], "as it was before the timeline: there");
+    assert.deepEqual([3, 5.99, 6, 8].map(track(REVERT, 6, false)), [true, true, false, false], "as it was before the timeline: gone");
 });
 
 test("a clip without a playable never plays, and a time outside the timeline is brought into it", () => {

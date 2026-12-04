@@ -89,6 +89,24 @@ test("the time and the focus", () => {
     assert.deepEqual(globals.value("_CoCParams"), [4.5, 0, 0, 0]);
 });
 
+test("the fog and the strength of all lights", () => {
+    const globals = new MvGlobals();
+    const settings = { fogColor: [0.2, 0.3, 0.4, 1], fogStart: 1, fogEnd: 300, intensity: 0.8 };
+    globals.setGlobalSettings(settings);
+    assert.deepEqual(globals.value("_SekaiFogColor"), [0.2, 0.3, 0.4, 1]);
+    assert.equal(globals.value("_SekaiAllLightIntensity"), 0.8);
+    // How clear the air is at a distance is the first less the distance times the second: all clear at the start of the fog, none at its end.
+    const [clear, fall] = globals.value("_SekaiFogFactor");
+    closeAll([clear, fall], [300 / 299, 1 / 299]);
+    close(clear - fall * 1, 1);
+    close(clear - fall * 300, 0);
+    // A fog that does not end after it starts is none.
+    globals.setGlobalSettings({ ...settings, fogStart: 50, fogEnd: 50 });
+    assert.deepEqual(globals.value("_SekaiFogFactor"), [1, 0]);
+    globals.setGlobalSettings({ ...settings, fogStart: 80, fogEnd: 20 });
+    assert.deepEqual(globals.value("_SekaiFogFactor"), [1, 0]);
+});
+
 test("the light all characters share", () => {
     const globals = new MvGlobals();
     globals.setDirectionalLight({ forward: new THREE.Vector3(0, -0.6, 0.8), shadowColor: [0.5, 0.6, 0.7, 1], shadowThreshold: 0.4 });
