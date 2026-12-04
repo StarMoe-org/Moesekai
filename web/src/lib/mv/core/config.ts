@@ -1,0 +1,57 @@
+/**
+ * Constants of the music video player's data layer: the document formats and asset forms it reads
+ * (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`, `shader-program.md`), and the
+ * names of the assets of one video.
+ */
+
+/** The versions of the documents the player understands, by `format`. A document of another version is not read. */
+export const MV_FORMATS: Readonly<Record<string, number>> = {
+    "music-video-timeline": 1,
+    "shader-program": 1,
+};
+
+/** The `form_version` of each asset form the player reads. */
+export const MV_FORMS: Readonly<Record<string, number>> = {
+    "music-video-data": 1,
+    "music-video-timeline": 1,
+    "shader-program": 1,
+};
+
+/** The version of the clip binary format the player reads. */
+export const MV_CLIP_BINARY_VERSION = 1;
+
+/**
+ * The parts of a video that are published as timelines, by what they drive. A video may lack some
+ * of them, and a few videos have a `cutin` part as well. The game's `effect` part is not published.
+ */
+export const MV_PARTS = ["character", "camera", "light", "stage", "penlight"] as const;
+
+export type MvPart = (typeof MV_PARTS)[number];
+
+/** The parts the player evaluates. It reads the others only to count what it leaves out. */
+export const MV_DRIVEN_PARTS: readonly MvPart[] = ["character", "camera", "light"];
+
+/** The name of a video's directories: its id in four digits. */
+export function mvDirectory(mvId: number): string {
+    return String(mvId).padStart(4, "0");
+}
+
+/** The `music-video-data` asset of a video. */
+export function mvDataAsset(mvId: number): string {
+    return `live_pv/mv_data/${mvDirectory(mvId)}/data`;
+}
+
+/** The `music-video-timeline` asset of one part of a video. */
+export function mvTimelineAsset(mvId: number, part: string): string {
+    return `live_pv/timeline/${mvDirectory(mvId)}/${part}/timeline`;
+}
+
+/** A document or a binary that does not follow its format: `what` names it, `detail` says how. */
+export class MvFormatError extends Error {
+    readonly what: string;
+
+    constructor(what: string, detail: string) {
+        super(`mv_format:${what}:${detail}`);
+        this.what = what;
+    }
+}

@@ -1,0 +1,156 @@
+/**
+ * Reading a music video from a published output (src/lib/mv/publication.ts): which assets read as
+ * absent, which are refused, and that the documents and binaries arrive checked.
+ * Run with: node --experimental-strip-types --test tests/mv-publication.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { MvDocumentError, MvPublication } from "../src/lib/mv/publication.ts";
+import { MvFormatError } from "../src/lib/mv/core/config.ts";
+import { encodeClip } from "./mv-helpers.mjs";
+
+const ROOT = "https://assets.example/jp@v1/";
+
+/** The error the costume pages' reader gives for an asset that is not published. */
+class Missing extends Error {
+    reason = "missing";
+}
+
+const asset = (name, form, members, rest = {}) => ({
+    format: "asset", version: 1, name, form, form_version: 1, fingerprint: "", sources: [],
+    members: members.map(([role, extension, size = 0]) => ({ role, extension, size, sha256: `hash-of-${role}`, media_type: "" })), references: [], ...rest,
+});
+
+/**
+ * A published version: `assets` by name, `files` by path under the root. Follows the layout of a
+ * real one: an asset of one file is `<name>.<extension>`, one of several `<name>/<role>.<extension>`.
+ */
+function published(assets, files = {}) {
+    const requests = [];
+    const lookups = [];
+    const source = {
+        async asset(name) {
+            lookups.push(name);
+            const found = assets[name];
+            if (found instanceof Error) throw found;
+            if (!found) throw new Missing(name);
+            return found;
+        },
+        file(document, role) {
+            const member = document.members.find(entry => entry.role === role);
+            if (!member) return null;
+            const path = document.members.length === 1 ? document.name : `${document.name}/${role}`;
+            return { sha256: member.sha256, url: `${ROOT}${path}.${member.extension}` };
+        },
+    };
+    const request = async (url, init) => {
+        requests.push([url.slice(ROOT.length), init?.signal ?? null]);
+        const body = files[url.slice(ROOT.length)];
+        if (body === undefined) return new Response("", { status: 503 });
+        return new Response(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body));
+    };
+    return { publication: new MvPublication(source, request), requests, lookups };
+}
+
+const refused = (reason, detail) => error => error instanceof MvDocumentError && error.reason === reason && (!detail || error.message.includes(detail));
+
+test("the data of a video is read from the asset of its id", async () => {
+    const data = { id: 1, name: "made up", characterInfos: [{ id: 21 }] };
+    const { publication, requests, lookups } = published(
+        { "live_pv/mv_data/0001/data": asset("live_pv/mv_data/0001/data", "music-video-data", [["data", "json"]]) },
+        { "live_pv/mv_data/0001/data.json": data },
+    );
+    assert.deepEqual(await publication.data(1), data);
+    assert.deepEqual(lookups, ["live_pv/mv_data/0001/data"]);
+    assert.deepEqual(requests, [["live_pv/mv_data/0001/data.json", null]]);
+    assert.equal(await publication.data(728), null, "a video the version does not have");
+    assert.equal(lookups[1], "live_pv/mv_data/0728/data");
+});
+
+test("an asset that cannot be read is refused, each for its reason", async () => {
+    const name = "live_pv/mv_data/0002/data";
+    const cases = [
+        [asset(name, "music-video-data", [], { error: { code: "unsupported", message: "" } }), {}, refused("failed", "unsupported")],
+        [asset(name, "music-video-data", [["data", "json"]], { form_version: 2 }), {}, refused("format", "music-video-data 2")],
+        [asset(name, "music-video-timeline", [["data", "json"]]), {}, refused("format")],
+        [asset(name, "music-video-data", [["other", "json"]]), {}, refused("missing", `${name}#data`)],
+        [asset(name, "music-video-data", [["data", "json"]]), { "live_pv/mv_data/0002/data.json": { id: 2 } }, error => error instanceof MvFormatError && error.what === "data"],
+        [asset(name, "music-video-data", [["data", "json"]]), { "live_pv/mv_data/0002/data.json": "null" }, error => error instanceof MvFormatError],
+        [asset(name, "music-video-data", [["data", "json"]]), {}, error => !(error instanceof MvDocumentError) && /^503 /.test(error.message)],
+        [new Error("offline"), {}, error => error.message === "offline"],
+        [Object.assign(new Error("another version"), { reason: "format" }), {}, error => error.reason === "format"],
+    ];
+    for (const [document, files, expected] of cases) {
+        await assert.rejects(published({ [name]: document }, files).publication.data(2), expected);
+    }
+});
+
+test("a timeline is read part by part, and a part the video lacks is absent", async () => {
+    const name = "live_pv/timeline/0074/camera/timeline";
+    const document = { format: "music-video-timeline", version: 1, objects: [] };
+    const clip = encodeClip({ name: "camera_0074", stop: 3, constants: [1.5], bindings: [[7, 99, 114, 0, -1, 0]] });
+    const several = asset(name, "music-video-timeline", [["timeline", "json", 20], ["clip/3", "bin", clip.length]]);
+    const { publication, requests } = published({ [name]: several }, {
+        "live_pv/timeline/0074/camera/timeline/timeline.json": document,
+        "live_pv/timeline/0074/camera/timeline/clip/3.bin": clip,
+    });
+    const found = await publication.timelineAsset(74, "camera");
+    assert.equal(found, several);
+    assert.equal(await publication.timelineAsset(74, "cutin"), null);
+    assert.deepEqual(await publication.timeline(found), document);
+    assert.deepEqual([publication.size(found, "timeline"), publication.size(found, "clip/3"), publication.size(found, "clip/4")], [20, clip.length, 0]);
+
+    const signal = new AbortController().signal;
+    const read = await publication.clip(found, "clip/3", { signal });
+    assert.deepEqual([read.name, read.stopTime, read.curveCount], ["camera_0074", 3, 1]);
+    assert.deepEqual(requests.at(-1), ["live_pv/timeline/0074/camera/timeline/clip/3.bin", signal]);
+    await assert.rejects(publication.clip(found, "clip/4"), refused("missing", "clip/4"));
+
+    // A timeline without clips is an asset of one file.
+    const alone = "live_pv/timeline/0074/penlight/timeline";
+    const single = published({ [alone]: asset(alone, "music-video-timeline", [["timeline", "json"]]) }, { "live_pv/timeline/0074/penlight/timeline.json": document });
+    assert.deepEqual(await single.publication.timeline(await single.publication.timelineAsset(74, "penlight")), document);
+});
+
+test("a document of a format or version the player does not know is refused", async () => {
+    const name = "live_pv/timeline/0001/light/timeline";
+    for (const document of [{ format: "music-video-timeline", version: 2, objects: [] }, { format: "virtual-live-timeline", version: 1, objects: [] }, "null", "[]"]) {
+        const { publication } = published({ [name]: asset(name, "music-video-timeline", [["timeline", "json"]]) }, { "live_pv/timeline/0001/light/timeline.json": document });
+        await assert.rejects(publication.timeline(await publication.timelineAsset(1, "light")), refused("format", name));
+    }
+    const { publication } = published({ [name]: asset(name, "music-video-timeline", [["timeline", "json"], ["clip/1", "bin"]]) }, {
+        "live_pv/timeline/0001/light/timeline/clip/1.bin": new Uint8Array(32),
+    });
+    await assert.rejects(publication.clip(await publication.timelineAsset(1, "light"), "clip/1"), error => error instanceof MvFormatError && error.what === "clip");
+});
+
+test("a shader is read by the name of its asset", async () => {
+    const name = "shader/live/made-up";
+    const document = { format: "shader-program", version: 1, name: "Made/Up", fallback: "", properties: [], keywords: [], keyword_flags: [], sub_shaders: [], sources: [] };
+    const { publication } = published({ [name]: asset(name, "shader-program", [["shader", "json"]]) }, { "shader/live/made-up.json": document });
+    assert.deepEqual(await publication.shader(name), document);
+    assert.equal(await publication.shader("shader/live/other"), null);
+    const old = published({ [name]: asset(name, "shader-program", [["shader", "json"]]) }, { "shader/live/made-up.json": { ...document, version: 0 } });
+    await assert.rejects(old.publication.shader(name), refused("format"));
+});
+
+test("a model is published when its asset is one that was converted, and the answer is kept", async () => {
+    const body = "live_pv/model/characterv2/body/made/up/body";
+    let offline = true;
+    const flaky = "live_pv/model/characterv2/face/made/up/face";
+    const assets = {
+        [body]: asset(body, "costume-model", [["model", "glb"]], { form_version: 2 }),
+        failed: asset("failed", "costume-model", [], { form_version: 2, error: { code: "unsupported", message: "" } }),
+        texture: asset("texture", "texture", [["image", "png"]], { form_version: 3 }),
+    };
+    const { publication, lookups } = published(assets);
+    assert.deepEqual(await Promise.all([body, "failed", "texture", "nothing", body, "nothing"].map(name => publication.hasModel(name))), [true, false, false, false, true, false]);
+    assert.deepEqual(lookups, [body, "failed", "texture", "nothing"], "each asset is asked about once");
+
+    // A failure to ask is not an answer: the next call asks again.
+    Object.defineProperty(assets, flaky, { enumerable: true, get: () => (offline ? new Error("offline") : asset(flaky, "costume-model", [["model", "glb"]], { form_version: 2 })) });
+    await assert.rejects(publication.hasModel(flaky), /offline/);
+    offline = false;
+    assert.equal(await publication.hasModel(flaky), true);
+});

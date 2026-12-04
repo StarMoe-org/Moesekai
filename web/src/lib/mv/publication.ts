@@ -1,0 +1,142 @@
+/**
+ * Reading a music video from a published exporter output: the documents of the forms
+ * `music-video-data`, `music-video-timeline` and `shader-program`, and the clip binaries of a
+ * timeline (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`, `shader-program.md`).
+ *
+ * Assets are found through the reader of the costume pages (`Costume3dPublication`), which names
+ * the version every file is read from, so a video and the models of its performers are of one
+ * version. An asset that is not published reads as null: a video may lack a part, and a version
+ * may lack a video. Anything else that keeps a document from being read is an error.
+ */
+import type { Costume3dAssetDocument, Costume3dFile } from "@/types/costume3d";
+import type { MvData, MvShaderDocument, MvTimelineDocument } from "@/types/mv";
+import { MvClip } from "./core/clipBinary.ts";
+import { MV_FORMATS, MV_FORMS, MvFormatError, mvDataAsset, mvTimelineAsset } from "./core/config.ts";
+
+/**
+ * What this reader needs of a published version; `Costume3dPublication` is one. `asset` rejects
+ * with an error whose `reason` is `missing` for an asset that is not published.
+ */
+export interface MvAssetSource {
+    asset(name: string): Promise<Costume3dAssetDocument>;
+    file(asset: Costume3dAssetDocument, role: string): Costume3dFile | null;
+}
+
+/** What an asset of a video cannot give: its conversion failed, it is of another form or version, or it lacks a file. */
+export class MvDocumentError extends Error {
+    readonly reason: "failed" | "format" | "missing";
+
+    constructor(reason: "failed" | "format" | "missing", detail: string) {
+        super(`mv_document:${reason}:${detail}`);
+        this.reason = reason;
+    }
+}
+
+export interface MvReadOptions {
+    signal?: AbortSignal;
+}
+
+type Request = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
+
+const MODEL_FORM = "costume-model";
+
+/** The music video documents of one published version. */
+export class MvPublication {
+    private readonly source: MvAssetSource;
+    private readonly request: Request;
+    private readonly models = new Map<string, Promise<boolean>>();
+
+    constructor(source: MvAssetSource, request: Request = (url, init) => fetch(url, init)) {
+        this.source = source;
+        this.request = request;
+    }
+
+    /** The document of asset `name`, or null when it is not published. */
+    private async find(name: string): Promise<Costume3dAssetDocument | null> {
+        try {
+            return await this.source.asset(name);
+        } catch (error) {
+            if (error instanceof Error && (error as { reason?: unknown }).reason === "missing") return null;
+            throw error;
+        }
+    }
+
+    /** The document of asset `name` of `form`, or null when it is not published; refuses one that was not converted or is not of the form as this reader knows it. */
+    private async document(name: string, form: string): Promise<Costume3dAssetDocument | null> {
+        const asset = await this.find(name);
+        if (!asset) return null;
+        if (asset.error) throw new MvDocumentError("failed", `${name} ${asset.error.code}`);
+        if (asset.form !== form || asset.form_version !== MV_FORMS[form]) {
+            throw new MvDocumentError("format", `${name} ${asset.form} ${asset.form_version}`);
+        }
+        return asset;
+    }
+
+    private async read(asset: Costume3dAssetDocument, role: string, options: MvReadOptions): Promise<Response> {
+        const file = this.source.file(asset, role);
+        if (!file) throw new MvDocumentError("missing", `${asset.name}#${role}`);
+        const response = await this.request(file.url, { signal: options.signal });
+        if (!response.ok) throw new Error(`${response.status} ${asset.name}#${role}`);
+        return response;
+    }
+
+    /** A member that is a document of `format`, in the version this reader knows. */
+    private async readDocument<T extends { format?: string; version?: number }>(
+        asset: Costume3dAssetDocument, role: string, format: string, options: MvReadOptions,
+    ): Promise<T> {
+        const document = await (await this.read(asset, role, options)).json() as T | null;
+        if (!document || document.format !== format || document.version !== MV_FORMATS[format]) {
+            throw new MvDocumentError("format", `${asset.name}#${role} ${document?.format} ${document?.version}`);
+        }
+        return document;
+    }
+
+    /** The size in bytes of a member, for a progress display; 0 when the asset has none of that role. */
+    size(asset: Costume3dAssetDocument, role: string): number {
+        return asset.members.find(member => member.role === role)?.size ?? 0;
+    }
+
+    /**
+     * Whether `name` is a published model. A model whose conversion failed is not one; a model in
+     * a version this site does not read is an error, as it is for the costume pages.
+     */
+    hasModel(name: string): Promise<boolean> {
+        let pending = this.models.get(name);
+        if (!pending) {
+            pending = this.find(name).then(asset => asset !== null && !asset.error && asset.form === MODEL_FORM);
+            pending.catch(() => this.models.delete(name));
+            this.models.set(name, pending);
+        }
+        return pending;
+    }
+
+    /** Who performs video `mvId` and on which stage; null when the video is not published. */
+    async data(mvId: number, options: MvReadOptions = {}): Promise<MvData | null> {
+        const asset = await this.document(mvDataAsset(mvId), "music-video-data");
+        if (!asset) return null;
+        const data = await (await this.read(asset, "data", options)).json() as MvData | null;
+        if (!data || typeof data !== "object" || !Array.isArray(data.characterInfos)) throw new MvFormatError("data", `${asset.name} has no characterInfos`);
+        return data;
+    }
+
+    /** The asset of one part of video `mvId`; null when the video has no such part. */
+    timelineAsset(mvId: number, part: string): Promise<Costume3dAssetDocument | null> {
+        return this.document(mvTimelineAsset(mvId, part), "music-video-timeline");
+    }
+
+    /** The document of a timeline asset. */
+    timeline(asset: Costume3dAssetDocument, options: MvReadOptions = {}): Promise<MvTimelineDocument> {
+        return this.readDocument<MvTimelineDocument>(asset, "timeline", "music-video-timeline", options);
+    }
+
+    /** The clip a timeline's document names as `member` (`clip/<n>`). */
+    async clip(asset: Costume3dAssetDocument, member: string, options: MvReadOptions = {}): Promise<MvClip> {
+        return MvClip.parse(await (await this.read(asset, member, options)).arrayBuffer());
+    }
+
+    /** The document of the `shader-program` asset `name`; null when it is not published. */
+    async shader(name: string, options: MvReadOptions = {}): Promise<MvShaderDocument | null> {
+        const asset = await this.document(name, "shader-program");
+        return asset ? this.readDocument<MvShaderDocument>(asset, "shader", "shader-program", options) : null;
+    }
+}

@@ -32,6 +32,7 @@
     "test:sponsors": "node --experimental-strip-types --test tests/sponsors.test.mjs",
     "test:changelog": "node --experimental-strip-types --test tests/changelog.test.mjs",
     "test:honor-level-descriptions": "node --experimental-strip-types --test tests/honor-level-descriptions.test.mjs",
+    "test:mv": "node --experimental-strip-types --test tests/mv-hash.test.mjs tests/mv-clip.test.mjs tests/mv-timeline.test.mjs tests/mv-director.test.mjs tests/mv-lineup.test.mjs tests/mv-publication.test.mjs",
     "sitemap": "node scripts/generate-sitemaps.mjs",
     "generate:metadata": "node scripts/generate-metadata-map.mjs",
     "start": "next start",
