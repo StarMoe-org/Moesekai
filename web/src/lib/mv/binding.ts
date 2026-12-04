@@ -3,9 +3,10 @@
  *
  * A clip names what each run of its curves drives by hashes: the path of a node below the
  * animated object, and on that node the position, rotation or scale of its transform, a blend
- * shape of its mesh, or a field of one of its components. A rig lists what an object of the
- * scene has of these; binding a clip registers a property of the rig's animator for each binding
- * that finds its target (`core/animator.ts`), and notes each that does not.
+ * shape of its mesh, whether the node is there or its mesh is drawn, or a field of one of its
+ * components. A rig lists what an object of the scene has of these; binding a clip registers a
+ * property of the rig's animator for each binding that finds its target (`core/animator.ts`),
+ * and notes each that does not.
  *
  * The values of a clip are Unity's; the properties write them into the scene (`space.ts`).
  */
@@ -19,8 +20,14 @@ import { crc32 } from "./core/hash.ts";
 import { setUnityRotation, setUnityVector } from "./space.ts";
 import type { MvStats } from "./stats.ts";
 
+const CLASS_GAME_OBJECT = 1;
 const CLASS_TRANSFORM = 4;
+const CLASS_MESH_RENDERER = 23;
+const CLASS_RENDERER = 25;
 const CLASS_SKINNED_MESH = 137;
+/** The properties a clip names by the hash of their name: whether a node is there, and whether its mesh is drawn. */
+const IS_ACTIVE = crc32("m_IsActive");
+const ENABLED = crc32("m_Enabled");
 /** `custom_type` of a binding to a blend shape, and to whether a component is enabled. */
 const CUSTOM_BLEND_SHAPE = 20;
 const CUSTOM_ENABLED = 24;
@@ -36,11 +43,17 @@ interface Shape {
     targets: Array<{ influences: number[]; index: number; full: number }>;
 }
 
+/** The mesh of a node as far as a clip switches it: Unity's `Renderer.enabled`. */
+export interface MvRigRenderer {
+    enabled: boolean;
+}
+
 interface Node {
     id: number;
     object: THREE.Object3D;
     components: MvComponent[];
     shapes: Map<number, Shape> | null;
+    renderer: MvRigRenderer | null;
 }
 
 const hex = (hash: number): string => `#${hash.toString(16).padStart(8, "0")}`;
@@ -64,7 +77,7 @@ export class MvRig {
     /** Makes `object` the node at `path` below the animated object. The first node of a path stays. */
     node(path: string, object: THREE.Object3D): void {
         const hash = crc32(path);
-        if (!this.nodes.has(hash)) this.nodes.set(hash, { id: this.nodes.size, object, components: [], shapes: null });
+        if (!this.nodes.has(hash)) this.nodes.set(hash, { id: this.nodes.size, object, components: [], shapes: null, renderer: null });
     }
 
     private at(path: string): Node {
@@ -77,6 +90,11 @@ export class MvRig {
     attach(path: string, component: MvComponent): MvComponent {
         this.at(path).components.push(component);
         return component;
+    }
+
+    /** Says that the node at `path` draws a mesh: a clip may switch `renderer` on and off. */
+    renderer(path: string, renderer: MvRigRenderer): void {
+        this.at(path).renderer = renderer;
     }
 
     /** Gives the node at `path` the blend shapes of the primitives of its mesh. */
@@ -137,6 +155,23 @@ export class MvRig {
             const first = targets[0];
             return animator.property(`${node.id}/shape/${binding.attribute}`, MV_BLEND_LINEAR, [first.influences[first.index] * first.full], (values, offset) => {
                 for (const target of targets) target.influences[target.index] = values[offset] / target.full;
+            });
+        }
+        if (binding.classId === CLASS_GAME_OBJECT && binding.attribute === IS_ACTIVE) {
+            // A node that is not there takes what hangs from it along.
+            const object = node.object;
+            return animator.property(`${node.id}/active`, MV_BLEND_LINEAR, [object.visible ? 1 : 0], (values, offset) => {
+                object.visible = mvFlag(values[offset]);
+            });
+        }
+        if ((binding.classId === CLASS_SKINNED_MESH || binding.classId === CLASS_MESH_RENDERER || binding.classId === CLASS_RENDERER) && binding.attribute === ENABLED) {
+            const drawn = node.renderer;
+            if (!drawn) {
+                stats.note(MV_NOTE_CURVE, `${this.name}: no mesh on node ${node.id}`);
+                return -1;
+            }
+            return animator.property(`${node.id}/drawn`, MV_BLEND_LINEAR, [drawn.enabled ? 1 : 0], (values, offset) => {
+                drawn.enabled = mvFlag(values[offset]);
             });
         }
         const index = node.components.findIndex(component => component.type.classId === binding.classId && component.type.script === binding.script);

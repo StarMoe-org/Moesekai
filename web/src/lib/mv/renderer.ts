@@ -158,6 +158,8 @@ export class MvRenderer {
         const order = this.order;
         order.length = 0;
         for (const character of characters) {
+            // A character none of whose meshes is shown has nothing to draw; one the main camera does not draw is left out here.
+            if (!character.visible) continue;
             for (const draw of character.draws) if (drawn(draw)) order.push(draw);
         }
         // Sorting keeps the order of the characters and of their primitives within a queue.

@@ -1,0 +1,268 @@
+/**
+ * The game's own tracks for the performers of a video (src/lib/mv/core/tracks.ts): what each
+ * says at a time. The expected values follow the game's mixers of these tracks, worked out by hand.
+ * Run with: node --experimental-strip-types --test tests/mv-tracks.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { MvDirector } from "../src/lib/mv/core/director.ts";
+import { parseTimeline } from "../src/lib/mv/core/timeline.ts";
+import {
+    MV_AMBIENT_MULTIPLY, MV_AMBIENT_SCREEN, MV_CAMERAS_BOTH, MV_CAMERAS_MAIN, MV_CAMERAS_SUB, MV_MESH_OFF_ALL, MV_MESH_OFF_FACE, MV_MESH_OFF_NONE,
+    accessoryShown, clipAt, clipPlaying, drawCameras, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor,
+    readOverride, readPartsAmbient,
+} from "../src/lib/mv/core/tracks.ts";
+import { DOF_CLIP, DOF_TRACK, MESH_OFF_CLIP, MESH_OFF_TRACK, TimelineBuilder } from "./mv-helpers.mjs";
+
+const GAME = "Assembly-CSharp/Sekai.Core.Live.";
+const OVERRIDE_TRACK = `${GAME}CharacterOverrideTrack`, OVERRIDE_CLIP = `${GAME}CharacterOverrideClip`;
+const ACCESSORY_TRACK = `${GAME}AccessoryActiveTrack`, ACCESSORY_CLIP = `${GAME}AccessoryActiveClip`;
+const HEIGHT_TRACK = `${GAME}CharacterHeightOverrideTrack`, HEIGHT_CLIP = `${GAME}CharacterHeightOverrideClip`;
+const CAMERA_TRACK = `${GAME}CharacterDrawCameraSelectTrack`, CAMERA_CLIP = `${GAME}CharacterDrawCameraSelectClip`;
+const AMBIENT_TRACK = `${GAME}CharacterPartsAmbientLightTrack`, AMBIENT_CLIP = `${GAME}CharacterPartsAmbientLightClip`;
+
+const f = Math.fround;
+
+/** A director of the tracks `build` makes, with one more track that keeps the timeline going for `length` seconds. */
+function direct(build, length = 100) {
+    const b = new TimelineBuilder();
+    const tracks = build(b);
+    const filler = b.track(DOF_TRACK, "filler", { clips: [b.clip({ start: 0, duration: length, asset: b.asset(DOF_CLIP) })] });
+    return new MvDirector(parseTimeline(b.document([...tracks, filler])));
+}
+
+/** The first output of the name, as the director last evaluated it. */
+const output = (director, name) => director.named(name)[0];
+
+/** A clip of an override track that puts the performer of position `performer` at `position`. */
+const fill = (b, start, duration, performer, position = [0, 0, 0], rest = {}) => b.clip({
+    start, duration,
+    asset: b.asset(OVERRIDE_CLIP, { characterIndex: performer, characterUnitId: 0, characterPosition: { x: position[0], y: position[1], z: position[2] }, hideCharacter: 0, ...rest }),
+});
+
+test("a clip is looked up by the time, from its start up to but not including its end", () => {
+    const clips = [{ start: 2, end: 5, name: "a" }, { start: 5, end: 6, name: "b" }, { start: 4, end: 9, name: "c" }];
+    const at = time => clipAt(clips, time)?.name ?? null;
+    assert.deepEqual([1.999, 2, 4.5, 4.999, 5, 5.999, 6, 8.999, 9].map(at), [null, "a", "a", "a", "b", "b", "c", "c", null]);
+    assert.equal(clipAt([], 3), null);
+});
+
+test("an override track says which position it fills and whose tracks it hands on", () => {
+    const director = direct(b => [
+        b.track(OVERRIDE_TRACK, "Character2 Override (Insert)", {
+            fields: { _characterIndex: 2, _isInsertCharacter: 1, _formationId: 7 },
+            // Stored out of order: the track keeps them as it stores them.
+            clips: [fill(b, 30, 5, 12, [1, 0, -2]), fill(b, 10, 5, 7), fill(b, 20, 5, 12), fill(b, 40, 5, 9, [0, 0, 0], { hideCharacter: 1 })],
+        }),
+        b.track(OVERRIDE_TRACK, "Character0 Override", { fields: { _characterIndex: 0, _isInsertCharacter: 0, _formationId: 0 }, clips: [fill(b, 0, 1, 0)] }),
+    ]);
+    const inserted = readOverride(output(director, "Character2 Override (Insert)").track);
+    assert.deepEqual([inserted.formation, inserted.index, inserted.motion, inserted.heightOverride], [7, 2, "Character2_insert", "Character2_HeightOverride_insert"]);
+    assert.deepEqual(inserted.clips.map(clip => [clip.start, clip.end, clip.performer, clip.hidden]), [[30, 35, 12, false], [10, 15, 7, false], [20, 25, 12, false], [40, 45, 9, true]]);
+    assert.deepEqual(inserted.clips[0].position, [1, 0, -2]);
+    // The others it puts there, each from the first clip that names it; its own performer is not one of them.
+    assert.deepEqual(inserted.guests, [{ performer: 12, since: 20 }, { performer: 9, since: 40 }]);
+
+    const main = readOverride(output(director, "Character0 Override").track);
+    assert.deepEqual([main.formation, main.index, main.motion, main.heightOverride, main.guests], [0, 0, "Character0", "Character0_HeightOverride", []]);
+});
+
+test("a clip of another class on an override track names nobody", () => {
+    const director = direct(b => [
+        b.track(OVERRIDE_TRACK, "Character1 Override", {
+            fields: { _characterIndex: 1, _isInsertCharacter: 0, _formationId: 1 },
+            clips: [b.clip({ start: 1, duration: 2, asset: b.asset(DOF_CLIP, { characterIndex: 4 }) }), fill(b, 5, 2, -1), b.clip({ start: 8, duration: 1 })],
+        }),
+    ]);
+    const override = readOverride(output(director, "Character1 Override").track);
+    assert.deepEqual(override.clips.map(clip => clip.performer), [-1, -1, -1]);
+    assert.deepEqual(override.guests, []);
+    assert.equal(overrideStandIn(override, 6), -1);
+});
+
+test("the camera takes whoever the track named last for the performer of the position", () => {
+    const director = direct(b => [
+        b.track(OVERRIDE_TRACK, "Character0 Override", {
+            fields: { _characterIndex: 0, _isInsertCharacter: 0, _formationId: 0 },
+            clips: [fill(b, 10, 5, 3), fill(b, 20, 5, 0), fill(b, 30, 5, -1), fill(b, 40, 0, 6), fill(b, 50, 5, 4)],
+        }),
+    ]);
+    const override = readOverride(output(director, "Character0 Override").track);
+    const at = time => overrideStandIn(override, time);
+    assert.equal(at(9.999), -1, "nobody before the first clip");
+    assert.deepEqual([10, 14.999, 15, 19.999].map(at), [3, 3, 3, 3], "the name stays after the clip");
+    assert.deepEqual([20, 26].map(at), [0, 0]);
+    assert.deepEqual([30, 34, 36].map(at), [0, 0, 0], "a clip that names nobody leaves the name");
+    assert.equal(at(45), 0, "a clip without length never plays");
+    assert.deepEqual([50, 99].map(at), [4, 4]);
+});
+
+test("a mesh-off track hides what its clip says, and nothing once a clip has played", () => {
+    const director = direct(b => [
+        b.track(MESH_OFF_TRACK, "Character0_MeshOff", {
+            clips: [
+                b.clip({ name: "all", start: 10, duration: 5, asset: b.asset(MESH_OFF_CLIP, { state: MV_MESH_OFF_ALL }) }),
+                b.clip({ name: "face", start: 15, duration: 5, asset: b.asset(MESH_OFF_CLIP, { state: MV_MESH_OFF_FACE }) }),
+                b.clip({ name: "odd", start: 30, duration: 5, asset: b.asset(MESH_OFF_CLIP, { state: 9 }) }),
+            ],
+        }),
+    ]);
+    const at = time => {
+        director.evaluate(time);
+        return meshOffState(output(director, "Character0_MeshOff").layers[0], director.time);
+    };
+    assert.equal(at(0), null, "before its first clip the track leaves the performer alone");
+    assert.equal(at(9.99), null);
+    assert.equal(at(10), MV_MESH_OFF_ALL);
+    assert.equal(at(14.99), MV_MESH_OFF_ALL);
+    assert.equal(at(15), MV_MESH_OFF_FACE);
+    assert.equal(at(20), MV_MESH_OFF_NONE, "after a clip everything is shown again");
+    assert.equal(at(25), MV_MESH_OFF_NONE);
+    assert.equal(at(32), null, "a state the game does not know changes nothing");
+    assert.equal(at(40), MV_MESH_OFF_NONE);
+    // Going back gives what the moment gave before.
+    assert.equal(at(5), null);
+});
+
+test("of two clips that play, the later input is the one a mixer goes by", () => {
+    const director = direct(b => [
+        b.track(MESH_OFF_TRACK, "Character0_MeshOff", {
+            clips: [
+                b.clip({ name: "long", start: 10, duration: 10, asset: b.asset(MESH_OFF_CLIP, { state: MV_MESH_OFF_FACE }) }),
+                b.clip({ name: "short", start: 12, duration: 2, asset: b.asset(MESH_OFF_CLIP, { state: MV_MESH_OFF_ALL }) }),
+            ],
+        }),
+    ]);
+    const playing = time => {
+        director.evaluate(time);
+        return clipPlaying(output(director, "Character0_MeshOff").layers[0])?.name ?? null;
+    };
+    assert.deepEqual([9, 11, 13, 15, 21].map(playing), [null, "long", "short", "long", null]);
+});
+
+test("an accessory track shows the accessories within its clips, both ends included", () => {
+    const director = direct(b => [
+        b.track(ACCESSORY_TRACK, "Character0_MV", {
+            clips: [
+                b.clip({ start: 10, duration: 5, asset: b.asset(ACCESSORY_CLIP) }),
+                b.clip({ start: 30, duration: 0, asset: b.asset(ACCESSORY_CLIP) }),
+                b.clip({ start: 40, duration: 2, asset: b.asset(ACCESSORY_CLIP) }),
+            ],
+        }),
+    ]);
+    const clips = output(director, "Character0_MV").layers[0].clips;
+    const at = time => accessoryShown(clips, time);
+    assert.deepEqual([0, 9.999, 10, 12, 15, 15.001, 30, 39.9, 40, 42, 42.5].map(at), [false, false, true, true, true, false, false, false, true, true, false]);
+    // The place within the clip is a 32-bit float: a time past the end by less than that can tell is still within.
+    assert.equal(at(15 + 1e-9), true);
+    assert.equal(at(10 - 1e-9), false);
+    assert.equal(accessoryShown([], 12), false);
+    // The game asks the track of the first clip whether it is muted.
+    assert.equal(accessoryShown(clips.map(clip => ({ ...clip, track: { ...clip.track, muted: true } })), 12), false);
+});
+
+test("a height-override track gives the height of its clip, and none outside", () => {
+    const director = direct(b => [
+        b.track(HEIGHT_TRACK, "Character0_HeightOverride", {
+            clips: [b.clip({ start: 10, duration: 5, asset: b.asset(HEIGHT_CLIP, { height: 1.8 }) }), b.clip({ start: 20, duration: 5, asset: b.asset(HEIGHT_CLIP, { height: 1.5 }) })],
+        }),
+    ]);
+    const clips = output(director, "Character0_HeightOverride").layers[0].clips;
+    assert.deepEqual([9, 10, 14.999, 15, 22, 25].map(time => heightOverrideAt(clips, time)), [null, 1.8, 1.8, null, 1.5, null]);
+});
+
+test("a performer is scaled to the height of the track by its own, and no shorter performer than 1.5 metres is assumed", () => {
+    assert.equal(heightOverrideRatio(1.8, 1.58), f(f(1.8) / f(1.58)));
+    assert.equal(heightOverrideRatio(1.5, 1.5), 1);
+    assert.equal(heightOverrideRatio(2, 1.75), f(2 / 1.75));
+    // A performer of 1.45 metres ends up 1.45 / 1.5 of the height asked for.
+    assert.equal(heightOverrideRatio(1.8, 1.45), f(f(1.8) / 1.5));
+});
+
+test("a draw-camera-select track names the cameras of its clip, and both without one", () => {
+    const director = direct(b => [
+        b.track(CAMERA_TRACK, "Character0_DrawCameraSelect", {
+            clips: [
+                b.clip({ start: 10, duration: 5, asset: b.asset(CAMERA_CLIP, { _displayCameraLayerKind: MV_CAMERAS_SUB }) }),
+                b.clip({ start: 20, duration: 5, asset: b.asset(CAMERA_CLIP, { _displayCameraLayerKind: MV_CAMERAS_MAIN }) }),
+                b.clip({ start: 30, duration: 5, asset: b.asset(CAMERA_CLIP, { _displayCameraLayerKind: MV_CAMERAS_BOTH }) }),
+            ],
+        }),
+    ]);
+    const at = time => {
+        director.evaluate(time);
+        return drawCameras(output(director, "Character0_DrawCameraSelect").layers[0]);
+    };
+    assert.deepEqual([5, 12, 17, 22, 32, 50].map(at), [MV_CAMERAS_BOTH, MV_CAMERAS_SUB, MV_CAMERAS_BOTH, MV_CAMERAS_MAIN, MV_CAMERAS_BOTH, MV_CAMERAS_BOTH]);
+});
+
+/** The fields of a parts-ambient clip: a colour that stays, unless `rest` says otherwise. */
+const ambient = (rest = {}) => ({
+    color: {
+        blendType: 0,
+        blendCurve: { m_Curve: [], m_PreInfinity: 2, m_PostInfinity: 2, m_RotationOrder: 4 },
+        beginValue: { r: 0.25, g: 0.5, b: 0.75, a: 0 },
+        endValue: { r: 1, g: 0, b: 0.25, a: 0 },
+        ...rest.color,
+    },
+    blendMode: 0, face: 1, eye: 1, eyebrow: 1, eyelash: 1, eyehighlight: 1, hair: 1, body: 1, acc: 1, other: 1,
+    ...Object.fromEntries(Object.entries(rest).filter(([key]) => key !== "color")),
+});
+const straight = { m_Curve: [{ time: 0, value: 0, inSlope: 1, outSlope: 1 }, { time: 1, value: 1, inSlope: 1, outSlope: 1 }], m_PreInfinity: 2, m_PostInfinity: 2 };
+
+/** The clips of a parts-ambient track, read. */
+function ambients(...clips) {
+    const director = direct(b => [
+        b.track(AMBIENT_TRACK, "Character0_PartsAmbientLight", { clips: clips.map(([start, duration, fields]) => b.clip({ start, duration, asset: b.asset(AMBIENT_CLIP, fields) })) }),
+    ]);
+    return output(director, "Character0_PartsAmbientLight").layers[0].clips.map(readPartsAmbient);
+}
+
+const colorAt = (clip, time) => {
+    const out = [9, 9, 9];
+    partsAmbientColor(clip, time, out);
+    return out;
+};
+
+test("a parts-ambient clip says which kinds of material it tints, and how", () => {
+    const [all, some] = ambients(
+        [10, 5, ambient()],
+        [20, 5, ambient({ blendMode: 1, eye: 0, eyehighlight: 0, hair: 0 })],
+    );
+    assert.deepEqual([all.start, all.end, all.constant, all.mode], [10, 15, true, MV_AMBIENT_SCREEN]);
+    assert.deepEqual(all.kinds, [true, true, true, true, true, true, true, true, true]);
+    assert.equal(some.mode, MV_AMBIENT_MULTIPLY);
+    // In the order of the kinds: face, eye, eyebrow, eyelash, eye highlight, hair, body, accessory, other.
+    assert.deepEqual(some.kinds, [true, false, true, true, false, false, true, true, true]);
+});
+
+test("the colour of a parts-ambient clip stays, or goes from one to the other over the clip", () => {
+    const [still, moving, bent, keyless, instant, plain] = ambients(
+        [10, 5, ambient()],
+        [20, 10, ambient({ color: { blendType: 1, blendCurve: straight } })],
+        [40, 10, ambient({ color: { blendType: 1, blendCurve: { ...straight, m_Curve: [{ time: 0, value: 0, inSlope: 0, outSlope: 0 }, { time: 1, value: 1, inSlope: 0, outSlope: 0 }] } } })],
+        [60, 10, ambient({ color: { blendType: 1 } })],
+        [80, 0, ambient({ color: { blendType: 1, blendCurve: straight } })],
+        [90, 4, ambient({ color: { blendType: 1, blendCurve: null } })],
+    );
+    const begin = [f(0.25), f(0.5), f(0.75)], end = [1, 0, f(0.25)];
+    assert.deepEqual(colorAt(still, 12), begin);
+    assert.deepEqual(colorAt(still, 99), begin);
+
+    assert.deepEqual(colorAt(moving, 20), begin);
+    assert.deepEqual(colorAt(moving, 25), [f(0.625), f(0.25), f(0.5)]);
+    assert.deepEqual(colorAt(moving, 30), end);
+    // Outside the clip the colour holds at the nearer end.
+    assert.deepEqual(colorAt(moving, 15), begin);
+    assert.deepEqual(colorAt(moving, 35), end);
+
+    // The curve says how far the colour has gone: an eased one has gone less than a quarter of the way after a quarter of the clip.
+    const eased = 3 * 0.25 ** 2 - 2 * 0.25 ** 3;
+    assert.deepEqual(colorAt(bent, 42.5), begin.map((value, i) => f(value + f(f(end[i] - value) * f(eased)))));
+    // A curve without keys is 0 everywhere, and a clip without length has nowhere to go.
+    assert.deepEqual(colorAt(keyless, 65), begin);
+    assert.deepEqual(colorAt(instant, 80), begin);
+    // Without a curve the colour goes as far as the clip has played.
+    assert.deepEqual(colorAt(plain, 91), [f(0.4375), f(0.375), f(0.625)]);
+});

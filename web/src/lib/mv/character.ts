@@ -199,6 +199,8 @@ export interface MvCharacterRenderer {
     meshes: THREE.Mesh[];
     /** The materials the player draws, each once, in the order of the primitives. */
     materials: MvMaterial[];
+    /** Whether the mesh follows the skeleton (Unity's `SkinnedMeshRenderer`); one that does not hangs from its node (`MeshRenderer`). */
+    skinned: boolean;
     /** Unity's `Renderer.enabled`: whether the mesh is drawn. The node stays in the scene with what hangs from it. */
     enabled: boolean;
 }
@@ -215,7 +217,7 @@ export interface MvCharacterParts {
 
 /** What the game knows of a character when it puts it on the stage. */
 export interface MvCharacterSetup {
-    /** The place of the character on the stage, from 0: its bit of the stencil, and its entry in the lights of characters. */
+    /** The place of the character on the stage, from 0: its bit of the stencil, and its entry in the lights of characters, until a track gives it others (`MvCharacter.place`). */
     place: number;
     /** The character's height in metres; the models are one unit tall. */
     height: number;
@@ -231,6 +233,8 @@ export interface MvCharacterSetup {
 const HEIGHT_NODE = "Position";
 const HEEL_NODE = "PositionOffset";
 const HEAD_NODE = "Head";
+/** The joint of the head by its path, as the game finds it for what is worn on it. */
+const HEAD_PATH = "Position/PositionOffset/Hip/Waist/Spine/Chest/Neck/Head";
 /** The nodes whose meshes the game treats apart: the face, and the hair. */
 const FACE_RENDERER = "Face";
 const HAIR_RENDERER = "Hair";
@@ -265,6 +269,17 @@ export class MvCharacter {
     readonly head: THREE.Object3D | null;
     /** How far the shoes lift the skeleton, in the units of the model; 0 for a character the video does not lift. */
     readonly heelOffset: number;
+    /**
+     * What hangs from the joint of the head without following the skeleton: what the character
+     * wears on its head, as far as a track of a video shows and hides it.
+     */
+    readonly headWear: readonly MvCharacterRenderer[];
+    /** Whether the main camera draws the character: a video may keep one for the camera of the stage's screens alone. */
+    onCamera = true;
+    private lightPlace: number;
+    private stencilPlace: number;
+    private readonly heightNode: THREE.Object3D | null;
+    private readonly heelNode: THREE.Object3D | null;
     private readonly materials: MvMaterial[];
     private readonly faceMaterials: readonly MvMaterial[];
     private readonly hairMaterials: readonly MvMaterial[];
@@ -274,8 +289,8 @@ export class MvCharacter {
     private readonly inverse = new THREE.Matrix4();
 
     private constructor(
-        group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvCharacterRenderer[], head: THREE.Object3D | null,
-        heelOffset: number, setup: MvCharacterSetup,
+        group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvCharacterRenderer[],
+        nodes: { head: THREE.Object3D | null; height: THREE.Object3D | null; heel: THREE.Object3D | null }, heelOffset: number, setup: MvCharacterSetup,
     ) {
         this.group = group;
         this.heelOffset = heelOffset;
@@ -285,8 +300,13 @@ export class MvCharacter {
         this.materials = [...new Set(draws.map(draw => draw.material))];
         this.faceMaterials = this.rendererOf(FACE_RENDERER)?.materials ?? [];
         this.hairMaterials = this.rendererOf(HAIR_RENDERER)?.materials ?? [];
-        this.head = head;
+        this.head = nodes.head;
+        this.heightNode = nodes.height;
+        this.heelNode = nodes.heel;
         this.setup = setup;
+        this.lightPlace = this.stencilPlace = setup.place;
+        const worn = paths.get(HEAD_PATH);
+        this.headWear = worn ? renderers.filter(renderer => !renderer.skinned && isBelow(renderer.node, worn)) : [];
         // The game sets the hair of a character up once, by what the video says of it.
         if (setup.hairShadow !== null) {
             for (const material of this.hairMaterials) {
@@ -302,6 +322,21 @@ export class MvCharacter {
     }
 
     /**
+     * The node the game keeps under the name `name` as the character's face, body, hair or
+     * accessory: the last of the name as the game goes over a character, the meshes that hang
+     * from the skeleton before those that follow it.
+     */
+    part(name: string): MvCharacterRenderer | null {
+        let hung: MvCharacterRenderer | null = null, following: MvCharacterRenderer | null = null;
+        for (const renderer of this.renderers) {
+            if (fileName(renderer.node) !== name) continue;
+            if (renderer.skinned) following = renderer;
+            else hung = renderer;
+        }
+        return following ?? hung;
+    }
+
+    /**
      * Shows or hides every mesh of the character, as the game does with a performer that waits
      * out of sight: the character itself stays in the scene, and is animated like any other.
      */
@@ -309,9 +344,35 @@ export class MvCharacter {
         for (const renderer of this.renderers) renderer.enabled = visible;
     }
 
-    /** Whether anything of the character is drawn: it is in the scene (`group.visible`), and a mesh of it is shown. */
+    /** Whether anything of the character is drawn: it is in the scene (`group.visible`), the camera draws it, and a mesh of it is shown. */
     get visible(): boolean {
-        return this.group.visible && this.renderers.some(renderer => renderer.enabled);
+        return this.group.visible && this.onCamera && this.renderers.some(renderer => renderer.enabled);
+    }
+
+    /**
+     * Gives the character the lights of the place `lights` and the bit of the stencil of the
+     * place `stencil`, as a track does that puts it in the place of another performer.
+     */
+    place(lights: number, stencil: number): void {
+        if (lights === this.lightPlace && stencil === this.stencilPlace) return;
+        this.lightPlace = lights;
+        this.stencilPlace = stencil;
+        for (const material of this.materials) place(material, lights, stencil);
+    }
+
+    /** Puts the character at a point of the stage, in Unity's coordinates. */
+    stand(x: number, y: number, z: number): void {
+        setUnityVector(this.group.position, x, y, z);
+    }
+
+    /** Lifts the skeleton by the height of the shoes, or takes the lift away. A character the video does not lift stays as it is. */
+    lift(lifted: boolean): void {
+        if (this.heelNode) this.heelNode.position.y = lifted ? this.heelOffset : 0;
+    }
+
+    /** Scales the skeleton to `ratio` times the height of the character; 1 is the character's own. */
+    stretch(ratio: number): void {
+        this.heightNode?.scale.setScalar(this.setup.height * ratio);
     }
 
     /**
@@ -385,7 +446,8 @@ export class MvCharacter {
             group.traverse(object => { if (!found && fileName(object) === name) found = object; });
             return found;
         };
-        named(HEIGHT_NODE)?.scale.setScalar(setup.height);
+        const height = named(HEIGHT_NODE);
+        height?.scale.setScalar(setup.height);
 
         const draws: MvDraw[] = [];
         const renderers = new Map<THREE.Object3D, MvCharacterRenderer>();
@@ -393,7 +455,7 @@ export class MvCharacter {
         try {
             meshes.forEach(({ mesh, owner }, i) => {
                 let drawn = renderers.get(owner);
-                if (!drawn) renderers.set(owner, drawn = { node: owner, meshes: [], materials: [], enabled: true });
+                if (!drawn) renderers.set(owner, drawn = { node: owner, meshes: [], materials: [], skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true, enabled: true });
                 drawn.meshes.push(mesh);
                 const material = materials[i];
                 if (!material) return;
@@ -414,7 +476,8 @@ export class MvCharacter {
             disposeGroup(group);
             throw error;
         }
-        return new MvCharacter(group, paths, draws, [...renderers.values()], named(HEAD_NODE), heel && setup.heelOffset ? heel.position.y : 0, setup);
+        const lifted = heel && setup.heelOffset ? heel : null;
+        return new MvCharacter(group, paths, draws, [...renderers.values()], { head: named(HEAD_NODE), height, heel: lifted }, lifted ? lifted.position.y : 0, setup);
     }
 
     /**
@@ -487,11 +550,27 @@ export function drawn(draw: MvDraw): boolean {
     return true;
 }
 
+/** Whether `node` is `above` or hangs below it. */
+function isBelow(node: THREE.Object3D, above: THREE.Object3D): boolean {
+    for (let at: THREE.Object3D | null = node; at; at = at.parent) if (at === above) return true;
+    return false;
+}
+
 /** What the game sets on a material once, when it puts the character on the stage. */
 function dress(material: MvMaterial, setup: MvCharacterSetup): void {
-    const { queue, base, overlay } = stencilSetup(material.type, setup.place);
+    place(material, setup.place, setup.place);
+    if (setup.skin) {
+        material.set("_DefaultSkinColor", setup.skin.base);
+        material.set("_Shadow1SkinColor", setup.skin.shadow1);
+        material.set("_Shadow2SkinColor", setup.skin.shadow2);
+    }
+}
+
+/** What follows from the place of a character on the stage: the lights its materials take, the order they are drawn in and their use of the stencil. */
+function place(material: MvMaterial, lights: number, stencil: number): void {
+    const { queue, base, overlay } = stencilSetup(material.type, stencil);
     material.queue = queue;
-    material.set("_CharacterId", setup.place);
+    material.set("_CharacterId", lights);
     material.set("_Stencil", base.reference);
     material.set("_ReadMask", base.readMask);
     material.set("_WriteMask", base.writeMask);
@@ -506,11 +585,6 @@ function dress(material: MvMaterial, setup: MvCharacterSetup): void {
     material.set("_EyelashStencilOp", overlay.pass);
     material.set("_EyelashStencilFail", MV_STENCIL_KEEP);
     material.set("_EyelashStencilZFail", MV_STENCIL_KEEP);
-    if (setup.skin) {
-        material.set("_DefaultSkinColor", setup.skin.base);
-        material.set("_Shadow1SkinColor", setup.skin.shadow1);
-        material.set("_Shadow2SkinColor", setup.skin.shadow2);
-    }
 }
 
 /** The buffers of a primitive. Texture coordinates go back to Unity's, whose v grows upwards. */

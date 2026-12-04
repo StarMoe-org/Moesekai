@@ -13,8 +13,10 @@ export function colorOfCode(code: string): MvColor | null {
     return [parseInt(match[1], 16) / 255, parseInt(match[2], 16) / 255, parseInt(match[3], 16) / 255, match[4] === undefined ? 1 : parseInt(match[4], 16) / 255];
 }
 
-/** The kinds of materials the game tells apart, by the name of the material. */
-export type MvMaterialType = "Face" | "Eye" | "Eyebrow" | "Eyelash" | "EyeHighlight" | "Hair" | "Body" | "Acc" | "Other";
+/** The kinds of materials the game tells apart, by the name of the material, in the order of the game's numbers for them. */
+export const MV_MATERIAL_TYPES = ["Face", "Eye", "Eyebrow", "Eyelash", "EyeHighlight", "Hair", "Body", "Acc", "Other"] as const;
+
+export type MvMaterialType = (typeof MV_MATERIAL_TYPES)[number];
 
 const MATERIAL_TYPES: Readonly<Record<string, MvMaterialType>> = {
     mtl_chr_00: "Face",
@@ -54,9 +56,15 @@ export const MV_STENCIL_KEEP = 0;
  * Eyes, brows and lashes mark the character's bit where they are seen; the hair, drawn last,
  * clears every bit but that one; the overlay then draws where the bit still stands and clears
  * it. Everything else clears all bits.
+ *
+ * The buffer has eight bits, and the game takes none back for a place from 8 on: such a
+ * character marks nothing, so its hair clears every bit, and its overlay is drawn wherever its
+ * eyes, brows and lashes are, over whatever stands before them. The game keeps a large cast
+ * within the eight by numbering the performers a track puts on the stage anew
+ * (`core/tracks.ts`).
  */
 export function stencilSetup(type: MvMaterialType, place: number): { queue: number; base: MvStencilUse; overlay: MvStencilUse } {
-    const bit = 1 << place;
+    const bit = (1 << place) & 255;
     if (type === "Eye" || type === "Eyebrow" || type === "Eyelash") {
         return {
             queue: type === "Eye" ? 2002 : 2001,

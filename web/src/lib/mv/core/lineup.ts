@@ -138,8 +138,9 @@ export function lightTracks(slot: MvSlot): { rim: string; ambient: string } | nu
 
 /**
  * Whether the timelines address a performer: `bound` when a track has the name of its motion.
- * Without one, an inserted performer that starts hidden is never shown (`absent`), and any other
- * is an error of the video's data (`unbound`).
+ * Without one, an inserted performer that starts hidden has no tracks of its own (`absent`): it
+ * is only ever seen where a track that fills another position names it (`core/tracks.ts`). Any
+ * other is an error of the video's data (`unbound`).
  */
 export function performerPresence(slot: MvSlot, tracks: MvCharacterTracks, trackNames: ReadonlySet<string>): "bound" | "absent" | "unbound" {
     if (trackNames.has(tracks.motion) || trackNames.has(tracks.motionMv)) return "bound";

@@ -1,0 +1,254 @@
+/**
+ * The game's own tracks for the performers of a video, on the stage: each handler here brings
+ * what its track says at the time of its timeline (`core/tracks.ts`) to the performers.
+ *
+ * The game runs these tracks after the scripts of a frame and before its animation, in the order
+ * of the timelines and of their tracks. Who is seen is put together anew for every moment:
+ *
+ * 1. every performer is as it was put on the stage, there or waiting out of sight;
+ * 2. the tracks that hide a performer or a part of it;
+ * 3. the tracks that fill a position hide whom they keep out of sight;
+ * 4. in the order of the tracks, the tracks that fill a position show whom they have put there,
+ *    and the tracks of what is worn on the head show or hide it;
+ * 5. the animation that follows may switch single meshes and nodes (`binding.ts`).
+ *
+ * The other tracks do not touch one another's work, and come after.
+ */
+import type { MvCharacter, MvMaterial } from "./character.ts";
+import { activationOf, type MvDirector, type MvMixer, type MvOutputState } from "./core/director.ts";
+import { MV_MATERIAL_TYPES } from "./core/material.ts";
+import type { MvTimelineClip } from "./core/timeline.ts";
+import {
+    MV_CAMERAS_SUB, MV_MESH_OFF_ALL, MV_MESH_OFF_BODY, MV_MESH_OFF_FACE, MV_MESH_OFF_HAIR, accessoryShown, clipAt, clipPlaying, drawCameras,
+    heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, type MvOverride, type MvPartsAmbient,
+} from "./core/tracks.ts";
+
+/** What a track does on the stage at the time its timeline was last evaluated at. */
+export interface MvTrackHandler {
+    apply(): void;
+}
+
+/** The positions of a video on the stage. */
+export class MvPositions {
+    /** The performer of each position; null for a position nobody stands on the stage for. */
+    readonly performers: ReadonlyArray<MvCharacter | null>;
+    /** Whom the tracks of each position animate at the moment: its own performer, unless a track has put another there. */
+    readonly holders: Array<MvCharacter | null>;
+    /** Whom the camera takes for the performer of each position, as a position; -1 for its own. */
+    readonly standIns: Int32Array;
+
+    constructor(performers: ReadonlyArray<MvCharacter | null>) {
+        this.performers = performers;
+        this.holders = [...performers];
+        this.standIns = new Int32Array(performers.length).fill(-1);
+    }
+
+    /** Starts a moment: every position has its own performer, until a track says otherwise. */
+    reset(): void {
+        for (let i = 0; i < this.holders.length; i++) this.holders[i] = this.performers[i];
+    }
+}
+
+/**
+ * A track that fills a position (`CharacterOverrideTrack`). While a clip of it plays, the
+ * performer the clip names stands where the clip says, takes the lights of the position and is
+ * animated by the position's tracks; otherwise nobody is seen there. A performer it has had
+ * there stays out of sight afterwards, in the pose it was left in.
+ */
+export class MvOverrideHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly override: MvOverride;
+    private readonly positions: MvPositions;
+
+    constructor(director: MvDirector, override: MvOverride, positions: MvPositions) {
+        this.director = director;
+        this.override = override;
+        this.positions = positions;
+    }
+
+    /** Hides whom the track keeps out of sight: the performer of its position, and every other it has had there. */
+    clear(): void {
+        const { override, positions } = this;
+        const time = this.director.time;
+        positions.performers[override.formation]?.show(false);
+        for (const guest of override.guests) if (guest.since <= time) positions.performers[guest.performer]?.show(false);
+    }
+
+    apply(): void {
+        const { override, positions } = this;
+        const time = this.director.time;
+        if (override.formation < positions.standIns.length) positions.standIns[override.formation] = overrideStandIn(override, time);
+        const clip = clipAt(override.clips, time);
+        const performer = clip && clip.performer >= 0 ? positions.performers[clip.performer] ?? null : null;
+        if (!clip || !performer) return;
+        positions.holders[override.formation] = performer;
+        performer.place(override.formation, override.index);
+        performer.stand(clip.position[0], clip.position[1], clip.position[2]);
+        performer.show(!clip.hidden);
+    }
+}
+
+/** The part of a performer each state of a mesh-off track hides, by the name of its node. */
+const HIDDEN_PART: Readonly<Record<number, string>> = { [MV_MESH_OFF_BODY]: "Body", [MV_MESH_OFF_FACE]: "Face", [MV_MESH_OFF_HAIR]: "Hair" };
+
+/**
+ * A track that hides a performer or a part of it (`CharacterMeshOffTrack`). The game leaves a
+ * part hidden that a clip before hid, where two clips follow one another without a gap; the
+ * videos only ever hide the whole performer, where that makes no difference.
+ */
+export class MvMeshOffHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly mixer: MvMixer;
+    private readonly character: MvCharacter;
+
+    constructor(director: MvDirector, mixer: MvMixer, character: MvCharacter) {
+        this.director = director;
+        this.mixer = mixer;
+        this.character = character;
+    }
+
+    apply(): void {
+        const state = meshOffState(this.mixer, this.director.time);
+        if (state === null) return;
+        this.character.show(state !== MV_MESH_OFF_ALL);
+        const part = HIDDEN_PART[state];
+        const hidden = part ? this.character.part(part) : null;
+        if (hidden) hidden.enabled = false;
+    }
+}
+
+/** A track that shows what a performer wears on its head while one of its clips plays (`AccessoryActiveTrack`). */
+export class MvAccessoryHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly clips: readonly MvTimelineClip[];
+    private readonly character: MvCharacter;
+
+    constructor(director: MvDirector, clips: readonly MvTimelineClip[], character: MvCharacter) {
+        this.director = director;
+        this.clips = clips;
+        this.character = character;
+    }
+
+    apply(): void {
+        const shown = accessoryShown(this.clips, this.director.time);
+        for (const renderer of this.character.headWear) renderer.enabled = shown;
+    }
+}
+
+/** A track that takes the lift of the shoes from a performer while one of its clips plays (`CharacterHeelOffsetOffTrack`). */
+export class MvHeelOffHandler implements MvTrackHandler {
+    private readonly mixer: MvMixer;
+    private readonly character: MvCharacter;
+
+    constructor(mixer: MvMixer, character: MvCharacter) {
+        this.mixer = mixer;
+        this.character = character;
+    }
+
+    apply(): void {
+        this.character.lift(clipPlaying(this.mixer) === null);
+    }
+}
+
+/**
+ * A track that gives a height to whoever has the tracks of a position (`CharacterHeightOverrideTrack`).
+ * The game scales what holds the clothes to the body and the lengths of what swings by the same
+ * measure; that is the physics' to do.
+ */
+export class MvHeightHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly clips: readonly MvTimelineClip[];
+    private readonly positions: MvPositions;
+    private readonly formation: number;
+    /** The performer the track scaled last. */
+    private scaled: MvCharacter | null = null;
+
+    /** `formation` is the position whose tracks the track is one of. */
+    constructor(director: MvDirector, clips: readonly MvTimelineClip[], positions: MvPositions, formation: number) {
+        this.director = director;
+        this.clips = clips;
+        this.positions = positions;
+        this.formation = formation;
+    }
+
+    apply(): void {
+        const performer = this.positions.holders[this.formation] ?? null;
+        if (this.scaled && this.scaled !== performer) this.scaled.stretch(1);
+        this.scaled = performer;
+        if (!performer) return;
+        const height = heightOverrideAt(this.clips, this.director.time);
+        performer.stretch(height === null ? 1 : heightOverrideRatio(height, performer.setup.height));
+    }
+}
+
+/** A track that says which cameras draw a performer (`CharacterDrawCameraSelectTrack`). The stage here has the main camera alone. */
+export class MvCameraSelectHandler implements MvTrackHandler {
+    private readonly mixer: MvMixer;
+    private readonly character: MvCharacter;
+
+    constructor(mixer: MvMixer, character: MvCharacter) {
+        this.mixer = mixer;
+        this.character = character;
+    }
+
+    apply(): void {
+        this.character.onCamera = drawCameras(this.mixer) !== MV_CAMERAS_SUB;
+    }
+}
+
+/** The nodes whose materials a parts-ambient track tints: those the game keeps as the parts of a character. */
+const TINTED_PARTS = ["Face", "Body", "Hair", "Acc"];
+/** What a material that is not tinted has: the colour that changes nothing. */
+const UNTINTED: readonly number[] = [1, 1, 1, 1];
+
+/**
+ * A track that tints the materials of a performer by their kind (`CharacterPartsAmbientLightTrack`):
+ * the shaders read the colour, and with it how it goes over the material's own.
+ */
+export class MvPartsAmbientHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly mixer: MvMixer;
+    private readonly ambients = new Map<MvTimelineClip, MvPartsAmbient>();
+    /** The materials of the parts, each with the number of its kind. */
+    private readonly materials: Array<{ material: MvMaterial; kind: number }>;
+    /** The colour of the clip that plays, and how it goes over a material's own. */
+    private readonly tint = [1, 1, 1, 1];
+
+    constructor(director: MvDirector, mixer: MvMixer, character: MvCharacter) {
+        this.director = director;
+        this.mixer = mixer;
+        for (const clip of mixer.clips) this.ambients.set(clip, readPartsAmbient(clip));
+        this.materials = TINTED_PARTS.flatMap(name => character.part(name)?.materials ?? [])
+            .map(material => ({ material, kind: MV_MATERIAL_TYPES.indexOf(material.type) }));
+    }
+
+    apply(): void {
+        const clip = clipPlaying(this.mixer);
+        const ambient = (clip && this.ambients.get(clip)) ?? null;
+        if (ambient) {
+            partsAmbientColor(ambient, this.director.time, this.tint);
+            this.tint[3] = ambient.mode;
+        }
+        for (const { material, kind } of this.materials) material.set("_PartsAmbientColor", ambient?.kinds[kind] ? this.tint : UNTINTED);
+    }
+}
+
+/** A track that has a performer there while one of its clips plays (Unity's `ActivationTrack`). */
+export class MvActivationHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly state: MvOutputState;
+    private readonly character: MvCharacter;
+    /** Whether the performer was in the scene before the timeline played. */
+    private readonly initial: boolean;
+
+    constructor(director: MvDirector, state: MvOutputState, character: MvCharacter) {
+        this.director = director;
+        this.state = state;
+        this.character = character;
+        this.initial = character.group.visible;
+    }
+
+    apply(): void {
+        this.character.group.visible = activationOf(this.state, this.director.ended, this.initial);
+    }
+}

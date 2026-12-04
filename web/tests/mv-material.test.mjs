@@ -44,6 +44,18 @@ test("the hair is drawn last and leaves the character's bit standing", () => {
     assert.equal(stencilSetup("Hair", 7).base.writeMask, 127);
 });
 
+test("a place past the eight bits has none: it marks nothing, and its overlay is drawn everywhere", () => {
+    for (const place of [8, 11, 25]) {
+        assert.deepEqual(stencilSetup("Eye", place), {
+            queue: 2002,
+            base: { reference: 255, readMask: 255, writeMask: 0, comparison: 8, pass: 2 },
+            overlay: { reference: 0, readMask: 0, writeMask: 0, comparison: 3, pass: 1 },
+        });
+        assert.equal(stencilSetup("Hair", place).base.writeMask, 255);
+    }
+    assert.equal(stencilSetup("Eyelash", 7).base.writeMask, 128);
+});
+
 test("every other material clears all bits and has no overlay", () => {
     for (const type of ["Face", "EyeHighlight", "Body", "Acc", "Other"]) {
         assert.deepEqual(stencilSetup(type, 5), {

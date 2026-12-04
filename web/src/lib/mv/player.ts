@@ -10,15 +10,19 @@
  *
  * A frame is made in the order of the game's:
  *
- * 1. the timelines are evaluated, and their animation written to the objects;
- * 2. the scripts of the objects run: the lights hand their values to the shaders, the characters
+ * 1. the timelines are evaluated;
+ * 2. the game's own tracks act: who stands at each position and is seen, and what of a performer
+ *    a video changes for a while (`tracks.ts`);
+ * 3. the animation is written to the objects, each track's to whoever has it at the moment;
+ * 4. the scripts of the objects run: the lights hand their values to the shaders, the characters
  *    set what their materials need of the light and of their own pose;
- * 3. what the game does after all animation: the camera is lifted for the performer it follows
+ * 5. what the game does after all animation: the camera is lifted for the performer it follows
  *    and gets its field of view;
- * 4. the characters are posed and drawn.
+ * 6. the characters are posed and drawn.
  *
- * In the game the scripts of a frame run before its animation, so they see the animation of the
- * frame before; `scriptsFirst` does the same, for comparisons with the game's own frames.
+ * In the game the scripts of a frame run before its tracks and its animation, so they see the
+ * animation of the frame before; `scriptsFirst` does the same, for comparisons with the game's
+ * own frames.
  *
  * The timelines of a video differ in length. One that has played to its end stops, and what it
  * animated stays as its end left it while the others play on.
@@ -33,14 +37,22 @@ import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
 import {
     MV_AMBIENT_LIGHT_TRACK, MV_SHADOW_LIGHT_TRACK, MvCharacterLightRig, MvDirectionalLightRig, MvGlobalSettingsRig, stageLightRig,
 } from "./components/lights.ts";
-import { MvBoundOutput, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
+import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS } from "./core/config.ts";
-import { MvDirector, activationOf, type MvOutputState } from "./core/director.ts";
+import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { characterTracks, lightTracks, performerPresence, type MvSlot } from "./core/lineup.ts";
-import { parseTimeline } from "./core/timeline.ts";
+import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
+import {
+    MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
+    readOverride, type MvOverride,
+} from "./core/tracks.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
+import {
+    MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvMeshOffHandler, MvOverrideHandler,
+    MvPartsAmbientHandler, MvPositions, type MvTrackHandler,
+} from "./tracks.ts";
 
 /** The kind of note a track leaves that nothing answers to, and a performer the video's timelines do not address. */
 export const MV_NOTE_TRACK = "track";
@@ -56,12 +68,14 @@ const UNSTAGED_OBJECTS = ["MusicItem", "SubCamera"];
 
 /**
  * The classes of track the player knows and does not act on: the post-processing of the camera,
- * and what of a character needs a stage or data that is not published.
+ * and what of a character needs a stage, the wind, what a performer holds, or data that is not
+ * published.
  */
 const UNSTAGED_TRACKS: ReadonlySet<string> = new Set([
     "ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrack", "IncidentLightTrack", "LegacyBloomTrack", "LightOverlayTrack", "LutTrack",
     "MeshFlareParaTrack", "SaturationBlurTrack", "SaturationTrack", "ScreenDistortionTrack", "SekaiDofTrack", "SolarizationTrack", "VignetteTrack",
-    "CharacterReflectionOffAllTrack", "CharacterReflectionOffTrack", "WaterEyeTrack",
+    "CharacterReflectionOffAllTrack", "CharacterReflectionOffTrack", "CharacterShadowTrack", "WaterEyeTrack",
+    "CharacterWindVolumeTrack", "SpringBoneSlowTrack", "MusicItemUvScrollTrack",
 ]);
 
 /** One performer of a video, as the caller resolved it from the video's data and the character's role. */
@@ -94,26 +108,31 @@ interface Motions {
     total: number;
 }
 
-/** A performer on the stage. */
-interface Staged {
+/** A performer with its models read. */
+interface Loaded {
     performer: MvPerformer;
     character: MvCharacter;
     eye: MvCharacterEye | null;
 }
 
+/** A performer on the stage. */
+interface Staged extends Loaded {
+    rig: MvRig;
+}
+
 /** What a track name is bound to. */
 interface Target {
     rig: MvRig;
-    character: MvCharacter | null;
+    staged: Staged | null;
 }
 
-/** A track that has a performer there while one of its clips plays. */
-interface Activation {
-    director: MvDirector;
-    state: MvOutputState;
-    character: MvCharacter;
-    /** Whether the performer was in the scene before the timeline played. */
-    initial: boolean;
+/** An animation output of a timeline, and whom it animates. */
+interface Motion {
+    /** The output bound to what its track names; null for a track of a position without a performer of its own. */
+    own: MvBoundOutput | null;
+    /** For a track of a position that a track of the video fills: the position, and the output bound to each other performer that is put there. */
+    formation: number;
+    guests: Map<MvCharacter, MvBoundOutput> | null;
 }
 
 interface Part {
@@ -140,22 +159,30 @@ export class MvPlayer {
     private readonly directional = new MvDirectionalLightRig();
     private readonly settings = new MvGlobalSettingsRig();
     private readonly lights: MvCharacterLightRig[] = [];
+    /** What the animation tracks are bound to, and the tracks that are bound like them, by their names. */
     private readonly targets = new Map<string, Target>();
-    private readonly rigs: MvRig[] = [];
-    private readonly outputs: MvBoundOutput[] = [];
-    private readonly activations: Activation[] = [];
+    /** The performers by the names of the game's own tracks for them. */
+    private readonly named = new Map<string, Staged>();
+    private readonly positions: MvPositions;
+    private readonly motions: Motion[] = [];
+    /** The game's own tracks: those that hide, those that fill a position, those whose order among them counts, and the rest. */
+    private readonly hiding: MvTrackHandler[] = [];
+    private readonly filling: MvOverrideHandler[] = [];
+    private readonly ordered: MvTrackHandler[] = [];
+    private readonly others: MvTrackHandler[] = [];
+    /** The outputs that play in the frame that is made, and the animators they play on. */
+    private readonly playing: MvBoundOutput[] = [];
+    private readonly driven = new Set<MvAnimator>();
 
-    private constructor(renderer: MvRenderer, parts: readonly Part[], staged: readonly Staged[], cast: readonly MvPerformer[]) {
+    private constructor(renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[]) {
         this.renderer = renderer;
-        this.staged = staged;
-        this.characters = staged.map(entry => entry.character);
+        this.characters = loaded.map(entry => entry.character);
         this.directors = parts.map(part => part.director);
         this.duration = Math.max(0, ...parts.map(part => part.director.timeline.duration));
 
-        const bind = (rig: MvRig, root: THREE.Object3D | null, character: MvCharacter | null = null, ...names: string[]): void => {
+        const bind = (rig: MvRig, root: THREE.Object3D | null, staged: Staged | null = null, ...names: string[]): void => {
             if (root) this.scene.add(root);
-            this.rigs.push(rig);
-            for (const name of [rig.name, ...names]) if (!this.targets.has(name)) this.targets.set(name, { rig, character });
+            for (const name of [rig.name, ...names]) if (!this.targets.has(name)) this.targets.set(name, { rig, staged });
         };
         bind(this.camera.rig, this.camera.root);
         bind(this.directional.rig, this.directional.root);
@@ -171,7 +198,9 @@ export class MvPlayer {
             bind(light.ambientRig, light.ambientRoot);
             bind(light.rimRig, light.rimRoot);
         }
-        for (const { performer, character, eye } of staged) {
+        const positions = Math.max(0, ...cast.map(performer => performer.slot.formation + 1));
+        const performers = new Array<MvCharacter | null>(positions).fill(null);
+        this.staged = loaded.map(({ performer, character, eye }): Staged => {
             const tracks = characterTracks(performer.slot, performer.male);
             const rig = new MvRig(tracks.motion, character.group);
             const pathOf = new Map<THREE.Object3D, string>();
@@ -181,23 +210,32 @@ export class MvPlayer {
             }
             for (const drawn of character.renderers) {
                 const path = pathOf.get(drawn.node);
-                if (path !== undefined) rig.shapes(path, drawn.meshes);
+                if (path === undefined) continue;
+                rig.shapes(path, drawn.meshes);
+                rig.renderer(path, drawn);
             }
             if (eye && character.paths.has(MV_EYE_NODE)) rig.attach(MV_EYE_NODE, eye.component);
             // A performer that waits out of sight is in the scene with its meshes hidden, until a track shows them.
             character.show(!performer.slot.loadInactive);
-            bind(rig, character.group, character, tracks.motionMv);
-        }
+            const staged: Staged = { performer, character, eye, rig };
+            bind(rig, character.group, staged, tracks.motionMv);
+            for (const name of [tracks.meshOff, tracks.heelOffsetOff, tracks.heightOverride, tracks.drawCameraSelect, tracks.partsAmbientLight]) {
+                if (!this.named.has(name)) this.named.set(name, staged);
+            }
+            performers[performer.slot.formation] = character;
+            return staged;
+        });
+        this.positions = new MvPositions(performers);
         // The camera is lifted by the heights of the performers, each at its position.
-        const positions = Math.max(0, ...cast.map(performer => performer.slot.formation + 1));
         const heights = new Array<number>(positions).fill(NaN), heelOffsets = new Array<number>(positions).fill(0), defaultHeelOffsets = new Array<number>(positions).fill(0);
         for (const performer of cast) {
             const at = performer.slot.formation;
             heights[at] = performer.height;
             defaultHeelOffsets[at] = performer.slot.info.defaultHeelOffset ?? 0;
         }
-        for (const { performer, character } of staged) heelOffsets[performer.slot.formation] = character.heelOffset;
-        this.camera.performers = { heights, heelOffsets, defaultHeelOffsets };
+        for (const { performer, character } of this.staged) heelOffsets[performer.slot.formation] = character.heelOffset;
+        const standIns = this.positions.standIns;
+        this.camera.performers = { heights, heelOffsets, defaultHeelOffsets, standIn: position => standIns[position] ?? -1 };
     }
 
     /**
@@ -222,10 +260,15 @@ export class MvPlayer {
         const parts = read.filter((part): part is Part => part !== null);
         if (parts.length === 0) throw new Error(`mv_player:video ${mvId} has no timeline`);
 
-        // Who the timelines address: a performer without a track is hidden for good, or stands as it was loaded.
-        const trackNames = new Set(parts.flatMap(part => part.director.outputs.map(output => output.name)));
+        // Who the timelines address. A performer without a track of its own stands as it was loaded, or waits out of sight:
+        // that one is on the stage only for a track of another position that puts it there.
+        const outputs = parts.flatMap(part => part.director.outputs);
+        const trackNames = new Set(outputs.map(output => output.name));
+        const guests = new Set(outputs.filter(output => output.track.type === MV_TRACK_OVERRIDE)
+            .flatMap(output => readOverride(output.track).guests.map(guest => guest.performer)));
         const onStage = cast.filter(performer => {
             const presence = performerPresence(performer.slot, characterTracks(performer.slot, performer.male), trackNames);
+            if (presence === "absent" && guests.has(performer.slot.formation)) return true;
             if (presence !== "bound") stats.note(MV_NOTE_PERFORMER, `position ${performer.slot.formation}: ${presence}`);
             return presence !== "absent";
         }).sort((a, b) => a.slot.formation - b.slot.formation);
@@ -247,7 +290,7 @@ export class MvPlayer {
         const failed = loaded.find(result => result.status === "rejected");
         try {
             if (failed) throw (failed as PromiseRejectedResult).reason;
-            const staged = onStage.map((performer, i): Staged => {
+            const staged = onStage.map((performer, i): Loaded => {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
@@ -290,33 +333,118 @@ export class MvPlayer {
             return clip;
         };
         const pending: Array<Promise<void>> = [];
+        /** One output on one object: the clips `plays` says the object ever plays, bound to it. */
+        const bound = (state: MvOutputState, rig: MvRig, plays: (clip: MvTimelineClip) => boolean): MvBoundOutput => {
+            const layers: Array<Array<MvBoundClip | null>> = state.layers.map(mixer => mixer.clips.map(() => null));
+            state.layers.forEach((mixer, layer) => mixer.clips.forEach((clip, input) => {
+                const animation = clip.animation;
+                if (!animation?.member || !plays(clip)) return;
+                pending.push(clipOf(animation.member).then(data => {
+                    layers[layer][input] = rig.bind(data, animation.loop, stats, options.bind);
+                }));
+            }));
+            return new MvBoundOutput(state, rig.animator, layers);
+        };
+        // The tracks that fill a position hand its motion tracks to whom they put there: those are bound to each such performer as well.
+        const overrides = new Map<string, MvOverride>();
+        for (const state of part.director.outputs) {
+            if (state.track.type !== MV_TRACK_OVERRIDE) continue;
+            const override = readOverride(state.track);
+            if (!overrides.has(override.motion)) overrides.set(override.motion, override);
+        }
         for (const state of part.director.outputs) {
             const target = this.targets.get(state.name);
             const label = `${part.name}: ${state.name} · ${state.track.type}`;
             // A track of an object that is not on the stage is known and left out; any other that finds nothing is not handled.
             const unbound = UNSTAGED_OBJECTS.some(prefix => state.name.startsWith(prefix)) ? MV_NOTE_IGNORED : MV_NOTE_TRACK;
-            if (state.animation) {
-                if (!target) {
-                    stats.note(unbound, label);
-                    continue;
-                }
-                const layers: Array<Array<MvBoundClip | null>> = state.layers.map(mixer => mixer.clips.map(() => null));
-                state.layers.forEach((mixer, layer) => mixer.clips.forEach((clip, input) => {
-                    const animation = clip.animation;
-                    if (!animation?.member) return;
-                    pending.push(clipOf(animation.member).then(data => {
-                        layers[layer][input] = target.rig.bind(data, animation.loop, stats, options.bind);
-                    }));
-                }));
-                this.outputs.push(new MvBoundOutput(state, target.rig.animator, layers));
-            } else if (state.track.type === ACTIVATION_TRACK) {
-                if (target?.character) this.activations.push({ director: part.director, state, character: target.character, initial: target.character.group.visible });
-                else stats.note(unbound, label);
-            } else {
-                stats.note(UNSTAGED_TRACKS.has(state.track.type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
+            if (!state.animation) {
+                this.track(part.director, state, target?.staged ?? null, label, unbound);
+                continue;
             }
+            const override = overrides.get(state.name);
+            const guests = new Map<MvCharacter, MvBoundOutput>();
+            for (const guest of override?.guests ?? []) {
+                const staged = this.staged.find(entry => entry.performer.slot.formation === guest.performer);
+                if (!staged) continue;
+                // A guest plays the clips that play while it has the place, to within a tick.
+                const spans = override!.clips.filter(clip => clip.performer === guest.performer).map(clip => [timelineTick(clip.start), timelineTick(clip.end)]);
+                guests.set(staged.character, bound(state, staged.rig, clip => spans.some(([from, to]) => clip.intervalStart <= to && from <= clip.intervalEnd)));
+            }
+            if (!target && guests.size === 0) {
+                stats.note(unbound, label);
+                continue;
+            }
+            this.motions.push({
+                own: target ? bound(state, target.rig, () => true) : null,
+                formation: override ? override.formation : -1,
+                guests: guests.size > 0 ? guests : null,
+            });
         }
         await Promise.all(pending);
+    }
+
+    /**
+     * Gives one of the game's own tracks its handler. `performer` is whom the track is bound to
+     * when it is bound like an animation track, by the names of a performer's motion.
+     */
+    private track(director: MvDirector, state: MvOutputState, performer: Staged | null, label: string, unbound: string): void {
+        const stats = this.renderer.stats;
+        const mixer = state.layers[0];
+        /** The performer the game binds to a track of its own for performers, by the track's name. */
+        const named = this.named.get(state.name)?.character ?? null;
+        const type = state.track.type;
+        if (type === MV_TRACK_OVERRIDE) {
+            // The track itself says which position it fills.
+            const handler = new MvOverrideHandler(director, readOverride(state.track), this.positions);
+            this.filling.push(handler);
+            this.ordered.push(handler);
+        } else if (type === ACTIVATION_TRACK || type === MV_TRACK_ACCESSORY) {
+            if (!performer) stats.note(unbound, label);
+            else if (type === ACTIVATION_TRACK) this.others.push(new MvActivationHandler(director, state, performer.character));
+            else this.ordered.push(new MvAccessoryHandler(director, mixer.clips, performer.character));
+        } else if (type === MV_TRACK_MESH_OFF || type === MV_TRACK_HEEL_OFF || type === MV_TRACK_HEIGHT || type === MV_TRACK_CAMERA_SELECT || type === MV_TRACK_PARTS_AMBIENT) {
+            if (!named) stats.note(unbound, label);
+            else if (type === MV_TRACK_MESH_OFF) this.hiding.push(new MvMeshOffHandler(director, mixer, named));
+            else if (type === MV_TRACK_HEEL_OFF) this.others.push(new MvHeelOffHandler(mixer, named));
+            else if (type === MV_TRACK_CAMERA_SELECT) this.others.push(new MvCameraSelectHandler(mixer, named));
+            else if (type === MV_TRACK_PARTS_AMBIENT) this.others.push(new MvPartsAmbientHandler(director, mixer, named));
+            // The track of a position's height follows whoever has the position's tracks.
+            else this.others.push(new MvHeightHandler(director, mixer.clips, this.positions, this.positions.performers.indexOf(named)));
+        } else {
+            stats.note(UNSTAGED_TRACKS.has(type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
+        }
+    }
+
+    /** What the game's own tracks say of the performers at the time the timelines were evaluated at. */
+    private tracks(): void {
+        for (const { performer, character } of this.staged) character.show(!performer.slot.loadInactive);
+        for (const track of this.hiding) track.apply();
+        this.positions.reset();
+        for (const track of this.filling) track.clear();
+        for (const track of this.ordered) track.apply();
+        for (const track of this.others) track.apply();
+    }
+
+    /**
+     * Writes the animation of the timelines to the objects, each output's to whoever has its
+     * track at the moment. An object no output plays on is left as it is: a performer that has
+     * given a position back keeps the pose it had there.
+     */
+    private animate(): void {
+        const { playing, driven } = this;
+        const holders = this.positions.holders;
+        playing.length = 0;
+        driven.clear();
+        for (const motion of this.motions) {
+            const holder = motion.guests ? holders[motion.formation] : null;
+            const output = (holder && motion.guests?.get(holder)) ?? motion.own;
+            if (!output) continue;
+            playing.push(output);
+            driven.add(output.animator);
+        }
+        for (const animator of driven) animator.begin();
+        for (const output of playing) output.apply();
+        for (const animator of driven) animator.write();
     }
 
     /** What the scripts of the objects do each frame. The world matrices of the scene must be current. */
@@ -336,10 +464,8 @@ export class MvPlayer {
         const renderer = this.renderer;
         if (this.scriptsFirst && this.time === this.time) this.scripts();
         for (const director of this.directors) director.evaluate(time);
-        for (const rig of this.rigs) rig.animator.begin();
-        for (const output of this.outputs) output.apply();
-        for (const rig of this.rigs) rig.animator.write();
-        for (const { director, state, character, initial } of this.activations) character.group.visible = activationOf(state, director.ended, initial);
+        this.tracks();
+        this.animate();
         this.scene.updateMatrixWorld(true);
         if (!this.scriptsFirst || this.time !== this.time) this.scripts();
 
