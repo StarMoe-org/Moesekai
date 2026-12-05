@@ -238,11 +238,12 @@ test("the programs of the passes read what was set by name, and the rest as ever
 
 test("post-processing runs once its shaders are read, and while it is switched on", async () => {
     const { post, stats } = pipeline();
-    assert.equal(post.active, false);
+    assert.deepEqual([post.active, post.available], [false, false]);
     assert.equal(await post.load(), true);
-    assert.equal(post.active, true);
+    assert.deepEqual([post.active, post.available], [true, true]);
+    // Switched off it can still run: a page offers the switch for as long as it can.
     post.enabled = false;
-    assert.equal(post.active, false);
+    assert.deepEqual([post.active, post.available], [false, true]);
     assert.deepEqual(stats.all(), {});
 });
 

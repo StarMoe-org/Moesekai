@@ -125,6 +125,11 @@ export class MvPostPipeline {
         return this.enabled && this.passes !== null;
     }
 
+    /** Whether post-processing can run, switched on or not: its shaders are read. */
+    get available(): boolean {
+        return this.passes !== null;
+    }
+
     /**
      * Reads the shaders of the passes, once. Resolves to whether post-processing can run: it
      * cannot where one of them is not published or is not made as the game's is, which is noted.

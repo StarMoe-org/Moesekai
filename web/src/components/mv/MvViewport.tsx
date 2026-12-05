@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, EmptyState, Icon, IconButton, LinearProgress, Slider, cn } from "@/components/md3";
-import { mdFullscreen, mdFullscreenExit, mdPauseFill, mdPlayArrowFill, mdSmartDisplay } from "@/components/md3/icons";
+import { mdFullscreen, mdFullscreenExit, mdPauseFill, mdPlayArrowFill, mdSmartDisplay, mdWandShine } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
 import { MvStage, MvStageError, mvFailureOf, type MvFailure, type MvStageLoad, type MvStageNotes, type MvStagePhase } from "@/lib/mv/stage";
 
@@ -13,6 +13,8 @@ interface MvViewportProps {
     label: string;
     /** Told what the player left out of a video once it is on the stage, and null when the stage is emptied. */
     onNotes?: (notes: MvStageNotes | null) => void;
+    /** Told whether the frames on the stage are post-processed or can be (`MvStage.postProcessing`: null where they cannot be), whenever that changes. */
+    onPostProcessing?: (state: boolean | null) => void;
     /** Told once a second, while given, how the last frames went (`MvStage.frameTimes`). */
     onFrameTimes?: (times: string | null) => void;
     className?: string;
@@ -35,9 +37,11 @@ interface Playback {
     playing: boolean;
     duration: number;
     lost: boolean;
+    /** `MvStage.postProcessing`. */
+    post: boolean | null;
 }
 
-const IDLE: Playback = { ready: false, playing: false, duration: 0, lost: false };
+const IDLE: Playback = { ready: false, playing: false, duration: 0, lost: false, post: null };
 /** How far the arrow keys move the playback, in seconds. */
 const SEEK_STEP = 5;
 /** A video that is this many seconds in at most is at its start. */
@@ -68,7 +72,7 @@ function usePosition(stage: MvStage | null, playing: boolean): number {
  * The stage of a music video with its controls. A video that cannot be shown leaves the stage
  * empty with the reason on it; only a failure that may pass offers to try again.
  */
-export function MvViewport({ load, label, onNotes, onFrameTimes, className }: MvViewportProps) {
+export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTimes, className }: MvViewportProps) {
     const { t } = useI18n();
     const rootRef = useRef<HTMLDivElement>(null);
     const hostRef = useRef<HTMLDivElement>(null);
@@ -85,6 +89,10 @@ export function MvViewport({ load, label, onNotes, onFrameTimes, className }: Mv
     useEffect(() => {
         notesRef.current = onNotes;
     }, [onNotes]);
+    const post = playback.post;
+    useEffect(() => {
+        onPostProcessing?.(post);
+    }, [post, onPostProcessing]);
     useEffect(() => {
         if (!stage || !onFrameTimes) return;
         const tell = () => onFrameTimes(stage.frameTimes);
@@ -110,7 +118,7 @@ export function MvViewport({ load, label, onNotes, onFrameTimes, className }: Mv
             setWebglUnavailable(!(error instanceof MvStageError) || error.reason === "webgl2");
             return;
         }
-        const unsubscribe = made.subscribe(() => setPlayback({ ready: made.ready, playing: made.playing, duration: made.duration, lost: made.contextIsLost }));
+        const unsubscribe = made.subscribe(() => setPlayback({ ready: made.ready, playing: made.playing, duration: made.duration, lost: made.contextIsLost, post: made.postProcessing }));
         setStage(made);
         setPlayback(IDLE);
         setCanFullscreen(document.fullscreenEnabled === true);
@@ -177,6 +185,10 @@ export function MvViewport({ load, label, onNotes, onFrameTimes, className }: Mv
         if (!stage) return;
         if (stage.playing) stage.pause();
         else void stage.play();
+    }, [stage]);
+
+    const togglePost = useCallback(() => {
+        if (stage && stage.postProcessing !== null) stage.switchPostProcessing(!stage.postProcessing);
     }, [stage]);
 
     const toggleFullscreen = useCallback(() => {
@@ -275,6 +287,14 @@ export function MvViewport({ load, label, onNotes, onFrameTimes, className }: Mv
                         className="min-w-0 flex-1"
                     />
                     <span className="shrink-0 tabular-nums type-label-l text-on-surface">{clock(playback.duration)}</span>
+                    {playback.post !== null && (
+                        <IconButton
+                            icon={mdWandShine}
+                            label={t("page.mv.controls.postProcessing")}
+                            selected={playback.post}
+                            onClick={togglePost}
+                        />
+                    )}
                     {canFullscreen && (
                         <IconButton
                             icon={fullscreen ? mdFullscreenExit : mdFullscreen}

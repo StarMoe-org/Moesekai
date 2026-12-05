@@ -2,6 +2,7 @@ export const mvMessages = {
     "title": "3D MV",
     "subtitle": "在浏览器里播放歌曲的 3D MV。",
     "experimentalNotice": "实验性功能：目前有角色、镜头、灯光和舞台，还没有特效、荧光棒和后期处理，画面与游戏内不同。",
+    "experimentalNoticeWithPost": "实验性功能：目前有角色、镜头、灯光、舞台和后期处理，还没有特效和荧光棒，画面与游戏内不同。",
     "selectMusic": "选择歌曲",
     "selectMusicHint": "选一首带 3D MV 的歌曲开始播放。",
     "vocal": "演唱版本",
@@ -12,6 +13,7 @@ export const mvMessages = {
         "seek": "播放进度",
         "fullscreen": "全屏",
         "exitFullscreen": "退出全屏",
+        "postProcessing": "后期处理",
     },
     "loading": {
         "data": "正在读取 MV 数据…",

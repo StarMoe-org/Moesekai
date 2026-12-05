@@ -99,6 +99,8 @@ function MvContent() {
     const [vocalId, setVocalId] = useState<number | null>(initial.vocalId);
     const [chosenRegion, setChosenRegion] = useState<Costume3dRegion | null>(null);
     const [notes, setNotes] = useState<MvStageNotes | null>(null);
+    // Whether the frames on the stage are post-processed, or can be: null where they cannot be.
+    const [postProcessing, setPostProcessing] = useState<boolean | null>(null);
     // How the frames go is asked for only while the panel that shows it is open.
     const [timed, setTimed] = useState(false);
     const [frameTimes, setFrameTimes] = useState<string | null>(null);
@@ -201,13 +203,13 @@ function MvContent() {
     return (
         <PageContainer wide className="sm:py-5">
             {header}
-            <Banner tone="info" className="mb-4">{t("page.mv.experimentalNotice")}</Banner>
+            <Banner tone="info" className="mb-4">{t(postProcessing === null ? "page.mv.experimentalNotice" : "page.mv.experimentalNoticeWithPost")}</Banner>
             {/* Laid out by the width the page has beside the site's navigation, not the window's. */}
             <div className="@container">
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
                     <div className="min-w-0">
                         {playable ? (
-                            <MvViewport load={stageLoad} label={t("page.mv.stageLabel", { title })} onNotes={setNotes} onFrameTimes={timed ? setFrameTimes : undefined} />
+                            <MvViewport load={stageLoad} label={t("page.mv.stageLabel", { title })} onNotes={setNotes} onPostProcessing={setPostProcessing} onFrameTimes={timed ? setFrameTimes : undefined} />
                         ) : (
                             <div className="grid aspect-video place-items-center rounded-md3-lg bg-surface-container">
                                 <EmptyState icon={mdSmartDisplay} title={music ? t("page.mv.status.noMv") : t("page.mv.selectMusicHint")} />

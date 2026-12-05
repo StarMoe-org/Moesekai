@@ -2,6 +2,7 @@ export const mvMessages = {
     "title": "3D MV",
     "subtitle": "楽曲の 3D MV をブラウザで再生します。",
     "experimentalNotice": "試験的な機能です。現在はキャラクター、カメラ、ライト、ステージを表示します。エフェクト・ペンライト・ポストエフェクトはまだありません。ゲーム内とは見た目が異なります。",
+    "experimentalNoticeWithPost": "試験的な機能です。現在はキャラクター、カメラ、ライト、ステージ、ポストエフェクトを表示します。エフェクトとペンライトはまだありません。ゲーム内とは見た目が異なります。",
     "selectMusic": "楽曲を選ぶ",
     "selectMusicHint": "3D MV のある楽曲を選ぶと再生できます。",
     "vocal": "ボーカル",
@@ -12,6 +13,7 @@ export const mvMessages = {
         "seek": "再生位置",
         "fullscreen": "全画面表示",
         "exitFullscreen": "全画面表示を終了",
+        "postProcessing": "ポストエフェクト",
     },
     "loading": {
         "data": "MV データを読み込み中…",

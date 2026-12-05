@@ -97,6 +97,8 @@ export class MvStage {
     private spentRendering = 0;
     private lost = false;
     private disposed = false;
+    /** Whether the frames are post-processed, where they can be; kept for the renderers made later. */
+    private postEnabled = true;
 
     /** Puts a canvas into `host` and fills it. Fails with an `MvStageError` when the browser gives no WebGL 2 context. */
     constructor(host: HTMLElement) {
@@ -153,6 +155,24 @@ export class MvStage {
     /** Where the playback is, in seconds. */
     get position(): number {
         return this.player ? this.changes.pending?.position ?? this.clock.position : 0;
+    }
+
+    /**
+     * Whether the frames are post-processed: null where they cannot be (no video yet, or the
+     * shaders of post-processing are not published with the version), and else whether it is
+     * switched on.
+     */
+    get postProcessing(): boolean | null {
+        return this.rendering?.renderer.post?.available ? this.postEnabled : null;
+    }
+
+    /** Switches post-processing on or off, for this video and the ones after; the frame on the stage is drawn again. */
+    switchPostProcessing(on: boolean): void {
+        this.postEnabled = on;
+        const post = this.rendering?.renderer.post;
+        if (post) post.enabled = on;
+        this.drawn = NaN;
+        this.changed();
     }
 
     /** What the player met of the video on the stage and does not handle. */
@@ -226,6 +246,7 @@ export class MvStage {
             const publication = new MvPublication(models);
             // With the game's post-processing, as far as its shaders are published with the version.
             const renderer = new MvRenderer(this.gl, publication, this.canvas.width, this.canvas.height, { post: true });
+            if (renderer.post) renderer.post.enabled = this.postEnabled;
             renderer.background = BACKGROUND;
             this.rendering = { models, publication, renderer };
         }
