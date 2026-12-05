@@ -23,6 +23,7 @@ import {
     floatBlendAt, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, readSpringControl,
     springSlowScale, type MvFloatBlend, type MvOverride, type MvPartsAmbient, type MvSpringControl,
 } from "./core/tracks.ts";
+import type { MvDrawRenderer } from "./draw.ts";
 import type { MvMaterial } from "./material.ts";
 
 /** What a track does on the stage at the time its timeline was last evaluated at. */
@@ -240,6 +241,27 @@ export class MvCameraSelectHandler implements MvTrackHandler {
 
     apply(): void {
         this.character.onCamera = drawCameras(this.mixer) !== MV_CAMERAS_SUB;
+    }
+}
+
+/**
+ * A track that says which cameras draw a part of a stage (`StageObjDrawCameraSelectTrack`): a
+ * node, and all that hangs from it. What only the camera of the stage's screens draws is not in
+ * the picture here.
+ */
+export class MvStageCameraSelectHandler implements MvTrackHandler {
+    private readonly mixer: MvMixer;
+    private readonly renderers: readonly MvDrawRenderer[];
+
+    /** `renderers`: those of the node and of what hangs from it. */
+    constructor(mixer: MvMixer, renderers: readonly MvDrawRenderer[]) {
+        this.mixer = mixer;
+        this.renderers = renderers;
+    }
+
+    apply(): void {
+        const onCamera = drawCameras(this.mixer) !== MV_CAMERAS_SUB;
+        for (const renderer of this.renderers) renderer.onCamera = onCamera;
     }
 }
 

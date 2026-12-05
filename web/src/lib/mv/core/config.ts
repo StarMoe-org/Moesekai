@@ -33,6 +33,8 @@ export type MvPart = (typeof MV_PARTS)[number];
 
 /** The parts the player evaluates. It reads the others only to count what it leaves out. */
 export const MV_DRIVEN_PARTS: readonly MvPart[] = ["character", "camera", "light"];
+/** The part it evaluates as well when the video is played on its stage. */
+export const MV_STAGE_PART: MvPart = "stage";
 
 /** The name of a video's directories: its id in four digits. */
 export function mvDirectory(mvId: number): string {

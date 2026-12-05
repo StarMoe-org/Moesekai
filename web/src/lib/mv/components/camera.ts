@@ -34,6 +34,8 @@ export class MvCameraRig {
     readonly rig: MvRig;
     /** The root of the rig in the scene. */
     readonly root = new THREE.Group();
+    /** Where the camera stands and looks (`mainCam`): what of a stage follows the camera follows this. */
+    readonly stand = new THREE.Group();
     /** The node the game's camera sits on, with Unity's sense of forward: what a light that follows the screen reads. */
     readonly node = new THREE.Group();
     /** The camera the frame is seen through. */
@@ -45,7 +47,7 @@ export class MvCameraRig {
     private readonly adjustment: MvComponent;
 
     constructor() {
-        const stand = new THREE.Group();
+        const stand = this.stand;
         // The prefab's own pose: what shows while no clip plays.
         setUnityVector(stand.position, 1.8, 1, 6);
         setUnityRotation(stand.quaternion, 0.041145265, -0.9722155, 0.038579978, 0.227191);

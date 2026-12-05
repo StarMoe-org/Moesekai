@@ -45,27 +45,28 @@ import { MV_NOTE_IGNORED, MvRig } from "./binding.ts";
 import { MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
 import { MvCameraRig } from "./components/camera.ts";
 import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
+import { MV_MAIN_CAMERA_NODE, MvStageScripts } from "./components/stage.ts";
 import {
     MvAmbientLightRig, MvCharacterLightRig, MvDirectionalLightRig, MvGlobalSettingsRig, shadowLightRig,
 } from "./components/lights.ts";
 import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
-import { MV_DRIVEN_PARTS } from "./core/config.ts";
+import { MV_DRIVEN_PARTS, MV_STAGE_PART } from "./core/config.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
-import type { MvDrawable } from "./draw.ts";
+import type { MvDrawRenderer, MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, performerPresence, type MvSlot } from "./core/lineup.ts";
-import type { MvStagePlan } from "./core/stagePlan.ts";
+import { MV_DECORATION_NAME, MV_NOTE_SCENERY, MV_STAGE_NAME, type MvStagePlan } from "./core/stagePlan.ts";
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
-    MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, readOverride, type MvOverride,
+    MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, MV_TRACK_STAGE_CAMERA_SELECT, readOverride, type MvOverride,
 } from "./core/tracks.ts";
-import type { MvPublication } from "./publication.ts";
+import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { loadStage, type MvScenery } from "./scenery.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvMeshOffHandler, MvOverrideHandler,
-    MvPartsAmbientHandler, MvPositions, MvSpringControlHandler, MvSpringSlowHandler, type MvTrackHandler,
+    MvPartsAmbientHandler, MvPositions, MvSpringControlHandler, MvSpringSlowHandler, MvStageCameraSelectHandler, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The kind of note a track leaves that nothing answers to, and a performer the video's timelines do not address. */
@@ -76,21 +77,26 @@ const ACTIVATION_TRACK = "ActivationTrack";
 
 /**
  * Tracks of objects the player does not put on the stage, by the start of their names: what a
- * performer holds, and the camera of the stage's screens.
+ * performer holds, the camera of the stage's screens, and what is hung before the main camera.
  */
-const UNSTAGED_OBJECTS = ["MusicItem", "SubCamera"];
+const UNSTAGED_OBJECTS = ["MusicItem", "SubCamera", "CameraDecoration"];
+/** The names the tracks of the models of a stage have. */
+const STAGE_MODEL = new RegExp(`^(?:${MV_STAGE_NAME}|${MV_DECORATION_NAME}\\d+)$`);
 
 /**
  * The classes of track the player knows and does not act on: the post-processing of the camera,
- * and what of a character needs a stage, the wind, what a performer holds, or data that is not
- * published.
+ * what of a character needs a stage, the wind, what a performer holds, or data that is not
+ * published, and of a stage its fog, its writing, its mirror and the lights that are driven in
+ * groups.
  */
 const UNSTAGED_TRACKS: ReadonlySet<string> = new Set([
     "ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrack", "IncidentLightTrack", "LegacyBloomTrack", "LightOverlayTrack", "LutTrack",
     "MeshFlareParaTrack", "SaturationBlurTrack", "SaturationTrack", "ScreenDistortionTrack", "SekaiDofTrack", "SolarizationTrack", "VignetteTrack",
     "CharacterReflectionOffAllTrack", "CharacterReflectionOffTrack", "CharacterShadowTrack", "WaterEyeTrack",
     "CharacterWindVolumeTrack", "MusicItemUvScrollTrack",
+    "HeightFogTrack", "TypeWriterTrack", "TextUpdateTrack", "StageSpecularActiveTrack", "ColorTrack", "IntensityTrack", "MetaColorTrack", "MetaIntensityTrack",
 ]);
+
 
 /** The frames a second the game steps what swings at. */
 const SPRING_RATE = 60;
@@ -199,6 +205,12 @@ export class MvPlayer {
     private readonly settings = new MvGlobalSettingsRig();
     private readonly ambient = new MvAmbientLightRig();
     private readonly lights: MvCharacterLightRig[] = [];
+    /** The scripts of the models of the stage, a model after another. */
+    private readonly stageScripts: MvStageScripts[] = [];
+    /** The parts of the stage a track says the cameras of, by the name of that track: the renderers of each. */
+    private readonly cameraSelected = new Map<string, MvDrawRenderer[]>();
+    /** The models of the stage that nothing animates: a track of their name moves nothing, in the game as here. */
+    private readonly still = new Set<string>();
     /** What the animation tracks are bound to, and the tracks that are bound like them, by their names. */
     private readonly targets = new Map<string, Target>();
     /** The performers by the names of the game's own tracks for them. */
@@ -287,6 +299,40 @@ export class MvPlayer {
         for (const { performer, character } of this.staged) heelOffsets[performer.slot.formation] = character.heelOffset;
         const standIns = this.positions.standIns;
         this.camera.performers = { heights, heelOffsets, defaultHeelOffsets, standIn: position => standIns[position] ?? -1 };
+
+        for (const model of scenery) {
+            const scripts = new MvStageScripts(model, renderer.stats);
+            this.stageScripts.push(scripts);
+            scripts.adjust(formation => heights[formation] ?? NaN);
+            // The game counts these scripts anew in each decoration, so of two decorations with one the later has the track; the stage itself has none.
+            if (model.name.startsWith(MV_DECORATION_NAME)) {
+                scripts.cameraSelected.forEach((node, i) => {
+                    const within = (object: THREE.Object3D): boolean => {
+                        for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === node) return true;
+                        return false;
+                    };
+                    this.cameraSelected.set(`${MV_TRACK_STAGE_CAMERA_SELECT}${i}`, model.renderers.filter(drawn => within(drawn.node)));
+                });
+            }
+            if (!model.animated) {
+                this.still.add(model.name);
+                continue;
+            }
+            const rig = new MvRig(model.name, model.root);
+            const pathOf = new Map<THREE.Object3D, string>([[model.root, ""]]);
+            for (const [path, node] of model.paths) {
+                rig.node(path, node);
+                pathOf.set(node, path);
+            }
+            for (const drawn of model.renderers) {
+                const path = pathOf.get(drawn.node);
+                if (path === undefined) continue;
+                rig.shapes(path, drawn.meshes);
+                rig.renderer(path, drawn);
+            }
+            for (const { path, component } of scripts.attached) rig.attach(path, component);
+            bind(rig, null);
+        }
     }
 
     /**
@@ -301,11 +347,20 @@ export class MvPlayer {
         const stats = renderer.stats;
         const progress = options.onProgress ?? (() => {});
         let timelines = 0;
-        progress("timelines", 0, MV_DRIVEN_PARTS.length);
-        const read = await Promise.all(MV_DRIVEN_PARTS.map(async (name): Promise<Part | null> => {
-            const asset = await publication.timelineAsset(mvId, name);
-            const part = asset && { name, asset, director: new MvDirector(parseTimeline(await publication.timeline(asset, { signal }))) };
-            progress("timelines", ++timelines, MV_DRIVEN_PARTS.length);
+        // The timeline of the stage is played where the stage is put up.
+        const driven = options.stage ? [...MV_DRIVEN_PARTS, MV_STAGE_PART] : MV_DRIVEN_PARTS;
+        progress("timelines", 0, driven.length);
+        const read = await Promise.all(driven.map(async (name): Promise<Part | null> => {
+            let part: Part | null = null;
+            try {
+                const asset = await publication.timelineAsset(mvId, name);
+                part = asset && { name, asset, director: new MvDirector(parseTimeline(await publication.timeline(asset, { signal }))) };
+            } catch (error) {
+                // A stage whose timeline this player cannot read stands as its models were made, with a note; any other timeline is needed.
+                if (name !== MV_STAGE_PART || !(error instanceof MvDocumentError)) throw error;
+                stats.note(MV_NOTE_SCENERY, `${name} timeline ${error.reason}`);
+            }
+            progress("timelines", ++timelines, driven.length);
             return part;
         }));
         const parts = read.filter((part): part is Part => part !== null);
@@ -432,7 +487,8 @@ export class MvPlayer {
                 guests.set(staged.character, bound(state, staged.rig, clip => spans.some(([from, to]) => clip.intervalStart <= to && from <= clip.intervalEnd)));
             }
             if (!target && guests.size === 0) {
-                stats.note(unbound, label);
+                // A track of a model of the stage that is not there, or that nothing animates, moves nothing in the game either.
+                if (!this.still.has(state.name) && !(part.name === MV_STAGE_PART && STAGE_MODEL.test(state.name))) stats.note(unbound, label);
                 continue;
             }
             this.motions.push({
@@ -477,6 +533,10 @@ export class MvPlayer {
             else if (type === MV_TRACK_SPRING_SLOW) this.others.push(new MvSpringSlowHandler(mixer, own.character));
             // The game keeps what to give back after a clip only for a performer the video's data marks; the track changes nothing of any other.
             else if (own.performer.slot.info.isUseSpringBoneController) this.others.push(new MvSpringControlHandler(director, mixer.clips, own.character));
+        } else if (type === MV_TRACK_STAGE_CAMERA_SELECT) {
+            const renderers = this.cameraSelected.get(state.name);
+            if (!renderers) stats.note(unbound, label);
+            else this.others.push(new MvStageCameraSelectHandler(mixer, renderers));
         } else {
             stats.note(UNSTAGED_TRACKS.has(type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
         }
@@ -556,7 +616,18 @@ export class MvPlayer {
             eye?.update();
             character.update(this.directional.forward, this.directional.shading);
         }
+        for (const scripts of this.stageScripts) scripts.update();
     }
+
+    /** The object of the scene a script of the stage names: the node the main camera stands on, or a node of the stage. */
+    private readonly find = (name: string): THREE.Object3D | null => {
+        if (name === MV_MAIN_CAMERA_NODE) return this.camera.stand;
+        for (const scripts of this.stageScripts) {
+            const found = scripts.find(name);
+            if (found) return found;
+        }
+        return null;
+    };
 
     /** Brings the stage to `time`, in seconds from the start of the video. */
     evaluate(time: number): void {
@@ -571,6 +642,8 @@ export class MvPlayer {
 
         this.camera.lateUpdate(renderer.width / renderer.height);
         renderer.globals.setCamera(this.camera.camera, renderer.width, renderer.height);
+        // What of the stage follows the camera, now that it stands.
+        for (const scripts of this.stageScripts) scripts.follow(renderer.globals.eye, this.find);
         renderer.globals.setFocus(this.camera.focusDistance);
         renderer.globals.setTime(time);
         this.time = time;

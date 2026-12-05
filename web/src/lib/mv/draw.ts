@@ -48,6 +48,8 @@ export interface MvDrawRenderer {
     enabled: boolean;
     /** Whether a clip animates `enabled`: it is then written every frame, and what a script says of it does not last. */
     enabledAnimated: boolean;
+    /** Whether the main camera draws the mesh: a track of a stage may leave it to the camera of the stage's screens alone. */
+    onCamera: boolean;
     /** What the renderer has of the properties of its materials for itself; null while it has nothing but theirs. */
     overrides: MvMaterialOverrides | null;
     /** Unity's sorting layer of the renderer and its order within it: what is drawn later, whatever the queues of the materials (`core/sort.ts`). */
@@ -77,7 +79,7 @@ export interface MvRendererView {
 /** A renderer of the node `node`, with nothing known of where its mesh is. */
 export function drawRenderer(node: THREE.Object3D, skinned: boolean, enabled = true): MvDrawRenderer {
     return {
-        node, meshes: [], materials: [], skinned, enabled, enabledAnimated: false, overrides: null, layer: 0, order: 0, bounds: null, frame: node,
+        node, meshes: [], materials: [], skinned, enabled, enabledAnimated: false, onCamera: true, overrides: null, layer: 0, order: 0, bounds: null, frame: node,
         view: { stamp: 0, inView: true, distance: 0 },
     };
 }
@@ -110,9 +112,9 @@ export interface MvDrawable {
 /** The matrices of every primitive that is posed in the space of the scene. */
 export const MV_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
-/** Whether a primitive is drawn: its renderer is enabled, and it and every node above it is visible. */
+/** Whether a primitive is drawn: its renderer is enabled and the camera's to draw, and it and every node above it is visible. */
 export function drawn(draw: MvDraw): boolean {
-    if (!draw.renderer.enabled) return false;
+    if (!draw.renderer.enabled || !draw.renderer.onCamera) return false;
     for (let node: THREE.Object3D | null = draw.mesh; node; node = node.parent) if (!node.visible) return false;
     return true;
 }

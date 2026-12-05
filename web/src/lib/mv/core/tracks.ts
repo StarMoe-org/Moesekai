@@ -32,6 +32,7 @@ export const MV_TRACK_ACCESSORY = "AccessoryActiveTrack";
 export const MV_TRACK_HEEL_OFF = "CharacterHeelOffsetOffTrack";
 export const MV_TRACK_HEIGHT = "CharacterHeightOverrideTrack";
 export const MV_TRACK_CAMERA_SELECT = "CharacterDrawCameraSelectTrack";
+export const MV_TRACK_STAGE_CAMERA_SELECT = "StageObjDrawCameraSelectTrack";
 export const MV_TRACK_PARTS_AMBIENT = "CharacterPartsAmbientLightTrack";
 export const MV_TRACK_SPRING_CONTROL = "SpringBoneControlTrack";
 export const MV_TRACK_SPRING_SLOW = "SpringBoneSlowTrack";
@@ -199,7 +200,7 @@ export const MV_CAMERAS_MAIN = 0;
 export const MV_CAMERAS_SUB = 1;
 export const MV_CAMERAS_BOTH = 2;
 
-/** Which cameras a draw-camera-select track has its performer drawn for: what the clip that plays says, and both without one. */
+/** Which cameras a draw-camera-select track has its performer, or its part of a stage, drawn for: what the clip that plays says, and both without one. */
 export function drawCameras(mixer: MvMixer): number {
     const kind = clipPlaying(mixer)?.asset?.fields?._displayCameraLayerKind;
     return kind === MV_CAMERAS_MAIN || kind === MV_CAMERAS_SUB ? kind : MV_CAMERAS_BOTH;
