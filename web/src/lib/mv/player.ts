@@ -13,7 +13,9 @@
  * 1. the timelines are evaluated;
  * 2. the game's own tracks act: who stands at each position and is seen, and what of a performer
  *    a video changes for a while (`tracks.ts`);
- * 3. the animation is written to the objects, each track's to whoever has it at the moment;
+ * 3. the animation is written to the objects, each track's to whoever has it at the moment, and
+ *    what of a performer follows its motion follows: the nodes that are held to others, and the
+ *    hair and the clothes that swing (`physics.ts`);
  * 4. the scripts of the objects run: the lights hand their values to the shaders, the characters
  *    set what their materials need of the light and of their own pose;
  * 5. what the game does after all animation: the camera is lifted for the performer it follows
@@ -26,6 +28,15 @@
  *
  * The timelines of a video differ in length. One that has played to its end stops, and what it
  * animated stays as its end left it while the others play on.
+ *
+ * What swings has a past, and so depends on how the playback came to a moment. The game steps it
+ * once a frame, at sixty frames a second; here it is stepped once for every sixtieth of a second
+ * the video has gone on since the frame before. A performer whose meshes are hidden is stepped
+ * like any other, as in the game: the videos animate a performer before they show it, so that it
+ * comes into sight swinging. Where the video is taken elsewhere, what swings starts from rest in
+ * the pose it finds, as it does when the game brings a performer on; so it does where a performer
+ * comes back into the scene after a track had it away, which the game takes up from where it was
+ * when it left.
  */
 import * as THREE from "three";
 import type { Costume3dAssetDocument } from "@/types/costume3d";
@@ -45,13 +56,13 @@ import { characterTracks, lightTracks, performerPresence, type MvSlot } from "./
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
-    readOverride, type MvOverride,
+    MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, readOverride, type MvOverride,
 } from "./core/tracks.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvMeshOffHandler, MvOverrideHandler,
-    MvPartsAmbientHandler, MvPositions, type MvTrackHandler,
+    MvPartsAmbientHandler, MvPositions, MvSpringControlHandler, MvSpringSlowHandler, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The kind of note a track leaves that nothing answers to, and a performer the video's timelines do not address. */
@@ -75,8 +86,13 @@ const UNSTAGED_TRACKS: ReadonlySet<string> = new Set([
     "ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrack", "IncidentLightTrack", "LegacyBloomTrack", "LightOverlayTrack", "LutTrack",
     "MeshFlareParaTrack", "SaturationBlurTrack", "SaturationTrack", "ScreenDistortionTrack", "SekaiDofTrack", "SolarizationTrack", "VignetteTrack",
     "CharacterReflectionOffAllTrack", "CharacterReflectionOffTrack", "CharacterShadowTrack", "WaterEyeTrack",
-    "CharacterWindVolumeTrack", "SpringBoneSlowTrack", "MusicItemUvScrollTrack",
+    "CharacterWindVolumeTrack", "MusicItemUvScrollTrack",
 ]);
+
+/** The frames a second the game steps what swings at. */
+const SPRING_RATE = 60;
+/** How far the video may go on from one frame to the next, in seconds, and still be played on from there; further, or back, and it has been taken elsewhere. */
+const SPRING_REACH = 0.5;
 
 /** One performer of a video, as the caller resolved it from the video's data and the character's role. */
 export interface MvPerformer {
@@ -154,6 +170,20 @@ export class MvPlayer {
     time = NaN;
     /** Runs the scripts of a frame before its animation, as the game does. */
     scriptsFirst = false;
+    /**
+     * Whether what follows the motion of the performers does: the nodes that are held to others,
+     * and the hair and the clothes that swing. Without, all keep the pose the models and the
+     * motion give them.
+     */
+    physics = true;
+    /**
+     * Leaves a performer that is not seen alone until it is seen again, when what swings of it
+     * starts from rest: the steps of the performers that wait out of sight are saved, and a
+     * performer no longer comes into sight swinging as it does in the game.
+     */
+    skipHidden = false;
+    /** The time what swings has been stepped to; NaN before the first frame. */
+    private stepped = NaN;
     private readonly staged: readonly Staged[];
     private readonly directors: readonly MvDirector[];
     private readonly directional = new MvDirectionalLightRig();
@@ -215,11 +245,19 @@ export class MvPlayer {
                 rig.renderer(path, drawn);
             }
             if (eye && character.paths.has(MV_EYE_NODE)) rig.attach(MV_EYE_NODE, eye.component);
+            // A clip switches what steps the hair and the clothes on and off, each on its node.
+            for (const manager of character.physics.managers) {
+                const path = pathOf.get(manager.node);
+                if (path !== undefined) rig.attach(path, manager.component);
+            }
             // A performer that waits out of sight is in the scene with its meshes hidden, until a track shows them.
             character.show(!performer.slot.loadInactive);
             const staged: Staged = { performer, character, eye, rig };
             bind(rig, character.group, staged, tracks.motionMv);
-            for (const name of [tracks.meshOff, tracks.heelOffsetOff, tracks.heightOverride, tracks.drawCameraSelect, tracks.partsAmbientLight]) {
+            for (const name of [
+                tracks.meshOff, tracks.heelOffsetOff, tracks.heightOverride, tracks.drawCameraSelect, tracks.partsAmbientLight,
+                tracks.springBoneControl, tracks.springBoneSlow,
+            ]) {
                 if (!this.named.has(name)) this.named.set(name, staged);
             }
             performers[performer.slot.formation] = character;
@@ -391,7 +429,8 @@ export class MvPlayer {
         const stats = this.renderer.stats;
         const mixer = state.layers[0];
         /** The performer the game binds to a track of its own for performers, by the track's name. */
-        const named = this.named.get(state.name)?.character ?? null;
+        const own = this.named.get(state.name) ?? null;
+        const named = own?.character ?? null;
         const type = state.track.type;
         if (type === MV_TRACK_OVERRIDE) {
             // The track itself says which position it fills.
@@ -410,6 +449,11 @@ export class MvPlayer {
             else if (type === MV_TRACK_PARTS_AMBIENT) this.others.push(new MvPartsAmbientHandler(director, mixer, named));
             // The track of a position's height follows whoever has the position's tracks.
             else this.others.push(new MvHeightHandler(director, mixer.clips, this.positions, this.positions.performers.indexOf(named)));
+        } else if (type === MV_TRACK_SPRING_CONTROL || type === MV_TRACK_SPRING_SLOW) {
+            if (!own) stats.note(unbound, label);
+            else if (type === MV_TRACK_SPRING_SLOW) this.others.push(new MvSpringSlowHandler(mixer, own.character));
+            // The game keeps what to give back after a clip only for a performer the video's data marks; the track changes nothing of any other.
+            else if (own.performer.slot.info.isUseSpringBoneController) this.others.push(new MvSpringControlHandler(director, mixer.clips, own.character));
         } else {
             stats.note(UNSTAGED_TRACKS.has(type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
         }
@@ -447,6 +491,37 @@ export class MvPlayer {
         for (const animator of driven) animator.write();
     }
 
+    /**
+     * What of the performers follows their motion at `time`. The world matrices of the scene must
+     * be current, and are again after. A performer that is not in the scene is left as it is.
+     */
+    private follow(time: number): void {
+        if (!this.physics) return;
+        const ahead = time - this.stepped;
+        let frames = 0;
+        if (!(Math.abs(ahead) <= SPRING_REACH)) {
+            // The first frame, or the video has been taken elsewhere: what swings starts from rest.
+            for (const character of this.characters) character.physics.asleep = true;
+            this.stepped = time;
+        } else if (ahead < 0) {
+            this.stepped = time;
+        } else {
+            frames = Math.floor(ahead * SPRING_RATE + 1e-6);
+            this.stepped += frames / SPRING_RATE;
+        }
+        for (const character of this.characters) {
+            const physics = character.physics;
+            // A performer whose meshes are hidden goes on swinging, as in the game; one that is not in the scene does not.
+            if (!character.group.visible || (this.skipHidden && !character.visible)) {
+                physics.asleep = true;
+                continue;
+            }
+            physics.constrain();
+            if (physics.asleep) physics.settle();
+            else physics.step(frames);
+        }
+    }
+
     /** What the scripts of the objects do each frame. The world matrices of the scene must be current. */
     private scripts(): void {
         const globals = this.renderer.globals;
@@ -467,6 +542,7 @@ export class MvPlayer {
         this.tracks();
         this.animate();
         this.scene.updateMatrixWorld(true);
+        this.follow(time);
         if (!this.scriptsFirst || this.time !== this.time) this.scripts();
 
         this.camera.lateUpdate(renderer.width / renderer.height);

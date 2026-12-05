@@ -20,7 +20,8 @@ import { MV_MATERIAL_TYPES } from "./core/material.ts";
 import type { MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_CAMERAS_SUB, MV_MESH_OFF_ALL, MV_MESH_OFF_BODY, MV_MESH_OFF_FACE, MV_MESH_OFF_HAIR, accessoryShown, clipAt, clipPlaying, drawCameras,
-    heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, type MvOverride, type MvPartsAmbient,
+    floatBlendAt, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, readSpringControl,
+    springSlowScale, type MvFloatBlend, type MvOverride, type MvPartsAmbient, type MvSpringControl,
 } from "./core/tracks.ts";
 
 /** What a track does on the stage at the time its timeline was last evaluated at. */
@@ -152,8 +153,8 @@ export class MvHeelOffHandler implements MvTrackHandler {
 
 /**
  * A track that gives a height to whoever has the tracks of a position (`CharacterHeightOverrideTrack`).
- * The game scales what holds the clothes to the body and the lengths of what swings by the same
- * measure; that is the physics' to do.
+ * What holds the clothes to the body and the lengths of what swings are scaled by the same
+ * measure (`MvCharacter.stretch`).
  */
 export class MvHeightHandler implements MvTrackHandler {
     private readonly director: MvDirector;
@@ -178,6 +179,51 @@ export class MvHeightHandler implements MvTrackHandler {
         if (!performer) return;
         const height = heightOverrideAt(this.clips, this.director.time);
         performer.stretch(height === null ? 1 : heightOverrideRatio(height, performer.setup.height));
+    }
+}
+
+/**
+ * A track that sets how stiff what swings of a performer is, and how much it is held back as it
+ * moves, while one of its clips plays (`SpringBoneControlTrack`). The game has it act only on a
+ * performer the video's data marks for it.
+ */
+export class MvSpringControlHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly controls: readonly MvSpringControl[];
+    private readonly character: MvCharacter;
+
+    constructor(director: MvDirector, clips: readonly MvTimelineClip[], character: MvCharacter) {
+        this.director = director;
+        this.controls = clips.map(readSpringControl);
+        this.character = character;
+    }
+
+    apply(): void {
+        const physics = this.character.physics;
+        if (!physics) return;
+        const time = this.director.time;
+        const control = clipAt(this.controls, time);
+        if (!control) {
+            physics.control(null, null, null, null);
+            return;
+        }
+        const at = (blend: MvFloatBlend | null): number | null => (blend ? floatBlendAt(blend, control.start, control.end, time) : null);
+        physics.control(at(control.hip.stiffness), at(control.hip.drag), at(control.neck.stiffness), at(control.neck.drag));
+    }
+}
+
+/** A track that has what swings of a performer swing at another pace while one of its clips plays (`SpringBoneSlowTrack`). */
+export class MvSpringSlowHandler implements MvTrackHandler {
+    private readonly mixer: MvMixer;
+    private readonly character: MvCharacter;
+
+    constructor(mixer: MvMixer, character: MvCharacter) {
+        this.mixer = mixer;
+        this.character = character;
+    }
+
+    apply(): void {
+        this.character.physics?.slow(springSlowScale(this.mixer));
     }
 }
 

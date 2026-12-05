@@ -26,10 +26,12 @@ import * as THREE from "three";
 import type { Costume3dPartModel } from "@/types/costume3d";
 import { assemble, disposeGroup, loadPart, type Part } from "../costume3d/assembly.ts";
 import type { Costume3dPublication } from "../costume3d/publication.ts";
+import { MV_NOTE_IGNORED } from "./binding.ts";
 import { MV_STENCIL_KEEP, materialType, stencilSetup, type MvColor, type MvMaterialType } from "./core/material.ts";
 import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
 import type { MvUniformSource, MvValue } from "./gl/program.ts";
 import type { MvSampler, MvTexture } from "./gl/texture.ts";
+import { MvPhysics } from "./physics.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
 import { MvCpuSkin, readChannel } from "./skinCpu.ts";
@@ -274,6 +276,8 @@ export class MvCharacter {
      * wears on its head, as far as a track of a video shows and hides it.
      */
     readonly headWear: readonly MvCharacterRenderer[];
+    /** What of the character follows its motion: the nodes that are held to others, and the hair and the clothes that swing. */
+    readonly physics: MvPhysics;
     /** Whether the main camera draws the character: a video may keep one for the camera of the stage's screens alone. */
     onCamera = true;
     private lightPlace: number;
@@ -291,8 +295,10 @@ export class MvCharacter {
     private constructor(
         group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvCharacterRenderer[],
         nodes: { head: THREE.Object3D | null; height: THREE.Object3D | null; heel: THREE.Object3D | null }, heelOffset: number, setup: MvCharacterSetup,
+        physics: MvPhysics,
     ) {
         this.group = group;
+        this.physics = physics;
         this.heelOffset = heelOffset;
         this.paths = paths;
         this.draws = draws;
@@ -370,9 +376,13 @@ export class MvCharacter {
         if (this.heelNode) this.heelNode.position.y = lifted ? this.heelOffset : 0;
     }
 
-    /** Scales the skeleton to `ratio` times the height of the character; 1 is the character's own. */
+    /**
+     * Scales the skeleton to `ratio` times the height of the character; 1 is the character's own.
+     * What swings is as much longer, and starts from rest.
+     */
     stretch(ratio: number): void {
         this.heightNode?.scale.setScalar(this.setup.height * ratio);
+        this.physics.stretch(ratio);
     }
 
     /**
@@ -422,7 +432,7 @@ export class MvCharacter {
         // The game lifts the skeleton by the height of the shoes only where the video asks for it.
         const heel = bodyPart.model.scene.getObjectByName(HEEL_NODE);
         const flat = heel?.position.clone();
-        const { group, bodyRoot } = assemble(bodyPart, facePart, accessoryPart, null, parts.accessory?.attach);
+        const { group, bodyRoot, physicsSources } = assemble(bodyPart, facePart, accessoryPart, null, parts.accessory?.attach);
         if (heel && flat && !setup.heelOffset) heel.position.copy(flat);
 
         // The parts are one object to the game: a path of a clip starts at the root of any of them.
@@ -448,6 +458,9 @@ export class MvCharacter {
         };
         const height = named(HEIGHT_NODE);
         height?.scale.setScalar(setup.height);
+        // What swings is measured on the character as it stands on the stage: at its height, and at rest.
+        group.updateMatrixWorld(true);
+        const physics = MvPhysics.build(physicsSources, detail => renderer.stats.note(MV_NOTE_IGNORED, `physics: ${detail}`));
 
         const draws: MvDraw[] = [];
         const renderers = new Map<THREE.Object3D, MvCharacterRenderer>();
@@ -477,7 +490,7 @@ export class MvCharacter {
             throw error;
         }
         const lifted = heel && setup.heelOffset ? heel : null;
-        return new MvCharacter(group, paths, draws, [...renderers.values()], { head: named(HEAD_NODE), height, heel: lifted }, lifted ? lifted.position.y : 0, setup);
+        return new MvCharacter(group, paths, draws, [...renderers.values()], { head: named(HEAD_NODE), height, heel: lifted }, lifted ? lifted.position.y : 0, setup, physics);
     }
 
     /**

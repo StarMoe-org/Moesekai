@@ -117,3 +117,10 @@ export const MV_CHARACTER_SHADOW_LIGHT = script(GAME, "Sekai.Core.SekaiGlobalCha
 export const MV_SUB_CAMERA = script(GAME, "Sekai.Core.SubCamera", {}, true);
 /** The post-processing of a camera: a script a clip names no class for. */
 export const MV_POST_EFFECT = new MvComponentClass(MV_CLASS_SCRIPT, null, "PostEffectV2", {}, { ignored: true });
+
+/**
+ * What steps the hair and the clothes of a character that swing (`physics.ts`): one on the hip
+ * for all of them, one on the neck for the hair. A clip switches one off where the motion itself
+ * has the swing, and nothing else of it.
+ */
+export const MV_SPRING_MANAGER = script("ThirdParty.SpringBone", "UTJ.SpringManager", {});

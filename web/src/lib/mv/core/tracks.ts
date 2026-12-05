@@ -10,6 +10,8 @@
  * - `CharacterHeightOverrideTrack` gives a performer another height.
  * - `CharacterDrawCameraSelectTrack` says which of the cameras draw a performer.
  * - `CharacterPartsAmbientLightTrack` tints the materials of a performer, kind by kind.
+ * - `SpringBoneControlTrack` makes what swings of a performer stiffer or looser, and
+ *   `SpringBoneSlowTrack` has it swing at another pace.
  *
  * The game's mixers of these tracks act frame after frame, and some only when what they say
  * changes. Here each track is a function of the time alone, the state the game is in once a
@@ -31,6 +33,8 @@ export const MV_TRACK_HEEL_OFF = "CharacterHeelOffsetOffTrack";
 export const MV_TRACK_HEIGHT = "CharacterHeightOverrideTrack";
 export const MV_TRACK_CAMERA_SELECT = "CharacterDrawCameraSelectTrack";
 export const MV_TRACK_PARTS_AMBIENT = "CharacterPartsAmbientLightTrack";
+export const MV_TRACK_SPRING_CONTROL = "SpringBoneControlTrack";
+export const MV_TRACK_SPRING_SLOW = "SpringBoneSlowTrack";
 
 /** The smallest positive 32-bit float: Unity's `Mathf.Epsilon`. */
 const FLOAT_EPSILON = 1.401298464324817e-45;
@@ -259,4 +263,70 @@ export function partsAmbientColor(ambient: MvPartsAmbient, time: number, out: nu
         share = share < 0 ? 0 : share > 1 ? 1 : share;
     }
     for (let i = 0; i < 3; i++) out[i] = fround(begin[i] + fround(fround(finish[i] - begin[i]) * share));
+}
+
+/** A number a clip of the game's goes from one value to another by (`FloatBlend`). */
+export interface MvFloatBlend {
+    /** Whether the number stays at `begin`; otherwise it goes to `finish` over the clip. */
+    readonly constant: boolean;
+    /** How far the number has gone, 0 to 1, by how far the clip has played, 0 to 1; null for as far as the clip. */
+    readonly curve: MvCurve | null;
+    readonly begin: number;
+    readonly finish: number;
+}
+
+function readFloatBlend(value: unknown): MvFloatBlend {
+    const stored = (value ?? {}) as { blendType?: unknown; blendCurve?: MvAnimationCurve | null; beginValue?: unknown; endValue?: unknown };
+    return { constant: !stored.blendType, curve: parseCurve(stored.blendCurve), begin: numberOf(stored.beginValue), finish: numberOf(stored.endValue) };
+}
+
+/** The number at `time` of a clip that plays from `start` to `end`. A clip without length, and a curve without keys, stay at the first value. */
+export function floatBlendAt(blend: MvFloatBlend, start: number, end: number, time: number): number {
+    const span = end - start;
+    if (blend.constant || span <= FLOAT_EPSILON) return blend.begin;
+    const played = fround((time - start) / span);
+    let share = blend.curve ? fround(evaluateCurve(blend.curve, played)) : played;
+    share = share < 0 ? 0 : share > 1 ? 1 : share;
+    return fround(blend.begin + fround(fround(blend.finish - blend.begin) * share));
+}
+
+/** How a spring-control clip names what it sets (`SpringBoneControlClip.ControlMode`): everything that swings at once, or the clothes and the hair apart. */
+export const MV_SPRINGS_ALL = 0;
+export const MV_SPRINGS_PARTS = 1;
+
+/** What a spring-control clip sets of the springs of one part; null for what it leaves as the model has it. */
+export interface MvSpringSetting {
+    readonly stiffness: MvFloatBlend | null;
+    readonly drag: MvFloatBlend | null;
+}
+
+/** One clip of a spring-control track. How much of the wind the springs take is the clip's to say as well; there is no wind here. */
+export interface MvSpringControl {
+    readonly start: number;
+    readonly end: number;
+    /** For what swings from the body, and for the hair. */
+    readonly hip: MvSpringSetting;
+    readonly neck: MvSpringSetting;
+}
+
+/** Reads a clip of a spring-control track. */
+export function readSpringControl(clip: MvTimelineClip): MvSpringControl {
+    const fields = clip.asset?.fields ?? {};
+    const blend = (override: string, value: string): MvFloatBlend | null => (fields[override] ? readFloatBlend(fields[value]) : null);
+    if (fields.controlMode !== MV_SPRINGS_PARTS) {
+        const all = { stiffness: blend("overrideStiffnessForce", "_stiffnessForce"), drag: blend("overrideDragForce", "_dragForce") };
+        return { start: clip.start, end: clip.end, hip: all, neck: all };
+    }
+    return {
+        start: clip.start,
+        end: clip.end,
+        hip: { stiffness: blend("overrideHipStiffnessForce", "_hipStiffnessForce"), drag: blend("overrideHipDragForce", "_hipDragForce") },
+        neck: { stiffness: blend("overrideNeckStiffnessForce", "_neckStiffnessForce"), drag: blend("overrideNeckDragForce", "_neckDragForce") },
+    };
+}
+
+/** By how much a spring-slow track has the steps of the springs longer: what the clip that plays says, and 1 without one. */
+export function springSlowScale(mixer: MvMixer): number {
+    const scale = clipPlaying(mixer)?.asset?.fields?.slowMotionScale;
+    return typeof scale === "number" ? scale : 1;
 }

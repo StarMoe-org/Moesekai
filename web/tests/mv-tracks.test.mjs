@@ -10,8 +10,8 @@ import { MvDirector } from "../src/lib/mv/core/director.ts";
 import { parseTimeline } from "../src/lib/mv/core/timeline.ts";
 import {
     MV_AMBIENT_MULTIPLY, MV_AMBIENT_SCREEN, MV_CAMERAS_BOTH, MV_CAMERAS_MAIN, MV_CAMERAS_SUB, MV_MESH_OFF_ALL, MV_MESH_OFF_FACE, MV_MESH_OFF_NONE,
-    accessoryShown, clipAt, clipPlaying, drawCameras, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor,
-    readOverride, readPartsAmbient,
+    accessoryShown, clipAt, clipPlaying, drawCameras, floatBlendAt, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn,
+    partsAmbientColor, readOverride, readPartsAmbient, readSpringControl, springSlowScale,
 } from "../src/lib/mv/core/tracks.ts";
 import { DOF_CLIP, DOF_TRACK, MESH_OFF_CLIP, MESH_OFF_TRACK, TimelineBuilder } from "./mv-helpers.mjs";
 
@@ -21,6 +21,8 @@ const ACCESSORY_TRACK = `${GAME}AccessoryActiveTrack`, ACCESSORY_CLIP = `${GAME}
 const HEIGHT_TRACK = `${GAME}CharacterHeightOverrideTrack`, HEIGHT_CLIP = `${GAME}CharacterHeightOverrideClip`;
 const CAMERA_TRACK = `${GAME}CharacterDrawCameraSelectTrack`, CAMERA_CLIP = `${GAME}CharacterDrawCameraSelectClip`;
 const AMBIENT_TRACK = `${GAME}CharacterPartsAmbientLightTrack`, AMBIENT_CLIP = `${GAME}CharacterPartsAmbientLightClip`;
+const SPRING_CONTROL_TRACK = `${GAME}SpringBoneControlTrack`, SPRING_CONTROL_CLIP = `${GAME}SpringBoneControlClip`;
+const SPRING_SLOW_TRACK = `${GAME}SpringBoneSlowTrack`, SPRING_SLOW_CLIP = `${GAME}SpringBoneSlowClip`;
 
 const f = Math.fround;
 
@@ -289,4 +291,56 @@ test("the colour of a parts-ambient clip stays, or goes from one to the other ov
     assert.deepEqual(colorAt(instant, 80), begin);
     // Without a curve the colour goes as far as the clip has played.
     assert.deepEqual(colorAt(plain, 91), [f(0.4375), f(0.375), f(0.625)]);
+});
+
+/** A number of a clip that stays at `begin`, unless `rest` says otherwise. */
+const blend = (begin, end = begin, rest = {}) => ({ blendType: 0, blendCurve: { m_Curve: [], m_PreInfinity: 2, m_PostInfinity: 2 }, beginValue: begin, endValue: end, ...rest });
+
+/** The fields of a spring-control clip that sets nothing, unless `rest` says otherwise. */
+const control = (rest = {}) => ({
+    controlMode: 0,
+    overrideStiffnessForce: 0, _stiffnessForce: blend(0.01), overrideDragForce: 0, _dragForce: blend(0.4), overrideWindInfluence: 0, _windInfluence: blend(1),
+    overrideHipStiffnessForce: 0, _hipStiffnessForce: blend(0.01), overrideHipDragForce: 0, _hipDragForce: blend(0.4),
+    overrideNeckStiffnessForce: 0, _neckStiffnessForce: blend(0.01), overrideNeckDragForce: 0, _neckDragForce: blend(0.4),
+    ...rest,
+});
+
+test("a spring-control clip sets what it is switched to set: of everything that swings, or of the clothes and the hair apart", () => {
+    const director = direct(b => [
+        b.track(SPRING_CONTROL_TRACK, "Spring Bone Control Track 0", {
+            clips: [
+                [10, control({ overrideStiffnessForce: 1, _stiffnessForce: blend(1400, 0.01), _dragForce: blend(0.8) })],
+                [20, control({
+                    controlMode: 1, overrideStiffnessForce: 1, _stiffnessForce: blend(7),
+                    overrideHipDragForce: 1, _hipDragForce: blend(0.25, 0.75, { blendType: 1, blendCurve: null }),
+                    overrideNeckStiffnessForce: 1, _neckStiffnessForce: blend(50, 100, { blendType: 1, blendCurve: straight }),
+                })],
+            ].map(([start, fields]) => b.clip({ start, duration: 4, asset: b.asset(SPRING_CONTROL_CLIP, fields) })),
+        }),
+    ]);
+    const [all, parts] = output(director, "Spring Bone Control Track 0").layers[0].clips.map(readSpringControl);
+    // One setting for everything: the stiffness the clip is switched to set, and no drag, whatever the clip stores for it.
+    assert.equal(all.hip, all.neck);
+    assert.equal(all.hip.drag, null);
+    assert.equal(floatBlendAt(all.hip.stiffness, all.start, all.end, 12), 1400);
+    // Part by part: the setting for everything counts for nothing.
+    assert.equal(parts.hip.stiffness, null);
+    assert.equal(parts.neck.drag, null);
+    // A number that goes from one value to the other goes as far as the clip has played, or as its curve says, and holds at the ends.
+    const at = (setting, time) => floatBlendAt(setting, parts.start, parts.end, time);
+    assert.deepEqual([20, 21, 24, 19, 30].map(time => at(parts.hip.drag, time)), [0.25, f(0.25 + f(0.5 * 0.25)), 0.75, 0.25, 0.75]);
+    assert.equal(at(parts.neck.stiffness, 23), f(50 + f(50 * 0.75)));
+});
+
+test("a spring-slow track gives the pace of the clip that plays, and the usual one without", () => {
+    const director = direct(b => [
+        b.track(SPRING_SLOW_TRACK, "Spring Bone Slow Track 0", {
+            clips: [b.clip({ start: 10, duration: 5, asset: b.asset(SPRING_SLOW_CLIP, { slowMotionScale: 1.5 }) }), b.clip({ start: 20, duration: 5, asset: b.asset(SPRING_SLOW_CLIP, { slowMotionScale: 2 }) })],
+        }),
+    ]);
+    const at = time => {
+        director.evaluate(time);
+        return springSlowScale(output(director, "Spring Bone Slow Track 0").layers[0]);
+    };
+    assert.deepEqual([5, 12, 17, 22, 30].map(at), [1, 1.5, 1, 2, 1]);
 });
