@@ -54,7 +54,7 @@ import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS, MV_STAGE_PART } from "./core/config.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import type { MvDrawRenderer, MvDrawable } from "./draw.ts";
-import { characterTracks, lightTracks, performerPresence, type MvSlot } from "./core/lineup.ts";
+import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
 import { MV_DECORATION_NAME, MV_NOTE_SCENERY, MV_STAGE_NAME, type MvStagePlan } from "./core/stagePlan.ts";
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
@@ -497,8 +497,11 @@ export class MvPlayer {
                 guests.set(staged.character, bound(state, staged.rig, clip => spans.some(([from, to]) => clip.intervalStart <= to && from <= clip.intervalEnd)));
             }
             if (!target && guests.size === 0) {
-                // A track of a model of the stage that is not there, or that nothing animates, moves nothing in the game either.
-                if (!this.still.has(state.name) && !(part.name === MV_STAGE_PART && STAGE_MODEL.test(state.name))) stats.note(unbound, label);
+                // A track of a model of the stage that is not there, or that nothing animates, moves nothing in the game either;
+                // nor does the motion track of the build the performer of a position is not of.
+                const settled = this.still.has(state.name) || (part.name === MV_STAGE_PART && STAGE_MODEL.test(state.name))
+                    || this.targets.has(otherBuildTrack(state.name) ?? "");
+                if (!settled) stats.note(unbound, label);
                 continue;
             }
             this.motions.push({

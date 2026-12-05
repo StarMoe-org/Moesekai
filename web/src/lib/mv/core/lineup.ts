@@ -102,6 +102,18 @@ export interface MvCharacterTracks {
     readonly positionUpdate: string;
 }
 
+const BY_BUILD = /^(Character\d+_)(Male|Female)(?=_|$)/;
+
+/**
+ * The motion track of the other build of the position `name` is a motion track of, where a video
+ * names motions by gender; null for any other name. A position has a track for either build, and
+ * its performer is bound to one: the other is nobody's.
+ */
+export function otherBuildTrack(name: string): string | null {
+    const found = BY_BUILD.exec(name);
+    return found ? `${found[1]}${found[2] === "Male" ? "Female" : "Male"}${name.slice(found[0].length)}` : null;
+}
+
 /** The track names of the performer at `slot`; `male` matters only where the video names motions by gender. */
 export function characterTracks(slot: MvSlot, male: boolean): MvCharacterTracks {
     const n = slot.trackIndex;

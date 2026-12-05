@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-    MV_CHARACTER_LIGHTS, characterTracks, characterUnit, figureDirectory, isMaleFigure, lightTracks, lineupSlots, performerPresence, resolveParts,
+    MV_CHARACTER_LIGHTS, characterTracks, characterUnit, figureDirectory, isMaleFigure, lightTracks, lineupSlots, otherBuildTrack, performerPresence, resolveParts,
 } from "../src/lib/mv/core/lineup.ts";
 import { MvFormatError } from "../src/lib/mv/core/config.ts";
 
@@ -163,6 +163,15 @@ test("where a video names motions by gender, a performer's track is that of its 
     assert.deepEqual(characterTracks(slots[3], true).meshOff, "Character0_MeshOff_insert", "the other tracks are named as ever");
     assert.deepEqual(characterTracks(slots[0], true).motion, "Character0", "the build does not matter elsewhere");
     assert.deepEqual(["ladies", "girls", "boys", "mens", ""].map(isMaleFigure), [false, false, true, true, false]);
+});
+
+test("the motion track of the other build of a position is told from every other track", () => {
+    assert.equal(otherBuildTrack("Character1_Male"), "Character1_Female");
+    assert.equal(otherBuildTrack("Character12_Female_MV"), "Character12_Male_MV");
+    assert.equal(otherBuildTrack("Character1"), null);
+    assert.equal(otherBuildTrack("Character1_MeshOff"), null);
+    assert.equal(otherBuildTrack("Character1_Males"), null);
+    assert.equal(otherBuildTrack("SubCharacter1_Male"), null);
 });
 
 test("a performer is bound by a track of its motion, and one that is not may be an insert that never shows", () => {
