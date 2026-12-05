@@ -1,7 +1,7 @@
 export const mvMessages = {
     "title": "3D MV",
     "subtitle": "Play a song's 3D music video in your browser.",
-    "experimentalNotice": "Experimental: only the characters, the camera and the lights on the characters are shown for now. There is no stage, no effects and no post-processing, so it looks different from the game.",
+    "experimentalNotice": "Experimental: the characters, the camera, the lights and the stage are shown for now. Effects, penlights and post-processing are still missing, so it looks different from the game.",
     "selectMusic": "Choose a song",
     "selectMusicHint": "Choose a song that has a 3D MV to start.",
     "vocal": "Vocals",
@@ -15,7 +15,7 @@ export const mvMessages = {
     },
     "loading": {
         "data": "Reading the MV data…",
-        "models": "Loading the character models…",
+        "models": "Loading the character and stage models…",
         "motions": "Loading the motion data…",
         "shaders": "Preparing the shaders…",
         "audio": "Loading the audio…",
@@ -34,6 +34,6 @@ export const mvMessages = {
     },
     "notes": {
         "title": "What the player leaves out",
-        "description": "These tracks and curves have no effect in this version. The list is for troubleshooting.",
+        "description": "These tracks, curves and parts of the stage have no effect in this version. The list is for troubleshooting.",
     },
 };

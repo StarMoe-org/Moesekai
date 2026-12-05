@@ -1,7 +1,7 @@
 export const mvMessages = {
     "title": "3D MV",
     "subtitle": "在瀏覽器裡播放歌曲的 3D MV。",
-    "experimentalNotice": "實驗性功能：目前只有角色、鏡頭和角色身上的燈光，沒有舞台、特效和後製處理，畫面與遊戲內不同。",
+    "experimentalNotice": "實驗性功能：目前有角色、鏡頭、燈光和舞台，還沒有特效、螢光棒和後製處理，畫面與遊戲內不同。",
     "selectMusic": "選擇歌曲",
     "selectMusicHint": "選一首有 3D MV 的歌曲開始播放。",
     "vocal": "演唱版本",
@@ -15,7 +15,7 @@ export const mvMessages = {
     },
     "loading": {
         "data": "正在讀取 MV 資料…",
-        "models": "正在載入角色模型…",
+        "models": "正在載入角色和舞台模型…",
         "motions": "正在載入動作資料…",
         "shaders": "正在準備著色器…",
         "audio": "正在載入音訊…",
@@ -34,6 +34,6 @@ export const mvMessages = {
     },
     "notes": {
         "title": "播放器未處理的內容",
-        "description": "下列軌道和曲線在這一版不會生效，僅供排查使用。",
+        "description": "下列軌道、曲線和舞台部件在這一版不會生效，僅供排查使用。",
     },
 };

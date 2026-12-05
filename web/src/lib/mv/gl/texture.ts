@@ -25,6 +25,8 @@ export interface MvTexture {
     handle: WebGLTexture;
     width: number;
     height: number;
+    /** The memory it takes, in bytes, with its smaller copies. */
+    bytes: number;
 }
 
 type Request = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
@@ -135,11 +137,25 @@ export class MvTextures {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, sampler.wrapT ?? gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, sampler.magFilter ?? gl.LINEAR);
-        const texture = { handle, width: bitmap.width, height: bitmap.height };
-        bitmap.close();
         // Four bytes a pixel, and a third more for the smaller copies.
-        this.bytes += Math.ceil(texture.width * texture.height * 4 * (copies ? 4 / 3 : 1));
+        const texture = { handle, width: bitmap.width, height: bitmap.height, bytes: Math.ceil(bitmap.width * bitmap.height * 4 * (copies ? 4 / 3 : 1)) };
+        bitmap.close();
+        this.bytes += texture.bytes;
         return texture;
+    }
+
+    /**
+     * Releases the textures read from files, each as soon as it is there; the ones Unity has by
+     * name stay. Nothing may draw with them any more: a video that is taken off its stage leaves
+     * its textures behind, and those of a stage are large.
+     */
+    release(): void {
+        const forget = (texture: MvTexture): void => {
+            this.gl.deleteTexture(texture.handle);
+            this.bytes -= texture.bytes;
+        };
+        for (const pending of this.loaded.values()) pending.then(forget, () => undefined);
+        this.loaded.clear();
     }
 
     /** Releases every texture. */

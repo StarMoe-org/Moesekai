@@ -1,7 +1,7 @@
 export const mvMessages = {
     "title": "3D MV",
     "subtitle": "악곡의 3D MV를 브라우저에서 재생합니다.",
-    "experimentalNotice": "실험적 기능입니다. 현재는 캐릭터, 카메라, 캐릭터에 비치는 조명만 표시되며 스테이지, 이펙트, 후처리는 없습니다. 게임 내 화면과 다릅니다.",
+    "experimentalNotice": "실험적 기능입니다. 현재는 캐릭터, 카메라, 조명, 스테이지가 표시되며 이펙트, 펜라이트, 후처리는 아직 없습니다. 게임 내 화면과 다릅니다.",
     "selectMusic": "악곡 선택",
     "selectMusicHint": "3D MV가 있는 악곡을 선택하면 재생할 수 있습니다.",
     "vocal": "보컬",
@@ -15,7 +15,7 @@ export const mvMessages = {
     },
     "loading": {
         "data": "MV 데이터 불러오는 중…",
-        "models": "캐릭터 모델 불러오는 중…",
+        "models": "캐릭터와 스테이지 모델 불러오는 중…",
         "motions": "모션 데이터 불러오는 중…",
         "shaders": "셰이더 준비 중…",
         "audio": "오디오 불러오는 중…",
@@ -34,6 +34,6 @@ export const mvMessages = {
     },
     "notes": {
         "title": "플레이어가 처리하지 않은 내용",
-        "description": "아래 트랙과 커브는 이 버전에서 적용되지 않습니다. 문제 확인용 목록입니다.",
+        "description": "아래 트랙, 커브, 스테이지 요소는 이 버전에서 적용되지 않습니다. 문제 확인용 목록입니다.",
     },
 };

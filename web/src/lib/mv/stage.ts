@@ -12,6 +12,7 @@ import { MV_NOTE_CURVE, MV_NOTE_IGNORED } from "./binding.ts";
 import { MvClock } from "./clock.ts";
 import { resolveCast } from "./core/cast.ts";
 import { MvSoundChanges } from "./core/clock.ts";
+import { MV_NOTE_SCENERY, mvStagePlan } from "./core/stagePlan.ts";
 import { MV_NOTE_PERFORMER, MV_NOTE_TRACK, MvPlayer } from "./player.ts";
 import { MvPublication } from "./publication.ts";
 import { MvRenderer } from "./renderer.ts";
@@ -52,8 +53,10 @@ export interface MvStageShowOptions {
 /** What the player met on the way and does not handle, by kind, with how often each was met. */
 export type MvStageNotes = Record<string, Record<string, number>>;
 
-/** The colour behind the performers: the dark of a stage, whatever the theme of the page. */
+/** The colour behind performers without a stage: the dark of one, whatever the theme of the page. */
 const BACKGROUND: [number, number, number] = [0.09, 0.095, 0.115];
+/** The colour behind a stage: what the game's camera clears to. */
+const STAGE_BACKGROUND: [number, number, number] = [0, 0, 0];
 /** The picture has at most this many pixels for each of the page's, and at most this many in all. */
 const MAX_PIXEL_RATIO = 2;
 const MAX_PIXELS = 3840 * 2160;
@@ -63,7 +66,7 @@ export const MV_NOTE_CAST = "cast";
 const FRAME_GAP = 250;
 
 /** The kinds of notes that are about one video; the others are about the shaders, which stay with the renderer. */
-const VIDEO_NOTES = [MV_NOTE_CAST, MV_NOTE_CURVE, MV_NOTE_IGNORED, MV_NOTE_PERFORMER, MV_NOTE_TRACK];
+const VIDEO_NOTES = [MV_NOTE_CAST, MV_NOTE_CURVE, MV_NOTE_IGNORED, MV_NOTE_PERFORMER, MV_NOTE_SCENERY, MV_NOTE_TRACK];
 
 /** What a load ends with when another took its place. */
 function superseded(): Error {
@@ -236,6 +239,11 @@ export class MvStage {
         this.player = null;
         this.video = null;
         this.changes.reset();
+        if (this.rendering) {
+            // Nothing is left that draws with the textures of the video: those of a stage are too large to keep for a video that may never come back.
+            this.rendering.renderer.textures.release();
+            this.rendering.renderer.background = BACKGROUND;
+        }
         this.drawn = NaN;
         this.draw(performance.now());
         if (had) this.changed();
@@ -314,8 +322,10 @@ export class MvStage {
         for (const note of cast.notes) renderer.stats.note(MV_NOTE_CAST, note);
         if (cast.members.length === 0) throw new Error(`mv_stage:video ${load.mvId} has no performer that can be staged`);
 
+        // The video is played on its own: it stands on its own stage, among its own decorations. What of them is not published is left out.
         const player = await MvPlayer.load(renderer, publication, load.models, load.mvId, cast.members, {
             signal,
+            stage: mvStagePlan(data),
             onProgress: (phase, done, total) => progress(phase === "timelines" ? "data" : phase, done, total),
         });
         try {
@@ -328,6 +338,7 @@ export class MvStage {
         this.player?.dispose();
         this.player = player;
         this.video = { models: load.models, mvId: load.mvId };
+        renderer.background = player.scenery.length > 0 ? STAGE_BACKGROUND : BACKGROUND;
         this.drawn = NaN;
         this.changed();
     }
