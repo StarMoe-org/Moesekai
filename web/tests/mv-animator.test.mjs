@@ -232,6 +232,9 @@ test("a class of component lists its fields by name and by the hash a clip names
     assert.equal(made.find(crc32("offset.y")), 7);
     assert.equal(made.find(crc32("missing")), -1);
     assert.throws(() => made.index("missing"), /mv_component/);
+    // A field that changes nothing is known by its hash, and is not among the values.
+    const lens = new MvComponentClass(20, null, "Lens", { zoom: 1 }, { unused: ["blades"] });
+    assert.deepEqual([lens.unused(crc32("blades")), lens.unused(crc32("zoom")), lens.find(crc32("blades")), made.unused(crc32("range"))], ["blades", null, -1, null]);
     const component = made.create();
     component.values[4] = 2;
     assert.deepEqual([component.enabled, component.values[4], made.create().values[4]], [true, 2, 9], "each component has its own values");
@@ -252,4 +255,6 @@ test("the game's classes are found by the hashes its clips carry", () => {
     assert.equal(MV_CHARACTER_RIM_LIGHT.defaults[MV_CHARACTER_RIM_LIGHT.index("range")], 9);
     assert.deepEqual([MV_CAMERA.classId, MV_CAMERA.script, MV_CAMERA.find(crc32("field of view"))], [20, null, 0]);
     assert.deepEqual([MV_POST_EFFECT.ignored, MV_POST_EFFECT.script, MV_CAMERA.ignored], [true, null, false]);
+    // What a clip of the game animates of a camera's lens besides: the hashes are those of its clips.
+    assert.deepEqual([0x94ffb47c, 0xcf6c9027, 0xaf09655d].map(hash => MV_CAMERA.unused(hash)), ["m_FocalLength", "m_FocusDistance", "m_BarrelClipping"]);
 });

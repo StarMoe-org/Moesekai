@@ -14,12 +14,17 @@ const script = (assembly: string, name: string, fields: ConstructorParameters<ty
 const GAME = "Assembly-CSharp";
 const RENDERING = "Unity.RenderPipelines.Universal.Runtime";
 
-/** Unity's `Camera`. The field of view is in degrees, vertical. */
+/**
+ * Unity's `Camera`. The field of view is in degrees, vertical. The game sets it anew after the
+ * animation of every frame (`core/camera.ts`), so the focal length a clip animates changes
+ * nothing; nor do the focus and the barrel of a physical camera, which the game's render
+ * pipeline does not read.
+ */
 export const MV_CAMERA = new MvComponentClass(20, null, "Camera", {
     "field of view": 50,
     "near clip plane": 0.1,
     "far clip plane": 500,
-});
+}, { unused: ["m_FocalLength", "m_FocusDistance", "m_BarrelClipping"] });
 
 /**
  * Lifts the camera for the performer it follows: `target` and `secondTarget` are positions of the

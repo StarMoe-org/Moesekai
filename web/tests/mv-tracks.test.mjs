@@ -98,6 +98,30 @@ test("the camera takes whoever the track named last for the performer of the pos
     assert.deepEqual([50, 99].map(at), [4, 4]);
 });
 
+test("a clip that ends with its timeline still plays once the timeline has stopped", () => {
+    // Unity takes a timeline to end one tick before its last clip does, so that the clip is not over at the end.
+    // The ranges are of clips of the game, and some whose end is not a number a float holds exactly.
+    for (const [start, duration] of [[115.16666666666667, 15.350000000000009], [0, 130.51666666666668], [91.93333333333334, 36.03333333333333], [0.1, 0.2], [1e-3, 1 / 3]]) {
+        const b = new TimelineBuilder();
+        const director = new MvDirector(parseTimeline(b.document([
+            b.track(OVERRIDE_TRACK, "Character0 Override", { fields: { _characterIndex: 0, _isInsertCharacter: 0, _formationId: 0 }, clips: [fill(b, start, duration, 0)] }),
+            b.track(MESH_OFF_TRACK, "Character0_MeshOff", { clips: [b.clip({ start, duration, asset: b.asset(MESH_OFF_CLIP, { state: MV_MESH_OFF_ALL }) })] }),
+            b.track(ACCESSORY_TRACK, "Character0_MV", { clips: [b.clip({ start, duration, asset: b.asset(ACCESSORY_CLIP) })] }),
+        ])));
+        const end = start + duration;
+        assert.ok(director.timeline.duration < end && end - director.timeline.duration < 2e-12, `the timeline of ${start} + ${duration} ends a tick early`);
+        const override = readOverride(output(director, "Character0 Override").track);
+        for (const time of [director.timeline.duration, end, end + 1e-9, end + 60]) {
+            director.evaluate(time);
+            const label = `${start} + ${duration} at ${time}`;
+            assert.equal(director.ended, true, label);
+            assert.equal(clipAt(override.clips, director.time)?.performer, 0, label);
+            assert.equal(meshOffState(output(director, "Character0_MeshOff").layers[0], director.time), MV_MESH_OFF_ALL, label);
+            assert.equal(accessoryShown(output(director, "Character0_MV").layers[0].clips, director.time), true, label);
+        }
+    }
+});
+
 test("a mesh-off track hides what its clip says, and nothing once a clip has played", () => {
     const director = direct(b => [
         b.track(MESH_OFF_TRACK, "Character0_MeshOff", {

@@ -40,6 +40,11 @@ export function mvFlag(value: number): boolean {
 export interface MvComponentOptions {
     /** A class the player knows and does not act on: its curves are counted apart from those nothing claims. */
     ignored?: boolean;
+    /**
+     * Fields of the game's class that change nothing of what the player draws: a curve of one is
+     * counted with what the player knows and does not act on.
+     */
+    unused?: readonly string[];
 }
 
 /** A class of component. */
@@ -58,6 +63,7 @@ export class MvComponentClass {
     readonly stepped: readonly boolean[];
     private readonly byName = new Map<string, number>();
     private readonly byHash = new Map<number, number>();
+    private readonly unusedByHash = new Map<number, string>();
 
     constructor(classId: number, script: string | null, name: string, fields: Record<string, MvFieldSpec>, options: MvComponentOptions = {}) {
         this.classId = classId;
@@ -81,6 +87,7 @@ export class MvComponentClass {
         this.fields = names;
         this.defaults = Float64Array.from(defaults);
         this.stepped = stepped;
+        for (const field of options.unused ?? []) this.unusedByHash.set(crc32(field), field);
     }
 
     /** Where field `name` is among the values of a component. A name the class lacks is a mistake of the caller. */
@@ -93,6 +100,11 @@ export class MvComponentClass {
     /** Where the field a clip names by `hash` is; -1 for one the class does not list. */
     find(hash: number): number {
         return this.byHash.get(hash >>> 0) ?? -1;
+    }
+
+    /** The name of the field a clip names by `hash`, when it is one the class lists as changing nothing; null otherwise. */
+    unused(hash: number): string | null {
+        return this.unusedByHash.get(hash >>> 0) ?? null;
     }
 
     /** A component of the class, as an object has it when a video starts. */

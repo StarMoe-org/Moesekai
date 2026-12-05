@@ -193,7 +193,9 @@ export class MvRig {
         }
         const field = type.find(binding.attribute);
         if (field < 0) {
-            stats.note(MV_NOTE_CURVE, `${this.name}: ${type.name} has no field ${hex(binding.attribute)}`);
+            const unused = type.unused(binding.attribute);
+            if (unused) stats.note(MV_NOTE_IGNORED, `${this.name}: ${type.name}.${unused}`);
+            else stats.note(MV_NOTE_CURVE, `${this.name}: ${type.name} has no field ${hex(binding.attribute)}`);
             return -1;
         }
         const values = component.values;
