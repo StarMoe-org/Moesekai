@@ -138,6 +138,11 @@ export class MvPublication {
         return MvClip.parse(await (await this.read(asset, member, options)).arrayBuffer());
     }
 
+    /** The bytes a timeline's document names as `member` (`bytes/<hash>`): what an object of the timeline holds that is not written out in the document. */
+    async bytes(asset: Costume3dAssetDocument, member: string, options: MvReadOptions = {}): Promise<ArrayBuffer> {
+        return (await this.read(asset, member, options)).arrayBuffer();
+    }
+
     /** The `stage-model` asset `name`, a stage or a decoration; null when it is not published. */
     stageModel(name: string): Promise<Costume3dAssetDocument | null> {
         return this.document(name, "stage-model");

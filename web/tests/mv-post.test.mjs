@@ -12,6 +12,7 @@ import { MvBindings } from "../src/lib/mv/gl/bindings.ts";
 import { MvPassState } from "../src/lib/mv/gl/state.ts";
 import { MvSurface, mvTexelSize } from "../src/lib/mv/gl/surface.ts";
 import { MvRenderTarget } from "../src/lib/mv/gl/target.ts";
+import { MvTextures } from "../src/lib/mv/gl/texture.ts";
 import { MvGlobals } from "../src/lib/mv/globals.ts";
 import { MV_NOTE_POST, MvPostPipeline, MvPostSource } from "../src/lib/mv/post/pipeline.ts";
 import { MvShaderLibrary, mvShaderAssets } from "../src/lib/mv/shaderProgram.ts";
@@ -216,4 +217,55 @@ test("a frame is copied into the picture that is shown", async () => {
     post.resize(128, 64);
     assert.notEqual(post.picture, before);
     assert.deepEqual(gl.stored.get(post.picture), { levels: 1, width: 128, height: 64 });
+});
+
+test("a colour look-up is a texture of three dimensions, read once and released with the textures of a video", async () => {
+    const { gl, calls } = context();
+    const textures = new MvTextures(gl, async () => new Response("", { status: 503 }));
+    const before = textures.size;
+    let asked = 0;
+    const texels = bytes => async () => {
+        asked++;
+        return Uint8Array.from({ length: bytes }, (_, i) => i).buffer;
+    };
+    const stored = handle => {
+        const at = calls.findIndex(call => call[0] === "bindTexture" && call[2] === handle);
+        const made = calls.slice(at + 1).find(call => call[0] === "texImage3D");
+        const set = calls.slice(at + 1).filter(call => call[0] === "texParameteri").slice(0, 5);
+        return { made, set: Object.fromEntries(set.map(call => [call[2], call[3]])), kinds: new Set([calls[at][1], made[1], ...set.map(call => call[1])]) };
+    };
+
+    // Four bytes a texel, read between the texels and not past the edges.
+    const bytes = await textures.cube("abc", 2, false, false, texels(32));
+    assert.deepEqual([bytes.width, bytes.height, bytes.bytes, textures.size - before], [2, 2, 32, 32]);
+    const first = stored(bytes.handle);
+    assert.deepEqual(first.made.slice(2, 10), [0, gl.RGBA8, 2, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE]);
+    assert.ok(first.made[10] instanceof Uint8Array && first.made[10].length === 32);
+    assert.deepEqual([...first.kinds], [TEXTURE_3D]);
+    assert.deepEqual(first.set, {
+        [gl.TEXTURE_MIN_FILTER]: gl.LINEAR, [gl.TEXTURE_MAG_FILTER]: gl.LINEAR,
+        [gl.TEXTURE_WRAP_S]: gl.CLAMP_TO_EDGE, [gl.TEXTURE_WRAP_T]: gl.CLAMP_TO_EDGE, [gl.TEXTURE_WRAP_R]: gl.CLAMP_TO_EDGE,
+    });
+    // Whoever names the same texels has the same texture.
+    assert.equal(await textures.cube("abc", 2, false, false, texels(32)), bytes);
+    assert.equal(asked, 1);
+
+    // Four half floats a texel, read at the nearest.
+    const halves = await textures.cube("def", 2, true, true, texels(64));
+    const second = stored(halves.handle);
+    assert.deepEqual(second.made.slice(2, 10), [0, gl.RGBA16F, 2, 2, 2, 0, gl.RGBA, gl.HALF_FLOAT]);
+    assert.ok(second.made[10] instanceof Uint16Array && second.made[10].length === 32);
+    assert.deepEqual([second.set[gl.TEXTURE_MIN_FILTER], second.set[gl.TEXTURE_MAG_FILTER]], [gl.NEAREST, gl.NEAREST]);
+    assert.equal(textures.size - before, 96);
+
+    // Texels that are not as many as the cube has are refused, and asked for again the next time.
+    await assert.rejects(textures.cube("short", 2, false, false, texels(31)), /mv_texture:cube short has 31 bytes for 32/);
+    await assert.rejects(textures.cube("short", 2, false, false, texels(31)));
+    assert.equal(asked, 4);
+    assert.equal(textures.size - before, 96);
+
+    textures.release();
+    await new Promise(resolve => setTimeout(resolve));
+    assert.deepEqual(gl.deleted, [bytes.handle, halves.handle]);
+    assert.equal(textures.size, before);
 });

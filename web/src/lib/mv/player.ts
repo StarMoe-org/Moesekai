@@ -55,19 +55,21 @@ import { MV_DRIVEN_PARTS, MV_STAGE_PART } from "./core/config.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import type { MvDrawRenderer, MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
+import { MV_TRACK_LUT, MvPostTrack, isPostTrack, readLutImage, type MvLutClip } from "./core/postTracks.ts";
 import { MV_DECORATION_NAME, MV_NOTE_SCENERY, MV_STAGE_NAME, type MvStagePlan } from "./core/stagePlan.ts";
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
     MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, MV_TRACK_STAGE_CAMERA_SELECT, readOverride, type MvOverride,
 } from "./core/tracks.ts";
+import type { MvLutTexture } from "./gl/texture.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { loadStage, type MvScenery } from "./scenery.ts";
 import {
-    MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvMeshOffHandler, MvOverrideHandler,
-    MvPartsAmbientHandler, MvPositions, MvSpringControlHandler, MvSpringSlowHandler, MvStageCameraSelectHandler, type MvTrackHandler,
+    MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
+    MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvSpringControlHandler, MvSpringSlowHandler, MvStageCameraSelectHandler, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The kind of note a track leaves that nothing answers to, and a performer the video's timelines do not address. */
@@ -85,14 +87,13 @@ const UNSTAGED_OBJECTS = ["MusicItem", "SubCamera", "CameraDecoration"];
 const STAGE_MODEL = new RegExp(`^(?:${MV_STAGE_NAME}|${MV_DECORATION_NAME}\\d+)$`);
 
 /**
- * The classes of track the player knows and does not act on: the post-processing of the camera,
- * what of a character needs a stage, the wind, what a performer holds, or data that is not
- * published, and of a stage its fog, its writing, its mirror and the lights that are driven in
- * groups.
+ * The classes of track the player knows and does not act on: the flares over the picture, what
+ * of a character needs a stage, the wind, what a performer holds, or data that is not published,
+ * and of a stage its fog, its writing, its mirror and the lights that are driven in groups. A
+ * renderer without the game's post-processing leaves out the tracks that set it as well.
  */
 const UNSTAGED_TRACKS: ReadonlySet<string> = new Set([
-    "ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrack", "IncidentLightTrack", "LegacyBloomTrack", "LightOverlayTrack", "LutTrack",
-    "MeshFlareParaTrack", "SaturationBlurTrack", "SaturationTrack", "ScreenDistortionTrack", "SekaiDofTrack", "SolarizationTrack", "VignetteTrack",
+    "MeshFlareParaTrack",
     "CharacterReflectionOffAllTrack", "CharacterReflectionOffTrack", "CharacterShadowTrack", "WaterEyeTrack",
     "CharacterWindVolumeTrack", "MusicItemUvScrollTrack",
     "HeightFogTrack", "TypeWriterTrack", "TextUpdateTrack", "StageSpecularActiveTrack", "ColorTrack", "IntensityTrack", "MetaColorTrack", "MetaIntensityTrack",
@@ -223,6 +224,10 @@ export class MvPlayer {
     private readonly filling: MvOverrideHandler[] = [];
     private readonly ordered: MvTrackHandler[] = [];
     private readonly others: MvTrackHandler[] = [];
+    /** The tracks that set the game's post-processing, in the order of the tracks, and the tracks of its colour look-ups. */
+    private readonly post: MvPostTrackHandler[] = [];
+    private readonly luts: MvLutHandler[] = [];
+    private readonly coc = new Float32Array(4);
     /** The outputs that play in the frame that is made, and the animators they play on. */
     private readonly playing: MvBoundOutput[] = [];
     private readonly driven = new Set<MvAnimator>();
@@ -466,6 +471,21 @@ export class MvPlayer {
             return clip;
         };
         const pending: Array<Promise<void>> = [];
+        /** Reads the colour look-up of a clip, a texture of the timeline; one the player cannot read is noted and left out. */
+        const readLut = (clip: MvLutClip): void => {
+            if (clip.texture < 0) return;
+            const object = part.director.timeline.document.objects[clip.texture];
+            const label = `${part.name}: look-up ${object?.name ?? clip.texture}`;
+            const image = readLutImage(object);
+            if (typeof image === "string") {
+                stats.note(MV_NOTE_POST, `${label}: ${image}`);
+                return;
+            }
+            const texels = (): Promise<ArrayBuffer> => publication.bytes(part.asset, image.member, { signal: options.signal });
+            pending.push(this.renderer.textures.cube(image.key, image.size, image.half, image.nearest, texels).then(texture => {
+                clip.lut = { size: image.size, handle: texture.handle } as MvLutTexture;
+            }, () => stats.note(MV_NOTE_POST, `${label}: not read`)));
+        };
         /** One output on one object: the clips `plays` says the object ever plays, bound to it. */
         const bound = (state: MvOutputState, rig: MvRig, plays: (clip: MvTimelineClip) => boolean): MvBoundOutput => {
             const layers: Array<Array<MvBoundClip | null>> = state.layers.map(mixer => mixer.clips.map(() => null));
@@ -491,7 +511,7 @@ export class MvPlayer {
             // A track of an object that is not on the stage is known and left out; any other that finds nothing is not handled.
             const unbound = UNSTAGED_OBJECTS.some(prefix => state.name.startsWith(prefix)) ? MV_NOTE_IGNORED : MV_NOTE_TRACK;
             if (!state.animation) {
-                this.track(part.director, state, target?.staged ?? null, label, unbound);
+                this.track(part.director, state, target?.staged ?? null, label, unbound, readLut);
                 continue;
             }
             const override = overrides.get(state.name);
@@ -522,9 +542,10 @@ export class MvPlayer {
 
     /**
      * Gives one of the game's own tracks its handler. `performer` is whom the track is bound to
-     * when it is bound like an animation track, by the names of a performer's motion.
+     * when it is bound like an animation track, by the names of a performer's motion; `readLut`
+     * reads the colour look-up of a clip.
      */
-    private track(director: MvDirector, state: MvOutputState, performer: Staged | null, label: string, unbound: string): void {
+    private track(director: MvDirector, state: MvOutputState, performer: Staged | null, label: string, unbound: string, readLut: (clip: MvLutClip) => void): void {
         const stats = this.renderer.stats;
         const mixer = state.layers[0];
         /** The performer the game binds to a track of its own for performers, by the track's name. */
@@ -557,6 +578,17 @@ export class MvPlayer {
             const renderers = this.cameraSelected.get(state.name);
             if (!renderers) stats.note(unbound, label);
             else this.others.push(new MvStageCameraSelectHandler(mixer, renderers));
+        } else if (isPostTrack(type) || type === MV_TRACK_LUT) {
+            const effect = this.renderer.post?.effect;
+            if (!effect) {
+                stats.note(MV_NOTE_IGNORED, label);
+            } else if (type === MV_TRACK_LUT) {
+                const handler = new MvLutHandler(director, mixer, effect);
+                handler.clips.forEach(readLut);
+                this.luts.push(handler);
+            } else {
+                this.post.push(new MvPostTrackHandler(director, mixer, new MvPostTrack(state.track, mixer.clips), effect));
+            }
         } else {
             stats.note(UNSTAGED_TRACKS.has(type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
         }
@@ -570,6 +602,14 @@ export class MvPlayer {
         for (const track of this.filling) track.clear();
         for (const track of this.ordered) track.apply();
         for (const track of this.others) track.apply();
+        // Post-processing is as the game makes it but for what the tracks say of this moment: first those without a clip, then those with one.
+        const effect = this.renderer.post?.effect;
+        if (effect) {
+            effect.reset();
+            for (const track of this.post) track.prepare();
+            for (const track of this.post) track.apply();
+            for (const track of this.luts) track.apply();
+        }
     }
 
     /**
@@ -664,7 +704,15 @@ export class MvPlayer {
         renderer.globals.setCamera(this.camera.camera, renderer.width, renderer.height);
         // What of the stage follows the camera, now that it stands.
         for (const scripts of this.stageScripts) scripts.follow(renderer.globals.eye, this.find);
-        renderer.globals.setFocus(this.camera.focusDistance);
+        const effect = renderer.post?.effect;
+        if (effect) {
+            // The depth of field is focused where the camera says, and blurs as its tracks say.
+            effect.focusDistance = this.camera.focusDistance;
+            effect.cocParams(this.coc);
+            renderer.globals.setFocus(this.coc[0], this.coc[1]);
+        } else {
+            renderer.globals.setFocus(this.camera.focusDistance);
+        }
         renderer.globals.setTime(time);
         this.time = time;
     }
@@ -676,8 +724,9 @@ export class MvPlayer {
         this.renderer.render(this.drawables);
     }
 
-    /** Releases the performers and the stage. The renderer stays with its owner. */
+    /** Releases the performers and the stage. The renderer stays with its owner, its post-processing set as the game makes it. */
     dispose(): void {
+        this.renderer.post?.effect.reset();
         for (const character of this.characters) character.dispose();
         for (const model of this.scenery) model.dispose();
         this.scene.clear();

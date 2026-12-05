@@ -12,15 +12,18 @@
  *    and the tracks of what is worn on the head show or hide it;
  * 5. the animation that follows may switch single meshes and nodes (`binding.ts`).
  *
- * The other tracks do not touch one another's work, and come after.
+ * The other tracks do not touch one another's work, and come after. So do the tracks of the
+ * camera's timeline that set the game's post-processing, whose handlers are here as well.
  */
 import type { MvCharacter } from "./character.ts";
 import { activationOf, type MvDirector, type MvMixer, type MvOutputState } from "./core/director.ts";
 import { MV_MATERIAL_TYPES } from "./core/material.ts";
+import type { MvPostEffect } from "./core/postEffect.ts";
+import { applyLutTrack, readLutClip, type MvLutClip, type MvPostTrack } from "./core/postTracks.ts";
 import type { MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_CAMERAS_SUB, MV_MESH_OFF_ALL, MV_MESH_OFF_BODY, MV_MESH_OFF_FACE, MV_MESH_OFF_HAIR, accessoryShown, clipAt, clipPlaying, drawCameras,
-    floatBlendAt, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, readSpringControl,
+    floatBlendAt, heaviestInput, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, readSpringControl,
     springSlowScale, type MvFloatBlend, type MvOverride, type MvPartsAmbient, type MvSpringControl,
 } from "./core/tracks.ts";
 import type { MvDrawRenderer } from "./draw.ts";
@@ -319,5 +322,55 @@ export class MvActivationHandler implements MvTrackHandler {
 
     apply(): void {
         this.character.group.visible = activationOf(this.state, this.director.ended, this.initial);
+    }
+}
+
+/**
+ * A track that sets something of the game's post-processing (`core/postTracks.ts`). The game goes
+ * over these tracks twice for a moment: first those none of whose clips plays write what switches
+ * their effect off (`prepare`), then those with a clip write what it says (`apply`).
+ */
+export class MvPostTrackHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly mixer: MvMixer;
+    private readonly track: MvPostTrack;
+    private readonly effect: MvPostEffect;
+    /** The input whose clip is the clip of the moment; -1 for none. */
+    private input = -1;
+
+    constructor(director: MvDirector, mixer: MvMixer, track: MvPostTrack, effect: MvPostEffect) {
+        this.director = director;
+        this.mixer = mixer;
+        this.track = track;
+        this.effect = effect;
+    }
+
+    prepare(): void {
+        this.input = heaviestInput(this.mixer);
+        if (this.input < 0) this.track.off(this.effect, this.director.time);
+    }
+
+    apply(): void {
+        if (this.input >= 0) this.track.on(this.effect, this.input, this.director.time);
+    }
+}
+
+/** The track of the colour look-ups. */
+export class MvLutHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly mixer: MvMixer;
+    private readonly effect: MvPostEffect;
+    /** The clips, in the order of the mixer's inputs; the player gives each its look-up once that is read. */
+    readonly clips: MvLutClip[];
+
+    constructor(director: MvDirector, mixer: MvMixer, effect: MvPostEffect) {
+        this.director = director;
+        this.mixer = mixer;
+        this.effect = effect;
+        this.clips = mixer.clips.map(readLutClip);
+    }
+
+    apply(): void {
+        applyLutTrack(this.effect, this.clips, this.mixer.weights, this.director.time);
     }
 }

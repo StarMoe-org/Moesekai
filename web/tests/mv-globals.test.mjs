@@ -86,8 +86,11 @@ test("the time and the focus", () => {
     assert.equal(globals.value("_SekaiGlobalEyeTime"), 30);
     assert.equal(globals.value("_PerformanceElapsedTime"), 30);
     assert.deepEqual(globals.value("_Time"), [1.5, 30, 60, 90]);
+    // The distance in focus, and how blurred what is far from it is: nothing, unless told.
     globals.setFocus(4.5);
     assert.deepEqual(globals.value("_CoCParams"), [4.5, 0, 0, 0]);
+    globals.setFocus(3, 0.25);
+    assert.deepEqual(globals.value("_CoCParams"), [3, 0.25, 0, 0]);
 });
 
 test("the fog and the strength of all lights", () => {

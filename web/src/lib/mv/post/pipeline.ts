@@ -13,6 +13,7 @@
  * So far the row has one pass, which copies the picture as it is.
  */
 import type { MvShaderStateValue } from "@/types/mv";
+import { MvPostEffect } from "../core/postEffect.ts";
 import type { MvBindings } from "../gl/bindings.ts";
 import { MvFullscreen } from "../gl/fullscreen.ts";
 import type { MvProgram, MvUniformSource, MvValue } from "../gl/program.ts";
@@ -125,6 +126,8 @@ interface Passes {
 export class MvPostPipeline {
     /** Whether frames are post-processed at all; while not, they are shown as they were drawn. */
     enabled = true;
+    /** What post-processing is set to; whoever plays a video writes it for every frame (`core/postEffect.ts`). */
+    readonly effect = new MvPostEffect();
     /** What the programs of the passes read; a value set here stays. */
     readonly source: MvPostSource;
     private readonly host: MvPostHost;

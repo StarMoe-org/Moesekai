@@ -10,6 +10,7 @@
  * spared the largest textures (`maxSize`): a stage has many, and each takes nine times and more
  * of what its compressed form takes in the game.
  */
+import type { MvLut } from "../core/postEffect.ts";
 import type { Costume3dFile } from "@/types/costume3d";
 
 /** How a texture is sampled: a sampler of a glTF file, in GL's numbers. */
@@ -44,6 +45,11 @@ const BUILT_IN: Readonly<Record<string, readonly [number, number, number, number
 /** The first bytes of a PNG file, and where its header says how wide and high the image is. */
 const PNG_SIGNATURE = 0x89504e47;
 const PNG_WIDTH = 16, PNG_HEIGHT = 20, PNG_HEADER = 24;
+
+/** A colour look-up as post-processing reads it (`core/postEffect.ts`): the cube's texture, `size` texels a side. */
+export interface MvLutTexture extends MvLut {
+    readonly handle: WebGLTexture;
+}
 
 /** The size of the image of a PNG file, read from its header; null for any other file. */
 async function pngSize(file: Blob): Promise<{ width: number; height: number } | null> {
@@ -142,6 +148,37 @@ export class MvTextures {
         bitmap.close();
         this.bytes += texture.bytes;
         return texture;
+    }
+
+    /**
+     * The texture of a colour look-up: a cube of `size` texels a side, four channels each, a
+     * channel a half float where `half` and a byte otherwise. Its texels are asked for once for
+     * each `key`, whoever names it; a read that failed is tried again on the next call. It is
+     * released with the textures read from files.
+     */
+    cube(key: string, size: number, half: boolean, nearest: boolean, texels: () => Promise<ArrayBuffer>): Promise<MvTexture> {
+        const name = `cube ${key} ${nearest ? "nearest" : ""}`;
+        let pending = this.loaded.get(name);
+        if (!pending) {
+            pending = texels().then(data => {
+                const gl = this.gl;
+                const bytes = size ** 3 * (half ? 8 : 4);
+                if (data.byteLength !== bytes) throw new Error(`mv_texture:cube ${key} has ${data.byteLength} bytes for ${bytes}`);
+                const handle = gl.createTexture() as WebGLTexture;
+                gl.bindTexture(gl.TEXTURE_3D, handle);
+                if (half) gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, size, size, size, 0, gl.RGBA, gl.HALF_FLOAT, new Uint16Array(data));
+                else gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data));
+                const filter = nearest ? gl.NEAREST : gl.LINEAR;
+                gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
+                gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
+                for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, side, gl.CLAMP_TO_EDGE);
+                this.bytes += bytes;
+                return { handle, width: size, height: size, bytes };
+            });
+            pending.catch(() => this.loaded.delete(name));
+            this.loaded.set(name, pending);
+        }
+        return pending;
     }
 
     /**

@@ -60,6 +60,22 @@ export function clipPlaying(mixer: MvMixer): MvTimelineClip | null {
     return mixer.activeCount > 0 ? mixer.clips[mixer.active[mixer.activeCount - 1]] : null;
 }
 
+/**
+ * The input of a mixer that goes by the clip that weighs most: the first of those with the
+ * greatest weight above none, or -1 when none plays.
+ */
+export function heaviestInput(mixer: MvMixer): number {
+    let found = -1, most = 0;
+    for (let i = 0; i < mixer.activeCount; i++) {
+        const input = mixer.active[i];
+        if (mixer.weights[input] > most) {
+            most = mixer.weights[input];
+            found = input;
+        }
+    }
+    return found;
+}
+
 /** One clip of an override track. */
 export interface MvOverrideClip {
     readonly start: number;
@@ -281,14 +297,24 @@ function readFloatBlend(value: unknown): MvFloatBlend {
     return { constant: !stored.blendType, curve: parseCurve(stored.blendCurve), begin: numberOf(stored.beginValue), finish: numberOf(stored.endValue) };
 }
 
+/**
+ * How far a value of the game's that goes from one to another over a clip (`BlendBase`) has gone
+ * at `time`, 0 to 1, for a clip that plays from `start` to `end`. A value that stays, a clip
+ * without length and a curve without keys are at 0.
+ */
+export function blendShare(blend: { readonly constant: boolean; readonly curve: MvCurve | null }, start: number, end: number, time: number): number {
+    const span = end - start;
+    if (blend.constant || span <= FLOAT_EPSILON) return 0;
+    const played = fround((time - start) / span);
+    const share = blend.curve ? fround(evaluateCurve(blend.curve, played)) : played;
+    return share < 0 ? 0 : share > 1 ? 1 : share;
+}
+
 /** The number at `time` of a clip that plays from `start` to `end`. A clip without length, and a curve without keys, stay at the first value. */
 export function floatBlendAt(blend: MvFloatBlend, start: number, end: number, time: number): number {
     const span = end - start;
     if (blend.constant || span <= FLOAT_EPSILON) return blend.begin;
-    const played = fround((time - start) / span);
-    let share = blend.curve ? fround(evaluateCurve(blend.curve, played)) : played;
-    share = share < 0 ? 0 : share > 1 ? 1 : share;
-    return fround(blend.begin + fround(fround(blend.finish - blend.begin) * share));
+    return fround(blend.begin + fround(fround(blend.finish - blend.begin) * blendShare(blend, start, end, time)));
 }
 
 /** How a spring-control clip names what it sets (`SpringBoneControlClip.ControlMode`): everything that swings at once, or the clothes and the hair apart. */

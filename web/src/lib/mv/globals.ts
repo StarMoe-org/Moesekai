@@ -167,9 +167,13 @@ export class MvGlobals {
         ]);
     }
 
-    /** The distance the camera focuses at. Nothing is blurred without the depth of field, so the scale of the blur is 0. */
-    setFocus(distance: number): void {
-        this.set("_CoCParams", [distance, 0, 0, 0]);
+    /**
+     * The distance the camera focuses at, and the size of the blur of what is far out of focus
+     * (`MvPostEffect.cocParams`): by these every program says how far out of focus a pixel is.
+     * Nothing is blurred without the depth of field: no blur.
+     */
+    setFocus(distance: number, blur = 0): void {
+        this.set("_CoCParams", [distance, blur, 0, 0]);
     }
 
     /**

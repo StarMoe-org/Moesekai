@@ -96,10 +96,12 @@ test("a timeline is read part by part, and a part the video lacks is absent", as
     const name = "live_pv/timeline/0074/camera/timeline";
     const document = { format: "music-video-timeline", version: 1, objects: [] };
     const clip = encodeClip({ name: "camera_0074", stop: 3, constants: [1.5], bindings: [[7, 99, 114, 0, -1, 0]] });
-    const several = asset(name, "music-video-timeline", [["timeline", "json", 20], ["clip/3", "bin", clip.length]]);
+    const texels = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const several = asset(name, "music-video-timeline", [["timeline", "json", 20], ["clip/3", "bin", clip.length], ["bytes/abc", "bin", texels.length]]);
     const { publication, requests } = published({ [name]: several }, {
         "live_pv/timeline/0074/camera/timeline/timeline.json": document,
         "live_pv/timeline/0074/camera/timeline/clip/3.bin": clip,
+        "live_pv/timeline/0074/camera/timeline/bytes/abc.bin": texels,
     });
     const found = await publication.timelineAsset(74, "camera");
     assert.equal(found, several);
@@ -112,6 +114,10 @@ test("a timeline is read part by part, and a part the video lacks is absent", as
     assert.deepEqual([read.name, read.stopTime, read.curveCount], ["camera_0074", 3, 1]);
     assert.deepEqual(requests.at(-1), ["live_pv/timeline/0074/camera/timeline/clip/3.bin", signal]);
     await assert.rejects(publication.clip(found, "clip/4"), refused("missing", "clip/4"));
+    // What an object of the timeline holds beside the document comes as it is.
+    assert.deepEqual([...new Uint8Array(await publication.bytes(found, "bytes/abc", { signal }))], [...texels]);
+    assert.deepEqual(requests.at(-1), ["live_pv/timeline/0074/camera/timeline/bytes/abc.bin", signal]);
+    await assert.rejects(publication.bytes(found, "bytes/def"), refused("missing", "bytes/def"));
 
     // A timeline without clips is an asset of one file.
     const alone = "live_pv/timeline/0074/penlight/timeline";
