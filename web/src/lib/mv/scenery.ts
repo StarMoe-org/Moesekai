@@ -23,7 +23,7 @@
 import * as THREE from "three";
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
-import { MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
+import { MV_NOTE_SCENERY, MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
 import type { MvBox } from "./core/sort.ts";
 import { MV_IDENTITY, MvPoser, boxOf, buffersOf, drawPlace, drawRenderer, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
@@ -33,12 +33,6 @@ import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./materi
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { MvCpuSkin, sharesVertices } from "./skinCpu.ts";
-
-/**
- * The kind of note what is missing of a stage leaves: a model or a texture that is not published
- * or not read by this player, and a mesh of the engine the player cannot make.
- */
-export const MV_NOTE_SCENERY = "scenery";
 
 export interface MvSceneryOptions {
     /**

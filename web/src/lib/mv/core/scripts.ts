@@ -126,6 +126,70 @@ export const MV_SUB_CAMERA = script(GAME, "Sekai.Core.SubCamera", {}, true);
 export const MV_POST_EFFECT = new MvComponentClass(MV_CLASS_SCRIPT, null, "PostEffectV2", {}, { ignored: true });
 
 /**
+ * The scripts of the models of a stage, with the values the game's classes start from; a model
+ * has its own for each (`components/stage.ts`).
+ *
+ * `ShaderProperty` gives the materials of its renderer a colour, its own times its strength, and
+ * the way its node points upwards; with `autoDisableRenderer`, the renderer is not drawn while
+ * the colour is all but clear.
+ */
+export const MV_SHADER_PROPERTY = script(GAME, "Sekai.Core.ShaderProperty", {
+    color: mvColor(1, 1, 1, 1),
+    intensity: 1,
+    autoDisableRenderer: 0,
+});
+/** Gives a list of `ShaderProperty` its colour, its strength, or both. */
+export const MV_SHADER_PROPERTY_GROUP = script(GAME, "Sekai.Core.ShaderPropertyGroup", {
+    color: mvColor(0, 0, 0, 0),
+    overrideColor: 0,
+    intensity: 0,
+    overrideIntensity: 0,
+});
+/** Turns its node about one of its axes (0 x, 1 y, 2 z) towards the camera that draws. */
+export const MV_LOOK_AT_AXIS = script(GAME, "Sekai.Core.LookAtAxis", { axis: mvInt(1) });
+/** Puts its node where another object is, which it names. */
+export const MV_COPY_TRANSFORM = script(GAME, "Sekai.Core.Live.CopyTransform", {});
+/** Scales its node to the height of the performer at one position. */
+export const MV_CHARACTER_ADJUSTER = script(GAME, "Sekai.Core.CharacterAdjuster", { _formationId: mvInt(0) });
+/**
+ * A screen of the stage. `imageType`: 0 it shows what the main camera sees, 1 what the camera of
+ * the screens sees, 2 the tiles of its own texture one after another, `tileX` by `tileY` of
+ * them at `fps` a second.
+ */
+export const MV_LIVE_MONITOR = script(GAME, "Sekai.Core.LiveMonitor", {
+    time: 0,
+    imageType: mvInt(0),
+    tileX: mvInt(0),
+    tileY: mvInt(0),
+    isOverrideBgTextureTilingOffset: 0,
+    bgTexTilingX: 1,
+    bgTexTilingY: 1,
+    bgTexOffsetX: 0,
+    bgTexOffsetY: 0,
+    fps: mvInt(0),
+    brightness: 1,
+    fade: 0,
+    fadeColor: mvColor(1, 1, 1, 1),
+    overrideIntensity: 0,
+    intensity: 0.1,
+    baseColor: mvColor(0, 0, 0, 1),
+    characterIndex: mvInt(0),
+});
+/** Says, through a track of its own, which cameras draw its node and what hangs from it. */
+export const MV_DRAW_CAMERA_SELECT = script(GAME, "Sekai.Core.Live.StageObjDrawCameraSelectController", {});
+/** A list of `ShaderProperty` that tracks of colour and of strength drive; the player does not play those tracks yet. */
+export const MV_SHADER_PROPERTY_CONTROL_GROUP = script(GAME, "Sekai.Core.ShaderPropertyControlGroup", {}, true);
+/** The mirror of a floor, and the water of a stage: drawn with a second view of the scene, which the player does not have. */
+export const MV_PLANAR_REFLECTION = script(GAME, "Sekai.Rendering.PlanarReflection", {}, true);
+export const MV_WATER_SURFACE = script(GAME, "Sekai.Rendering.WaterSurfaceController", {}, true);
+
+/** The classes of script a model of a stage may carry, by the name its asset lists them under. */
+export const MV_STAGE_SCRIPTS: ReadonlyMap<string, MvComponentClass> = new Map([
+    MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_LOOK_AT_AXIS, MV_COPY_TRANSFORM, MV_CHARACTER_ADJUSTER, MV_LIVE_MONITOR, MV_DRAW_CAMERA_SELECT,
+    MV_SHADER_PROPERTY_CONTROL_GROUP, MV_PLANAR_REFLECTION, MV_WATER_SURFACE,
+].map(type => [type.script as string, type]));
+
+/**
  * What steps the hair and the clothes of a character that swing (`physics.ts`): one on the hip
  * for all of them, one on the neck for the hair. A clip switches one off where the motion itself
  * has the swing, and nothing else of it.

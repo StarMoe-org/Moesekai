@@ -53,6 +53,13 @@ export interface MvStagePlan {
     textures: string[];
 }
 
+/**
+ * The kind of note what is missing of a stage leaves: a model or a texture that is not published
+ * or not read by this player, a mesh of the engine the player cannot make, and a script of a
+ * model the player does not know.
+ */
+export const MV_NOTE_SCENERY = "scenery";
+
 /** The names the game gives the models: the tracks of the stage's timeline are bound by them. */
 export const MV_STAGE_NAME = "Stage";
 export const MV_DECORATION_NAME = "StageDecoration";
