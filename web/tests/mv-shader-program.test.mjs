@@ -1,13 +1,16 @@
 /**
- * The game's shaders as the player draws with them (src/lib/mv/shaderProgram.ts): the stage and
- * the programs of each pass, passes that stand for those of another shader, and the choice of a
- * program by keywords. The documents are made up.
+ * The game's shaders as the player draws with them (src/lib/mv/shaderProgram.ts): the asset of a
+ * shader by its name, its render queue, the stage and the programs of each pass, passes that
+ * stand for those of another shader, and the choice of a program by keywords. The documents are
+ * made up.
  * Run with: node --experimental-strip-types --test tests/mv-shader-program.test.mjs
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MV_SHADER_ASSETS, MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, passOf, pickVariant } from "../src/lib/mv/shaderProgram.ts";
+import {
+    MV_QUEUE_DEFAULT, MV_SHADER_ASSETS, MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, mvQueueOf, mvShaderAssets, passOf, pickVariant,
+} from "../src/lib/mv/shaderProgram.ts";
 import { MvStats } from "../src/lib/mv/stats.ts";
 import { passState } from "./mv-helpers.mjs";
 
@@ -21,15 +24,17 @@ const program = (keywords, vertex, fragment, type = GLES3) => ({ keywords, type,
 const pass = (name, tags, programs, state = passState()) => ({ kind: "pass", name, lod: 0, tags, state, programs });
 const use = name => ({ kind: "use", use: name });
 const property = (name, value, texture) => ({ name, type: texture ? 4 : 2, flags: 0, default: [value, 0, 0, 0], ...(texture ? { texture: { name: texture, dimension: 2 } } : {}) });
-const document = (name, { keywords = [], properties = [], subShaders, sources = [] }) => ({
+const document = (name, { keywords = [], properties = [], subShaders, sources = [], tags = {} }) => ({
     format: "shader-program", version: 1, name, fallback: "", properties, keywords, keyword_flags: keywords.map(() => 1),
-    sub_shaders: subShaders.map(passes => ({ lod: 0, tags: {}, passes })), sources,
+    sub_shaders: subShaders.map(passes => ({ lod: 0, tags, passes })), sources,
 });
+/** The asset a shader is looked for first. */
+const assetOf = name => mvShaderAssets(name)[0];
 
 /** A library over made-up documents by shader name, with the notes it makes and the assets it read. */
 function library(documents) {
     const stats = new MvStats(), read = [];
-    const byAsset = new Map(documents.map(entry => [MV_SHADER_ASSETS[entry.name], entry]));
+    const byAsset = new Map(documents.map(entry => [entry.asset ?? assetOf(entry.name), entry]));
     const shaders = new MvShaderLibrary(async asset => {
         read.push(asset);
         return byAsset.get(asset) ?? null;
@@ -52,6 +57,102 @@ const hiddenV1 = () => document(HIDDEN_V1, {
     subShaders: [[pass("OUTLINE", { LIGHTMODE: "SekaiOutline" }, [program([], 0, 1)], passState({ cull: 1 }))]],
 });
 const toonV3 = passes => document(TOON_V3, { properties: [property("_MainTex", 0, "white"), property("_DitherAlpha", 1)], subShaders: [passes, []] });
+
+test("the name of a shader gives the assets it may be", () => {
+    // A live shader is a file named after it, in one of the two directories of live shaders.
+    assert.deepEqual(mvShaderAssets("Sekai/Live/Stage/LightMap"), ["shader/live/stage-lightmap", "shader/extend_live/stage-lightmap"]);
+    assert.deepEqual(mvShaderAssets("Sekai/Live/Brightness/ColorMap-Add"), ["shader/live/brightness-colormap-add", "shader/extend_live/brightness-colormap-add"]);
+    assert.deepEqual(mvShaderAssets("Hidden/Sekai/Live/Reflection"), ["shader/live/hidden-reflection", "shader/extend_live/hidden-reflection"]);
+    assert.deepEqual(mvShaderAssets(HIDDEN_V1), ["shader/live/hidden-character-toon", "shader/extend_live/hidden-character-toon"]);
+    // One that is kept elsewhere is listed, and looked for nowhere else.
+    assert.deepEqual(mvShaderAssets(TOON_V3), ["shader/live/characterbrushup/character-toon-v3"]);
+    assert.deepEqual(mvShaderAssets("Sekai/Live/Stage/LightMap-Cutout"), ["shader/extend_live/stage-lightmap-cutout"]);
+    assert.deepEqual(mvShaderAssets("Sandbox/Standard"), ["shader/sandbox/standard"]);
+    // Any other shader is not one of the live shows.
+    assert.deepEqual(mvShaderAssets("Universal Render Pipeline/Lit"), []);
+    assert.deepEqual(mvShaderAssets("Sekai/Live/"), []);
+    assert.deepEqual(mvShaderAssets("Sekai/Stage/Unknown"), []);
+    for (const [name, asset] of Object.entries(MV_SHADER_ASSETS)) assert.deepEqual(mvShaderAssets(name), [asset]);
+});
+
+/** The shaders the materials of the game's stages and decorations name, and the asset of each. */
+const STAGE_SHADERS = [
+    ["Sandbox/Standard", "shader/sandbox/standard"],
+    ["Sekai/Live/Brightness/Add", "shader/live/brightness-add"],
+    ["Sekai/Live/Brightness/Billboard-Add", "shader/live/brightness-billboard-add"],
+    ["Sekai/Live/Brightness/Billboard-Transparent", "shader/live/brightness-billboard-transparent"],
+    ["Sekai/Live/Brightness/ColorMap", "shader/live/brightness-colormap"],
+    ["Sekai/Live/Brightness/ColorMap-Add", "shader/live/brightness-colormap-add"],
+    ["Sekai/Live/Brightness/LightMap", "shader/live/brightness-lightmap"],
+    ["Sekai/Live/Brightness/Monitor", "shader/live/brightness-monitor"],
+    ["Sekai/Live/Brightness/RimDark-Add", "shader/live/brightness-rimdark-add"],
+    ["Sekai/Live/Brightness/RimDark-Transparent", "shader/live/brightness-rimdark-transparent"],
+    ["Sekai/Live/Brightness/SphereMap", "shader/extend_live/brightness-spheremap"],
+    ["Sekai/Live/Brightness/Transparent", "shader/live/brightness-transparent"],
+    ["Sekai/Live/CameraProp/Default", "shader/live/cameraprop-default"],
+    ["Sekai/Live/CameraProp/Transparent", "shader/live/cameraprop-transparent"],
+    ["Sekai/Live/Character/Toon", "shader/live/character-toon"],
+    ["Sekai/Live/Default/Add", "shader/live/default-add"],
+    ["Sekai/Live/Default/ColorMap-Add", "shader/live/default-colormap-add"],
+    ["Sekai/Live/Default/ColorMap-Add-Smoke", "shader/live/default-colormap-add-smoke"],
+    ["Sekai/Live/Default/ColorMap-Smoke", "shader/extend_live/default-colormap-smoke"],
+    ["Sekai/Live/Default/Soft-Transparent", "shader/extend_live/default-soft-transparent"],
+    ["Sekai/Live/Default/Texture", "shader/live/default-texture"],
+    ["Sekai/Live/Default/Transparent", "shader/live/default-transparent"],
+    ["Sekai/Live/Flare/ColorMap-Add", "shader/live/flare-colormap-add"],
+    ["Sekai/Live/Particle/ColorMap-Transparent", "shader/extend_live/particle-colormap-transparent"],
+    ["Sekai/Live/Particle/Uber-Brightness", "shader/live/particle-uber-brightness"],
+    ["Sekai/Live/Particle/Uber-Opaque", "shader/live/particle-uber-opaque"],
+    ["Sekai/Live/Particle/Uber-Transparent", "shader/live/particle-uber-transparent"],
+    ["Sekai/Live/Specular/Transparent", "shader/live/specular-transparent"],
+    ["Sekai/Live/Stage/ColorMap", "shader/live/stage-colormap"],
+    ["Sekai/Live/Stage/LightMap", "shader/live/stage-lightmap"],
+    ["Sekai/Live/Stage/LightMap-Cutout", "shader/extend_live/stage-lightmap-cutout"],
+    ["Sekai/Live/Stage/LightMap-Emission", "shader/extend_live/stage-lightmap-emission"],
+    ["Sekai/Live/Stage/LightMap-Reflection", "shader/live/stage-lightmap-reflection"],
+    ["Sekai/Live/Stage/LightMap-Transparent", "shader/extend_live/stage-lightmap-transparent"],
+    ["Sekai/Live/Stage/Texture", "shader/live/stage-texture"],
+];
+
+test("every shader of the stages is found where it is kept, the listed ones at once", () => {
+    for (const [name, asset] of STAGE_SHADERS) {
+        const assets = mvShaderAssets(name);
+        assert.ok(assets.includes(asset), name);
+        // One that is not in the first directory is listed, so that nothing is asked for in vain.
+        if (!asset.startsWith("shader/live/")) assert.deepEqual(assets, [asset], name);
+    }
+});
+
+test("a shader is found in the second directory when the first has none of its name", async () => {
+    const name = "Sekai/Live/Stage/Made-Up";
+    const made = { ...document(name, { sources: ["v", "f"], subShaders: [[pass("", {}, [program([], 0, 1)])]] }), asset: "shader/extend_live/stage-made-up" };
+    // The file of the name in the first directory holds another shader.
+    const other = { ...document("Sekai/Live/Stage/Other", { subShaders: [[]] }), asset: "shader/live/stage-made-up" };
+    const { shaders, stats, read } = library([made, other]);
+    assert.equal((await shaders.load(name)).name, name);
+    assert.deepEqual(read, ["shader/live/stage-made-up", "shader/extend_live/stage-made-up"]);
+    assert.deepEqual(stats.all(), {});
+});
+
+test("the queue tag of a shader gives the render queue of its materials", async () => {
+    assert.equal(mvQueueOf({}), MV_QUEUE_DEFAULT);
+    assert.equal(mvQueueOf({ RenderType: "Opaque" }), 2000);
+    assert.equal(mvQueueOf({ QUEUE: "Background" }), 1000);
+    assert.equal(mvQueueOf({ QUEUE: "Geometry" }), 2000);
+    assert.equal(mvQueueOf({ QUEUE: "Geometry+1" }), 2001);
+    assert.equal(mvQueueOf({ QUEUE: "AlphaTest" }), 2450);
+    assert.equal(mvQueueOf({ Queue: "Transparent" }), 3000);
+    assert.equal(mvQueueOf({ queue: "transparent-1" }), 2999);
+    assert.equal(mvQueueOf({ QUEUE: "Transparent+10" }), 3010);
+    assert.equal(mvQueueOf({ QUEUE: "Overlay" }), 4000);
+    // Not a queue: the shader's materials are drawn with the opaque ones.
+    assert.equal(mvQueueOf({ QUEUE: "Somewhere" }), 2000);
+    assert.equal(mvQueueOf({ QUEUE: "" }), 2000);
+    // The queue of a shader is that of the sub-shader its passes are taken from.
+    const glass = document("Sekai/Live/Stage/Glass", { tags: { QUEUE: "Transparent-1", RenderType: "Transparent" }, subShaders: [[]] });
+    assert.equal((await library([glass]).shaders.load("Sekai/Live/Stage/Glass")).queue, 2999);
+    assert.equal((await library([hiddenV1()]).shaders.load(HIDDEN_V1)).queue, 2000);
+});
 
 test("the keywords that are on choose a program of a pass", () => {
     const variant = (...keywords) => ({ id: keywords.join("+"), keywords, vertex: "", fragment: "" });
@@ -107,7 +208,7 @@ test("a pass that stands for another shader's is that shader's pass, under the f
     assert.equal(shader.properties.get("_MainTex").texture.name, "white");
     assert.deepEqual([...hidden.properties.keys()], ["_OnlyHidden"]);
     // Every document is read once.
-    assert.deepEqual([...read].sort(), [MV_SHADER_ASSETS[TOON_V3], MV_SHADER_ASSETS[HIDDEN_V3], MV_SHADER_ASSETS[HIDDEN_V1]].sort());
+    assert.deepEqual([...read].sort(), [assetOf(TOON_V3), assetOf(HIDDEN_V3), assetOf(HIDDEN_V1)].sort());
     assert.deepEqual(stats.all(), {});
 });
 
@@ -116,7 +217,7 @@ test("the passes that mirror a character on the floor are left out unread", asyn
     const { shaders, stats, read } = library([wrapper, hiddenV3(), hiddenV1()]);
     const shader = await shaders.load(TOON_V3);
     assert.deepEqual(shader.passes.map(entry => entry.name), ["Base"]);
-    assert.deepEqual(read, [MV_SHADER_ASSETS[TOON_V3], MV_SHADER_ASSETS[HIDDEN_V3]]);
+    assert.deepEqual(read, [assetOf(TOON_V3), assetOf(HIDDEN_V3)]);
     assert.deepEqual(stats.all(), {});
 });
 

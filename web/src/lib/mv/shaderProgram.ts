@@ -15,21 +15,69 @@ import { unsupportedState } from "./gl/state.ts";
 import type { MvStats } from "./stats.ts";
 
 /**
- * The asset of each shader a character model's materials name, and of the shaders their passes
- * stand for. A material names its shader by the shader's own name, and an asset is named after
- * where the game keeps it, so the one does not give the other; these are all the shaders the
- * materials of the published character models use.
+ * The asset of a shader whose name does not give it (`mvShaderAssets`): of the shaders the
+ * materials of the published models name and of those their passes stand for, the ones the game
+ * keeps apart from the rest.
  */
 export const MV_SHADER_ASSETS: Readonly<Record<string, string>> = {
-    "Sekai/Live/Accessory/Toon": "shader/live/accessory-toon",
-    "Sekai/Live/Character/Toon": "shader/live/character-toon",
     "Sekai/Live/Character/Eye-Base": "shader/live/characterbrushup/character-eye-base",
     "Sekai/Live/Character/Eye-Highlight": "shader/live/characterbrushup/character-eye-highlight",
     "Sekai/Live/Character/Toon-v3": "shader/live/characterbrushup/character-toon-v3",
     "Hidden/Sekai/Live/Character/Toon-v3": "shader/live/characterbrushup/hidden-character-toon-v3",
-    "Hidden/Sekai/Live/Accessory/Toon": "shader/live/hidden-accessory-toon",
-    "Hidden/Sekai/Live/Character/Toon": "shader/live/hidden-character-toon",
+    "Sekai/Live/Brightness/SphereMap": "shader/extend_live/brightness-spheremap",
+    "Sekai/Live/Default/ColorMap-Smoke": "shader/extend_live/default-colormap-smoke",
+    "Sekai/Live/Default/Soft-Transparent": "shader/extend_live/default-soft-transparent",
+    "Sekai/Live/Particle/ColorMap-Transparent": "shader/extend_live/particle-colormap-transparent",
+    "Sekai/Live/Stage/LightMap-Cutout": "shader/extend_live/stage-lightmap-cutout",
+    "Sekai/Live/Stage/LightMap-Emission": "shader/extend_live/stage-lightmap-emission",
+    "Sekai/Live/Stage/LightMap-Transparent": "shader/extend_live/stage-lightmap-transparent",
+    "Sandbox/Standard": "shader/sandbox/standard",
 };
+
+/** Where the game keeps the shaders of its live shows, the older and the newer. */
+const SHADER_DIRECTORIES = ["shader/live", "shader/extend_live"];
+const LIVE_SHADERS = "Sekai/Live/";
+const HIDDEN_SHADERS = "Hidden/";
+
+/**
+ * The assets the shader `name` may be, the likelier first. A material names its shader by the
+ * shader's own name, and an asset is named after where the game keeps it. The game names the
+ * files of its live shaders after the shaders, `Sekai/Live/Stage/LightMap` as `stage-lightmap`
+ * and one under `Hidden/` with `hidden-` before it, so the name gives the file though not its
+ * directory; the shaders this does not hold for are listed (`MV_SHADER_ASSETS`). None for a
+ * shader that is neither listed nor one of the live shows.
+ */
+export function mvShaderAssets(name: string): string[] {
+    const listed = MV_SHADER_ASSETS[name];
+    if (listed) return [listed];
+    const hidden = name.startsWith(HIDDEN_SHADERS);
+    const rest = hidden ? name.slice(HIDDEN_SHADERS.length) : name;
+    if (!rest.startsWith(LIVE_SHADERS) || rest.length === LIVE_SHADERS.length) return [];
+    const file = `${hidden ? "hidden-" : ""}${rest.slice(LIVE_SHADERS.length).toLowerCase().replaceAll("/", "-")}`;
+    return SHADER_DIRECTORIES.map(directory => `${directory}/${file}`);
+}
+
+/** Unity's render queues by the names a shader may give them. */
+const QUEUES: Readonly<Record<string, number>> = { BACKGROUND: 1000, GEOMETRY: 2000, ALPHATEST: 2450, GEOMETRYLAST: 2500, TRANSPARENT: 3000, OVERLAY: 4000 };
+
+/** The queue of a material that stores none: Unity's `Geometry`. */
+export const MV_QUEUE_DEFAULT = 2000;
+
+/**
+ * The render queue a shader's tags give its materials: the `Queue` tag, a name of Unity's with
+ * or without a number added or taken away (`Transparent-1`). `Geometry` for a shader without the
+ * tag, and for a tag that is neither.
+ */
+export function mvQueueOf(tags: Readonly<Record<string, string>>): number {
+    for (const [name, value] of Object.entries(tags)) {
+        if (name.toUpperCase() !== "QUEUE") continue;
+        const match = /^([a-z]+)\s*(?:([+-])\s*(\d+))?$/i.exec(value.trim());
+        const base = match ? QUEUES[match[1].toUpperCase()] : undefined;
+        if (base === undefined) return MV_QUEUE_DEFAULT;
+        return base + (match?.[2] ? Number(match[3]) * (match[2] === "-" ? -1 : 1) : 0);
+    }
+    return MV_QUEUE_DEFAULT;
+}
 
 /**
  * The stages a character is drawn in, as the `LIGHTMODE` tag of their passes in upper case: the
@@ -84,6 +132,8 @@ export interface MvPass {
 /** A shader ready to draw with. */
 export interface MvShader {
     name: string;
+    /** The render queue of a material of the shader that stores none (`mvQueueOf`). */
+    queue: number;
     /** The properties of the shader, by name: their defaults stand in for what a material does not store. */
     properties: ReadonlyMap<string, MvShaderProperty>;
     /** The passes of the sub-shader the player uses, the first, in their order. */
@@ -154,13 +204,11 @@ export class MvShaderLibrary {
         this.stats = stats;
     }
 
-    /** The document of the shader `name`; null, and a note, when the player knows no asset for it or it is not published. */
+    /** The document of the shader `name`; null, and a note, when the player knows no asset for it or none of them is published. */
     private document(name: string): Promise<MvShaderDocument | null> {
         let pending = this.documents.get(name);
         if (!pending) {
-            const asset = MV_SHADER_ASSETS[name];
-            pending = asset ? this.read(asset) : Promise.resolve(null);
-            pending = pending.then(document => {
+            pending = this.find(name).then(document => {
                 if (!document) this.stats.note("shader", name);
                 return document;
             });
@@ -168,6 +216,15 @@ export class MvShaderLibrary {
             this.documents.set(name, pending);
         }
         return pending;
+    }
+
+    /** The first of the assets the shader `name` may be that is published and holds that shader. */
+    private async find(name: string): Promise<MvShaderDocument | null> {
+        for (const asset of mvShaderAssets(name)) {
+            const document = await this.read(asset);
+            if (document?.name === name) return document;
+        }
+        return null;
     }
 
     /** The own passes of a document, made once. */
@@ -216,12 +273,15 @@ export class MvShaderLibrary {
                 if (found) passes.push(found);
             }
         }
-        return { name: document.name, properties: new Map(document.properties.map(property => [property.name, property])), passes };
+        return {
+            name: document.name, queue: mvQueueOf(document.sub_shaders[0]?.tags ?? {}),
+            properties: new Map(document.properties.map(property => [property.name, property])), passes,
+        };
     }
 
     /**
      * The shader `name`. Null when it cannot be drawn with: the player knows no asset for it, or
-     * the asset is not published. A pass that stands for one of a shader without a document is
+     * none that is published. A pass that stands for one of a shader without a document is
      * left out; both are noted.
      */
     load(name: string): Promise<MvShader | null> {

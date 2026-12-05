@@ -16,6 +16,8 @@ export interface MvStoredMaterial {
     floats?: Record<string, number>;
     ints?: Record<string, number>;
     colors?: Record<string, number[]>;
+    /** The render queue the material stores; below 0 for one that leaves it to its shader. */
+    renderQueue?: number;
 }
 
 /** The JSON of a model file, as far as its textures go. */
@@ -37,8 +39,8 @@ export class MvMaterial implements MvUniformSource {
     /** The kind of the material among those of a character, by its name. */
     readonly type: MvMaterialType;
     readonly shader: MvShader;
-    /** Unity's render queue: the lower is drawn first. */
-    queue = 2000;
+    /** Unity's render queue: the lower is drawn first. The material's own where it stores one, or else its shader's. */
+    queue: number;
     /** Counts the changes of the keywords, for whoever keeps what follows from them. */
     revision = 0;
     private readonly switched = new Set<string>();
@@ -51,6 +53,7 @@ export class MvMaterial implements MvUniformSource {
         this.name = name;
         this.type = materialType(name);
         this.shader = shader;
+        this.queue = stored.renderQueue !== undefined && stored.renderQueue >= 0 ? stored.renderQueue : shader.queue;
         for (const keyword of stored.keywords?.valid ?? []) this.switched.add(keyword);
         for (const [property, color] of Object.entries(stored.colors ?? {})) this.values.set(property, color);
         for (const [property, value] of Object.entries(stored.ints ?? {})) this.values.set(property, value);
