@@ -14,7 +14,7 @@
  *
  * The other tracks do not touch one another's work, and come after.
  */
-import type { MvCharacter, MvMaterial } from "./character.ts";
+import type { MvCharacter } from "./character.ts";
 import { activationOf, type MvDirector, type MvMixer, type MvOutputState } from "./core/director.ts";
 import { MV_MATERIAL_TYPES } from "./core/material.ts";
 import type { MvTimelineClip } from "./core/timeline.ts";
@@ -23,6 +23,7 @@ import {
     floatBlendAt, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, readSpringControl,
     springSlowScale, type MvFloatBlend, type MvOverride, type MvPartsAmbient, type MvSpringControl,
 } from "./core/tracks.ts";
+import type { MvMaterial } from "./material.ts";
 
 /** What a track does on the stage at the time its timeline was last evaluated at. */
 export interface MvTrackHandler {

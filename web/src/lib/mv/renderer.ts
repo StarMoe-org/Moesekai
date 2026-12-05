@@ -1,5 +1,6 @@
 /**
- * Draws the characters of a video with the game's own programs.
+ * Draws what is in the scene of a video with the game's own programs: the primitives of whatever
+ * the player hands it (`draw.ts`).
  *
  * A frame is drawn in the stages of the game's renderer for live shows. Each stage goes over the
  * materials in the order of their queues and draws the pass they have for it:
@@ -13,7 +14,7 @@
  * The frame is drawn into a target of its own and copied to the canvas.
  */
 import type { MvShaderStateValue } from "@/types/mv";
-import { drawn, type MvCharacter, type MvDraw, type MvMaterial } from "./character.ts";
+import { drawn, type MvDraw, type MvDrawable } from "./draw.ts";
 import { MvBindings } from "./gl/bindings.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
 import { MvGpuSkinning } from "./gl/skin.ts";
@@ -21,6 +22,7 @@ import { MvPassState } from "./gl/state.ts";
 import { MvRenderTarget } from "./gl/target.ts";
 import { MvTextures } from "./gl/texture.ts";
 import { MvGlobals } from "./globals.ts";
+import type { MvMaterial } from "./material.ts";
 import type { MvPublication } from "./publication.ts";
 import { MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, passOf, pickVariant, type MvPass, type MvVariant } from "./shaderProgram.ts";
 import { MvStats } from "./stats.ts";
@@ -79,7 +81,7 @@ export class MvRenderer {
     readonly shaders: MvShaderLibrary;
     /** Poses the meshes that follow a skeleton, where the context can. */
     readonly skinning: MvGpuSkinning;
-    /** The colour behind the characters. */
+    /** The colour behind everything that is drawn. */
     background: [number, number, number] = [0, 0, 0];
     /** Which of the target's colours is shown: 0, the picture. */
     shownColor = 0;
@@ -146,10 +148,10 @@ export class MvRenderer {
         return program;
     }
 
-    /** Builds the programs the characters are drawn with as they stand, so that their first frame does not wait for them. */
-    prepare(characters: Iterable<MvCharacter>): void {
-        for (const character of characters) {
-            for (const draw of character.draws) {
+    /** Builds the programs `drawables` are drawn with as they stand, so that their first frame does not wait for them. */
+    prepare(drawables: Iterable<MvDrawable>): void {
+        for (const drawable of drawables) {
+            for (const draw of drawable.draws) {
                 for (const stage of STAGES) {
                     const pass = passOf(draw.material.shader, stage.tag);
                     const variant = pass && this.variant(draw.material, pass);
@@ -160,21 +162,21 @@ export class MvRenderer {
     }
 
     /**
-     * Draws a frame and shows it. The characters must be posed (`MvCharacter.pose`), and the
-     * camera and the lights set on `globals`.
+     * Draws a frame of `drawables` and shows it. Their primitives must be posed, and the camera
+     * and the lights set on `globals`.
      */
-    render(characters: Iterable<MvCharacter>): void {
+    render(drawables: Iterable<MvDrawable>): void {
         const gl = this.gl;
-        // The meshes the GPU poses, for the characters that were posed.
+        // The meshes the GPU poses, for whatever was posed.
         this.skinning.flush();
         const order = this.order;
         order.length = 0;
-        for (const character of characters) {
-            // A character none of whose meshes is shown has nothing to draw; one the main camera does not draw is left out here.
-            if (!character.visible) continue;
-            for (const draw of character.draws) if (drawn(draw)) order.push(draw);
+        for (const drawable of drawables) {
+            // One none of whose meshes is shown has nothing to draw; a character the main camera does not draw is left out here.
+            if (!drawable.visible) continue;
+            for (const draw of drawable.draws) if (drawn(draw)) order.push(draw);
         }
-        // Sorting keeps the order of the characters and of their primitives within a queue.
+        // Sorting keeps the order of what is drawn and of its primitives within a queue.
         order.sort((a, b) => a.material.queue - b.material.queue);
 
         this.state.reset();

@@ -12,7 +12,8 @@
  */
 import type { MvComponent } from "../core/components.ts";
 import { MV_CHARACTER_EYE } from "../core/scripts.ts";
-import type { MvCharacterRenderer, MvMaterial } from "../character.ts";
+import type { MvDrawRenderer } from "../draw.ts";
+import type { MvMaterial } from "../material.ts";
 
 /** The node of a character the script is on. */
 export const MV_EYE_NODE = "Face";
@@ -51,7 +52,7 @@ export class MvCharacterEye {
     private readonly right: Weight[];
 
     /** `face`: the node of the character the script is on, with its mesh. */
-    constructor(face: MvCharacterRenderer) {
+    constructor(face: MvDrawRenderer) {
         for (const material of face.materials) {
             if (!this.lash && material.name.includes(LASH_MATERIAL)) this.lash = material;
             if (material.shader.name === EYE_SHADER) this.eye = material;

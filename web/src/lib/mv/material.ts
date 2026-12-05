@@ -1,0 +1,120 @@
+/**
+ * A material of a model file as the player draws with it: the values its file stores, and what
+ * the game sets on it while a video plays.
+ */
+import { materialType, type MvMaterialType } from "./core/material.ts";
+import type { MvUniformSource, MvValue } from "./gl/program.ts";
+import type { MvSampler, MvTexture } from "./gl/texture.ts";
+import type { MvRenderer } from "./renderer.ts";
+import type { MvShader } from "./shaderProgram.ts";
+
+/** The Unity side of a material of a model file (`extras.unity`). */
+export interface MvStoredMaterial {
+    shader?: string;
+    keywords?: { valid?: string[] };
+    textures?: Record<string, { texture?: number | null; scale?: [number, number]; offset?: [number, number] }>;
+    floats?: Record<string, number>;
+    ints?: Record<string, number>;
+    colors?: Record<string, number[]>;
+}
+
+/** The JSON of a model file, as far as its textures go. */
+export interface MvTexturedJson {
+    textures?: Array<{ source?: number; sampler?: number }>;
+    samplers?: MvSampler[];
+}
+
+const UNIT_TILING: readonly number[] = [1, 1, 0, 0];
+const TILING = "_ST";
+
+/**
+ * One material and everything a program reads through it: what the game set on it, what its file
+ * stores, what its shader declares, and what is set for all shaders, in that order. The matrices
+ * of the primitive that is drawn are not the material's (`MvDraw`).
+ */
+export class MvMaterial implements MvUniformSource {
+    readonly name: string;
+    /** The kind of the material among those of a character, by its name. */
+    readonly type: MvMaterialType;
+    readonly shader: MvShader;
+    /** Unity's render queue: the lower is drawn first. */
+    queue = 2000;
+    /** Counts the changes of the keywords, for whoever keeps what follows from them. */
+    revision = 0;
+    private readonly switched = new Set<string>();
+    private readonly renderer: MvRenderer;
+    private readonly values = new Map<string, MvValue>();
+    private readonly textures = new Map<string, { texture: MvTexture | null; tiling: number[] }>();
+
+    constructor(renderer: MvRenderer, name: string, shader: MvShader, stored: MvStoredMaterial, textures: Array<MvTexture | null>) {
+        this.renderer = renderer;
+        this.name = name;
+        this.type = materialType(name);
+        this.shader = shader;
+        for (const keyword of stored.keywords?.valid ?? []) this.switched.add(keyword);
+        for (const [property, color] of Object.entries(stored.colors ?? {})) this.values.set(property, color);
+        for (const [property, value] of Object.entries(stored.ints ?? {})) this.values.set(property, value);
+        for (const [property, value] of Object.entries(stored.floats ?? {})) this.values.set(property, value);
+        for (const [property, slot] of Object.entries(stored.textures ?? {})) {
+            this.textures.set(property, {
+                texture: slot.texture == null ? null : textures[slot.texture] ?? null,
+                tiling: [...(slot.scale ?? [1, 1]), ...(slot.offset ?? [0, 0])],
+            });
+        }
+    }
+
+    /** Sets a property, as a script of the game does. */
+    set(property: string, value: MvValue): void {
+        this.values.set(property, value);
+    }
+
+    /** The keywords that are switched on for the material. */
+    get keywords(): ReadonlySet<string> {
+        return this.switched;
+    }
+
+    /** Switches a keyword on or off. */
+    keyword(name: string, on: boolean): void {
+        if (this.switched.has(name) === on) return;
+        if (on) this.switched.add(name);
+        else this.switched.delete(name);
+        this.revision++;
+    }
+
+    value(name: string): MvValue | undefined {
+        const set = this.values.get(name);
+        if (set !== undefined) return set;
+        if (name.endsWith(TILING)) {
+            // The scale and offset of a texture property.
+            const property = name.slice(0, -TILING.length);
+            const slot = this.textures.get(property);
+            if (slot) return slot.tiling;
+            if (this.shader.properties.get(property)?.texture) return UNIT_TILING;
+        }
+        return this.shader.properties.get(name)?.default ?? this.renderer.globals.value(name);
+    }
+
+    /** The value of a property a pass state names: a number. */
+    number(name: string): number {
+        const value = this.value(name);
+        return typeof value === "number" ? value : value?.[0] ?? 0;
+    }
+
+    /** Moves a texture across its surface: Unity's `SetTextureOffset`. */
+    offset(property: string, x: number, y: number): void {
+        let slot = this.textures.get(property);
+        if (!slot) this.textures.set(property, slot = { texture: null, tiling: [1, 1, 0, 0] });
+        slot.tiling[2] = x;
+        slot.tiling[3] = y;
+    }
+
+    texture(name: string, target: number): WebGLTexture | null {
+        if (target !== this.renderer.gl.TEXTURE_2D) return null;
+        const texture = this.textures.get(name)?.texture;
+        if (texture) return texture.handle;
+        // A material without the texture reads the one its shader names for the property, and grey where the shader has no such property.
+        const property = this.shader.properties.get(name);
+        if (!property) this.renderer.stats.note("sampler", name);
+        return this.renderer.textures.named(property?.texture?.name ?? "");
+    }
+}

@@ -1,0 +1,83 @@
+/**
+ * What the renderer draws: the primitives of the models in the scene, each with the material it
+ * is drawn with, and the nodes that draw them.
+ *
+ * A primitive that follows a skeleton is posed in the space of the scene and drawn with the
+ * identity as its object-to-world matrix; one that hangs from a node is drawn with the matrix of
+ * that node (`skinCpu.ts`).
+ */
+import type * as THREE from "three";
+import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
+import type { MvGpuSkin } from "./gl/skin.ts";
+import type { MvMaterial } from "./material.ts";
+import { readChannel, type MvCpuSkin } from "./skinCpu.ts";
+
+/** One primitive of a model and the material it is drawn with. */
+export interface MvDraw {
+    /** The primitive in the scene: it is drawn while its renderer is enabled, and it and the nodes above it are visible. */
+    mesh: THREE.Mesh;
+    /** The node whose mesh the primitive is of. */
+    renderer: MvDrawRenderer;
+    material: MvMaterial;
+    skin: MvCpuSkin;
+    buffers: MvMeshBuffers;
+    /** The mesh among those the GPU poses; null for one that hangs from a node, and where the GPU cannot pose it. */
+    gpu: MvGpuSkin | null;
+    /** From the space of the vertices to that of the scene, and back: 16 numbers each, a column after another. */
+    objectToWorld: Float32Array;
+    worldToObject: Float32Array;
+}
+
+/** A node that draws a mesh: a renderer of Unity's. */
+export interface MvDrawRenderer {
+    node: THREE.Object3D;
+    /** The primitives of the mesh, one for each of its materials. */
+    meshes: THREE.Mesh[];
+    /** The materials the player draws, each once, in the order of the primitives. */
+    materials: MvMaterial[];
+    /** Whether the mesh follows the skeleton (Unity's `SkinnedMeshRenderer`); one that does not hangs from its node (`MeshRenderer`). */
+    skinned: boolean;
+    /** Unity's `Renderer.enabled`: whether the mesh is drawn. The node stays in the scene with what hangs from it. */
+    enabled: boolean;
+}
+
+/** Something of the scene the renderer draws: a performer, a stage. */
+export interface MvDrawable {
+    /** Its primitives, in the order they are drawn in within a render queue. */
+    readonly draws: readonly MvDraw[];
+    /** Whether any of it is drawn at all. */
+    readonly visible: boolean;
+}
+
+/** The matrices of every primitive that is posed in the space of the scene. */
+export const MV_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+/** Whether a primitive is drawn: its renderer is enabled, and it and every node above it is visible. */
+export function drawn(draw: MvDraw): boolean {
+    if (!draw.renderer.enabled) return false;
+    for (let node: THREE.Object3D | null = draw.mesh; node; node = node.parent) if (!node.visible) return false;
+    return true;
+}
+
+/**
+ * The buffers of a primitive. Texture coordinates go back to Unity's, whose v grows upwards.
+ * A mesh posed on the GPU keeps no vertices of its own: it reads them where they are posed.
+ */
+export function buffersOf(gl: WebGL2RenderingContext, mesh: THREE.Mesh, skin: MvCpuSkin, onGpu: boolean): MvMeshBuffers {
+    const geometry = mesh.geometry;
+    const count = geometry.attributes.position.count;
+    const channels: MvVertexChannel[] = [
+        { name: "in_POSITION0", data: onGpu ? undefined : skin.position, size: 3, changes: skin.moves },
+        { name: "in_NORMAL0", data: onGpu ? undefined : skin.normal, size: 3, changes: skin.moves },
+    ];
+    if (geometry.attributes.color) channels.push({ name: "in_COLOR0", data: readChannel(geometry.attributes.color, count, 4, [1, 1, 1, 1]), size: 4 });
+    for (const [attribute, name] of [["uv", "in_TEXCOORD0"], ["uv1", "in_TEXCOORD1"], ["uv2", "in_TEXCOORD2"]]) {
+        if (!geometry.attributes[attribute]) continue;
+        const data = readChannel(geometry.attributes[attribute], count, 2, [0, 0]);
+        for (let i = 0; i < count; i++) data[i * 2 + 1] = 1 - data[i * 2 + 1];
+        channels.push({ name, data, size: 2 });
+    }
+    const index = geometry.index?.array;
+    if (!index) throw new Error("mv_draw:mesh without indices");
+    return new MvMeshBuffers(gl, channels, index instanceof Uint32Array || index instanceof Uint16Array ? index : Uint16Array.from(index));
+}
