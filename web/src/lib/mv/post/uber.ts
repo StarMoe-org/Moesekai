@@ -11,7 +11,7 @@
  */
 import type { MvLutSetting, MvPostEffect } from "../core/postEffect.ts";
 import type { MvLutTexture } from "../gl/texture.ts";
-import type { MvPostSource } from "./pipeline.ts";
+import type { MvPostSource } from "./painter.ts";
 
 /** WebGL's `TEXTURE_3D`. */
 const TEXTURE_3D = 0x806f;

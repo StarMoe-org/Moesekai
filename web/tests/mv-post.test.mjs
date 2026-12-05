@@ -15,7 +15,8 @@ import { MvSurface, mvTexelSize } from "../src/lib/mv/gl/surface.ts";
 import { MvRenderTarget } from "../src/lib/mv/gl/target.ts";
 import { MvTextures } from "../src/lib/mv/gl/texture.ts";
 import { MvGlobals } from "../src/lib/mv/globals.ts";
-import { MV_NOTE_POST, MvPostPipeline, MvPostSource } from "../src/lib/mv/post/pipeline.ts";
+import { MvPostSource } from "../src/lib/mv/post/painter.ts";
+import { MV_NOTE_POST, MvPostPipeline } from "../src/lib/mv/post/pipeline.ts";
 import { MvUber } from "../src/lib/mv/post/uber.ts";
 import { MvShaderLibrary, mvShaderAssets } from "../src/lib/mv/shaderProgram.ts";
 import { MvStats } from "../src/lib/mv/stats.ts";
@@ -24,6 +25,7 @@ import { passState } from "./mv-helpers.mjs";
 const COPY = "Hidden/Sekai/PostEffect/Copy";
 const UBER = "Hidden/Sekai/V2/UberPost";
 const FADE = "Hidden/AfterPostProcess/FadeOutBlend";
+const BLOOM = "Hidden/SekaiRP/PostEffect/Bloom";
 const TEXTURE_2D = 0x0de1, TEXTURE_3D = 0x806f;
 
 /**
@@ -86,11 +88,17 @@ const uberDocument = (passes = ["Final", "SaturationBlur", "PreDrectionalBlur", 
     }],
 });
 
+/** The glow as the game has it: five passes of its own and the copy again. */
+const bloomDocument = () => ({
+    ...copyDocument(), name: BLOOM,
+    sub_shaders: [{ lod: 0, tags: {}, passes: [...["BASE", "Blur1", "Blur2", "Conbine", "ConbineURP"].map(name => ({ ...copyDocument().sub_shaders[0].passes[0], name })), { kind: "use", use: `${COPY}/BASE` }] }],
+});
+
 const fadeDocument = () => ({ ...copyDocument(), name: FADE, sub_shaders: [{ lod: 0, tags: {}, passes: [{ ...copyDocument().sub_shaders[0].passes[0], name: "FadeOutBlend" }] }] });
 
 /** The three shaders post-processing draws with, by asset; `changes` replaces or, with null, leaves out. */
 function published(changes = {}) {
-    const documents = { [COPY]: copyDocument(), [UBER]: uberDocument(), [FADE]: fadeDocument(), ...changes };
+    const documents = { [COPY]: copyDocument(), [UBER]: uberDocument(), [FADE]: fadeDocument(), [BLOOM]: bloomDocument(), ...changes };
     return Object.fromEntries(Object.entries(documents).filter(([, document]) => document).map(([name, document]) => [mvShaderAssets(name)[0], document]));
 }
 
@@ -104,10 +112,13 @@ function pipeline(documents = published()) {
     const host = {
         gl, stats, globals, shaders, bindings, state: new MvPassState(gl), textures: { named: name => (name === "gray" ? gray : null) },
         program: (pass, variant) => ({
+            attributes: new Map([["in_POSITION0", 0], ["in_TEXCOORD0", 1], ["in_TEXCOORD1", 2]]),
             use() { calls.push(["use", variant.id]); },
             apply(source) {
                 applied.push({
                     pass: `${pass.shader}/${pass.name}`, keywords: variant.keywords, target: gl.target, picture: source.texture("_BlitTexture", TEXTURE_2D),
+                    // What the passes of the glow read beside their picture, as it is at this draw: it is another at the next.
+                    glow: source.texture("_BloomTex", TEXTURE_2D),
                     size: source.value("_BlitTexture_TexelSize"), whole: source.value("_BlitScaleBias"), value: name => source.value(name), texture: (name, kind = TEXTURE_2D) => source.texture(name, kind),
                 });
             },
@@ -208,7 +219,7 @@ test("without its shaders a video is shown as it is drawn, with a note", async (
     const unpublished = pipeline({});
     assert.equal(await unpublished.post.load(), false);
     assert.equal(unpublished.post.active, false);
-    assert.deepEqual(unpublished.stats.list("shader").sort(), [FADE, COPY, UBER].sort());
+    assert.deepEqual(unpublished.stats.list("shader").sort(), [FADE, COPY, UBER, BLOOM].sort());
     // Rendering does nothing then.
     unpublished.post.render(null);
     assert.equal(unpublished.calls.some(call => call[0] === "drawArrays"), false);
@@ -230,6 +241,8 @@ test("a frame goes through the composite into the picture that is shown", async 
     const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
     target.begin([0, 0, 0]);
     calls.length = 0;
+    // Without the glow, which the settings have as the game makes them.
+    post.effect.bloomIntensity = 0;
     post.render(target);
     // One triangle, drawn to a framebuffer of post-processing's own, reading the picture of the frame.
     const draws = calls.filter(call => call[0] === "drawArrays");
@@ -242,7 +255,7 @@ test("a frame goes through the composite into the picture that is shown", async 
     assert.deepEqual([applied[0].pass, applied[0].keywords, applied[0].picture, applied[0].size], [`${UBER}/Final`, [], target.texture(0), target.texel]);
     assert.deepEqual([...applied[0].whole], [1, 1, 0, 0]);
     assert.deepEqual(calls.filter(call => call[0] === "viewport").at(-1), ["viewport", 0, 0, 64, 32]);
-    // With the settings as the game makes them the composite is told to leave the picture as it is.
+    // With no effect showing the composite is told to leave the picture as it is.
     const told = applied[0];
     assert.deepEqual([...told.value("_Vignette_Params2")], [0, 0, 0, Math.fround(0.01)]);
     assert.deepEqual([[...told.value("_SekaiScreenDistortionParam")], told.value("_Solarisation"), told.value("_FadeOutBeforeProp"), told.value("_FadeOutBeforePropLerp")], [[0, 0, 0, 0], 0, 0, 0]);
@@ -321,6 +334,7 @@ test("the composite has the variant of the effects that show", async () => {
     await post.load();
     const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
     const { effect } = post;
+    effect.bloomIntensity = 0;
     effect.brightColor[0] = 1;
     effect.brightPosition[1] = 0.5;
     post.render(target);
@@ -338,8 +352,9 @@ test("the composite has the variant of the effects that show", async () => {
     assert.ok(empty && empty !== lut.handle);
     assert.deepEqual([applied[0].value("_FrontLutBlend"), applied[0].value("_BackLutBlend")], [0.75, 0]);
 
-    // The effects are those of the moment: none again once the settings are as the game makes them.
+    // The effects are those of the moment: none again once the settings say so.
     effect.reset();
+    effect.bloomIntensity = 0;
     applied.length = 0;
     post.render(target);
     assert.deepEqual(applied.map(drawn => [drawn.pass, drawn.keywords]), [[`${UBER}/Final`, []]]);
@@ -349,6 +364,7 @@ test("a fade of the whole picture is drawn from the picture copied back over the
     const { gl, applied, post } = pipeline();
     await post.load();
     const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
+    post.effect.bloomIntensity = 0;
     post.effect.fadeOut = 0.25;
     post.render(target);
     assert.deepEqual(applied.map(drawn => drawn.pass), [`${UBER}/Final`, `${COPY}/BASE`, `${FADE}/FadeOutBlend`]);
@@ -494,4 +510,57 @@ test("what is drawn over the picture of a frame goes to the picture alone", () =
     assert.equal(gl.attached.get(`${over.framebuffer}:0`), target.texture(0));
     assert.deepEqual(gl.stored.get(target.texture(0)), { levels: 1, width: 128, height: 64 });
     assert.deepEqual(calls.filter(call => call[0] === "viewport").at(-1), ["viewport", 0, 0, 128, 64]);
+});
+
+
+test("the glow is made from the brightness of the frame on a small picture, and the composite adds it", async () => {
+    const { gl, calls, applied, post } = pipeline(published({ [UBER]: { ...uberDocument(), keywords: ["_LIGHT_OVERLAY", "_BLOOM"] } }));
+    await post.load();
+    // A frame of 128 by 64 pixels: the small picture is 512 by 256, its sheet 526 by 412.
+    post.resize(128, 64);
+    const target = new MvRenderTarget(gl, 128, 64, { colors: 3, point: true });
+    post.effect.bloomIntensity = 0.25;
+    post.effect.bloomScatter = 2;
+    post.effect.bloomNewBlend = true;
+    calls.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.map(drawn => drawn.pass), [`${COPY}/BASE`, `${BLOOM}/BASE`, `${BLOOM}/Blur1`, `${BLOOM}/Blur2`, `${BLOOM}/ConbineURP`, `${UBER}/Final`]);
+    const [copy, toSheet, across, up, fromSheet, composite] = applied;
+    const sizeOf = drawn => gl.stored.get(gl.attached.get(`${drawn.target.framebuffer}:0`));
+    const drawnTo = drawn => gl.attached.get(`${drawn.target.framebuffer}:0`);
+
+    // The brightness, the third colour of the frame, to the small picture, which keeps its smaller copies.
+    assert.deepEqual([copy.picture, copy.size], [target.texture(2), target.texel]);
+    assert.deepEqual(sizeOf(copy), { levels: 10, width: 512, height: 256 });
+    assert.equal(calls.filter(call => call[0] === "generateMipmap").length, 1);
+    // Its sizes onto the sheet, as a mesh.
+    assert.equal(toSheet.glow, drawnTo(copy));
+    assert.deepEqual(sizeOf(toSheet), { levels: 1, width: 526, height: 412 });
+    assert.deepEqual([...toSheet.value("_BloomTex_ST")], [1, 1, 0, 0]);
+    assert.deepEqual([...toSheet.value("hlslcc_mtx4x4glstate_matrix_projection")], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    // Blurred across to a second sheet and up and down back to the first.
+    assert.deepEqual([across.picture, [...across.size]], [drawnTo(toSheet), [1 / 526, 1 / 412, 526, 412].map(Math.fround)]);
+    assert.deepEqual(sizeOf(across), { levels: 1, width: 526, height: 412 });
+    assert.notEqual(drawnTo(across), drawnTo(toSheet));
+    assert.deepEqual([up.picture, drawnTo(up)], [drawnTo(across), drawnTo(toSheet)]);
+    // The places of the sheet over one another into the glow, as strong as the settings say.
+    assert.equal(fromSheet.glow, drawnTo(toSheet));
+    assert.deepEqual(sizeOf(fromSheet), { levels: 1, width: 512, height: 256 });
+    assert.deepEqual([fromSheet.value("_BloomIntensity"), fromSheet.value("_BloomScatter"), fromSheet.value("_BloomScatterWeight")], [0.25, 2, Math.fround(100 / 127)]);
+    // Two of the passes are meshes of eight quads; the others one triangle over everything.
+    assert.deepEqual(calls.filter(call => call[0] === "drawElements").map(call => call[2]), [48, 48]);
+    assert.equal(calls.filter(call => call[0] === "drawArrays").length, 4);
+
+    // The composite reads the picture of the frame and the glow, in the variant that has one.
+    assert.deepEqual([composite.keywords, composite.picture, composite.glow, composite.value("_BloomBlendMode")], [["_BLOOM"], target.texture(0), drawnTo(fromSheet), 1]);
+
+    // The pictures of the glow stay from frame to frame, and are made anew for a frame of other proportions.
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.map(drawnTo).slice(0, 5), [copy, toSheet, across, up, fromSheet].map(drawnTo));
+    post.resize(64, 64);
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(sizeOf(applied[0]), { levels: 9, width: 256, height: 256 });
+    assert.deepEqual(sizeOf(applied[1]), { levels: 1, width: 270, height: 412 });
 });

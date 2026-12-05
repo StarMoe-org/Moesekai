@@ -10,27 +10,24 @@
  * The shaders of the passes are read like any other (`shaderProgram.ts`). Until they are, and
  * where they are not published, a frame is shown as it was drawn.
  *
- * The row, as the game has it:
+ * The row, as the game has it, each part only while the settings of the moment have its effect
+ * show (`core/postEffect.ts`):
  *
- * 1. the composite (`uber.ts`): the frame with the lights over it, its colours looked up, the
- *    vignette, and whatever else the settings of the moment say (`core/postEffect.ts`);
- * 2. the fade of the whole picture to black or to white, where there is one. The game copies the
- *    picture back over the frame for it and fades from there.
+ * 1. the glow (`bloom.ts`), made from the brightness the draws wrote beside the picture;
+ * 2. the composite (`uber.ts`): the frame with the glow and the lights over it, its colours
+ *    looked up, the vignette, and whatever else the settings say;
+ * 3. the fade of the whole picture to black or to white. The game copies the picture back over
+ *    the frame for it and fades from there.
  *
- * The passes that blur and that glow are not here yet: their effects do not show.
+ * The passes that blur are not here yet: their effects do not show.
  */
-import type { MvShaderStateValue } from "@/types/mv";
+import { MV_POST_HEIGHT, mvPostWidth } from "../core/bloomSheet.ts";
 import { MvPostEffect } from "../core/postEffect.ts";
-import type { MvBindings } from "../gl/bindings.ts";
-import { MvFullscreen } from "../gl/fullscreen.ts";
-import type { MvProgram, MvUniformSource, MvValue } from "../gl/program.ts";
-import type { MvPassState } from "../gl/state.ts";
 import { MvSurface } from "../gl/surface.ts";
 import type { MvRenderTarget } from "../gl/target.ts";
-import type { MvTextures } from "../gl/texture.ts";
-import type { MvGlobals } from "../globals.ts";
-import { pickVariant, type MvPass, type MvShaderLibrary, type MvVariant } from "../shaderProgram.ts";
-import type { MvStats } from "../stats.ts";
+import type { MvPass } from "../shaderProgram.ts";
+import { MvBloom, type MvBloomPasses } from "./bloom.ts";
+import { MV_BLIT_TEXTURE, MvPostPainter, type MvPostHost, type MvPostSource } from "./painter.ts";
 import { MvUber } from "./uber.ts";
 
 /** The kind of the notes of what post-processing could not do. */
@@ -42,105 +39,29 @@ const COPY_SHADER = "Hidden/Sekai/PostEffect/Copy";
 const UBER_SHADER = "Hidden/Sekai/V2/UberPost";
 const UBER_PASSES = 5;
 const UBER_FINAL = 1;
+/** The shader of the glow, and where its passes stand in it: the last is the copy again, and the fourth an older way of the fifth. */
+const BLOOM_SHADER = "Hidden/SekaiRP/PostEffect/Bloom";
+const BLOOM_PASSES = 6;
+const BLOOM_TO_SHEET = 0;
+const BLOOM_BLUR_ACROSS = 1;
+const BLOOM_BLUR_UP = 2;
+const BLOOM_FROM_SHEET = 4;
 /** The shader whose one pass fades a picture. */
 const FADE_SHADER = "Hidden/AfterPostProcess/FadeOutBlend";
-
-/** WebGL's `TEXTURE_2D`. */
-const TEXTURE_2D = 0x0de1;
 
 /** The noise that moves the ripple over the picture, as the composite names it. */
 const DISTORTION_NOISE = "_ScreenDistortionNoiseTexture";
 
-/** The picture a pass works on, as the game's programs name it; they read all of it (`_BlitScaleBias`). */
-const BLIT_TEXTURE = "_BlitTexture";
-const WHOLE = new Float32Array([1, 1, 0, 0]);
-
-/** The size of a picture is the uniform of this name after the sampler's (`mvTexelSize`). */
-const TEXEL_SIZE = "_TexelSize";
-
-const NO_KEYWORDS: ReadonlySet<string> = new Set();
-
-/** The state of a pass that names a property is the property's default: no material stands behind these passes. */
-const stateNumber = (value: MvShaderStateValue): number => (typeof value === "object" ? value.value : value);
-
-/** What post-processing uses of the renderer it works for. */
-export interface MvPostHost {
-    readonly gl: WebGL2RenderingContext;
-    readonly stats: MvStats;
-    readonly globals: MvGlobals;
-    readonly shaders: MvShaderLibrary;
-    readonly state: MvPassState;
-    readonly bindings: MvBindings;
-    readonly textures: MvTextures;
-    /** The program of a variant, built the first time it is asked for; null for one that does not build. */
-    program(pass: MvPass, variant: MvVariant): MvProgram | null;
-}
-
-/** A picture a pass reads: its texture, and its size as a program is told it. */
-interface Sampled {
-    texture: WebGLTexture;
-    target: number;
-    texel: Float32Array | null;
-}
-
-/**
- * What the programs of the passes read. The game sets these for all programs at once and they
- * stay until set again, so here: what was last set by name, and for the rest what every program
- * of the game reads (`globals.ts`).
- */
-export class MvPostSource implements MvUniformSource {
-    private readonly globals: MvGlobals;
-    private readonly values = new Map<string, MvValue>();
-    private readonly samplers = new Map<string, Sampled>();
-
-    constructor(globals: MvGlobals) {
-        this.globals = globals;
-        this.values.set("_BlitScaleBias", WHOLE);
-    }
-
-    /** Gives the uniform `name` a value. */
-    set(name: string, value: MvValue): void {
-        this.values.set(name, value);
-    }
-
-    /** Has the sampler `name` read `texture`, a 2D one unless `target` says otherwise; `texel` is its size (`mvTexelSize`), for a program that asks. */
-    sample(name: string, texture: WebGLTexture, texel: Float32Array | null = null, target = TEXTURE_2D): void {
-        const sampled = this.samplers.get(name);
-        if (sampled) {
-            sampled.texture = texture;
-            sampled.target = target;
-            sampled.texel = texel;
-        } else {
-            this.samplers.set(name, { texture, target, texel });
-        }
-    }
-
-    /** Leaves the sampler `name` without a texture. */
-    drop(name: string): void {
-        this.samplers.delete(name);
-    }
-
-    value(name: string): MvValue | undefined {
-        const own = this.values.get(name);
-        if (own !== undefined) return own;
-        if (name.endsWith(TEXEL_SIZE)) {
-            const texel = this.samplers.get(name.slice(0, -TEXEL_SIZE.length))?.texel;
-            if (texel) return texel;
-        }
-        return this.globals.value(name);
-    }
-
-    texture(name: string, target: number): WebGLTexture | null {
-        const sampled = this.samplers.get(name);
-        return sampled && sampled.target === target ? sampled.texture : null;
-    }
-}
+/** Which of the colours of a frame is its picture, and which the brightness that glows. */
+const PICTURE = 0;
+const BRIGHTNESS = 2;
 
 /** The passes post-processing draws with. */
 interface Passes {
     copy: MvPass;
     final: MvPass;
     fadeOut: MvPass;
+    bloom: MvBloomPasses;
 }
 
 /** Post-processing for one renderer. */
@@ -152,8 +73,9 @@ export class MvPostPipeline {
     /** What the programs of the passes read; a value set here stays. */
     readonly source: MvPostSource;
     private readonly host: MvPostHost;
-    private readonly fullscreen: MvFullscreen;
+    private readonly painter: MvPostPainter;
     private readonly uber = new MvUber();
+    private readonly bloom: MvBloom;
     private readonly fade = new Float32Array(4);
     /** A colour look-up of one texel, for where the composite has none to read; made when first needed. */
     private noLut: WebGLTexture | null = null;
@@ -169,10 +91,11 @@ export class MvPostPipeline {
         this.host = host;
         this.width = width;
         this.height = height;
-        this.source = new MvPostSource(host.globals);
+        this.painter = new MvPostPainter(host);
+        this.source = this.painter.source;
         // Until a video brings a noise of its own the ripple has one that moves nothing.
         this.source.sample(DISTORTION_NOISE, host.textures.named("gray"));
-        this.fullscreen = new MvFullscreen(host.gl);
+        this.bloom = new MvBloom(host.gl);
     }
 
     /** Whether the frames are post-processed as things stand: it is switched on, and its shaders are read. */
@@ -200,8 +123,13 @@ export class MvPostPipeline {
     }
 
     private async read(): Promise<Passes | null> {
-        const [copy, uber, fade] = await Promise.all([this.shader(COPY_SHADER, 1), this.shader(UBER_SHADER, UBER_PASSES), this.shader(FADE_SHADER, 1)]);
-        return copy && uber && fade && { copy: copy[0], final: uber[UBER_FINAL], fadeOut: fade[0] };
+        const [copy, uber, fade, bloom] = await Promise.all([
+            this.shader(COPY_SHADER, 1), this.shader(UBER_SHADER, UBER_PASSES), this.shader(FADE_SHADER, 1), this.shader(BLOOM_SHADER, BLOOM_PASSES),
+        ]);
+        return copy && uber && fade && bloom && {
+            copy: copy[0], final: uber[UBER_FINAL], fadeOut: fade[0],
+            bloom: { copy: copy[0], toSheet: bloom[BLOOM_TO_SHEET], blurAcross: bloom[BLOOM_BLUR_ACROSS], blurUp: bloom[BLOOM_BLUR_UP], fromSheet: bloom[BLOOM_FROM_SHEET] },
+        };
     }
 
     /**
@@ -224,7 +152,7 @@ export class MvPostPipeline {
         const passes = this.passes;
         if (!passes) return;
         // The composite as it is with no effect showing; its other variants are built when a video first has their effects show.
-        for (const pass of [passes.copy, passes.final, passes.fadeOut]) this.program(pass, NO_KEYWORDS);
+        for (const pass of [passes.copy, passes.final, passes.fadeOut, ...Object.values(passes.bloom)]) this.painter.program(pass);
     }
 
     /** Gives the picture a new size. */
@@ -246,11 +174,6 @@ export class MvPostPipeline {
         return this.shown().texture();
     }
 
-    private program(pass: MvPass, keywords: ReadonlySet<string>): MvProgram | null {
-        const variant = pickVariant(pass, keywords);
-        return variant && this.host.program(pass, variant);
-    }
-
     /** A look-up for where there is none: the composite reads it and shows nothing of it. */
     private emptyLut(): WebGLTexture {
         if (!this.noLut) {
@@ -264,18 +187,6 @@ export class MvPostPipeline {
         return this.noLut;
     }
 
-    /** Draws `pass` over all of what draws go to, with the program its `keywords` choose; nothing where that does not build. */
-    private draw(pass: MvPass, keywords: ReadonlySet<string> = NO_KEYWORDS): void {
-        const { state, bindings, stats } = this.host;
-        const program = this.program(pass, keywords);
-        if (!program) return;
-        program.use(bindings);
-        state.apply(pass.state, stateNumber);
-        state.winding(false);
-        program.apply(this.source, stats, bindings);
-        this.fullscreen.draw();
-    }
-
     /**
      * Works on the frame in `target`, whose draws are done, and leaves the picture to show
      * (`show`). Only while `active`. The vertex array of the last pass stays bound.
@@ -283,25 +194,31 @@ export class MvPostPipeline {
     render(target: MvRenderTarget): void {
         const passes = this.passes;
         if (!passes) return;
-        const { effect, source, uber } = this;
+        const { effect, source, uber, painter } = this;
         const output = this.shown();
         const noLut = this.emptyLut();
         // What was made just now was bound past what the draws know of.
-        this.host.bindings.forget();
-
+        painter.forget();
         uber.update(effect, source, noLut);
-        source.sample(BLIT_TEXTURE, target.texture(0), target.texel);
+
+        if (effect.bloomActive) {
+            this.bloom.render(painter, passes.bloom, target.texture(BRIGHTNESS), target.texel, effect, mvPostWidth(this.width, this.height), MV_POST_HEIGHT);
+            source.set("_BloomBlendMode", effect.bloomNewBlend ? 1 : 0);
+            uber.keywords.add("_BLOOM");
+        }
+
+        source.sample(MV_BLIT_TEXTURE, target.texture(PICTURE), target.texel);
         output.bind();
-        this.draw(passes.final, uber.keywords);
+        painter.draw(passes.final, uber.keywords);
 
         if (effect.fadeOutActive) {
-            source.sample(BLIT_TEXTURE, output.texture(), output.texel);
+            source.sample(MV_BLIT_TEXTURE, output.texture(), output.texel);
             target.bindPicture();
-            this.draw(passes.copy);
-            source.sample(BLIT_TEXTURE, target.texture(0), target.texel);
+            painter.draw(passes.copy);
+            source.sample(MV_BLIT_TEXTURE, target.texture(PICTURE), target.texel);
             source.set("_FadeOutParams", effect.fadeOutParams(this.fade));
             output.bind();
-            this.draw(passes.fadeOut);
+            painter.draw(passes.fadeOut);
         }
     }
 
@@ -316,6 +233,7 @@ export class MvPostPipeline {
         this.output = null;
         if (this.noLut) this.host.gl.deleteTexture(this.noLut);
         this.noLut = null;
-        this.fullscreen.dispose();
+        this.bloom.dispose();
+        this.painter.dispose();
     }
 }
