@@ -17,9 +17,18 @@ import type { MvStats } from "./stats.ts";
 /**
  * The asset of a shader whose name does not give it (`mvShaderAssets`): of the shaders the
  * materials of the published models name and of those their passes stand for, the ones the game
- * keeps apart from the rest.
+ * keeps apart from the rest; and the shaders of post-processing, which no material names. Those
+ * come with the game itself and not in a bundle it downloads, and their assets are named after
+ * the paths the game loads them by.
  */
 export const MV_SHADER_ASSETS: Readonly<Record<string, string>> = {
+    "Hidden/Sekai/V2/UberPost": "player/shaders/sekaiuberpostv2",
+    "Hidden/Sekai/PostEffect/Copy": "player/shaders/posteffect/hidden/copy",
+    "Hidden/Sekai/V2/SekaiDepthOfField": "player/shaders/sekaidepthoffield",
+    "Hidden/SekaiRP/PostEffect/Bloom": "player/shaders/rendering/bloom",
+    "Hidden/CP/PostEffect/BoxBlur": "player/shaders/posteffect/boxblur",
+    "Hidden/AfterPostProcess/FadeOutBlend": "player/shaders/fadeoutblend",
+    "Hidden/Sekai/SubpixelMorphologicalAntialiasing": "player/shaders/subpixelmorphologicalantialiasing",
     "Sekai/Live/Character/Eye-Base": "shader/live/characterbrushup/character-eye-base",
     "Sekai/Live/Character/Eye-Highlight": "shader/live/characterbrushup/character-eye-highlight",
     "Sekai/Live/Character/Toon-v3": "shader/live/characterbrushup/character-toon-v3",

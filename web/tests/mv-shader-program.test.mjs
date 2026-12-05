@@ -69,6 +69,9 @@ test("the name of a shader gives the assets it may be", () => {
     assert.deepEqual(mvShaderAssets(TOON_V3), ["shader/live/characterbrushup/character-toon-v3"]);
     assert.deepEqual(mvShaderAssets("Sekai/Live/Stage/LightMap-Cutout"), ["shader/extend_live/stage-lightmap-cutout"]);
     assert.deepEqual(mvShaderAssets("Sandbox/Standard"), ["shader/sandbox/standard"]);
+    // The shaders of post-processing come with the game itself, under the paths it loads them by.
+    assert.deepEqual(mvShaderAssets("Hidden/Sekai/V2/UberPost"), ["player/shaders/sekaiuberpostv2"]);
+    assert.deepEqual(mvShaderAssets("Hidden/Sekai/PostEffect/Copy"), ["player/shaders/posteffect/hidden/copy"]);
     // Any other shader is not one of the live shows.
     assert.deepEqual(mvShaderAssets("Universal Render Pipeline/Lit"), []);
     assert.deepEqual(mvShaderAssets("Sekai/Live/"), []);

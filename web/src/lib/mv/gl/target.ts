@@ -3,24 +3,44 @@
  * and stencil buffer of 24 and 8 bits.
  *
  * A program of the game writes up to three colours: the picture, how far each pixel is out of
- * focus, and the brightness that glows. The last two feed the game's post-processing; a target is
- * made with as many of them as its user reads, and what a program writes beyond that is dropped.
+ * focus, and the brightness that glows. The last two feed the game's post-processing; a target
+ * keeps as many of them as its user reads, and what a program writes beyond that is dropped.
  *
  * A frame may show the picture of the frame before: a screen of a stage that shows what the
  * camera sees. The target then has two textures for the picture and draws to them in turns, so
  * that the one a frame reads is never the one it writes.
  */
+import { mvShow, mvTexelSize } from "./surface.ts";
 
-/** What each colour is cleared to: the picture to the background, focus to "in focus", brightness to none. */
-const CLEAR: ReadonlyArray<readonly [number, number, number, number]> = [[0, 0, 0, 1], [0.5, 0, 0, 1], [0, 0, 0, 1]];
+/**
+ * What each colour is cleared to, as the game clears them: nothing, and opaque. The picture is
+ * then cleared to its background. Nothing for focus is "as far before what is in focus as counts".
+ */
+const CLEAR: ReadonlyArray<readonly [number, number, number, number]> = [[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1]];
+
+/** How a target differs from one that keeps the picture alone. */
+export interface MvRenderTargetOptions {
+    /** How many of the three colours are kept, from the first. */
+    colors?: number;
+    /**
+     * Whether the colours are read the way the game's post-processing reads its own: at the
+     * nearest pixel, and over again past the edges. Otherwise as a picture is: between its
+     * pixels, and not past its edges.
+     */
+    point?: boolean;
+}
 
 /** A framebuffer of one context, the size of the picture. */
 export class MvRenderTarget {
+    /** The size of the picture as a program is told it (`mvTexelSize`). */
+    readonly texel = new Float32Array(4);
     private readonly gl: WebGL2RenderingContext;
     private readonly framebuffer: WebGLFramebuffer;
     private readonly colors: WebGLTexture[] = [];
     private readonly depthStencil: WebGLRenderbuffer;
-    private readonly count: number;
+    /** How many colours it keeps; none before it is first set up. */
+    private count = 0;
+    private point = false;
     private currentWidth = 0;
     private currentHeight = 0;
     /** The colours the next draw writes, one bit each; -1 when unknown. */
@@ -30,13 +50,13 @@ export class MvRenderTarget {
     /** Whether the picture is drawn to another texture than the framebuffer has. */
     private turned = false;
 
-    /** `colors`: how many of the three colours are kept, from the first. */
-    constructor(gl: WebGL2RenderingContext, width: number, height: number, colors = 1) {
+    constructor(gl: WebGL2RenderingContext, width: number, height: number, options: MvRenderTargetOptions = {}) {
         this.gl = gl;
-        this.count = Math.min(Math.max(colors, 1), CLEAR.length);
         this.framebuffer = gl.createFramebuffer() as WebGLFramebuffer;
         this.depthStencil = gl.createRenderbuffer() as WebGLRenderbuffer;
-        this.resize(width, height);
+        this.currentWidth = width;
+        this.currentHeight = height;
+        this.configure(options.colors ?? 1, options.point ?? false);
     }
 
     get width(): number {
@@ -50,39 +70,65 @@ export class MvRenderTarget {
     /** Gives the target a new size; what it held is lost. */
     resize(width: number, height: number): void {
         if (width === this.currentWidth && height === this.currentHeight) return;
-        const gl = this.gl;
         this.currentWidth = width;
         this.currentHeight = height;
+        this.allocate();
+    }
+
+    /** Has the target keep `colors` of the three colours, read as `point` says (`MvRenderTargetOptions`). What it held is lost where that is a change. */
+    configure(colors: number, point: boolean): void {
+        const count = Math.min(Math.max(colors, 1), CLEAR.length);
+        if (count === this.count && point === this.point) return;
+        this.count = count;
+        this.point = point;
+        this.allocate();
+    }
+
+    /** Makes the buffers anew, for the size and the colours the target has now. */
+    private allocate(): void {
+        const gl = this.gl;
+        mvTexelSize(this.texel, this.currentWidth, this.currentHeight);
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-        for (let i = 0; i < this.count; i++) {
+        for (let i = 0; i < Math.max(this.count, this.colors.length); i++) {
             if (this.colors[i]) gl.deleteTexture(this.colors[i]);
-            const texture = this.color();
+            const texture = i < this.count ? this.color() : null;
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0);
-            this.colors[i] = texture;
+            if (texture) this.colors[i] = texture;
         }
+        this.colors.length = this.count;
         this.turned = false;
         if (this.kept) {
             gl.deleteTexture(this.kept);
             this.kept = this.color();
         }
         gl.bindRenderbuffer(gl.RENDERBUFFER, this.depthStencil);
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, this.currentWidth, this.currentHeight);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, this.depthStencil);
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("mv_target:incomplete");
         this.selected = -1;
     }
 
-    /** A texture of the size of the target with nothing on it, read as a picture is: between its pixels, and not past its edges. */
+    /** A texture of the size of the target with nothing on it. */
     private color(): WebGLTexture {
         const gl = this.gl;
         const texture = gl.createTexture() as WebGLTexture;
+        const filter = this.point ? gl.NEAREST : gl.LINEAR, wrap = this.point ? gl.REPEAT : gl.CLAMP_TO_EDGE;
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, this.currentWidth, this.currentHeight);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
         return texture;
+    }
+
+    /**
+     * One of the colours of the frame that was drawn, for post-processing to read: the last one
+     * the target keeps for a colour past those. It is another texture after a frame is shown
+     * where the picture of the frame before is kept (`last`).
+     */
+    texture(index: number): WebGLTexture {
+        return this.colors[Math.min(index, this.count - 1)];
     }
 
     /**
@@ -126,16 +172,7 @@ export class MvRenderTarget {
 
     /** Copies one of the colours to the canvas, and ends the frame: its picture is the last one from here on. */
     present(color = 0): void {
-        const gl = this.gl;
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.framebuffer);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-        gl.readBuffer(gl.COLOR_ATTACHMENT0 + Math.min(color, this.count - 1));
-        gl.disable(gl.SCISSOR_TEST);
-        gl.colorMask(true, true, true, true);
-        const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-        const same = width === this.currentWidth && height === this.currentHeight;
-        gl.blitFramebuffer(0, 0, this.currentWidth, this.currentHeight, 0, 0, width, height, gl.COLOR_BUFFER_BIT, same ? gl.NEAREST : gl.LINEAR);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        mvShow(this.gl, this.framebuffer, Math.min(color, this.count - 1), this.currentWidth, this.currentHeight);
         if (this.kept) {
             // The next frame is drawn to what held the picture before this one.
             [this.colors[0], this.kept] = [this.kept, this.colors[0]];

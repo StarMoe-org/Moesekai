@@ -61,6 +61,7 @@ import {
     MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
     MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, MV_TRACK_STAGE_CAMERA_SELECT, readOverride, type MvOverride,
 } from "./core/tracks.ts";
+import { MV_NOTE_POST } from "./post/pipeline.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { loadStage, type MvScenery } from "./scenery.ts";
@@ -357,6 +358,11 @@ export class MvPlayer {
         const stats = renderer.stats;
         const progress = options.onProgress ?? (() => {});
         let timelines = 0;
+        // The shaders of post-processing are read beside everything else; a video is shown without it where they cannot be.
+        const post = renderer.post?.load().catch(() => {
+            stats.note(MV_NOTE_POST, "shaders not read");
+            return false;
+        });
         // The timeline of the stage is played where the stage is put up.
         const driven = options.stage ? [...MV_DRIVEN_PARTS, MV_STAGE_PART] : MV_DRIVEN_PARTS;
         progress("timelines", 0, driven.length);
@@ -425,6 +431,7 @@ export class MvPlayer {
             const bound = parts.map(part => player.bind(publication, part, options, motions));
             progress("motions", 0, motions.total);
             await Promise.all(bound);
+            await post;
             signal?.throwIfAborted();
             // Building the programs holds the page up for a moment: it is given the time to say so first.
             progress("shaders", 0, 1);

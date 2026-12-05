@@ -16,7 +16,8 @@
  * The first three go over the opaque materials. What a stage goes over is in the order of
  * `core/sort.ts`, and a mesh whose box the camera does not see is left out of all of them.
  *
- * The frame is drawn into a target of its own and copied to the canvas.
+ * The frame is drawn into a target of its own and copied to the canvas; where the game's
+ * post-processing is asked for and can run, it works on the frame in between (`post/pipeline.ts`).
  */
 import type { MvShaderStateValue } from "@/types/mv";
 import { MV_QUEUE_END, MV_QUEUE_OPAQUE_END, mvBoxInView, mvOpaqueOrder, mvTransparent, mvTransparentOrder, mvWorldBox } from "./core/sort.ts";
@@ -29,6 +30,7 @@ import { MvRenderTarget } from "./gl/target.ts";
 import { MvTextures } from "./gl/texture.ts";
 import { MvGlobals } from "./globals.ts";
 import type { MvMaterial } from "./material.ts";
+import { MvPostPipeline } from "./post/pipeline.ts";
 import type { MvPublication } from "./publication.ts";
 import { MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, passOf, pickVariant, type MvPass, type MvVariant } from "./shaderProgram.ts";
 import { MvStats } from "./stats.ts";
@@ -91,9 +93,14 @@ export interface MvDrawRecord {
 }
 
 export interface MvRendererOptions {
-    /** How many of the colours the game's programs write are kept (`gl/target.ts`); 1 without post-processing. */
+    /** How many of the colours the game's programs write are kept (`gl/target.ts`) while the frame is not post-processed; the picture alone unless said. */
     colors?: number;
+    /** Whether the renderer has the game's post-processing (`MvRenderer.post`). */
+    post?: boolean;
 }
+
+/** The colours post-processing reads: the picture, how far each pixel is out of focus, and the brightness that glows. */
+const POST_COLORS = 3;
 
 /** The renderer of one canvas. */
 export class MvRenderer {
@@ -106,8 +113,13 @@ export class MvRenderer {
     readonly skinning: MvGpuSkinning;
     /** The colour behind everything that is drawn. */
     background: [number, number, number] = [0, 0, 0];
-    /** Which of the target's colours is shown: 0, the picture. */
+    /** Which of the target's colours is shown: 0, the picture. Another is shown as it was drawn. */
     shownColor = 0;
+    /**
+     * The game's post-processing, for a renderer that was asked to have it. Frames go through it
+     * once its shaders are read (`MvPostPipeline.load`) and while it is switched on.
+     */
+    readonly post: MvPostPipeline | null;
     /** Called for every draw of a frame while set. */
     record: ((draw: MvDrawRecord) => void) | null = null;
     /** Whether a mesh the camera does not see is left out. The picture is the same without; it only takes longer. */
@@ -118,6 +130,7 @@ export class MvRenderer {
     /** What the draws of the frame have bound; nothing is known of it between frames. */
     private readonly bindings: MvBindings;
     private readonly target: MvRenderTarget;
+    private readonly colors: number;
     /** The programs built so far, by the variant they were built from; null for one that does not build on this device. */
     private readonly programs = new Map<string, MvProgram | null>();
     /** For each material and pass, the variant its keywords choose. */
@@ -138,7 +151,14 @@ export class MvRenderer {
         this.skinning = new MvGpuSkinning(gl, detail => this.stats.note("program", detail));
         this.state = new MvPassState(gl);
         this.bindings = new MvBindings(gl);
-        this.target = new MvRenderTarget(gl, width, height, options.colors ?? 1);
+        this.colors = options.colors ?? 1;
+        this.target = new MvRenderTarget(gl, width, height, { colors: this.colors });
+        this.post = options.post
+            ? new MvPostPipeline({
+                gl, stats: this.stats, globals: this.globals, shaders: this.shaders, state: this.state, bindings: this.bindings,
+                program: (pass, variant) => this.program(pass, variant),
+            }, width, height)
+            : null;
     }
 
     get width(): number {
@@ -152,15 +172,16 @@ export class MvRenderer {
     /** Gives the picture a new size. */
     resize(width: number, height: number): void {
         this.target.resize(width, height);
+        this.post?.resize(width, height);
     }
 
     /**
      * The picture of the frame last shown, for what shows it in the next: a screen of a stage.
-     * Another texture after every frame (`MvRenderTarget.last`); not to be asked for while a
-     * frame is drawn.
+     * It may be another texture after every frame (`MvRenderTarget.last`); not to be asked for
+     * while a frame is drawn.
      */
     get picture(): WebGLTexture {
-        return this.target.last;
+        return this.post?.active ? this.post.picture : this.target.last;
     }
 
     /** The variant of `pass` the keywords of `material` choose; found again only when the keywords change. */
@@ -200,6 +221,7 @@ export class MvRenderer {
                 }
             }
         }
+        this.post?.prepare();
     }
 
     /** How the camera of the frame `stamp` sees the mesh of `renderer`: worked out once a frame. The world matrices of the scene must be current. */
@@ -253,6 +275,9 @@ export class MvRenderer {
         opaque.sort((a, b) => mvOpaqueOrder(a.place, b.place));
         transparent.sort((a, b) => mvTransparentOrder(a.place, b.place));
 
+        // A frame that is post-processed is drawn with the colours that reads, kept the way the game keeps them.
+        const post = this.post?.active ? this.post : null;
+        this.target.configure(post ? POST_COLORS : this.colors, post !== null);
         this.state.reset();
         this.target.begin(this.background);
         // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
@@ -276,8 +301,14 @@ export class MvRenderer {
             }
         }
         this.source.draw = null;
-        gl.bindVertexArray(null);
-        this.target.present(this.shownColor);
+        if (post && this.shownColor === 0) {
+            post.render(this.target);
+            gl.bindVertexArray(null);
+            post.show();
+        } else {
+            gl.bindVertexArray(null);
+            this.target.present(this.shownColor);
+        }
     }
 
     /** Releases everything the renderer made on the context. */
@@ -286,6 +317,7 @@ export class MvRenderer {
         this.programs.clear();
         this.textures.dispose();
         this.skinning.dispose();
+        this.post?.dispose();
         this.target.dispose();
     }
 }
