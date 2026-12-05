@@ -20,7 +20,10 @@
  * 4. the fade of the whole picture to black or to white. The game copies the picture back over
  *    the frame for it and fades from there.
  *
- * The blur that glows over the picture and the smear are not here yet: those effects do not show.
+ * Between the depth of field and the composite the blur that glows over the picture is made
+ * (`blur.ts`), and the composite is followed by the smear where the settings have one: the
+ * composite then goes to a picture of its own, from which a second pass draws the picture that is
+ * shown.
  */
 import { MV_POST_HEIGHT, mvPostWidth } from "../core/bloomSheet.ts";
 import { MvPostEffect } from "../core/postEffect.ts";
@@ -28,6 +31,7 @@ import { MvSurface } from "../gl/surface.ts";
 import type { MvRenderTarget } from "../gl/target.ts";
 import type { MvPass } from "../shaderProgram.ts";
 import { MvBloom, type MvBloomPasses } from "./bloom.ts";
+import { MvBlur, type MvBlurPasses } from "./blur.ts";
 import { MvDof, type MvDofPasses } from "./dof.ts";
 import { MV_BLIT_TEXTURE, MV_COLOR_BRIGHTNESS, MV_COLOR_PICTURE, MvPostPainter, type MvPostHost, type MvPostSource } from "./painter.ts";
 import { MvUber } from "./uber.ts";
@@ -41,6 +45,12 @@ const COPY_SHADER = "Hidden/Sekai/PostEffect/Copy";
 const UBER_SHADER = "Hidden/Sekai/V2/UberPost";
 const UBER_PASSES = 5;
 const UBER_FINAL = 1;
+const UBER_SATURATION_BLUR = 2;
+const UBER_PRE_SMEAR = 3;
+const UBER_SMEAR = 4;
+/** The shader of the box blur: its two passes, made twice over; the first two are the ones the game draws with. */
+const BOX_BLUR_SHADER = "Hidden/CP/PostEffect/BoxBlur";
+const BOX_BLUR_PASSES = 4;
 /** The shader of the glow, and where its passes stand in it: the last is the copy again, and the fourth an older way of the fifth. */
 const BLOOM_SHADER = "Hidden/SekaiRP/PostEffect/Bloom";
 const BLOOM_PASSES = 6;
@@ -61,7 +71,11 @@ const DISTORTION_NOISE = "_ScreenDistortionNoiseTexture";
 interface Passes {
     copy: MvPass;
     final: MvPass;
+    /** The composite as it is before a smear, and the smear: they draw what the composite draws when there is one. */
+    preSmear: MvPass;
+    smear: MvPass;
     fadeOut: MvPass;
+    blur: MvBlurPasses;
     bloom: MvBloomPasses;
     dof: MvDofPasses;
 }
@@ -79,6 +93,7 @@ export class MvPostPipeline {
     private readonly uber = new MvUber();
     private readonly bloom: MvBloom;
     private readonly dof: MvDof;
+    private readonly blur: MvBlur;
     private readonly fade = new Float32Array(4);
     /** A colour look-up of one texel, for where the composite has none to read; made when first needed. */
     private noLut: WebGLTexture | null = null;
@@ -86,6 +101,8 @@ export class MvPostPipeline {
     private reading: Promise<boolean> | null = null;
     /** The picture that is shown, made when it is first drawn to or asked for. */
     private output: MvSurface | null = null;
+    /** What the composite draws where there is a smear, for the smear to read; made when first needed. */
+    private smeared: MvSurface | null = null;
     private width: number;
     private height: number;
 
@@ -100,6 +117,7 @@ export class MvPostPipeline {
         this.source.sample(DISTORTION_NOISE, host.textures.named("gray"));
         this.bloom = new MvBloom(host.gl);
         this.dof = new MvDof(host.gl);
+        this.blur = new MvBlur(host.gl);
     }
 
     /** Whether the frames are post-processed as things stand: it is switched on, and its shaders are read. */
@@ -127,11 +145,13 @@ export class MvPostPipeline {
     }
 
     private async read(): Promise<Passes | null> {
-        const [copy, uber, fade, bloom, dof] = await Promise.all([
+        const [copy, uber, fade, bloom, dof, box] = await Promise.all([
             this.shader(COPY_SHADER, 1), this.shader(UBER_SHADER, UBER_PASSES), this.shader(FADE_SHADER, 1), this.shader(BLOOM_SHADER, BLOOM_PASSES), this.shader(DOF_SHADER, DOF_PASSES),
+            this.shader(BOX_BLUR_SHADER, BOX_BLUR_PASSES),
         ]);
-        return copy && uber && fade && bloom && dof && {
-            copy: copy[0], final: uber[UBER_FINAL], fadeOut: fade[0],
+        return copy && uber && fade && bloom && dof && box && {
+            copy: copy[0], final: uber[UBER_FINAL], preSmear: uber[UBER_PRE_SMEAR], smear: uber[UBER_SMEAR], fadeOut: fade[0],
+            blur: { copy: copy[0], boxDown: box[0], boxUp: box[1], saturation: uber[UBER_SATURATION_BLUR] },
             bloom: { copy: copy[0], toSheet: bloom[BLOOM_TO_SHEET], blurAcross: bloom[BLOOM_BLUR_ACROSS], blurUp: bloom[BLOOM_BLUR_UP], fromSheet: bloom[BLOOM_FROM_SHEET] },
             dof: {
                 gather: dof[0], split: dof[1], blurBehind: dof[2], blurBehindHalf: dof[3], halve: dof[4],
@@ -160,7 +180,7 @@ export class MvPostPipeline {
         const passes = this.passes;
         if (!passes) return;
         // The composite as it is with no effect showing; its other variants are built when a video first has their effects show.
-        for (const pass of [passes.copy, passes.final, passes.fadeOut, ...Object.values(passes.bloom), ...Object.values(passes.dof)]) this.painter.program(pass);
+        for (const pass of [passes.copy, passes.final, passes.fadeOut, ...Object.values(passes.bloom), ...Object.values(passes.dof), ...Object.values(passes.blur)]) this.painter.program(pass);
     }
 
     /** Gives the picture a new size. */
@@ -168,6 +188,7 @@ export class MvPostPipeline {
         this.width = width;
         this.height = height;
         this.output?.resize(width, height);
+        this.smeared?.resize(width, height);
     }
 
     private shown(): MvSurface {
@@ -210,7 +231,13 @@ export class MvPostPipeline {
         uber.update(effect, source, noLut);
 
         const smallWidth = mvPostWidth(this.width, this.height);
-        if (effect.dofActive) this.dof.render(painter, passes.dof, target, effect, smallWidth, MV_POST_HEIGHT);
+        const glows = effect.saturationBlurActive;
+        // The blur that glows is made from the picture as it is before the depth of field draws over it, or from what that made.
+        if (glows && !effect.dofActive) this.blur.box(painter, passes.blur, target.texture(MV_COLOR_PICTURE), target.texel, smallWidth, MV_POST_HEIGHT);
+        if (effect.dofActive) {
+            const behind = this.dof.render(painter, passes.dof, target, effect, smallWidth, MV_POST_HEIGHT);
+            if (glows) this.blur.copy(painter, passes.blur, behind.picture, behind.texel, smallWidth, MV_POST_HEIGHT);
+        }
 
         if (effect.bloomActive) {
             this.bloom.render(painter, passes.bloom, target.texture(MV_COLOR_BRIGHTNESS), target.texel, effect, smallWidth, MV_POST_HEIGHT);
@@ -218,9 +245,23 @@ export class MvPostPipeline {
             uber.keywords.add("_BLOOM");
         }
 
+        if (glows) this.blur.saturation(painter, passes.blur, effect, smallWidth, MV_POST_HEIGHT);
+        // The ripple has the noise of the video's data where the game has one; it has none that is read yet.
+        if (effect.distortionActive && effect.distortionNoise) this.host.stats.note(MV_NOTE_POST, "screen distortion: noise texture not read");
+
         source.sample(MV_BLIT_TEXTURE, target.texture(MV_COLOR_PICTURE), target.texel);
-        output.bind();
-        painter.draw(passes.final, uber.keywords);
+        if (effect.blurActive) {
+            const smeared = this.smeared ??= new MvSurface(this.host.gl, this.width, this.height);
+            painter.forget();
+            smeared.bind();
+            painter.draw(passes.preSmear, uber.keywords);
+            source.sample(MV_BLIT_TEXTURE, smeared.texture(), smeared.texel);
+            output.bind();
+            painter.draw(passes.smear, uber.keywords);
+        } else {
+            output.bind();
+            painter.draw(passes.final, uber.keywords);
+        }
 
         if (effect.fadeOutActive) {
             source.sample(MV_BLIT_TEXTURE, output.texture(), output.texel);
@@ -242,10 +283,13 @@ export class MvPostPipeline {
     dispose(): void {
         this.output?.dispose();
         this.output = null;
+        this.smeared?.dispose();
+        this.smeared = null;
         if (this.noLut) this.host.gl.deleteTexture(this.noLut);
         this.noLut = null;
         this.bloom.dispose();
         this.dof.dispose();
+        this.blur.dispose();
         this.painter.dispose();
     }
 }

@@ -43,6 +43,13 @@ export interface MvDofPasses {
     applyBehind: MvPass;
 }
 
+/** The blur of what is behind the focus, as the depth of field leaves it. */
+export interface MvDofBlur {
+    picture: WebGLTexture;
+    /** Its size as a program is told it (`mvTexelSize`). */
+    texel: Float32Array;
+}
+
 /** The names the game's programs read the pictures of the depth of field by. */
 const FOCUS_TEXTURE = "_DepthTexture";
 const BEHIND_TEXTURE = "_BlurBgLowTex";
@@ -122,9 +129,11 @@ export class MvDof {
     /**
      * Draws the picture of the frame in `target` over itself with what is out of focus blurred,
      * as the settings `effect` have it, on small pictures of `width` by `height` pixels. The
-     * alpha of the picture is not what it was after.
+     * alpha of the picture is not what it was after. Gives the blur of what is behind the focus
+     * at the size of the small picture, which the picture and its size are of: it stays until
+     * the next frame.
      */
-    render(painter: MvPostPainter, passes: MvDofPasses, target: MvRenderTarget, effect: MvPostEffect, width: number, height: number): void {
+    render(painter: MvPostPainter, passes: MvDofPasses, target: MvRenderTarget, effect: MvPostEffect, width: number, height: number): MvDofBlur {
         const made = this.surfaces(target.width, target.height, width, height);
         const { gathered, split, behind, before, between, behindHalf, beforeHalfSharp, beforeHalf, betweenHalf } = made;
         const { source } = painter;
@@ -166,6 +175,7 @@ export class MvDof {
         source.sample(MV_BLIT_TEXTURE, gathered.texture(), gathered.texel);
         target.bindPicture();
         painter.draw(apply);
+        return { picture: behind.texture(), texel: behind.texel };
     }
 
     private release(): void {

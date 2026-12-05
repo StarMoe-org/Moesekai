@@ -27,6 +27,7 @@ const UBER = "Hidden/Sekai/V2/UberPost";
 const FADE = "Hidden/AfterPostProcess/FadeOutBlend";
 const BLOOM = "Hidden/SekaiRP/PostEffect/Bloom";
 const DOF = "Hidden/Sekai/V2/SekaiDepthOfField";
+const BOX = "Hidden/CP/PostEffect/BoxBlur";
 const TEXTURE_2D = 0x0de1, TEXTURE_3D = 0x806f;
 
 /**
@@ -102,11 +103,32 @@ const dofDocument = () => ({
     sub_shaders: [{ lod: 0, tags: {}, passes: DOF_PASSES.map(name => ({ ...copyDocument().sub_shaders[0].passes[0], name })) }],
 });
 
+/** The box blur: its two passes made twice over, the first of each being the ones that are drawn with. */
+const boxDocument = () => ({
+    ...copyDocument(), name: BOX,
+    sub_shaders: [{ lod: 0, tags: {}, passes: ["DownSample", "UpSample", "DownSample", "UpSample"].map(name => ({ ...copyDocument().sub_shaders[0].passes[0], name })) }],
+});
+
+/** The composite with the keywords of the blur that glows, and the smear's that only its own pass knows. */
+const SMEAR_KEYWORDS = ["_SATURATION_BLUR_V1", "_SATURATION_BLUR_V2", "_DIRECTIONAL_BLUR", "_RADIAL_BLUR"];
+const smearUberDocument = () => {
+    const document = uberDocument();
+    const programs = lists => lists.map(keywords => ({ keywords, type: 4, requirements: 0, vertex: 0, fragment: 1 }));
+    document.keywords = SMEAR_KEYWORDS;
+    document.keyword_flags = SMEAR_KEYWORDS.map(() => 1);
+    const [, final, saturationBlur, preSmear, smear] = document.sub_shaders[0].passes;
+    final.programs = programs([[], [0], [1]]);
+    saturationBlur.programs = programs([[]]);
+    preSmear.programs = programs([[], [0], [1]]);
+    smear.programs = programs([[], [2], [3]]);
+    return document;
+};
+
 const fadeDocument = () => ({ ...copyDocument(), name: FADE, sub_shaders: [{ lod: 0, tags: {}, passes: [{ ...copyDocument().sub_shaders[0].passes[0], name: "FadeOutBlend" }] }] });
 
 /** The three shaders post-processing draws with, by asset; `changes` replaces or, with null, leaves out. */
 function published(changes = {}) {
-    const documents = { [COPY]: copyDocument(), [UBER]: uberDocument(), [FADE]: fadeDocument(), [BLOOM]: bloomDocument(), [DOF]: dofDocument(), ...changes };
+    const documents = { [COPY]: copyDocument(), [UBER]: uberDocument(), [FADE]: fadeDocument(), [BLOOM]: bloomDocument(), [DOF]: dofDocument(), [BOX]: boxDocument(), ...changes };
     return Object.fromEntries(Object.entries(documents).filter(([, document]) => document).map(([name, document]) => [mvShaderAssets(name)[0], document]));
 }
 
@@ -126,7 +148,7 @@ function pipeline(documents = published()) {
                 applied.push({
                     pass: `${pass.shader}/${pass.name}`, keywords: variant.keywords, target: gl.target, picture: source.texture("_BlitTexture", TEXTURE_2D),
                     // What the passes read beside their picture, as it is at this draw: it is another at the next.
-                    seen: Object.fromEntries(["_BloomTex", "_DepthTexture", "_BlurBgLowTex", "_BlurFgMidTex", "_BlurFgLowTex"].map(name => [name, source.texture(name, TEXTURE_2D)])),
+                    seen: Object.fromEntries(["_BloomTex", "_DepthTexture", "_BlurBgLowTex", "_BlurFgMidTex", "_BlurFgLowTex", "_SatTex"].map(name => [name, source.texture(name, TEXTURE_2D)])),
                     offsets: [...(source.value("_Offsets") ?? [])],
                     size: source.value("_BlitTexture_TexelSize"), whole: source.value("_BlitScaleBias"), value: name => source.value(name), texture: (name, kind = TEXTURE_2D) => source.texture(name, kind),
                 });
@@ -228,7 +250,7 @@ test("without its shaders a video is shown as it is drawn, with a note", async (
     const unpublished = pipeline({});
     assert.equal(await unpublished.post.load(), false);
     assert.equal(unpublished.post.active, false);
-    assert.deepEqual(unpublished.stats.list("shader").sort(), [FADE, COPY, UBER, BLOOM, DOF].sort());
+    assert.deepEqual(unpublished.stats.list("shader").sort(), [FADE, COPY, UBER, BLOOM, DOF, BOX].sort());
     // Rendering does nothing then.
     unpublished.post.render(null);
     assert.equal(unpublished.calls.some(call => call[0] === "drawArrays"), false);
@@ -645,4 +667,121 @@ test("what is out of focus is blurred on small pictures and drawn back over the 
     applied.length = 0;
     post.render(target);
     assert.deepEqual([passes()[7], passes()[8]], ["ApplyBehind", `${COPY}/BASE`]);
+});
+
+test("the blur that glows over the picture is made small, its colours made vivid, and the composite reads it", async () => {
+    const { gl, applied, post } = pipeline(published({ [UBER]: smearUberDocument() }));
+    await post.load();
+    post.resize(128, 64);
+    const target = new MvRenderTarget(gl, 128, 64, { colors: 3, point: true });
+    const { effect } = post;
+    effect.bloomIntensity = 0;
+    effect.sat = 1.5;
+    effect.satAlpha = 0.25;
+    post.render(target);
+    assert.deepEqual(applied.map(drawn => drawn.pass), [
+        `${COPY}/BASE`, `${BOX}/DownSample`, `${BOX}/DownSample`, `${BOX}/UpSample`, `${BOX}/UpSample`, `${UBER}/SaturationBlur`, `${UBER}/Final`,
+    ]);
+    const [copy, down, downAgain, up, upAgain, saturation, composite] = applied;
+    const drawnTo = drawn => gl.attached.get(`${drawn.target.framebuffer}:0`);
+    const sizeOf = drawn => gl.stored.get(drawnTo(drawn));
+    const small = { levels: 1, width: 512, height: 256 }, half = { levels: 1, width: 256, height: 128 };
+
+    // The picture of the frame to the small picture, which is halved twice by the box blur's first pass and brought back up by its second.
+    assert.deepEqual([copy.picture, copy.size, sizeOf(copy)], [target.texture(0), target.texel, small]);
+    assert.deepEqual([down.picture, sizeOf(down)], [drawnTo(copy), small]);
+    assert.deepEqual([downAgain.picture, [...downAgain.size], sizeOf(downAgain)], [drawnTo(down), [1 / 512, 1 / 256, 512, 256].map(Math.fround), half]);
+    assert.deepEqual([up.picture, [...up.size], drawnTo(up), sizeOf(up)], [drawnTo(downAgain), [1 / 256, 1 / 128, 256, 128].map(Math.fround), drawnTo(down), small]);
+    assert.deepEqual([upAgain.picture, drawnTo(upAgain)], [drawnTo(up), drawnTo(copy)]);
+
+    // Its colours as vivid as the settings say, on a picture of its own, which the composite reads with the keyword of the make.
+    assert.deepEqual([saturation.picture, saturation.value("_Sat"), saturation.value("_SatAlpha"), sizeOf(saturation)], [drawnTo(upAgain), 1.5, 0.25, small]);
+    assert.ok(![drawnTo(copy), drawnTo(down)].includes(drawnTo(saturation)));
+    assert.deepEqual([composite.keywords, composite.seen._SatTex, composite.value("_SatAlpha")], [["_SATURATION_BLUR_V1"], drawnTo(saturation), 0.25]);
+
+    // The other make of the blur is another variant of the composite.
+    effect.saturationBlurType = 1;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.at(-1).keywords, ["_SATURATION_BLUR_V2"]);
+
+    // The settings of the moment: with no blur there is none of it, and the composite is the one with nothing.
+    effect.satAlpha = 0;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.map(drawn => [drawn.pass, drawn.keywords]), [[`${UBER}/Final`, []]]);
+});
+
+test("where the depth of field has blurred the picture it is that blur that glows", async () => {
+    const { gl, applied, post } = pipeline(published({ [UBER]: smearUberDocument() }));
+    await post.load();
+    post.resize(128, 64);
+    const target = new MvRenderTarget(gl, 128, 64, { colors: 3, point: true });
+    const { effect } = post;
+    effect.bloomIntensity = 0;
+    effect.focalLength = 50;
+    effect.disableForeBokeh = true;
+    effect.satAlpha = 0.5;
+    post.render(target);
+    const names = applied.map(drawn => drawn.pass.replace(/^Hidden\/[A-Za-z/0-9]+\//, ""));
+    // The box blur is not made; the copy of what the depth of field blurred stands in for it.
+    assert.ok(applied.every(drawn => !drawn.pass.startsWith(BOX)));
+    assert.deepEqual(names.slice(-4), ["ApplyBehind", "BASE", "SaturationBlur", "Final"]);
+    const drawnTo = drawn => gl.attached.get(`${drawn.target.framebuffer}:0`);
+    const blurredBehind = applied[3];
+    assert.equal(blurredBehind.pass, `${DOF}/BlurBehind`);
+    const copy = applied.at(-3), saturation = applied.at(-2);
+    assert.deepEqual([copy.picture, gl.stored.get(drawnTo(copy))], [drawnTo(blurredBehind), { levels: 1, width: 512, height: 256 }]);
+    assert.equal(saturation.picture, drawnTo(copy));
+});
+
+test("a smear is the composite as it is before it, and the pass after it that blurs what that drew", async () => {
+    const { gl, applied, post } = pipeline(published({ [UBER]: smearUberDocument() }));
+    await post.load();
+    post.resize(128, 64);
+    const target = new MvRenderTarget(gl, 128, 64, { colors: 3, point: true });
+    const { effect } = post;
+    effect.bloomIntensity = 0;
+    effect.blurType = 0;
+    effect.blurStrength = 4;
+    effect.blurDirection = 90;
+    post.render(target);
+    // Not the composite, and not both of them in the picture that is shown.
+    assert.deepEqual(applied.map(drawn => [drawn.pass, drawn.keywords]), [[`${UBER}/PreDrectionalBlur`, []], [`${UBER}/DirectionalBlur`, ["_DIRECTIONAL_BLUR"]]]);
+    const [pre, smear] = applied;
+    const drawnTo = drawn => gl.attached.get(`${drawn.target.framebuffer}:0`);
+    assert.deepEqual([pre.picture, gl.stored.get(drawnTo(pre))], [target.texture(0), { levels: 1, width: 128, height: 64 }]);
+    assert.deepEqual([smear.picture, [...smear.size], drawnTo(smear)], [drawnTo(pre), [1 / 128, 1 / 64, 128, 64].map(Math.fround), post.picture]);
+    assert.deepEqual([smear.value("_DirBlurStrength"), [...smear.value("_DirBlurDirection")]], [4, [1, 0]]);
+
+    // Away from a point, with the blur that glows over the picture in the composite before it. The smear's keywords are for its own pass.
+    effect.blurType = 1;
+    effect.blurCenter[0] = 0.25;
+    effect.blurCenter[1] = 0.5;
+    effect.satAlpha = 0.5;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.slice(-2).map(drawn => [drawn.pass, drawn.keywords]), [[`${UBER}/PreDrectionalBlur`, ["_SATURATION_BLUR_V1"]], [`${UBER}/DirectionalBlur`, ["_RADIAL_BLUR"]]]);
+    assert.deepEqual([...applied.at(-1).value("_DirBlurCenterPosition")], [0.25, 0.5]);
+
+    // The picture is the same one frame after frame, and the fade goes on from the smear as from the composite.
+    effect.fadeOut = 0.25;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.slice(-4).map(drawn => drawn.pass), [`${UBER}/PreDrectionalBlur`, `${UBER}/DirectionalBlur`, `${COPY}/BASE`, `${FADE}/FadeOutBlend`]);
+    assert.equal(drawnTo(applied.at(-1)), post.picture);
+});
+
+test("a ripple that wants the noise of its video's data says that it has none", async () => {
+    const { gl, stats, post } = pipeline();
+    await post.load();
+    const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
+    const { effect } = post;
+    effect.bloomIntensity = 0;
+    effect.distortionIntensity = 0.5;
+    post.render(target);
+    assert.deepEqual(stats.list("post"), []);
+    effect.distortionNoise = true;
+    post.render(target);
+    assert.deepEqual(stats.list("post"), ["screen distortion: noise texture not read"]);
 });

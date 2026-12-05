@@ -5,11 +5,12 @@
  *
  * The program comes in variants by keyword, one keyword for each effect that takes work, and an
  * effect that does not show leaves its keyword off: the variant then has none of its code, and
- * reads none of what is set for it. The vignette, the fade before what is in front of the camera,
+ * reads none of what is set for it. The smear, which is not in the composite but in the pass after
+ * it, has its keywords here too, and the passes of the smear read what is set for it here. The vignette, the fade before what is in front of the camera,
  * the turning over of bright colours, the ripple and the moving aside of the picture are in every
  * variant, and are told to do nothing where they do not show.
  */
-import type { MvLutSetting, MvPostEffect } from "../core/postEffect.ts";
+import { MV_BLUR_DIRECTIONAL, MV_SATURATION_BLUR_V2, type MvLutSetting, type MvPostEffect } from "../core/postEffect.ts";
 import type { MvLutTexture } from "../gl/texture.ts";
 import type { MvPostSource } from "./painter.ts";
 
@@ -43,6 +44,7 @@ export class MvUber {
     private readonly incident = new Float32Array(4);
     private readonly front = new Float32Array(4);
     private readonly back = new Float32Array(4);
+    private readonly blurDirection = new Float32Array(2);
 
     /**
      * Has `source` say what the composite reads of the settings `effect`, and `keywords` name the
@@ -76,6 +78,17 @@ export class MvUber {
             source.set("_IncidentLightColor", effect.incidentColor);
             source.set("_IncidentLightVector", effect.incidentLightVector(this.incident));
             keywords.add("_INCIDENT_LIGHT");
+        }
+        if (effect.saturationBlurActive) keywords.add(effect.saturationBlurType === MV_SATURATION_BLUR_V2 ? "_SATURATION_BLUR_V2" : "_SATURATION_BLUR_V1");
+        if (effect.blurActive) {
+            source.set("_DirBlurStrength", effect.blurStrength);
+            if (effect.blurType === MV_BLUR_DIRECTIONAL) {
+                source.set("_DirBlurDirection", effect.blurVector(this.blurDirection));
+                keywords.add("_DIRECTIONAL_BLUR");
+            } else {
+                source.set("_DirBlurCenterPosition", effect.blurCenter);
+                keywords.add("_RADIAL_BLUR");
+            }
         }
         if (effect.saturationActive) {
             source.set("_Saturation", effect.saturation);
