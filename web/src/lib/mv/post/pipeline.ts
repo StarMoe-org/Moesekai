@@ -13,13 +13,14 @@
  * The row, as the game has it, each part only while the settings of the moment have its effect
  * show (`core/postEffect.ts`):
  *
- * 1. the glow (`bloom.ts`), made from the brightness the draws wrote beside the picture;
- * 2. the composite (`uber.ts`): the frame with the glow and the lights over it, its colours
+ * 1. the depth of field (`dof.ts`), which draws the picture of the frame over itself;
+ * 2. the glow (`bloom.ts`), made from the brightness the draws wrote beside the picture;
+ * 3. the composite (`uber.ts`): the frame with the glow and the lights over it, its colours
  *    looked up, the vignette, and whatever else the settings say;
- * 3. the fade of the whole picture to black or to white. The game copies the picture back over
+ * 4. the fade of the whole picture to black or to white. The game copies the picture back over
  *    the frame for it and fades from there.
  *
- * The passes that blur are not here yet: their effects do not show.
+ * The blur that glows over the picture and the smear are not here yet: those effects do not show.
  */
 import { MV_POST_HEIGHT, mvPostWidth } from "../core/bloomSheet.ts";
 import { MvPostEffect } from "../core/postEffect.ts";
@@ -27,7 +28,8 @@ import { MvSurface } from "../gl/surface.ts";
 import type { MvRenderTarget } from "../gl/target.ts";
 import type { MvPass } from "../shaderProgram.ts";
 import { MvBloom, type MvBloomPasses } from "./bloom.ts";
-import { MV_BLIT_TEXTURE, MvPostPainter, type MvPostHost, type MvPostSource } from "./painter.ts";
+import { MvDof, type MvDofPasses } from "./dof.ts";
+import { MV_BLIT_TEXTURE, MV_COLOR_BRIGHTNESS, MV_COLOR_PICTURE, MvPostPainter, type MvPostHost, type MvPostSource } from "./painter.ts";
 import { MvUber } from "./uber.ts";
 
 /** The kind of the notes of what post-processing could not do. */
@@ -46,15 +48,14 @@ const BLOOM_TO_SHEET = 0;
 const BLOOM_BLUR_ACROSS = 1;
 const BLOOM_BLUR_UP = 2;
 const BLOOM_FROM_SHEET = 4;
+/** The shader of the depth of field; its passes are those of `MvDofPasses`, in their order. */
+const DOF_SHADER = "Hidden/Sekai/V2/SekaiDepthOfField";
+const DOF_PASSES = 9;
 /** The shader whose one pass fades a picture. */
 const FADE_SHADER = "Hidden/AfterPostProcess/FadeOutBlend";
 
 /** The noise that moves the ripple over the picture, as the composite names it. */
 const DISTORTION_NOISE = "_ScreenDistortionNoiseTexture";
-
-/** Which of the colours of a frame is its picture, and which the brightness that glows. */
-const PICTURE = 0;
-const BRIGHTNESS = 2;
 
 /** The passes post-processing draws with. */
 interface Passes {
@@ -62,6 +63,7 @@ interface Passes {
     final: MvPass;
     fadeOut: MvPass;
     bloom: MvBloomPasses;
+    dof: MvDofPasses;
 }
 
 /** Post-processing for one renderer. */
@@ -76,6 +78,7 @@ export class MvPostPipeline {
     private readonly painter: MvPostPainter;
     private readonly uber = new MvUber();
     private readonly bloom: MvBloom;
+    private readonly dof: MvDof;
     private readonly fade = new Float32Array(4);
     /** A colour look-up of one texel, for where the composite has none to read; made when first needed. */
     private noLut: WebGLTexture | null = null;
@@ -96,6 +99,7 @@ export class MvPostPipeline {
         // Until a video brings a noise of its own the ripple has one that moves nothing.
         this.source.sample(DISTORTION_NOISE, host.textures.named("gray"));
         this.bloom = new MvBloom(host.gl);
+        this.dof = new MvDof(host.gl);
     }
 
     /** Whether the frames are post-processed as things stand: it is switched on, and its shaders are read. */
@@ -123,12 +127,16 @@ export class MvPostPipeline {
     }
 
     private async read(): Promise<Passes | null> {
-        const [copy, uber, fade, bloom] = await Promise.all([
-            this.shader(COPY_SHADER, 1), this.shader(UBER_SHADER, UBER_PASSES), this.shader(FADE_SHADER, 1), this.shader(BLOOM_SHADER, BLOOM_PASSES),
+        const [copy, uber, fade, bloom, dof] = await Promise.all([
+            this.shader(COPY_SHADER, 1), this.shader(UBER_SHADER, UBER_PASSES), this.shader(FADE_SHADER, 1), this.shader(BLOOM_SHADER, BLOOM_PASSES), this.shader(DOF_SHADER, DOF_PASSES),
         ]);
-        return copy && uber && fade && bloom && {
+        return copy && uber && fade && bloom && dof && {
             copy: copy[0], final: uber[UBER_FINAL], fadeOut: fade[0],
             bloom: { copy: copy[0], toSheet: bloom[BLOOM_TO_SHEET], blurAcross: bloom[BLOOM_BLUR_ACROSS], blurUp: bloom[BLOOM_BLUR_UP], fromSheet: bloom[BLOOM_FROM_SHEET] },
+            dof: {
+                gather: dof[0], split: dof[1], blurBehind: dof[2], blurBehindHalf: dof[3], halve: dof[4],
+                blurBefore: dof[5], blurBeforeHalf: dof[6], apply: dof[7], applyBehind: dof[8],
+            },
         };
     }
 
@@ -152,7 +160,7 @@ export class MvPostPipeline {
         const passes = this.passes;
         if (!passes) return;
         // The composite as it is with no effect showing; its other variants are built when a video first has their effects show.
-        for (const pass of [passes.copy, passes.final, passes.fadeOut, ...Object.values(passes.bloom)]) this.painter.program(pass);
+        for (const pass of [passes.copy, passes.final, passes.fadeOut, ...Object.values(passes.bloom), ...Object.values(passes.dof)]) this.painter.program(pass);
     }
 
     /** Gives the picture a new size. */
@@ -201,13 +209,16 @@ export class MvPostPipeline {
         painter.forget();
         uber.update(effect, source, noLut);
 
+        const smallWidth = mvPostWidth(this.width, this.height);
+        if (effect.dofActive) this.dof.render(painter, passes.dof, target, effect, smallWidth, MV_POST_HEIGHT);
+
         if (effect.bloomActive) {
-            this.bloom.render(painter, passes.bloom, target.texture(BRIGHTNESS), target.texel, effect, mvPostWidth(this.width, this.height), MV_POST_HEIGHT);
+            this.bloom.render(painter, passes.bloom, target.texture(MV_COLOR_BRIGHTNESS), target.texel, effect, smallWidth, MV_POST_HEIGHT);
             source.set("_BloomBlendMode", effect.bloomNewBlend ? 1 : 0);
             uber.keywords.add("_BLOOM");
         }
 
-        source.sample(MV_BLIT_TEXTURE, target.texture(PICTURE), target.texel);
+        source.sample(MV_BLIT_TEXTURE, target.texture(MV_COLOR_PICTURE), target.texel);
         output.bind();
         painter.draw(passes.final, uber.keywords);
 
@@ -215,7 +226,7 @@ export class MvPostPipeline {
             source.sample(MV_BLIT_TEXTURE, output.texture(), output.texel);
             target.bindPicture();
             painter.draw(passes.copy);
-            source.sample(MV_BLIT_TEXTURE, target.texture(PICTURE), target.texel);
+            source.sample(MV_BLIT_TEXTURE, target.texture(MV_COLOR_PICTURE), target.texel);
             source.set("_FadeOutParams", effect.fadeOutParams(this.fade));
             output.bind();
             painter.draw(passes.fadeOut);
@@ -234,6 +245,7 @@ export class MvPostPipeline {
         if (this.noLut) this.host.gl.deleteTexture(this.noLut);
         this.noLut = null;
         this.bloom.dispose();
+        this.dof.dispose();
         this.painter.dispose();
     }
 }

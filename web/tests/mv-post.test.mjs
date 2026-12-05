@@ -26,6 +26,7 @@ const COPY = "Hidden/Sekai/PostEffect/Copy";
 const UBER = "Hidden/Sekai/V2/UberPost";
 const FADE = "Hidden/AfterPostProcess/FadeOutBlend";
 const BLOOM = "Hidden/SekaiRP/PostEffect/Bloom";
+const DOF = "Hidden/Sekai/V2/SekaiDepthOfField";
 const TEXTURE_2D = 0x0de1, TEXTURE_3D = 0x806f;
 
 /**
@@ -94,11 +95,18 @@ const bloomDocument = () => ({
     sub_shaders: [{ lod: 0, tags: {}, passes: [...["BASE", "Blur1", "Blur2", "Conbine", "ConbineURP"].map(name => ({ ...copyDocument().sub_shaders[0].passes[0], name })), { kind: "use", use: `${COPY}/BASE` }] }],
 });
 
+/** The depth of field: nine passes, told apart by where they stand. */
+const DOF_PASSES = ["Gather", "Split", "BlurBehind", "BlurBehindHalf", "Halve", "BlurBefore", "BlurBeforeHalf", "Apply", "ApplyBehind"];
+const dofDocument = () => ({
+    ...copyDocument(), name: DOF,
+    sub_shaders: [{ lod: 0, tags: {}, passes: DOF_PASSES.map(name => ({ ...copyDocument().sub_shaders[0].passes[0], name })) }],
+});
+
 const fadeDocument = () => ({ ...copyDocument(), name: FADE, sub_shaders: [{ lod: 0, tags: {}, passes: [{ ...copyDocument().sub_shaders[0].passes[0], name: "FadeOutBlend" }] }] });
 
 /** The three shaders post-processing draws with, by asset; `changes` replaces or, with null, leaves out. */
 function published(changes = {}) {
-    const documents = { [COPY]: copyDocument(), [UBER]: uberDocument(), [FADE]: fadeDocument(), [BLOOM]: bloomDocument(), ...changes };
+    const documents = { [COPY]: copyDocument(), [UBER]: uberDocument(), [FADE]: fadeDocument(), [BLOOM]: bloomDocument(), [DOF]: dofDocument(), ...changes };
     return Object.fromEntries(Object.entries(documents).filter(([, document]) => document).map(([name, document]) => [mvShaderAssets(name)[0], document]));
 }
 
@@ -117,8 +125,9 @@ function pipeline(documents = published()) {
             apply(source) {
                 applied.push({
                     pass: `${pass.shader}/${pass.name}`, keywords: variant.keywords, target: gl.target, picture: source.texture("_BlitTexture", TEXTURE_2D),
-                    // What the passes of the glow read beside their picture, as it is at this draw: it is another at the next.
-                    glow: source.texture("_BloomTex", TEXTURE_2D),
+                    // What the passes read beside their picture, as it is at this draw: it is another at the next.
+                    seen: Object.fromEntries(["_BloomTex", "_DepthTexture", "_BlurBgLowTex", "_BlurFgMidTex", "_BlurFgLowTex"].map(name => [name, source.texture(name, TEXTURE_2D)])),
+                    offsets: [...(source.value("_Offsets") ?? [])],
                     size: source.value("_BlitTexture_TexelSize"), whole: source.value("_BlitScaleBias"), value: name => source.value(name), texture: (name, kind = TEXTURE_2D) => source.texture(name, kind),
                 });
             },
@@ -219,7 +228,7 @@ test("without its shaders a video is shown as it is drawn, with a note", async (
     const unpublished = pipeline({});
     assert.equal(await unpublished.post.load(), false);
     assert.equal(unpublished.post.active, false);
-    assert.deepEqual(unpublished.stats.list("shader").sort(), [FADE, COPY, UBER, BLOOM].sort());
+    assert.deepEqual(unpublished.stats.list("shader").sort(), [FADE, COPY, UBER, BLOOM, DOF].sort());
     // Rendering does nothing then.
     unpublished.post.render(null);
     assert.equal(unpublished.calls.some(call => call[0] === "drawArrays"), false);
@@ -534,7 +543,7 @@ test("the glow is made from the brightness of the frame on a small picture, and 
     assert.deepEqual(sizeOf(copy), { levels: 10, width: 512, height: 256 });
     assert.equal(calls.filter(call => call[0] === "generateMipmap").length, 1);
     // Its sizes onto the sheet, as a mesh.
-    assert.equal(toSheet.glow, drawnTo(copy));
+    assert.equal(toSheet.seen._BloomTex, drawnTo(copy));
     assert.deepEqual(sizeOf(toSheet), { levels: 1, width: 526, height: 412 });
     assert.deepEqual([...toSheet.value("_BloomTex_ST")], [1, 1, 0, 0]);
     assert.deepEqual([...toSheet.value("hlslcc_mtx4x4glstate_matrix_projection")], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -544,7 +553,7 @@ test("the glow is made from the brightness of the frame on a small picture, and 
     assert.notEqual(drawnTo(across), drawnTo(toSheet));
     assert.deepEqual([up.picture, drawnTo(up)], [drawnTo(across), drawnTo(toSheet)]);
     // The places of the sheet over one another into the glow, as strong as the settings say.
-    assert.equal(fromSheet.glow, drawnTo(toSheet));
+    assert.equal(fromSheet.seen._BloomTex, drawnTo(toSheet));
     assert.deepEqual(sizeOf(fromSheet), { levels: 1, width: 512, height: 256 });
     assert.deepEqual([fromSheet.value("_BloomIntensity"), fromSheet.value("_BloomScatter"), fromSheet.value("_BloomScatterWeight")], [0.25, 2, Math.fround(100 / 127)]);
     // Two of the passes are meshes of eight quads; the others one triangle over everything.
@@ -552,7 +561,7 @@ test("the glow is made from the brightness of the frame on a small picture, and 
     assert.equal(calls.filter(call => call[0] === "drawArrays").length, 4);
 
     // The composite reads the picture of the frame and the glow, in the variant that has one.
-    assert.deepEqual([composite.keywords, composite.picture, composite.glow, composite.value("_BloomBlendMode")], [["_BLOOM"], target.texture(0), drawnTo(fromSheet), 1]);
+    assert.deepEqual([composite.keywords, composite.picture, composite.seen._BloomTex, composite.value("_BloomBlendMode")], [["_BLOOM"], target.texture(0), drawnTo(fromSheet), 1]);
 
     // The pictures of the glow stay from frame to frame, and are made anew for a frame of other proportions.
     applied.length = 0;
@@ -563,4 +572,77 @@ test("the glow is made from the brightness of the frame on a small picture, and 
     post.render(target);
     assert.deepEqual(sizeOf(applied[0]), { levels: 9, width: 256, height: 256 });
     assert.deepEqual(sizeOf(applied[1]), { levels: 1, width: 270, height: 412 });
+});
+
+test("what is out of focus is blurred on small pictures and drawn back over the picture of the frame", async () => {
+    const { gl, applied, post } = pipeline();
+    await post.load();
+    // A frame of 128 by 64 pixels: the small pictures are 512 by 256, and 256 by 128 at half of that.
+    post.resize(128, 64);
+    const target = new MvRenderTarget(gl, 128, 64, { colors: 3, point: true });
+    const { effect } = post;
+    effect.bloomIntensity = 0;
+    effect.focalLength = 50;
+    post.render(target);
+    const passes = () => applied.map(drawn => drawn.pass.replace(`${DOF}/`, ""));
+    assert.deepEqual(passes(), [
+        "Gather", "Split", "BlurBehind", "BlurBehind", "Halve", "BlurBehindHalf", "BlurBehindHalf",
+        "BlurBefore", "BlurBefore", "Halve", "BlurBeforeHalf", "BlurBeforeHalf", "Apply", `${UBER}/Final`,
+    ]);
+    const [gather, split, behindUp, behindAcross, behindHalve, behindHalfUp, behindHalfAcross, beforeUp, beforeAcross, beforeHalve, beforeHalfUp, beforeHalfAcross, apply, composite] = applied;
+    const drawnTo = (drawn, color = 0) => gl.attached.get(`${drawn.target.framebuffer}:${color}`);
+    const sizeOf = (drawn, color = 0) => gl.stored.get(drawnTo(drawn, color));
+    const small = { levels: 1, width: 512, height: 256 }, half = { levels: 1, width: 256, height: 128 };
+    const up = [0, 1.75 / 512], across = [1.75 / 1024, 0];
+
+    // The picture and how far out of focus, the second colour of the frame, into one picture of the size of the frame.
+    assert.deepEqual([gather.picture, gather.seen._DepthTexture, gather.size], [target.texture(0), target.texture(1), target.texel]);
+    assert.deepEqual(sizeOf(gather), { levels: 1, width: 128, height: 64 });
+    // Two small pictures from it at once.
+    assert.equal(split.picture, drawnTo(gather));
+    assert.deepEqual([sizeOf(split, 0), sizeOf(split, 1)], [small, small]);
+    assert.notEqual(drawnTo(split, 0), drawnTo(split, 1));
+    assert.deepEqual([...split.value("_InvRenderTargetSize")], [1 / 256, 1 / 128]);
+
+    // What is behind the focus: blurred up and down and then across, halved, and blurred again where it is.
+    assert.deepEqual([behindUp.picture, behindUp.offsets, sizeOf(behindUp)], [drawnTo(split, 0), up, small]);
+    assert.deepEqual([behindAcross.picture, behindAcross.offsets, sizeOf(behindAcross)], [drawnTo(behindUp), across, small]);
+    assert.deepEqual([behindHalve.picture, sizeOf(behindHalve)], [drawnTo(behindAcross), half]);
+    assert.deepEqual([behindHalfUp.picture, behindHalfUp.offsets, sizeOf(behindHalfUp)], [drawnTo(behindHalve), up, half]);
+    assert.deepEqual([behindHalfAcross.picture, behindHalfAcross.offsets, drawnTo(behindHalfAcross)], [drawnTo(behindHalfUp), across, drawnTo(behindHalve)]);
+
+    // What is before the focus: both draws of a blur read how far out of focus the picture was before it, which is never the one drawn to.
+    assert.deepEqual([beforeUp.picture, beforeUp.seen._BlurFgMidTex, beforeUp.offsets, drawnTo(beforeUp)], [drawnTo(split, 1), drawnTo(split, 1), up, drawnTo(behindUp)]);
+    assert.deepEqual([beforeAcross.picture, beforeAcross.seen._BlurFgMidTex, beforeAcross.offsets, sizeOf(beforeAcross)], [drawnTo(beforeUp), drawnTo(split, 1), across, small]);
+    assert.ok(![drawnTo(split, 0), drawnTo(split, 1), drawnTo(behindAcross), drawnTo(beforeUp)].includes(drawnTo(beforeAcross)));
+    assert.deepEqual([beforeHalve.picture, sizeOf(beforeHalve)], [drawnTo(beforeAcross), half]);
+    assert.deepEqual([beforeHalfUp.picture, beforeHalfUp.seen._BlurFgLowTex, drawnTo(beforeHalfUp)], [drawnTo(beforeHalve), drawnTo(beforeHalve), drawnTo(behindHalfUp)]);
+    assert.deepEqual([beforeHalfAcross.picture, beforeHalfAcross.seen._BlurFgLowTex, sizeOf(beforeHalfAcross)], [drawnTo(beforeHalfUp), drawnTo(beforeHalve), half]);
+    assert.ok(![drawnTo(behindHalve), drawnTo(beforeHalve), drawnTo(beforeHalfUp)].includes(drawnTo(beforeHalfAcross)));
+
+    // The picture again with both blurs, over the picture of the frame and nothing else of it; the composite goes on from there.
+    assert.deepEqual([apply.picture, apply.seen._BlurBgLowTex, apply.seen._BlurFgLowTex], [drawnTo(gather), drawnTo(behindHalve), drawnTo(beforeHalfAcross)]);
+    assert.equal(drawnTo(apply), target.texture(0));
+    assert.equal(gl.attached.has(`${apply.target.framebuffer}:1`), false);
+    assert.deepEqual([composite.picture, composite.keywords], [target.texture(0), []]);
+
+    // With what is before the focus left sharp there is the blur of what is behind alone.
+    effect.disableForeBokeh = true;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(passes(), ["Gather", "Split", "BlurBehind", "BlurBehind", "Halve", "BlurBehindHalf", "BlurBehindHalf", "ApplyBehind", `${UBER}/Final`]);
+    assert.deepEqual([applied[7].picture, applied[7].seen._BlurBgLowTex, drawnTo(applied[7])], [drawnTo(gather), drawnTo(behindHalve), target.texture(0)]);
+    // The pictures stay from frame to frame.
+    assert.deepEqual(applied.slice(0, 7).map(drawn => drawnTo(drawn)), [gather, split, behindUp, behindAcross, behindHalve, behindHalfUp, behindHalfAcross].map(drawn => drawnTo(drawn)));
+
+    // Nothing of it while nothing is out of focus, and before the glow when there is one.
+    effect.focalLength = 0;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(passes(), [`${UBER}/Final`]);
+    effect.focalLength = 50;
+    effect.bloomIntensity = 0.5;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual([passes()[7], passes()[8]], ["ApplyBehind", `${COPY}/BASE`]);
 });

@@ -16,6 +16,11 @@ import type { MvStats } from "../stats.ts";
 /** WebGL's `TEXTURE_2D`. */
 const TEXTURE_2D = 0x0de1;
 
+/** The colours the draws of a frame write, as the game has them: the picture, how far out of focus each pixel is, and the brightness that glows. */
+export const MV_COLOR_PICTURE = 0;
+export const MV_COLOR_FOCUS = 1;
+export const MV_COLOR_BRIGHTNESS = 2;
+
 /** The picture a pass works on, as the game's programs name it; they read all of it (`_BlitScaleBias`). */
 export const MV_BLIT_TEXTURE = "_BlitTexture";
 const WHOLE = new Float32Array([1, 1, 0, 0]);
