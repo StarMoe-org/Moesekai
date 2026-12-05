@@ -29,13 +29,14 @@ export interface MvTexture {
 
 type Request = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
 
-/** The pixels of the textures Unity uses by name where a material has none. */
+/** The pixels of the textures Unity uses by name where a material has none, and of one with nothing on it (`clear`), which is the player's own. */
 const BUILT_IN: Readonly<Record<string, readonly [number, number, number, number]>> = {
     white: [255, 255, 255, 255],
     black: [0, 0, 0, 255],
     gray: [128, 128, 128, 255],
     bump: [128, 128, 255, 128],
     red: [255, 0, 0, 255],
+    clear: [0, 0, 0, 0],
 };
 
 /** The first bytes of a PNG file, and where its header says how wide and high the image is. */
@@ -76,7 +77,8 @@ export class MvTextures {
 
     /**
      * The texture Unity uses for a property whose default is `name`: `white`, `black`, `gray`,
-     * `bump` or `red`. Any other name, the empty one included, is `gray`.
+     * `bump` or `red`; `clear` is one with nothing on it. Any other name, the empty one
+     * included, is `gray`.
      */
     named(name: string): WebGLTexture {
         const key = name in BUILT_IN ? name : "gray";

@@ -154,6 +154,15 @@ export class MvRenderer {
         this.target.resize(width, height);
     }
 
+    /**
+     * The picture of the frame last shown, for what shows it in the next: a screen of a stage.
+     * Another texture after every frame (`MvRenderTarget.last`); not to be asked for while a
+     * frame is drawn.
+     */
+    get picture(): WebGLTexture {
+        return this.target.last;
+    }
+
     /** The variant of `pass` the keywords of `material` choose; found again only when the keywords change. */
     private variant(material: MvMaterial, pass: MvPass): MvVariant | null {
         let passes = this.chosen.get(material);

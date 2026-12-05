@@ -28,6 +28,12 @@ export interface MvTexturedJson {
 }
 
 /**
+ * A texture, or what gives the texture to read when a draw asks for it: the picture of the frame
+ * before is another texture in every frame.
+ */
+export type MvTextureSource = WebGLTexture | (() => WebGLTexture);
+
+/**
  * What one renderer has of the properties of its materials for itself, whichever of them draws.
  * Several renderers may share a material, and the game changes it for one of them in two ways.
  * An animation writes into the property block of the renderer. A script asks the renderer for
@@ -37,7 +43,7 @@ export interface MvTexturedJson {
 export class MvMaterialOverrides {
     private readonly animated = new Map<string, MvValue>();
     private readonly own = new Map<string, MvValue>();
-    private readonly textures = new Map<string, WebGLTexture>();
+    private readonly textures = new Map<string, MvTextureSource>();
 
     /** The value the renderer has for the property `name`; undefined where it has the material's. */
     value(name: string): MvValue | undefined {
@@ -69,13 +75,14 @@ export class MvMaterialOverrides {
         return vector;
     }
 
-    /** The texture the renderer has for the property `name`; undefined where it has the material's. */
+    /** The texture the renderer has for the property `name`, as it is when asked; undefined where it has the material's. */
     texture(name: string): WebGLTexture | undefined {
-        return this.textures.get(name);
+        const texture = this.textures.get(name);
+        return typeof texture === "function" ? texture() : texture;
     }
 
     /** Gives the renderer's own copies of its materials a texture, as a script does; null gives the material's back. */
-    setTexture(name: string, texture: WebGLTexture | null): void {
+    setTexture(name: string, texture: MvTextureSource | null): void {
         if (texture) this.textures.set(name, texture);
         else this.textures.delete(name);
     }

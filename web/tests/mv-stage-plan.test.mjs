@@ -27,9 +27,10 @@ test("a video stands on its stage among its decorations", () => {
             model("StageDecoration1", "live_pv/model/stage_decoration/0009/decoration"),
         ],
         textures: [],
+        subCamera: null,
     });
     // The stage every other falls back to has nothing to fall back to; a video may have no list of decorations at all.
-    assert.deepEqual(mvStagePlan({ id: 1, stageInfo: { id: 1 } }), { models: [model("Stage", DEFAULT)], textures: [] });
+    assert.deepEqual(mvStagePlan({ id: 1, stageInfo: { id: 1 } }), { models: [model("Stage", DEFAULT)], textures: [], subCamera: null });
     assert.deepEqual(mvStagePlan(video(1, { id: 1, stageDecorationInfos: null })).models.length, 1);
 });
 
@@ -40,6 +41,7 @@ test("a video's textures replace those of its stage, not of its decorations", ()
             model("StageDecoration0", "live_pv/model/stage_decoration/0074/decoration"),
         ],
         textures: ["live_pv/model/stage_override_texture/0074/"],
+        subCamera: null,
     });
 });
 
@@ -47,6 +49,7 @@ test("a video that leaves the stage out brings its decorations alone", () => {
     assert.deepEqual(mvStagePlan(video(728, { id: 21, skipBaseStageLoad: 1, stageDecorationInfos: [{ id: 728 }] })), {
         models: [model("StageDecoration0", "live_pv/model/stage_decoration/0728/decoration")],
         textures: [],
+        subCamera: null,
     });
     // Its textures have nothing to replace: none are read.
     assert.deepEqual(mvStagePlan(video(728, { id: 21, skipBaseStageLoad: 1, overrideTexture: 1, stageDecorationInfos: [{ id: 728 }] })).textures, []);
@@ -65,6 +68,7 @@ test("a video shown inside another takes that one's stage and decorations over",
         ],
         // Its own textures before the other's.
         textures: ["live_pv/model/stage_override_texture/102670/", "live_pv/model/stage_override_texture/0267/"],
+        subCamera: null,
     });
     // The other's textures are read only where that video replaces textures itself; its own are, whatever its data says.
     const plain = mvStagePlan({ ...inside, stageInfo: { ...inside.stageInfo, overrideTexture: 0 } }, video(267, { id: 5, stageDecorationInfos: [{ id: 267 }] }));
@@ -83,8 +87,20 @@ test("played on its own, such a video stands on its own stage", () => {
             model("StageDecoration0", "live_pv/model/stage_decoration/102670/decoration"),
         ],
         textures: ["live_pv/model/stage_override_texture/102670/"],
+        subCamera: null,
     });
     // A video that does not take a stage over is not changed by the one it is shown inside.
     const own = video(74, { id: 2, stageDecorationInfos: [{ id: 74 }] });
     assert.deepEqual(mvStagePlan(own, video(267, { id: 5, overrideTexture: 1 })), mvStagePlan(own));
+});
+
+test("the camera of the screens is the video's own, and may draw the performers one by one", () => {
+    const own = video(74, { id: 2 });
+    assert.equal(mvStagePlan({ ...own, cameraInfo: null }).subCamera, null);
+    assert.equal(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 0, isRenderManyCharacter: 1 } }).subCamera, null);
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, isRenderManyCharacter: 0 } }).subCamera, { manyCharacters: false });
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, isRenderManyCharacter: 1 } }).subCamera, { manyCharacters: true });
+    // A video shown inside another takes that one's stage over, not its cameras.
+    const inside = { ...video(102670, { id: 18, inheritStage: 1 }), cameraInfo: { useSubCamera: 1 } };
+    assert.deepEqual(mvStagePlan(inside, { ...video(267, { id: 5 }), cameraInfo: { useSubCamera: 0 } }).subCamera, { manyCharacters: false });
 });

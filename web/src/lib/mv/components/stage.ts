@@ -10,9 +10,14 @@
  * - `CharacterAdjuster` scales its node to the height of a performer, once, as a model is put up.
  * - `CopyTransform` puts its node where an object it names is: the main camera for all but a few.
  * - `LookAtAxis` turns its node about one axis towards the camera.
+ * - `LiveMonitor` makes the mesh of its node a screen: it shows the tiles of the texture of its
+ *   material one after another, or what the main camera sees, which is the picture of the frame
+ *   before. One that shows what the camera of the screens sees is given the picture as well, as
+ *   the player has no such camera; where that camera draws the performers one by one over the
+ *   screen's own background, the screen shows its background alone.
  *
- * The first two run after the animation of a frame (`update`); the last two when the camera of
- * the frame stands (`follow`). All work in Unity's space where its handedness matters: the
+ * The first two and the screens run after the animation of a frame (`update`); the other two
+ * when the camera of the frame stands (`follow`). All work in Unity's space where its handedness matters: the
  * scene is its mirror image along x (`space.ts`).
  *
  * In the game the scripts of a frame run before its animation, and a group after both. So a
@@ -26,11 +31,11 @@ import type { Costume3dComponent } from "@/types/costume3d";
 import { MV_NOTE_IGNORED } from "../binding.ts";
 import { mvFlag, type MvComponent } from "../core/components.ts";
 import {
-    MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LOOK_AT_AXIS, MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS,
+    MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS,
 } from "../core/scripts.ts";
-import { MV_NOTE_SCENERY } from "../core/stagePlan.ts";
+import { MV_NOTE_SCENERY, type MvStageSubCamera } from "../core/stagePlan.ts";
 import type { MvDrawRenderer } from "../draw.ts";
-import { MvMaterialOverrides } from "../material.ts";
+import { MvMaterialOverrides, type MvTextureSource } from "../material.ts";
 import type { MvScenery } from "../scenery.ts";
 import type { MvStats } from "../stats.ts";
 
@@ -55,6 +60,43 @@ const ADJUSTED_FORMATION = MV_CHARACTER_ADJUSTER.index("_formationId");
 const COLOR_PARTS = ["r", "g", "b", "a"];
 const VECTOR_PARTS = ["x", "y", "z", "w"];
 
+/** What a screen shows (`imageType`): the picture, what the camera of the screens sees, or the tiles of its own texture. */
+const SCREEN_PICTURE = 0;
+const SCREEN_SUB_CAMERA = 1;
+const SCREEN_TILES = 2;
+/** The keyword of a screen's material while the camera of the screens draws the performers one by one. */
+const MANY_CHARACTERS = "_MANY_CHARACTER";
+/** The proportions the game lays its screens out for. */
+const SCREEN_ASPECT = 16 / 9;
+const SCREEN_TYPE = MV_LIVE_MONITOR.index("imageType");
+const SCREEN_TILE_X = MV_LIVE_MONITOR.index("tileX");
+const SCREEN_TILE_Y = MV_LIVE_MONITOR.index("tileY");
+const SCREEN_FPS = MV_LIVE_MONITOR.index("fps");
+const SCREEN_GROUND_OVERRIDE = MV_LIVE_MONITOR.index("isOverrideBgTextureTilingOffset");
+const SCREEN_GROUND = ["bgTexTilingX", "bgTexTilingY", "bgTexOffsetX", "bgTexOffsetY"].map(field => MV_LIVE_MONITOR.index(field));
+const SCREEN_BRIGHTNESS = MV_LIVE_MONITOR.index("brightness");
+const SCREEN_FADE = MV_LIVE_MONITOR.index("fade");
+const SCREEN_FADE_COLOR = MV_LIVE_MONITOR.index("fadeColor.r");
+const SCREEN_OVERRIDE_INTENSITY = MV_LIVE_MONITOR.index("overrideIntensity");
+const SCREEN_INTENSITY = MV_LIVE_MONITOR.index("intensity");
+const SCREEN_BASE_COLOR = MV_LIVE_MONITOR.index("baseColor.r");
+const SCREEN_CHARACTER = MV_LIVE_MONITOR.index("characterIndex");
+
+/** What the screens of a stage show, from whoever draws the frames. */
+export interface MvStageScreens {
+    /** The camera of the screens, where the video has one. */
+    subCamera: MvStageSubCamera | null;
+    /**
+     * The picture of the frame before the one that is drawn, whenever it is asked: a screen is
+     * given the function, and reads what it returns as it is drawn. Its width over its height.
+     */
+    picture: () => WebGLTexture;
+    aspect(): number;
+    /** Unity's white texture, and one with nothing on it. */
+    white: WebGLTexture;
+    clear: WebGLTexture;
+}
+
 /** One script of a model. */
 interface Script {
     component: MvComponent;
@@ -72,6 +114,18 @@ interface Painter extends Script {
     up: Float32Array;
     /** Whether it has painted once. */
     awake: boolean;
+}
+
+/** A `LiveMonitor`, the renderer it makes a screen, and what it gives it. */
+interface Screen extends Script {
+    renderer: MvDrawRenderer;
+    /** The strength the material has of its own. */
+    intensity: number;
+    tiles: Float32Array;
+    tiling: Float32Array;
+    ground: Float32Array;
+    baseColor: Float32Array;
+    fadeColor: Float32Array;
 }
 
 /** Whether `node` and every node above it, up to the scene, is there. */
@@ -138,6 +192,8 @@ export class MvStageScripts {
     private readonly stats: MvStats;
     private readonly painters: Painter[] = [];
     private readonly groups: Array<Script & { painters: MvComponent[] }> = [];
+    private readonly monitors: Screen[] = [];
+    private readonly screens: MvStageScreens | null;
     private readonly adjusters: Script[] = [];
     private readonly copies: Array<Script & { name: string }> = [];
     /** Those that turn towards the camera, a node before what hangs from it. */
@@ -151,9 +207,12 @@ export class MvStageScripts {
     private readonly position = new THREE.Vector3();
     private readonly angles = [0, 0, 0];
 
-    constructor(model: MvScenery, stats: MvStats) {
+    /** `screens`: what the screens of the model show; without it they are left as their materials are. */
+    constructor(model: MvScenery, stats: MvStats, screens: MvStageScreens | null = null) {
         this.model = model;
         this.stats = stats;
+        this.screens = screens;
+        let standIns = 0;
         const renderers = new Map(model.renderers.map(renderer => [renderer.node, renderer]));
         // By their places in the asset, which is how one script points to another.
         const scripts: Array<Script | null> = model.components.map((stored: Costume3dComponent): Script | null => {
@@ -185,6 +244,17 @@ export class MvStageScripts {
                     return painter && painter.component.type === MV_SHADER_PROPERTY ? [painter.component] : [];
                 });
                 this.groups.push({ ...script, painters });
+            } else if (type === MV_LIVE_MONITOR) {
+                // The game hands the renderer a copy of its first material; the screens of the game's stages have one material each.
+                const renderer = renderers.get(script.node), material = renderer?.materials[0];
+                if (!screens || !renderer || !material) continue;
+                // With a camera of the screens, the material follows how that camera draws.
+                if (screens.subCamera) material.keyword(MANY_CHARACTERS, screens.subCamera.manyCharacters);
+                if (screens.subCamera && script.component.values[SCREEN_TYPE] === SCREEN_SUB_CAMERA) standIns++;
+                this.monitors.push({
+                    ...script, renderer, intensity: material.number("_Intensity"),
+                    tiles: new Float32Array(4), tiling: new Float32Array(4), ground: new Float32Array(4), baseColor: new Float32Array(4), fadeColor: new Float32Array(4),
+                });
             } else if (type === MV_CHARACTER_ADJUSTER) {
                 this.adjusters.push(script);
             } else if (type === MV_COPY_TRANSFORM) {
@@ -197,6 +267,8 @@ export class MvStageScripts {
                 cameraSelected.push(script.node);
             }
         }
+        // The player has no camera of the screens: they show the picture, or their background, in its place.
+        if (standIns > 0) stats.note(MV_NOTE_IGNORED, `${model.name}: the camera of ${standIns} screens`);
         this.turning.sort((a, b) => depth(a.node) - depth(b.node));
         this.attached = scripts.flatMap(script => (script ? [{ path: script.path, component: script.component }] : []));
         this.cameraSelected = cameraSelected;
@@ -210,8 +282,73 @@ export class MvStageScripts {
         }
     }
 
-    /** What the scripts do after the animation of a frame. The world matrices of the scene must be current. */
-    update(): void {
+    /** What the screens show at `time`, in seconds from the start of the video. */
+    private show(time: number): void {
+        const screens = this.screens;
+        if (!screens) return;
+        for (const screen of this.monitors) {
+            if (!screen.component.enabled || !present(screen.node)) continue;
+            const values = screen.component.values, type = values[SCREEN_TYPE];
+            const { tiles, tiling } = screen;
+            // What the material reads in place of its texture, null for its own; and whether the picture fills the screen.
+            let texture: MvTextureSource | null = null, whole = true;
+            if (type === SCREEN_TILES) {
+                const across = values[SCREEN_TILE_X], down = values[SCREEN_TILE_Y], fps = values[SCREEN_FPS];
+                tiles[0] = across >= 2 ? 1 / across : 1;
+                tiles[1] = down >= 2 ? 1 / down : 1;
+                tiles[2] = across * down > 0 ? across * down : 1;
+                tiles[3] = fps > 0 ? fps : 1;
+            } else if (type === SCREEN_PICTURE) {
+                texture = screens.picture;
+            } else if (type === SCREEN_SUB_CAMERA) {
+                // Without a camera of the screens the game has no texture for one, and the material reads Unity's white, laid out as it was.
+                if (!screens.subCamera) texture = screens.white;
+                else if (screens.subCamera.manyCharacters) texture = screens.clear;
+                else texture = screens.picture;
+                whole = !!screens.subCamera && screens.subCamera.manyCharacters;
+            } else {
+                continue;
+            }
+            // The picture is kept from the first time it is asked for, which is not to happen while a frame is drawn.
+            if (texture === screens.picture) screens.picture();
+            const overrides = screen.renderer.overrides ??= new MvMaterialOverrides();
+            if (type !== SCREEN_TILES) tiles.fill(1);
+            overrides.setTexture("_MainTex", texture);
+            overrides.set("_SheetValue", tiles);
+            if (type !== SCREEN_SUB_CAMERA || whole) {
+                tiling.set([1, 1, 0, 0]);
+                overrides.set("_MainTex_ST", tiling);
+            } else if (screens.subCamera) {
+                // What the camera of the screens draws is cut to the proportions of the game's screens, about its middle.
+                const ratio = SCREEN_ASPECT / screens.aspect();
+                const across = Math.min(ratio, 1), down = Math.min(1 / ratio, 1);
+                tiling.set([across, down, (1 - across) / 2, (1 - down) / 2]);
+                overrides.set("_MainTex_ST", tiling);
+            }
+            if (mvFlag(values[SCREEN_GROUND_OVERRIDE])) {
+                SCREEN_GROUND.forEach((field, i) => { screen.ground[i] = values[field]; });
+                overrides.set("_BgTex_ST", screen.ground);
+            }
+            for (let i = 0; i < 4; i++) {
+                screen.baseColor[i] = values[SCREEN_BASE_COLOR + i];
+                screen.fadeColor[i] = values[SCREEN_FADE_COLOR + i];
+            }
+            overrides.set("_BaseColor", screen.baseColor);
+            overrides.set("_Brightness", values[SCREEN_BRIGHTNESS]);
+            overrides.set("_LocalTime", time);
+            overrides.set("_Intensity", mvFlag(values[SCREEN_OVERRIDE_INTENSITY]) ? values[SCREEN_INTENSITY] : screen.intensity);
+            overrides.set("_Fade", values[SCREEN_FADE]);
+            overrides.set("_FadeColor", screen.fadeColor);
+            overrides.set("_CharacterId", values[SCREEN_CHARACTER]);
+        }
+    }
+
+    /**
+     * What the scripts do after the animation of a frame, `time` seconds from the start of the
+     * video. The world matrices of the scene must be current.
+     */
+    update(time = 0): void {
+        this.show(time);
         for (const group of this.groups) {
             if (!group.component.enabled || !present(group.node)) continue;
             const values = group.component.values;

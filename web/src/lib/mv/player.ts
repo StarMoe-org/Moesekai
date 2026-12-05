@@ -45,7 +45,7 @@ import { MV_NOTE_IGNORED, MvRig } from "./binding.ts";
 import { MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
 import { MvCameraRig } from "./components/camera.ts";
 import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
-import { MV_MAIN_CAMERA_NODE, MvStageScripts } from "./components/stage.ts";
+import { MV_MAIN_CAMERA_NODE, MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import {
     MvAmbientLightRig, MvCharacterLightRig, MvDirectionalLightRig, MvGlobalSettingsRig, shadowLightRig,
 } from "./components/lights.ts";
@@ -226,7 +226,9 @@ export class MvPlayer {
     private readonly playing: MvBoundOutput[] = [];
     private readonly driven = new Set<MvAnimator>();
 
-    private constructor(renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[]) {
+    private constructor(
+        renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[], stage: MvStagePlan | null,
+    ) {
         this.renderer = renderer;
         this.characters = loaded.map(entry => entry.character);
         this.scenery = scenery;
@@ -300,8 +302,16 @@ export class MvPlayer {
         const standIns = this.positions.standIns;
         this.camera.performers = { heights, heelOffsets, defaultHeelOffsets, standIn: position => standIns[position] ?? -1 };
 
+        // The screens of the stage show the picture of the frame before; it is only kept once one asks for it.
+        const screens: MvStageScreens | null = scenery.length === 0 ? null : {
+            subCamera: stage?.subCamera ?? null,
+            picture: () => renderer.picture,
+            aspect: () => renderer.width / renderer.height,
+            white: renderer.textures.named("white"),
+            clear: renderer.textures.named("clear"),
+        };
         for (const model of scenery) {
-            const scripts = new MvStageScripts(model, renderer.stats);
+            const scripts = new MvStageScripts(model, renderer.stats, screens);
             this.stageScripts.push(scripts);
             scripts.adjust(formation => heights[formation] ?? NaN);
             // The game counts these scripts anew in each decoration, so of two decorations with one the later has the track; the stage itself has none.
@@ -409,7 +419,7 @@ export class MvPlayer {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
-            const player = new MvPlayer(renderer, parts, staged, cast, scenery);
+            const player = new MvPlayer(renderer, parts, staged, cast, scenery, options.stage ?? null);
             // Every clip is asked for before the first arrives, so the total is known from the start.
             const motions: Motions = { done: 0, total: 0 };
             const bound = parts.map(part => player.bind(publication, part, options, motions));
@@ -605,8 +615,8 @@ export class MvPlayer {
         }
     }
 
-    /** What the scripts of the objects do each frame. The world matrices of the scene must be current. */
-    private scripts(): void {
+    /** What the scripts of the objects do in the frame of `time`. The world matrices of the scene must be current. */
+    private scripts(time: number): void {
         const globals = this.renderer.globals;
         this.settings.update(globals);
         this.ambient.update(globals);
@@ -616,7 +626,7 @@ export class MvPlayer {
             eye?.update();
             character.update(this.directional.forward, this.directional.shading);
         }
-        for (const scripts of this.stageScripts) scripts.update();
+        for (const scripts of this.stageScripts) scripts.update(time);
     }
 
     /** The object of the scene a script of the stage names: the node the main camera stands on, or a node of the stage. */
@@ -632,13 +642,13 @@ export class MvPlayer {
     /** Brings the stage to `time`, in seconds from the start of the video. */
     evaluate(time: number): void {
         const renderer = this.renderer;
-        if (this.scriptsFirst && this.time === this.time) this.scripts();
+        if (this.scriptsFirst && this.time === this.time) this.scripts(time);
         for (const director of this.directors) director.evaluate(time);
         this.tracks();
         this.animate();
         this.scene.updateMatrixWorld(true);
         this.follow(time);
-        if (!this.scriptsFirst || this.time !== this.time) this.scripts();
+        if (!this.scriptsFirst || this.time !== this.time) this.scripts(time);
 
         this.camera.lateUpdate(renderer.width / renderer.height);
         renderer.globals.setCamera(this.camera.camera, renderer.width, renderer.height);

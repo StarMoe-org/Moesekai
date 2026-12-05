@@ -20,7 +20,7 @@ const script = (name, node, fields = {}, enabled = true) => ({ class: "MonoBehav
  * A model with a node at each of `paths`, a node below the one its path names; those of `drawn`
  * draw a mesh.
  */
-function model(paths, components, drawn = []) {
+function model(paths, components, drawn = [], screens = null) {
     const root = new THREE.Group();
     const nodes = new Map();
     for (const path of paths) {
@@ -30,11 +30,17 @@ function model(paths, components, drawn = []) {
         (cut < 0 ? root : nodes.get(path.slice(0, cut))).add(node);
         nodes.set(path, node);
     }
-    const renderers = drawn.map(path => drawRenderer(nodes.get(path), false));
+    // A path of `drawn` may come with the materials of its mesh.
+    const renderers = drawn.map(entry => {
+        const [path, materials] = Array.isArray(entry) ? entry : [entry, []];
+        const renderer = drawRenderer(nodes.get(path), false);
+        renderer.materials.push(...materials);
+        return renderer;
+    });
     const stats = new MvStats();
     const made = { name: "Stage", root, paths: nodes, renderers, components };
     root.updateMatrixWorld(true);
-    return { scripts: new MvStageScripts(made, stats), nodes, renderers, stats, root };
+    return { scripts: new MvStageScripts(made, stats, screens), nodes, renderers, stats, root };
 }
 
 const near = (actual, expected, tolerance = 1e-6) => {
@@ -205,6 +211,107 @@ test("a LookAtAxis turns its node about one axis towards the camera", () => {
     const level = new THREE.Vector3(place.x - 3, 0, place.z - 4).normalize();
     near(forwardOf(inner), level.toArray());
     near(nodes.get("Still").quaternion.toArray(), [0, 0, 0, 1]);
+});
+
+/** The material of a screen: its strength, and the keywords that were switched for it. */
+const screenMaterial = (intensity = 0.3) => {
+    const switched = new Map();
+    return { number: name => (name === "_Intensity" ? intensity : 0), keyword: (name, on) => switched.set(name, on), switched };
+};
+const PICTURE = { picture: true }, WHITE = { white: true }, CLEAR = { clear: true };
+/** What the screens are given to show: the picture is `aspect` times as wide as it is high. */
+const screensOf = (subCamera, aspect = 16 / 9) => {
+    const screens = { subCamera, asked: 0, picture: () => (screens.asked++, PICTURE), aspect: () => aspect, white: WHITE, clear: CLEAR };
+    return screens;
+};
+const monitor = (node, fields, enabled = true) => script("Sekai.Core.LiveMonitor", node, {
+    time: 0, imageType: 2, tileX: 0, tileY: 0, isOverrideBgTextureTilingOffset: false, bgTexTilingX: 1, bgTexTilingY: 1, bgTexOffsetX: 0, bgTexOffsetY: 0,
+    fps: 0, brightness: 1, fade: 0, fadeColor: { r: 1, g: 1, b: 1, a: 1 }, overrideIntensity: false, intensity: 0.1, baseColor: { r: 0, g: 0, b: 0, a: 1 }, characterIndex: 0,
+    ...fields,
+}, enabled);
+
+test("a screen shows the tiles of its texture one after another", () => {
+    const material = screenMaterial(0.3);
+    const { scripts, renderers } = model(["Tiles", "Plain", "Off"], [
+        monitor("Tiles", {
+            tileX: 5, tileY: 4, fps: 12, brightness: 0.8, fade: 0.25, fadeColor: { r: 1, g: 0.5, b: 0, a: 1 }, baseColor: { r: 0.1, g: 0.2, b: 0.3, a: 1 }, characterIndex: 3,
+            isOverrideBgTextureTilingOffset: true, bgTexTilingX: 2, bgTexTilingY: 3, bgTexOffsetX: 0.5, bgTexOffsetY: 0.25,
+        }),
+        monitor("Plain", { tileX: 1, tileY: 0, fps: 0, overrideIntensity: true, intensity: 0.7 }),
+        monitor("Off", { tileX: 2, tileY: 2, fps: 8 }, false),
+    ], [["Tiles", [material]], ["Plain", [screenMaterial()]], ["Off", [screenMaterial()]]], screensOf(null));
+    scripts.update(12.5);
+    const [tiles, plain, off] = renderers.map(renderer => renderer.overrides);
+    // The size of a tile across and down, how many there are, and how many a second.
+    near(tiles.value("_SheetValue"), [0.2, 0.25, 20, 12]);
+    near(tiles.value("_MainTex_ST"), [1, 1, 0, 0]);
+    near(tiles.value("_BgTex_ST"), [2, 3, 0.5, 0.25]);
+    near(tiles.value("_BaseColor"), [0.1, 0.2, 0.3, 1]);
+    near(tiles.value("_FadeColor"), [1, 0.5, 0, 1]);
+    near([tiles.value("_Brightness"), tiles.value("_Fade"), tiles.value("_LocalTime"), tiles.value("_CharacterId")], [0.8, 0.25, 12.5, 3]);
+    // The material's own strength, unless the screen has one for it; its own texture.
+    near([tiles.value("_Intensity"), plain.value("_Intensity")], [0.3, 0.7]);
+    assert.equal(tiles.texture("_MainTex"), undefined);
+    // A texture that is not cut into tiles is one tile, shown once a second.
+    near(plain.value("_SheetValue"), [1, 1, 1, 1]);
+    assert.equal(plain.value("_BgTex_ST"), undefined);
+    // A screen that is not enabled is left as its material is; without a camera of the screens so are the keywords.
+    assert.equal(off, null);
+    assert.equal(material.switched.size, 0);
+});
+
+test("a screen shows the picture of the frame before", () => {
+    const screens = screensOf(null);
+    const { scripts, renderers, nodes } = model(["Wall", "Wall/Screen"], [
+        monitor("Wall/Screen", { imageType: 0, tileX: 4, tileY: 4, fps: 30 }),
+    ], [["Wall/Screen", [screenMaterial()]]], screens);
+    nodes.get("Wall").visible = false;
+    scripts.update(1);
+    assert.equal(renderers[0].overrides, null);
+    assert.equal(screens.asked, 0);
+    nodes.get("Wall").visible = true;
+    scripts.update(2);
+    const screen = renderers[0].overrides;
+    // The picture is asked for once as the screen is set up, so that it is kept, and again whenever the screen is drawn.
+    assert.equal(screens.asked, 1);
+    assert.equal(screen.texture("_MainTex"), PICTURE);
+    assert.equal(screens.asked, 2);
+    // The picture is no sheet of tiles, whatever the screen says of tiles.
+    near(screen.value("_SheetValue"), [1, 1, 1, 1]);
+    near(screen.value("_MainTex_ST"), [1, 1, 0, 0]);
+    // A clip may change what the screen shows: back to its own texture.
+    const component = scripts.attached[0].component;
+    component.values[component.type.index("imageType")] = 2;
+    scripts.update(3);
+    assert.equal(screen.texture("_MainTex"), undefined);
+    near(screen.value("_SheetValue"), [0.25, 0.25, 16, 30]);
+});
+
+test("a screen of the camera of the screens shows the picture in its place", () => {
+    const make = (subCamera, aspect) => {
+        const material = screenMaterial();
+        const made = model(["Screen", "Tiles"], [monitor("Screen", { imageType: 1 }), monitor("Tiles", {})], [["Screen", [material]], ["Tiles", [material]]], screensOf(subCamera, aspect));
+        made.scripts.update(4);
+        return { ...made, material, screen: made.renderers[0].overrides };
+    };
+    // The picture, cut to the proportions of the game's screens about its middle: here it is wider, there higher.
+    const wide = make({ manyCharacters: false }, 2);
+    assert.equal(wide.screen.texture("_MainTex"), PICTURE);
+    near(wide.screen.value("_MainTex_ST"), [8 / 9, 1, 1 / 18, 0]);
+    near(make({ manyCharacters: false }, 4 / 3).screen.value("_MainTex_ST"), [1, 0.75, 0, 0.125]);
+    assert.deepEqual([...wide.material.switched], [["_MANY_CHARACTER", false]]);
+    assert.deepEqual(wide.stats.list(MV_NOTE_IGNORED), ["Stage: the camera of 1 screens"]);
+    // Where that camera draws the performers one by one over the screen's own background, the background alone.
+    const many = make({ manyCharacters: true }, 2);
+    assert.equal(many.screen.texture("_MainTex"), CLEAR);
+    near(many.screen.value("_MainTex_ST"), [1, 1, 0, 0]);
+    assert.deepEqual([...many.material.switched], [["_MANY_CHARACTER", true]]);
+    // A video without such a camera leaves the screen white, and its layout as the material has it.
+    const none = make(null, 2);
+    assert.equal(none.screen.texture("_MainTex"), WHITE);
+    assert.equal(none.screen.value("_MainTex_ST"), undefined);
+    near(none.screen.value("_SheetValue"), [1, 1, 1, 1]);
+    assert.deepEqual(none.stats.list(MV_NOTE_IGNORED), []);
 });
 
 test("the scripts of a model: what a clip may animate, what a track finds, and what is left out", () => {

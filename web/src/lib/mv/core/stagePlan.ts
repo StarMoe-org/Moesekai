@@ -27,6 +27,14 @@ export interface MvStageInfo {
 export interface MvStageVideo {
     id: number;
     stageInfo: MvStageInfo;
+    /** What the video's data says of its cameras: `useSubCamera` and `isRenderManyCharacter` are read. */
+    cameraInfo?: Readonly<Record<string, unknown>> | null;
+}
+
+/** The camera of the screens of a stage, which shows them another view than the picture's. */
+export interface MvStageSubCamera {
+    /** Whether it draws each performer by itself, side by side, for a screen to show one of them over its own background. */
+    manyCharacters: boolean;
 }
 
 /** One model of the stage. */
@@ -51,6 +59,8 @@ export interface MvStagePlan {
      * used. Empty when no model is given other textures.
      */
     textures: string[];
+    /** The camera of the screens; null for a video without one. */
+    subCamera: MvStageSubCamera | null;
 }
 
 /**
@@ -114,5 +124,7 @@ export function mvStagePlan(video: MvStageVideo, parent: MvStageVideo | null = n
     // The video's own decorations keep their textures; those it takes over with the stage are given the video's.
     decorate(own.stageDecorationInfos, false);
     if (inherited) decorate(inherited.stageDecorationInfos, retextured);
-    return { models, textures: models.some(model => model.retextured) ? textures : [] };
+    const camera = video.cameraInfo;
+    const subCamera = camera?.useSubCamera ? { manyCharacters: !!camera.isRenderManyCharacter } : null;
+    return { models, textures: models.some(model => model.retextured) ? textures : [], subCamera };
 }
