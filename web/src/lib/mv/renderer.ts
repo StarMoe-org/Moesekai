@@ -9,12 +9,18 @@
  * 2. the outlines: the same vertices pushed outwards, with the faces towards the camera left out;
  * 3. eyes, brows and lashes again where the character's bit of the stencil still stands after
  *    its hair was drawn, so that they show through the hair. Only the materials whose queue lies
- *    between the face's and the hair's take part.
+ *    between the face's and the hair's take part;
+ * 4. the transparent picture: the materials whose queue lies past the opaque ones, from the
+ *    farthest to the nearest.
+ *
+ * The first three go over the opaque materials. What a stage goes over is in the order of
+ * `core/sort.ts`, and a mesh whose box the camera does not see is left out of all of them.
  *
  * The frame is drawn into a target of its own and copied to the canvas.
  */
 import type { MvShaderStateValue } from "@/types/mv";
-import { drawn, type MvDraw, type MvDrawable } from "./draw.ts";
+import { MV_QUEUE_END, MV_QUEUE_OPAQUE_END, mvBoxInView, mvOpaqueOrder, mvTransparent, mvTransparentOrder, mvWorldBox } from "./core/sort.ts";
+import { drawn, type MvDraw, type MvDrawRenderer, type MvDrawable, type MvRendererView } from "./draw.ts";
 import { MvBindings } from "./gl/bindings.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
 import { MvGpuSkinning } from "./gl/skin.ts";
@@ -27,20 +33,19 @@ import type { MvPublication } from "./publication.ts";
 import { MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, passOf, pickVariant, type MvPass, type MvVariant } from "./shaderProgram.ts";
 import { MvStats } from "./stats.ts";
 
-/** A stage of the frame: the passes it draws, and the queues of the materials that take part. */
+/** A stage of the frame: the passes it draws, the queues of the materials that take part, and whether those are the transparent ones. */
 interface Stage {
     tag: string;
     from: number;
     to: number;
+    transparent: boolean;
 }
 
-/** Unity's queues of opaque materials end here. */
-const OPAQUE_END = 2500;
-
 const STAGES: readonly Stage[] = [
-    { tag: MV_STAGE_BASE, from: 0, to: OPAQUE_END },
-    { tag: MV_STAGE_OUTLINE, from: 0, to: OPAQUE_END },
-    { tag: MV_STAGE_EYELASH, from: 2001, to: 2450 },
+    { tag: MV_STAGE_BASE, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false },
+    { tag: MV_STAGE_OUTLINE, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false },
+    { tag: MV_STAGE_EYELASH, from: 2001, to: 2450, transparent: false },
+    { tag: MV_STAGE_BASE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true },
 ];
 
 /** Unity's `unity_WorldTransformParams`: its last number is -1 for a primitive its matrix mirrors, which turns what a program works out from the winding around. */
@@ -92,6 +97,10 @@ export class MvRenderer {
     shownColor = 0;
     /** Called for every draw of a frame while set. */
     record: ((draw: MvDrawRecord) => void) | null = null;
+    /** Whether a mesh the camera does not see is left out. The picture is the same without; it only takes longer. */
+    culling = true;
+    /** How many primitives the last frame left out for being out of sight. */
+    culled = 0;
     private readonly state: MvPassState;
     /** What the draws of the frame have bound; nothing is known of it between frames. */
     private readonly bindings: MvBindings;
@@ -100,7 +109,12 @@ export class MvRenderer {
     private readonly programs = new Map<string, MvProgram | null>();
     /** For each material and pass, the variant its keywords choose. */
     private readonly chosen = new WeakMap<MvMaterial, Map<MvPass, { revision: number; variant: MvVariant | null }>>();
-    private readonly order: MvDraw[] = [];
+    /** The primitives of the frame being drawn, in the order they are drawn in. */
+    private readonly opaque: MvDraw[] = [];
+    private readonly transparent: MvDraw[] = [];
+    /** Counts the frames, so that a mesh is looked at once in each. */
+    private frame = 0;
+    private readonly box = new Float64Array(6);
     private readonly source = new DrawSource();
 
     /** The shaders are read from `publication`; the picture is `width` by `height` pixels. */
@@ -166,6 +180,23 @@ export class MvRenderer {
         }
     }
 
+    /** How the camera of the frame `stamp` sees the mesh of `renderer`: worked out once a frame. The world matrices of the scene must be current. */
+    private see(renderer: MvDrawRenderer, stamp: number): MvRendererView {
+        const view = renderer.view;
+        if (view.stamp === stamp) return view;
+        view.stamp = stamp;
+        const matrix = renderer.frame.matrixWorld.elements, eye = this.globals.eye;
+        let x = matrix[12], y = matrix[13], z = matrix[14];
+        view.inView = true;
+        if (renderer.bounds) {
+            const box = mvWorldBox(this.box, matrix, renderer.bounds);
+            [x, y, z] = box;
+            if (this.culling) view.inView = mvBoxInView(this.globals.frustum, box);
+        }
+        view.distance = (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2;
+        return view;
+    }
+
     /**
      * Draws a frame of `drawables` and shows it. Their primitives must be posed, and the camera
      * and the lights set on `globals`.
@@ -174,22 +205,38 @@ export class MvRenderer {
         const gl = this.gl;
         // The meshes the GPU poses, for whatever was posed.
         this.skinning.flush();
-        const order = this.order;
-        order.length = 0;
+        const { opaque, transparent } = this;
+        opaque.length = transparent.length = 0;
+        const stamp = ++this.frame;
+        this.culled = 0;
         for (const drawable of drawables) {
             // One none of whose meshes is shown has nothing to draw; a character the main camera does not draw is left out here.
             if (!drawable.visible) continue;
-            for (const draw of drawable.draws) if (drawn(draw)) order.push(draw);
+            for (const draw of drawable.draws) {
+                if (!drawn(draw)) continue;
+                const view = this.see(draw.renderer, stamp);
+                if (!view.inView) {
+                    this.culled++;
+                    continue;
+                }
+                const place = draw.place;
+                place.layer = draw.renderer.layer;
+                place.order = draw.renderer.order;
+                place.queue = draw.material.queue;
+                place.distance = view.distance;
+                (mvTransparent(place.queue) ? transparent : opaque).push(draw);
+            }
         }
-        // Sorting keeps the order of what is drawn and of its primitives within a queue.
-        order.sort((a, b) => a.material.queue - b.material.queue);
+        // Sorting keeps the order of what is drawn and of its primitives where nothing tells two of them apart.
+        opaque.sort((a, b) => mvOpaqueOrder(a.place, b.place));
+        transparent.sort((a, b) => mvTransparentOrder(a.place, b.place));
 
         this.state.reset();
         this.target.begin(this.background);
         // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
         this.bindings.forget();
         for (const stage of STAGES) {
-            for (const draw of order) {
+            for (const draw of stage.transparent ? transparent : opaque) {
                 const material = draw.material;
                 if (material.queue < stage.from || material.queue > stage.to) continue;
                 const pass = passOf(material.shader, stage.tag);

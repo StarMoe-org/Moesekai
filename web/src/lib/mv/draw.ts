@@ -9,6 +9,7 @@
  * turns the faces of such a primitive around as it draws it.
  */
 import * as THREE from "three";
+import type { MvBox, MvPlace } from "./core/sort.ts";
 import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
 import type { MvGpuSkin, MvGpuSkinning } from "./gl/skin.ts";
 import type { MvMaterial } from "./material.ts";
@@ -30,6 +31,8 @@ export interface MvDraw {
     worldToObject: Float32Array;
     /** Whether `objectToWorld` mirrors the primitive. Never for one that follows a skeleton: Unity draws it without the scale of its skeleton. */
     mirrored: boolean;
+    /** Where the primitive comes among the draws of the frame being drawn; the renderer's to keep (`renderer.ts`). */
+    place: MvPlace;
 }
 
 /** A node that draws a mesh: a renderer of Unity's. */
@@ -43,6 +46,50 @@ export interface MvDrawRenderer {
     skinned: boolean;
     /** Unity's `Renderer.enabled`: whether the mesh is drawn. The node stays in the scene with what hangs from it. */
     enabled: boolean;
+    /** Unity's sorting layer of the renderer and its order within it: what is drawn later, whatever the queues of the materials (`core/sort.ts`). */
+    layer: number;
+    order: number;
+    /**
+     * The box the mesh stays within, in the space of `frame`. Null where none is known: the mesh
+     * is then drawn wherever the camera looks, and counts as being where `frame` is.
+     */
+    bounds: MvBox | null;
+    /** The node `bounds` moves with: the node of the mesh, or the root of the skeleton the mesh follows. */
+    frame: THREE.Object3D;
+    /** How the camera of the frame being drawn sees the mesh; the renderer's to keep (`renderer.ts`). */
+    view: MvRendererView;
+}
+
+/** A mesh as one camera sees it in one frame. */
+export interface MvRendererView {
+    /** The frame this was worked out for. */
+    stamp: number;
+    /** Whether any of the box of the mesh may be seen. */
+    inView: boolean;
+    /** The distance from the camera to the middle of the box, squared. */
+    distance: number;
+}
+
+/** A renderer of the node `node`, with nothing known of where its mesh is. */
+export function drawRenderer(node: THREE.Object3D, skinned: boolean, enabled = true): MvDrawRenderer {
+    return { node, meshes: [], materials: [], skinned, enabled, layer: 0, order: 0, bounds: null, frame: node, view: { stamp: 0, inView: true, distance: 0 } };
+}
+
+/** The place of a draw before a frame gives it one. */
+export function drawPlace(): MvPlace {
+    return { layer: 0, order: 0, queue: 0, distance: 0 };
+}
+
+/** The box that holds the vertices of `meshes` as their files have them, in the space the meshes share; null without a vertex. */
+export function boxOf(meshes: readonly THREE.Mesh[]): MvBox | null {
+    const box = new THREE.Box3();
+    for (const mesh of meshes) {
+        const position = mesh.geometry.attributes.position;
+        if (position) box.union(new THREE.Box3().setFromBufferAttribute(position as THREE.BufferAttribute));
+    }
+    if (box.isEmpty()) return null;
+    const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    return { center: [center.x, center.y, center.z], extent: [size.x / 2, size.y / 2, size.z / 2] };
 }
 
 /** Something of the scene the renderer draws: a performer, a stage. */

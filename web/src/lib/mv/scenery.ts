@@ -13,13 +13,19 @@
  *   the game objects that are active as the model is loaded, so a material only renderers
  *   that are not use keeps its textures. A texture nothing draws with is not read at all.
  *
+ * A mesh is known to the renderer by the box it stays within (`core/sort.ts`): that of its
+ * vertices where it hangs from a node, and where it follows a skeleton the box its file stores
+ * for it, in the space of the root of that skeleton. A mesh that follows a skeleton without such
+ * a box is one Unity measures anew each frame; it is drawn wherever the camera looks.
+ *
  * The tangents of a mesh that follows a skeleton are those of its file: no pose turns them.
  */
 import * as THREE from "three";
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
 import { MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
-import { MV_IDENTITY, MvPoser, buffersOf, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
+import type { MvBox } from "./core/sort.ts";
+import { MV_IDENTITY, MvPoser, boxOf, buffersOf, drawPlace, drawRenderer, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
 import type { MvGpuSkinning } from "./gl/skin.ts";
 import type { MvTexture } from "./gl/texture.ts";
@@ -47,6 +53,8 @@ export interface MvSceneryOptions {
 interface SceneryJson extends MvTexturedJson {
     images?: Array<{ name?: string; uri?: string }>;
     materials?: Array<{ name?: string; extras?: { unity?: MvStoredMaterial } }>;
+    nodes?: Array<{ skin?: number }>;
+    skins?: Array<{ extras?: { rootBone?: number } }>;
 }
 
 /** What a node of a model file says of itself beside its transform (`extras`). */
@@ -55,6 +63,9 @@ interface NodeExtras {
     active?: boolean;
     enabled?: boolean;
     animator?: boolean;
+    sortingLayer?: number;
+    sortingOrder?: number;
+    bounds?: MvBox;
     engineMesh?: { file?: string; pathId?: string; materials?: Array<number | null> };
 }
 
@@ -224,6 +235,18 @@ export class MvScenery implements MvDrawable {
         const dressed = await Promise.all(primitives.map(primitive => materialOf(primitive.material)));
         signal?.throwIfAborted();
 
+        // The nodes of the file by their numbers in it, for the root a skeleton names.
+        const nodes = new Map<number, THREE.Object3D>();
+        model.scene.traverse(object => {
+            const index = associations.get(object)?.nodes;
+            if (index !== undefined && !nodes.has(index)) nodes.set(index, object);
+        });
+        const skeletonRoot = (owner: THREE.Object3D): THREE.Object3D | null => {
+            const skin = json.nodes?.[associations.get(owner)?.nodes ?? -1]?.skin;
+            const root = skin === undefined ? undefined : json.skins?.[skin]?.extras?.rootBone;
+            return root === undefined ? null : nodes.get(root) ?? null;
+        };
+
         const draws: MvDraw[] = [];
         const renderers = new Map<THREE.Object3D, MvDrawRenderer>();
         // The primitives of a mesh with several materials have the same vertices: they are posed once.
@@ -232,9 +255,14 @@ export class MvScenery implements MvDrawable {
             primitives.forEach(({ mesh, owner }, i) => {
                 let drawn = renderers.get(owner);
                 if (!drawn) {
-                    renderers.set(owner, drawn = {
-                        node: owner, meshes: [], materials: [], skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true, enabled: extrasOf(owner).enabled !== false,
-                    });
+                    const extras = extrasOf(owner);
+                    renderers.set(owner, drawn = drawRenderer(owner, (mesh as THREE.SkinnedMesh).isSkinnedMesh === true, extras.enabled !== false));
+                    drawn.layer = extras.sortingLayer ?? 0;
+                    drawn.order = extras.sortingOrder ?? 0;
+                    if (drawn.skinned) {
+                        drawn.bounds = extras.bounds ?? null;
+                        drawn.frame = skeletonRoot(owner) ?? owner;
+                    }
                 }
                 drawn.meshes.push(mesh);
                 const material = dressed[i];
@@ -251,8 +279,10 @@ export class MvScenery implements MvDrawable {
                     objectToWorld: skin.skinned ? MV_IDENTITY : new Float32Array(16),
                     worldToObject: skin.skinned ? MV_IDENTITY : new Float32Array(16),
                     mirrored: false,
+                    place: drawPlace(),
                 });
             });
+            for (const drawn of renderers.values()) if (!drawn.skinned) drawn.bounds = boxOf(drawn.meshes);
         } catch (error) {
             renderer.skinning.remove(group);
             for (const draw of draws) draw.buffers.dispose();

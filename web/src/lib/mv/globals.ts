@@ -11,6 +11,7 @@
 import * as THREE from "three";
 import { evaluateCurve, parseCurve, type MvCurve } from "./core/curve.ts";
 import { MV_CHARACTER_LIGHTS } from "./core/lineup.ts";
+import { mvFrustum } from "./core/sort.ts";
 import type { MvColor } from "./core/material.ts";
 import type { MvValue } from "./gl/program.ts";
 
@@ -89,6 +90,9 @@ function gammaToLinear(value: number): number {
 
 /** The values set for all shaders, by the name a program reads them under. */
 export class MvGlobals {
+    /** Where the camera of the frame stands, and the six sides of what it sees (`mvFrustum`): all there is until a camera is set. */
+    readonly eye = new THREE.Vector3();
+    readonly frustum = new Float64Array(24);
     private readonly values = new Map<string, MvValue>();
     private readonly viewProjection = new THREE.Matrix4();
     private readonly scratch = new THREE.Vector3();
@@ -152,7 +156,8 @@ export class MvGlobals {
         this.array("hlslcc_mtx4x4unity_MatrixVP").set(this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
         this.array("hlslcc_mtx4x4unity_MatrixInvV").set(camera.matrixWorld.elements);
         this.array("hlslcc_mtx4x4glstate_matrix_projection").set(camera.projectionMatrix.elements);
-        this.set("_WorldSpaceCameraPos", camera.getWorldPosition(this.scratch).toArray());
+        this.set("_WorldSpaceCameraPos", camera.getWorldPosition(this.eye).toArray());
+        mvFrustum(this.frustum, this.viewProjection.elements);
         this.set("_ProjectionParams", [1, near, far, 1 / far]);
         this.set("_ZBufferParams", [1 - far / near, far / near, (1 - far / near) / far, 1 / near]);
         this.set("_ScreenParams", [width, height, 1 + 1 / width, 1 + 1 / height]);

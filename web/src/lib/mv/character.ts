@@ -26,7 +26,7 @@ import { assemble, disposeGroup, loadPart, type Part } from "../costume3d/assemb
 import type { Costume3dPublication } from "../costume3d/publication.ts";
 import { MV_NOTE_IGNORED } from "./binding.ts";
 import { MV_STENCIL_KEEP, stencilSetup, type MvColor } from "./core/material.ts";
-import { MV_IDENTITY, MvPoser, buffersOf, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
+import { MV_IDENTITY, MvPoser, buffersOf, drawPlace, drawRenderer, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import type { MvGpuSkinning } from "./gl/skin.ts";
 import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./material.ts";
 import { MvPhysics } from "./physics.ts";
@@ -329,7 +329,7 @@ export class MvCharacter implements MvDrawable {
         try {
             meshes.forEach(({ mesh, owner }, i) => {
                 let drawn = renderers.get(owner);
-                if (!drawn) renderers.set(owner, drawn = { node: owner, meshes: [], materials: [], skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true, enabled: true });
+                if (!drawn) renderers.set(owner, drawn = drawRenderer(owner, (mesh as THREE.SkinnedMesh).isSkinnedMesh === true));
                 drawn.meshes.push(mesh);
                 const material = materials[i];
                 if (!material) return;
@@ -349,6 +349,7 @@ export class MvCharacter implements MvDrawable {
                     objectToWorld: skin.skinned ? MV_IDENTITY : new Float32Array(16),
                     worldToObject: skin.skinned ? MV_IDENTITY : new Float32Array(16),
                     mirrored: false,
+                    place: drawPlace(),
                 });
             });
         } catch (error) {
