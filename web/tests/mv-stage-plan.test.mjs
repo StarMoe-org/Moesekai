@@ -1,0 +1,90 @@
+/**
+ * Which models make up the stage of a video (src/lib/mv/core/stagePlan.ts). The videos are made up.
+ * Run with: node --experimental-strip-types --test tests/mv-stage-plan.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { mvDecorationAsset, mvStageAsset, mvStagePlan, mvStageTextureDirectory } from "../src/lib/mv/core/stagePlan.ts";
+
+const video = (id, stageInfo) => ({ id, stageInfo: { overrideTexture: 0, stageDecorationInfos: [], inheritStage: 0, skipBaseStageLoad: 0, ...stageInfo } });
+const model = (name, asset, retextured = false, fallback = null) => ({ name, asset, fallback, retextured });
+
+const DEFAULT = "live_pv/model/stage/0001/stage";
+
+test("assets are named by ids of at least four digits", () => {
+    assert.equal(mvStageAsset(7), "live_pv/model/stage/0007/stage");
+    assert.equal(mvDecorationAsset(728), "live_pv/model/stage_decoration/0728/decoration");
+    assert.equal(mvDecorationAsset(104242), "live_pv/model/stage_decoration/104242/decoration");
+    assert.equal(mvStageTextureDirectory(74), "live_pv/model/stage_override_texture/0074/");
+});
+
+test("a video stands on its stage among its decorations", () => {
+    assert.deepEqual(mvStagePlan(video(74, { id: 2, stageDecorationInfos: [{ id: 74 }, { id: 9 }] })), {
+        models: [
+            model("Stage", "live_pv/model/stage/0002/stage", false, DEFAULT),
+            model("StageDecoration0", "live_pv/model/stage_decoration/0074/decoration"),
+            model("StageDecoration1", "live_pv/model/stage_decoration/0009/decoration"),
+        ],
+        textures: [],
+    });
+    // The stage every other falls back to has nothing to fall back to; a video may have no list of decorations at all.
+    assert.deepEqual(mvStagePlan({ id: 1, stageInfo: { id: 1 } }), { models: [model("Stage", DEFAULT)], textures: [] });
+    assert.deepEqual(mvStagePlan(video(1, { id: 1, stageDecorationInfos: null })).models.length, 1);
+});
+
+test("a video's textures replace those of its stage, not of its decorations", () => {
+    assert.deepEqual(mvStagePlan(video(74, { id: 2, overrideTexture: 1, stageDecorationInfos: [{ id: 74 }] })), {
+        models: [
+            model("Stage", "live_pv/model/stage/0002/stage", true, DEFAULT),
+            model("StageDecoration0", "live_pv/model/stage_decoration/0074/decoration"),
+        ],
+        textures: ["live_pv/model/stage_override_texture/0074/"],
+    });
+});
+
+test("a video that leaves the stage out brings its decorations alone", () => {
+    assert.deepEqual(mvStagePlan(video(728, { id: 21, skipBaseStageLoad: 1, stageDecorationInfos: [{ id: 728 }] })), {
+        models: [model("StageDecoration0", "live_pv/model/stage_decoration/0728/decoration")],
+        textures: [],
+    });
+    // Its textures have nothing to replace: none are read.
+    assert.deepEqual(mvStagePlan(video(728, { id: 21, skipBaseStageLoad: 1, overrideTexture: 1, stageDecorationInfos: [{ id: 728 }] })).textures, []);
+});
+
+test("a video shown inside another takes that one's stage and decorations over", () => {
+    const inside = video(102670, { id: 18, inheritStage: 1, overrideTexture: 1, stageDecorationInfos: [{ id: 102670 }] });
+    const parent = video(267, { id: 5, overrideTexture: 1, stageDecorationInfos: [{ id: 267 }, { id: 3 }] });
+    assert.deepEqual(mvStagePlan(inside, parent), {
+        models: [
+            model("Stage", "live_pv/model/stage/0005/stage", true, DEFAULT),
+            model("StageDecoration0", "live_pv/model/stage_decoration/102670/decoration"),
+            // The other's decorations are counted on from its own, and are given its textures.
+            model("StageDecoration1", "live_pv/model/stage_decoration/0267/decoration", true),
+            model("StageDecoration2", "live_pv/model/stage_decoration/0003/decoration", true),
+        ],
+        // Its own textures before the other's.
+        textures: ["live_pv/model/stage_override_texture/102670/", "live_pv/model/stage_override_texture/0267/"],
+    });
+    // The other's textures are read only where that video replaces textures itself; its own are, whatever its data says.
+    const plain = mvStagePlan({ ...inside, stageInfo: { ...inside.stageInfo, overrideTexture: 0 } }, video(267, { id: 5, stageDecorationInfos: [{ id: 267 }] }));
+    assert.deepEqual(plain.textures, ["live_pv/model/stage_override_texture/102670/"]);
+    assert.deepEqual(plain.models.map(entry => entry.retextured), [true, false, true]);
+    // It may leave the stage out and still take the decorations over.
+    const bare = mvStagePlan({ ...inside, stageInfo: { ...inside.stageInfo, skipBaseStageLoad: 1 } }, parent);
+    assert.deepEqual(bare.models.map(entry => entry.name), ["StageDecoration0", "StageDecoration1", "StageDecoration2"]);
+});
+
+test("played on its own, such a video stands on its own stage", () => {
+    const inside = video(102670, { id: 18, inheritStage: 1, overrideTexture: 1, stageDecorationInfos: [{ id: 102670 }] });
+    assert.deepEqual(mvStagePlan(inside), {
+        models: [
+            model("Stage", "live_pv/model/stage/0018/stage", true, DEFAULT),
+            model("StageDecoration0", "live_pv/model/stage_decoration/102670/decoration"),
+        ],
+        textures: ["live_pv/model/stage_override_texture/102670/"],
+    });
+    // A video that does not take a stage over is not changed by the one it is shown inside.
+    const own = video(74, { id: 2, stageDecorationInfos: [{ id: 74 }] });
+    assert.deepEqual(mvStagePlan(own, video(267, { id: 5, overrideTexture: 1 })), mvStagePlan(own));
+});

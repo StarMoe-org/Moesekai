@@ -1,0 +1,312 @@
+/**
+ * A stage or a decoration of a video in the scene: a model of the form `stage-model`
+ * (sekai-exporter `docs/spec/stage-model.md`) with its materials as its file stores them.
+ *
+ * The game instantiates the prefab of each under a name (`core/stagePlan.ts`). Here the model is
+ * a group of that name with the nodes of the prefab below it:
+ *
+ * - a node whose game object is not active is not visible, and takes what hangs from it along;
+ *   a renderer that is not enabled does not draw, and its node stays where it is;
+ * - a node that draws a mesh of the engine's own gets that mesh made here (`engineMesh.ts`);
+ * - a video may give the model other textures: one of the same name as a texture of the model
+ *   takes its place in four properties of the materials. The game goes over the renderers of
+ *   the game objects that are active as the model is loaded, so a material only renderers
+ *   that are not use keeps its textures. A texture nothing draws with is not read at all.
+ *
+ * The tangents of a mesh that follows a skeleton are those of its file: no pose turns them.
+ */
+import * as THREE from "three";
+import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
+import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
+import { MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
+import { MV_IDENTITY, MvPoser, buffersOf, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
+import { engineMesh } from "./engineMesh.ts";
+import type { MvGpuSkinning } from "./gl/skin.ts";
+import type { MvTexture } from "./gl/texture.ts";
+import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./material.ts";
+import { MvDocumentError, type MvPublication } from "./publication.ts";
+import type { MvRenderer } from "./renderer.ts";
+import { MvCpuSkin, sharesVertices } from "./skinCpu.ts";
+
+/**
+ * The kind of note what is missing of a stage leaves: a model or a texture that is not published
+ * or not read by this player, and a mesh of the engine the player cannot make.
+ */
+export const MV_NOTE_SCENERY = "scenery";
+
+export interface MvSceneryOptions {
+    /**
+     * The textures the video gives the model: the `texture` asset of each by the name, in lower
+     * case, of the texture it replaces. None leaves the model its own.
+     */
+    textures?: ReadonlyMap<string, string> | null;
+    signal?: AbortSignal;
+}
+
+/** The JSON of a model file, as far as it is read here. */
+interface SceneryJson extends MvTexturedJson {
+    images?: Array<{ name?: string; uri?: string }>;
+    materials?: Array<{ name?: string; extras?: { unity?: MvStoredMaterial } }>;
+}
+
+/** What a node of a model file says of itself beside its transform (`extras`). */
+interface NodeExtras {
+    name?: string;
+    active?: boolean;
+    enabled?: boolean;
+    animator?: boolean;
+    engineMesh?: { file?: string; pathId?: string; materials?: Array<number | null> };
+}
+
+const extrasOf = (object: THREE.Object3D): NodeExtras => object.userData as NodeExtras;
+
+/** One primitive of the model before its material is known: the mesh, the node that draws it, and its material in the file. */
+interface Primitive {
+    mesh: THREE.Mesh;
+    owner: THREE.Object3D;
+    material: number;
+}
+
+/** A stage or a decoration on the stage. */
+export class MvScenery implements MvDrawable {
+    /** The name the game gives the model: the tracks of the stage's timeline find it by it. */
+    readonly name: string;
+    /** The model in the scene. */
+    readonly group: THREE.Group;
+    /** The root of the prefab: the object a track of the model's name animates. */
+    readonly root: THREE.Object3D;
+    /** The nodes of the model by their path below its root, as a clip names them. */
+    readonly paths: ReadonlyMap<string, THREE.Object3D>;
+    /** The primitives of the model, in the order of its file. */
+    readonly draws: readonly MvDraw[];
+    /** The nodes that draw, in the order of the file. */
+    readonly renderers: readonly MvDrawRenderer[];
+    /** The scripts of the model its asset lists, each on the node at its path. */
+    readonly components: readonly Costume3dComponent[];
+    /** Whether the root has an animator: without one, a track bound to the model moves nothing. */
+    readonly animated: boolean;
+    private readonly skinning: MvGpuSkinning;
+    private readonly poser = new MvPoser();
+
+    private constructor(
+        name: string, group: THREE.Group, root: THREE.Object3D, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvDrawRenderer[],
+        components: Costume3dComponent[], skinning: MvGpuSkinning,
+    ) {
+        this.name = name;
+        this.group = group;
+        this.root = root;
+        this.paths = paths;
+        this.draws = draws;
+        this.renderers = renderers;
+        this.components = components;
+        this.animated = extrasOf(root).animator === true;
+        this.skinning = skinning;
+    }
+
+    /** Whether anything of the model is drawn: it is in the scene. */
+    get visible(): boolean {
+        return this.group.visible;
+    }
+
+    /**
+     * Reads the model of the `stage-model` asset `asset` and names it `name`. A material whose
+     * shader the player has no document for is left out, with a note.
+     */
+    static async load(renderer: MvRenderer, publication: MvPublication, asset: Costume3dAssetDocument, name: string, options: MvSceneryOptions = {}): Promise<MvScenery> {
+        const { signal } = options;
+        const file = publication.file(asset, "model");
+        if (!file) throw new Error(`mv_scenery:${asset.name} has no model`);
+        const [model, components] = await Promise.all([loadModel(file.url), publication.components(asset, { signal })]);
+        signal?.throwIfAborted();
+        const json = model.parser.json as SceneryJson;
+        const associations = model.parser.associations;
+        const images = imageMembers(json.images ?? [], role => publication.file(asset, role));
+
+        const group = new THREE.Group();
+        group.name = name;
+        group.add(model.scene);
+        const root = model.scene.children[0] ?? model.scene;
+        // A game object that is not active is not there, with what hangs from it; whether a renderer draws is its own matter.
+        model.scene.traverse(object => { if (extrasOf(object).active === false) object.visible = false; });
+
+        const paths = new Map<string, THREE.Object3D>();
+        const walk = (object: THREE.Object3D, prefix: string): void => {
+            for (const child of object.children) {
+                const childName = extrasOf(child).name;
+                if (childName === undefined) {
+                    walk(child, prefix);
+                    continue;
+                }
+                const path = prefix ? `${prefix}/${childName}` : childName;
+                if (!paths.has(path)) paths.set(path, child);
+                walk(child, path);
+            }
+        };
+        walk(root, "");
+
+        // The primitives of the file, and those of the meshes of the engine that are made here.
+        const primitives: Primitive[] = [];
+        model.scene.traverse(object => {
+            const mesh = object as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            const source = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material;
+            const material = associations.get(source)?.materials;
+            // A mesh of several materials is a group of primitives under the node; one of a single material is the node.
+            const owner = associations.get(mesh)?.nodes !== undefined ? mesh : mesh.parent ?? mesh;
+            if (material !== undefined) primitives.push({ mesh, owner, material });
+        });
+        const engineNodes: THREE.Object3D[] = [];
+        model.scene.traverse(object => { if (extrasOf(object).engineMesh) engineNodes.push(object); });
+        for (const node of engineNodes) {
+            const drawn = extrasOf(node).engineMesh!;
+            const geometry = engineMesh(drawn.file ?? "", drawn.pathId ?? "");
+            if (!geometry) {
+                renderer.stats.note(MV_NOTE_SCENERY, `${name}: engine mesh ${drawn.pathId} of ${drawn.file}`);
+                continue;
+            }
+            // The mesh has one part: the first material draws it, and each further one draws it again.
+            for (const material of drawn.materials ?? []) {
+                if (material === null) continue;
+                const mesh = new THREE.Mesh(geometry);
+                node.add(mesh);
+                primitives.push({ mesh, owner: node, material });
+            }
+        }
+
+        // The textures the video replaces: in the materials of the renderers that are active as the model is loaded.
+        const active = (object: THREE.Object3D): boolean => {
+            for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
+            return true;
+        };
+        const retextured = new Set<number>();
+        if (options.textures) for (const { owner, material } of primitives) if (active(owner)) retextured.add(material);
+        const replacements = new Map<string, Promise<Costume3dFile | null>>();
+        const replacement = (image: string | undefined): Promise<Costume3dFile | null> => {
+            const asset = image === undefined ? undefined : options.textures?.get(image.toLowerCase());
+            if (asset === undefined) return Promise.resolve(null);
+            let found = replacements.get(asset);
+            if (!found) {
+                // A texture this player does not read leaves the model its own.
+                replacements.set(asset, found = publication.image(asset).catch(error => {
+                    if (!(error instanceof MvDocumentError)) throw error;
+                    renderer.stats.note(MV_NOTE_SCENERY, `${name}: texture ${asset} ${error.reason}`);
+                    return null;
+                }));
+            }
+            return found;
+        };
+        const materials = new Map<number, Promise<MvMaterial | null>>();
+        const materialOf = (index: number): Promise<MvMaterial | null> => {
+            let pending = materials.get(index);
+            if (!pending) materials.set(index, pending = dress(index));
+            return pending;
+        };
+        const dress = async (index: number): Promise<MvMaterial | null> => {
+            const entry = json.materials?.[index];
+            const stored = entry?.extras?.unity ?? {};
+            const slots = Object.entries(stored.textures ?? {}).filter(([, slot]) => slot.texture != null);
+            const [shader, textures] = await Promise.all([
+                renderer.shaders.load(stored.shader ?? ""),
+                Promise.all(slots.map(async ([property, slot]): Promise<MvTexture | null> => {
+                    const texture = json.textures?.[slot.texture as number];
+                    const image = texture?.source;
+                    if (image === undefined) return null;
+                    const replaced = retextured.has(index) && MV_RETEXTURED_PROPERTIES.includes(property) ? await replacement(json.images?.[image]?.name) : null;
+                    const read = replaced ?? images[image];
+                    return read ? renderer.textures.load(read, json.samplers?.[texture?.sampler ?? -1], signal) : null;
+                })),
+            ]);
+            if (!shader) return null;
+            const material = new MvMaterial(renderer, entry?.name ?? "", shader, stored, []);
+            slots.forEach(([property], i) => material.setTexture(property, textures[i]));
+            return material;
+        };
+        const dressed = await Promise.all(primitives.map(primitive => materialOf(primitive.material)));
+        signal?.throwIfAborted();
+
+        const draws: MvDraw[] = [];
+        const renderers = new Map<THREE.Object3D, MvDrawRenderer>();
+        // The primitives of a mesh with several materials have the same vertices: they are posed once.
+        const skins = new Map<MvDrawRenderer, MvCpuSkin[]>();
+        try {
+            primitives.forEach(({ mesh, owner }, i) => {
+                let drawn = renderers.get(owner);
+                if (!drawn) {
+                    renderers.set(owner, drawn = {
+                        node: owner, meshes: [], materials: [], skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true, enabled: extrasOf(owner).enabled !== false,
+                    });
+                }
+                drawn.meshes.push(mesh);
+                const material = dressed[i];
+                if (!material) return;
+                if (!drawn.materials.includes(material)) drawn.materials.push(material);
+                let posed = skins.get(drawn);
+                if (!posed) skins.set(drawn, posed = []);
+                let skin = posed.find(known => sharesVertices(known.mesh, mesh));
+                if (!skin) posed.push(skin = new MvCpuSkin(mesh));
+                const onGpu = skin.skinned && renderer.skinning.active;
+                const buffers = buffersOf(renderer.gl, mesh, skin, onGpu, true);
+                draws.push({
+                    mesh, renderer: drawn, material, skin, buffers, gpu: onGpu ? renderer.skinning.add(skin, buffers, group) : null,
+                    objectToWorld: skin.skinned ? MV_IDENTITY : new Float32Array(16),
+                    worldToObject: skin.skinned ? MV_IDENTITY : new Float32Array(16),
+                });
+            });
+        } catch (error) {
+            renderer.skinning.remove(group);
+            for (const draw of draws) draw.buffers.dispose();
+            disposeGroup(group);
+            throw error;
+        }
+        return new MvScenery(name, group, root, paths, draws, [...renderers.values()], components, renderer.skinning);
+    }
+
+    /** Poses every primitive that is shown (`MvPoser.pose`). The world matrices of the scene must be current. */
+    pose(): void {
+        this.poser.pose(this.draws, this.skinning, this.group);
+    }
+
+    /** Releases the buffers of the model; its textures stay with the player. */
+    dispose(): void {
+        this.skinning.remove(this.group);
+        for (const draw of this.draws) draw.buffers.dispose();
+        this.group.removeFromParent();
+        disposeGroup(this.group);
+    }
+}
+
+/**
+ * Puts up the models of a stage (`core/stagePlan.ts`), in their order. A model that is not
+ * published, or that this player cannot read, is left out with a note, and the video is played
+ * without it; anything else that keeps one from being read is an error, and nothing is put up.
+ */
+export async function loadStage(renderer: MvRenderer, publication: MvPublication, plan: MvStagePlan, signal?: AbortSignal): Promise<MvScenery[]> {
+    const stats = renderer.stats;
+    const find = async (model: MvStageModel): Promise<Costume3dAssetDocument | null> => {
+        try {
+            const asset = await publication.stageModel(model.asset) ?? (model.fallback === null ? null : await publication.stageModel(model.fallback));
+            if (!asset) stats.note(MV_NOTE_SCENERY, `${model.name}: ${model.asset} missing`);
+            return asset;
+        } catch (error) {
+            if (!(error instanceof MvDocumentError)) throw error;
+            stats.note(MV_NOTE_SCENERY, `${model.name}: ${model.asset} ${error.reason}`);
+            return null;
+        }
+    };
+    // Of two textures of one name, that of the earlier directory replaces.
+    const textures = new Map<string, string>();
+    for (const found of await Promise.all(plan.textures.map(directory => publication.assets(directory)))) {
+        for (const [name, asset] of found) if (!textures.has(name)) textures.set(name, asset);
+    }
+    const loaded = await Promise.allSettled(plan.models.map(async model => {
+        const asset = await find(model);
+        return asset && MvScenery.load(renderer, publication, asset, model.name, { textures: model.retextured ? textures : null, signal });
+    }));
+    const models = loaded.flatMap(result => (result.status === "fulfilled" && result.value ? [result.value] : []));
+    const failed = loaded.find(result => result.status === "rejected");
+    if (failed) {
+        for (const model of models) model.dispose();
+        throw (failed as PromiseRejectedResult).reason;
+    }
+    return models;
+}

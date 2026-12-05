@@ -40,7 +40,15 @@ export interface MvData {
     id: number;
     name: string;
     characterInfos: MvCharacterInfo[];
-    stageInfo: { id: number; penlightInfo?: { id: number }; stageDecorationInfos?: Array<{ id: number }> } & Record<string, unknown>;
+    stageInfo: {
+        id: number;
+        penlightInfo?: { id: number };
+        stageDecorationInfos?: Array<{ id: number }>;
+        /** Unity writes these flags as 0 or 1. */
+        overrideTexture?: number | boolean;
+        inheritStage?: number | boolean;
+        skipBaseStageLoad?: number | boolean;
+    } & Record<string, unknown>;
     cameraInfo: Record<string, unknown>;
     postEffectInfo: Record<string, unknown>;
     cutinInfo: { ChildIds: number[]; ParentId: number };

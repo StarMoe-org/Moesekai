@@ -26,7 +26,7 @@ import { assemble, disposeGroup, loadPart, type Part } from "../costume3d/assemb
 import type { Costume3dPublication } from "../costume3d/publication.ts";
 import { MV_NOTE_IGNORED } from "./binding.ts";
 import { MV_STENCIL_KEEP, stencilSetup, type MvColor } from "./core/material.ts";
-import { MV_IDENTITY, buffersOf, drawn, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
+import { MV_IDENTITY, MvPoser, buffersOf, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import type { MvGpuSkinning } from "./gl/skin.ts";
 import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./material.ts";
 import { MvPhysics } from "./physics.ts";
@@ -147,10 +147,8 @@ export class MvCharacter implements MvDrawable {
     private readonly headForward = new THREE.Vector3();
     private readonly headUp = new THREE.Vector3();
     private readonly headCenter = new THREE.Vector3();
-    private readonly inverse = new THREE.Matrix4();
     private readonly skinning: MvGpuSkinning;
-    /** The vertices the CPU posed in this `pose`, and whether they changed. */
-    private readonly posed = new Map<MvCpuSkin, boolean>();
+    private readonly poser = new MvPoser();
 
     private constructor(
         group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvDrawRenderer[],
@@ -402,34 +400,11 @@ export class MvCharacter implements MvDrawable {
     }
 
     /**
-     * Poses every primitive that is shown: its vertices, or the matrix it is drawn with. The world
-     * matrices of the scene must be current. The meshes that follow a skeleton are posed on the
-     * GPU where that is possible, all of the character together, when the renderer next draws
-     * (`gl/skin.ts`); on the CPU otherwise, and then one that is not shown is not posed at all.
+     * Poses every primitive that is shown (`MvPoser.pose`). The world matrices of the scene must
+     * be current.
      */
     pose(): void {
-        let onGpu = false;
-        const posed = this.posed;
-        posed.clear();
-        for (const draw of this.draws) {
-            if (draw.gpu) {
-                onGpu = true;
-                continue;
-            }
-            if (!drawn(draw)) continue;
-            // Primitives that share their vertices are posed once, and each keeps the result in its own buffers.
-            let changed = posed.get(draw.skin);
-            if (changed === undefined) posed.set(draw.skin, changed = draw.skin.update());
-            if (changed) {
-                draw.buffers.update("in_POSITION0", draw.skin.position);
-                draw.buffers.update("in_NORMAL0", draw.skin.normal);
-            }
-            if (!draw.skin.skinned) {
-                draw.objectToWorld.set(draw.mesh.matrixWorld.elements);
-                draw.worldToObject.set(this.inverse.copy(draw.mesh.matrixWorld).invert().elements);
-            }
-        }
-        if (onGpu) this.skinning.pose(this.group);
+        this.poser.pose(this.draws, this.skinning, this.group);
     }
 
     /** Releases the buffers of the character; its textures stay with the player. */

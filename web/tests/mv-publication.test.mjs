@@ -43,6 +43,12 @@ function published(assets, files = {}) {
             const path = document.members.length === 1 ? document.name : `${document.name}/${role}`;
             return { sha256: member.sha256, url: `${ROOT}${path}.${member.extension}` };
         },
+        async files(directory) {
+            lookups.push(directory);
+            // The documents of the assets right in the directory, and the files of those of one member.
+            return Object.values(assets).filter(found => found.name?.startsWith(directory) && !found.name.slice(directory.length).includes("/"))
+                .flatMap(found => [`${found.name.slice(directory.length)}.asset.json`, ...(found.members.length === 1 ? [`${found.name.slice(directory.length)}.${found.members[0].extension}`] : [])]);
+        },
     };
     const request = async (url, init) => {
         requests.push([url.slice(ROOT.length), init?.signal ?? null]);
@@ -155,6 +161,47 @@ test("a model is published when its asset is one that was converted, and the ans
     assert.equal(await publication.hasModel(flaky), true);
 });
 
+test("a stage model gives its files and the scripts it lists", async () => {
+    const stage = "live_pv/model/stage/0001/stage", bare = "live_pv/model/stage_decoration/0074/decoration";
+    const components = { format: "components", version: 1, components: [{ class: "MonoBehaviour", script: "Made.Up", node: "floor", enabled: true, fields: { intensity: 2 } }] };
+    const { publication, requests } = published({
+        [stage]: asset(stage, "stage-model", [["model", "glb"], ["components", "json"], ["texture/0", "png"]]),
+        [bare]: asset(bare, "stage-model", [["model", "glb"]]),
+        old: asset("old", "stage-model", [["model", "glb"]], { form_version: 0 }),
+        failed: asset("failed", "stage-model", [], { error: { code: "malformed", message: "" } }),
+    }, { [`${stage}/components.json`]: components });
+    const found = await publication.stageModel(stage);
+    assert.equal(publication.file(found, "model").url, `${ROOT}${stage}/model.glb`);
+    assert.equal(publication.file(found, "texture/0").url, `${ROOT}${stage}/texture/0.png`);
+    assert.equal(publication.file(found, "texture/1"), null);
+    assert.deepEqual(await publication.components(found), components.components);
+    // A model without scripts has no such member, and nothing is asked for.
+    const before = requests.length;
+    assert.deepEqual(await publication.components(await publication.stageModel(bare)), []);
+    assert.equal(requests.length, before);
+    assert.equal(await publication.stageModel("live_pv/model/stage/0002/stage"), null);
+    await assert.rejects(publication.stageModel("old"), refused("format", "stage-model 0"));
+    await assert.rejects(publication.stageModel("failed"), refused("failed", "malformed"));
+});
+
+test("the textures of a directory are found by the names of their files, whatever the case", async () => {
+    const directory = "live_pv/model/stage_override_texture/0074/";
+    const { publication } = published({
+        [`${directory}tex_bg_n_stage_01`]: asset(`${directory}tex_bg_n_stage_01`, "texture", [["image", "png"]], { form_version: 3 }),
+        [`${directory}Tex_Light`]: asset(`${directory}Tex_Light`, "texture", [["image", "png"]], { form_version: 3 }),
+        [`${directory}deeper/tex_other`]: asset(`${directory}deeper/tex_other`, "texture", [["image", "png"]], { form_version: 3 }),
+        [`${directory}old`]: asset(`${directory}old`, "texture", [["image", "png"]], { form_version: 2 }),
+        "live_pv/model/stage/0001/stage": asset("live_pv/model/stage/0001/stage", "stage-model", [["model", "glb"]]),
+    });
+    const found = await publication.assets(directory);
+    assert.deepEqual([...found], [["tex_bg_n_stage_01", `${directory}tex_bg_n_stage_01`], ["tex_light", `${directory}Tex_Light`], ["old", `${directory}old`]]);
+    assert.deepEqual([...await publication.assets("live_pv/model/stage_override_texture/9999/")], []);
+    assert.equal((await publication.image(found.get("tex_light"))).url, `${ROOT}${directory}Tex_Light.png`);
+    assert.equal(await publication.image(`${directory}missing`), null);
+    // A texture in a version this reader does not know, and an asset that is not a texture.
+    await assert.rejects(publication.image(found.get("old")), refused("format", "texture 2"));
+    await assert.rejects(publication.image("live_pv/model/stage/0001/stage"), refused("format", "stage-model"));
+});
 
 test("a failed load is told by what can be done about it", () => {
     // Not among the published, or not converted when the output was made: trying again does not help.

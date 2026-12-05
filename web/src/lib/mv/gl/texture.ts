@@ -5,6 +5,10 @@
  * The project works in gamma space: a texture is used as stored, without conversion from sRGB.
  * Rows are turned upside down as they are read, so that a texture coordinate means what it means
  * in Unity, where the first row is the bottom one.
+ *
+ * A texture has smaller copies of itself only where its sampler reads them. A device may be
+ * spared the largest textures (`maxSize`): a stage has many, and each takes nine times and more
+ * of what its compressed form takes in the game.
  */
 import type { Costume3dFile } from "@/types/costume3d";
 
@@ -34,8 +38,24 @@ const BUILT_IN: Readonly<Record<string, readonly [number, number, number, number
     red: [255, 0, 0, 255],
 };
 
+/** The first bytes of a PNG file, and where its header says how wide and high the image is. */
+const PNG_SIGNATURE = 0x89504e47;
+const PNG_WIDTH = 16, PNG_HEIGHT = 20, PNG_HEADER = 24;
+
+/** The size of the image of a PNG file, read from its header; null for any other file. */
+async function pngSize(file: Blob): Promise<{ width: number; height: number } | null> {
+    if (file.size < PNG_HEADER) return null;
+    const header = new DataView(await file.slice(0, PNG_HEADER).arrayBuffer());
+    return header.getUint32(0) === PNG_SIGNATURE ? { width: header.getUint32(PNG_WIDTH), height: header.getUint32(PNG_HEIGHT) } : null;
+}
+
 /** The textures of one context. */
 export class MvTextures {
+    /**
+     * The longest side a texture is kept at, in pixels: a larger image is made smaller as it is
+     * read, in its proportions. Set before the textures are read; without a limit by default.
+     */
+    maxSize = Infinity;
     private readonly gl: WebGL2RenderingContext;
     private readonly request: Request;
     private readonly builtIn = new Map<string, WebGLTexture>();
@@ -91,20 +111,32 @@ export class MvTextures {
     private async read(url: string, sampler: MvSampler, signal?: AbortSignal): Promise<MvTexture> {
         const response = await this.request(url, { signal });
         if (!response.ok) throw new Error(`${response.status} ${url}`);
-        const bitmap = await createImageBitmap(await response.blob(), { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+        const file = await response.blob();
+        const options: ImageBitmapOptions = { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" };
+        const size = Number.isFinite(this.maxSize) ? await pngSize(file) : null;
+        if (size && Math.max(size.width, size.height) > this.maxSize) {
+            const scale = this.maxSize / Math.max(size.width, size.height);
+            options.resizeWidth = Math.max(1, Math.round(size.width * scale));
+            options.resizeHeight = Math.max(1, Math.round(size.height * scale));
+            options.resizeQuality = "high";
+        }
+        const bitmap = await createImageBitmap(file, options);
         const gl = this.gl;
         const handle = gl.createTexture() as WebGLTexture;
         gl.bindTexture(gl.TEXTURE_2D, handle);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-        gl.generateMipmap(gl.TEXTURE_2D);
+        const minFilter = sampler.minFilter ?? gl.LINEAR_MIPMAP_LINEAR;
+        // The smaller copies are made only for a sampler that reads them.
+        const copies = minFilter !== gl.NEAREST && minFilter !== gl.LINEAR;
+        if (copies) gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, sampler.wrapS ?? gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, sampler.wrapT ?? gl.REPEAT);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, sampler.minFilter ?? gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, sampler.magFilter ?? gl.LINEAR);
         const texture = { handle, width: bitmap.width, height: bitmap.height };
         bitmap.close();
         // Four bytes a pixel, and a third more for the smaller copies.
-        this.bytes += Math.ceil(texture.width * texture.height * 4 * 4 / 3);
+        this.bytes += Math.ceil(texture.width * texture.height * 4 * (copies ? 4 / 3 : 1));
         return texture;
     }
 

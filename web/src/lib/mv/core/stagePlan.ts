@@ -1,0 +1,111 @@
+/**
+ * Which models make up the stage of a video and whose textures they are given, as the game
+ * decides it from the video's data (`stageInfo`).
+ *
+ * - The stage is a model of its own, shared by many videos. A video may leave it out
+ *   (`skipBaseStageLoad`) and bring everything as decorations.
+ * - Each decoration of the video is a model.
+ * - A video may replace textures of its stage by its own (`overrideTexture`): the textures of
+ *   the same names, in four properties of the materials. Its own decorations keep theirs.
+ * - A video that is shown inside another, in place of a part of it, may take that video's stage
+ *   over (`inheritStage`): it then stands on the other's stage, among the other's decorations
+ *   after its own, and both are given its textures, and the other's where that one replaces
+ *   textures too.
+ */
+import { mvDirectory } from "./config.ts";
+
+/** What a video's data says of its stage, as far as it is read here. Unity writes a flag as 0 or 1. */
+export interface MvStageInfo {
+    id: number;
+    overrideTexture?: boolean | number;
+    stageDecorationInfos?: ReadonlyArray<{ id: number }> | null;
+    inheritStage?: boolean | number;
+    skipBaseStageLoad?: boolean | number;
+}
+
+/** A video as far as its stage goes. */
+export interface MvStageVideo {
+    id: number;
+    stageInfo: MvStageInfo;
+}
+
+/** One model of the stage. */
+export interface MvStageModel {
+    /** The name of the model in the scene, by which the tracks of the stage's timeline find it. */
+    name: string;
+    /** The `stage-model` asset. */
+    asset: string;
+    /** The asset that is read where the first is not published; null when nothing stands in for it. */
+    fallback: string | null;
+    /** Whether the textures of `MvStagePlan.textures` replace those of the model. */
+    retextured: boolean;
+}
+
+/** The stage of a video. */
+export interface MvStagePlan {
+    /** The models, in the order the game puts them on the stage. */
+    models: MvStageModel[];
+    /**
+     * The directories of the textures that replace those of the models: one asset of the
+     * `texture` form a texture. Of two textures of one name, that of the earlier directory is
+     * used. Empty when no model is given other textures.
+     */
+    textures: string[];
+}
+
+/** The names the game gives the models: the tracks of the stage's timeline are bound by them. */
+export const MV_STAGE_NAME = "Stage";
+export const MV_DECORATION_NAME = "StageDecoration";
+
+/** The stage the game puts up where a video names one it has no model of. */
+const DEFAULT_STAGE = 1;
+
+/** The properties of a material whose texture a video may replace. */
+export const MV_RETEXTURED_PROPERTIES: readonly string[] = ["_MainTex", "_ColorTex", "_LightMapTex", "_SubTex"];
+
+/** The `stage-model` asset of stage `id`. */
+export function mvStageAsset(id: number): string {
+    return `live_pv/model/stage/${mvDirectory(id)}/stage`;
+}
+
+/** The `stage-model` asset of decoration `id`. */
+export function mvDecorationAsset(id: number): string {
+    return `live_pv/model/stage_decoration/${mvDirectory(id)}/decoration`;
+}
+
+/** The directory of the textures video `mvId` replaces those of its stage by. */
+export function mvStageTextureDirectory(mvId: number): string {
+    return `live_pv/model/stage_override_texture/${mvDirectory(mvId)}/`;
+}
+
+/**
+ * The stage of `video`. `parent` is the video it is shown inside, when it is; a video that is
+ * played on its own has none, and stands on its own stage even where it would take another's.
+ */
+export function mvStagePlan(video: MvStageVideo, parent: MvStageVideo | null = null): MvStagePlan {
+    const own = video.stageInfo;
+    const inherited = own.inheritStage && parent ? parent.stageInfo : null;
+    const stage = inherited ? inherited.id : own.id;
+    const retextured = inherited ? true : !!own.overrideTexture;
+    const textures: string[] = [];
+    if (retextured) {
+        textures.push(mvStageTextureDirectory(video.id));
+        if (inherited?.overrideTexture && parent) textures.push(mvStageTextureDirectory(parent.id));
+    }
+    const models: MvStageModel[] = [];
+    if (!own.skipBaseStageLoad) {
+        const asset = mvStageAsset(stage);
+        const fallback = mvStageAsset(DEFAULT_STAGE);
+        models.push({ name: MV_STAGE_NAME, asset, fallback: fallback === asset ? null : fallback, retextured });
+    }
+    let decorations = 0;
+    const decorate = (infos: MvStageInfo["stageDecorationInfos"], given: boolean): void => {
+        for (const info of infos ?? []) {
+            models.push({ name: `${MV_DECORATION_NAME}${decorations++}`, asset: mvDecorationAsset(info.id), fallback: null, retextured: given });
+        }
+    };
+    // The video's own decorations keep their textures; those it takes over with the stage are given the video's.
+    decorate(own.stageDecorationInfos, false);
+    if (inherited) decorate(inherited.stageDecorationInfos, retextured);
+    return { models, textures: models.some(model => model.retextured) ? textures : [] };
+}

@@ -99,15 +99,20 @@ export interface Part {
     images: Array<Costume3dFile | null>;
 }
 
+/**
+ * The model file at `url`. Its images are files of their own, which the caller reads as it
+ * needs them; the loader gets a blank image for each of them.
+ */
+export function loadModel(url: string): Promise<GLTF> {
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier(requested => (requested === url ? url : BLANK_IMAGE));
+    return new GLTFLoader(manager).loadAsync(url);
+}
+
 /** The GLB of a `costume-model` asset, whose images are the asset's `texture/<n>` members. */
 export async function loadPart(publication: Costume3dPublication, name: string): Promise<Part> {
     const asset = await publication.asset(name);
-    // The GLB's images are its own members, which the caller reads as it needs them; the loader
-    // gets a blank image for each of them.
-    const url = publication.member(asset, "model").url;
-    const manager = new THREE.LoadingManager();
-    manager.setURLModifier(requested => (requested === url ? url : BLANK_IMAGE));
-    const model = await new GLTFLoader(manager).loadAsync(url);
+    const model = await loadModel(publication.member(asset, "model").url);
     applyState(model.scene);
     const json = model.parser.json as ModelJson;
     return {

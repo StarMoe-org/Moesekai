@@ -111,6 +111,13 @@ export class MvMaterial implements MvUniformSource {
         slot.tiling[3] = y;
     }
 
+    /** Gives a texture property another texture, or none: Unity's `SetTexture`. Its scale and offset stay. */
+    setTexture(property: string, texture: MvTexture | null): void {
+        const slot = this.textures.get(property);
+        if (slot) slot.texture = texture;
+        else this.textures.set(property, { texture, tiling: [1, 1, 0, 0] });
+    }
+
     texture(name: string, target: number): WebGLTexture | null {
         if (target !== this.renderer.gl.TEXTURE_2D) return null;
         const texture = this.textures.get(name)?.texture;

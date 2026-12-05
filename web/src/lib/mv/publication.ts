@@ -1,14 +1,15 @@
 /**
  * Reading a music video from a published exporter output: the documents of the forms
- * `music-video-data`, `music-video-timeline` and `shader-program`, and the clip binaries of a
- * timeline (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`, `shader-program.md`).
+ * `music-video-data`, `music-video-timeline` and `shader-program`, the clip binaries of a
+ * timeline, and the models and textures of a stage (sekai-exporter `docs/spec/music-video.md`,
+ * `clip-binaries.md`, `shader-program.md`, `stage-model.md`).
  *
  * Assets are found through the reader of the costume pages (`Costume3dPublication`), which names
  * the version every file is read from, so a video and the models of its performers are of one
  * version. An asset that is not published reads as null: a video may lack a part, and a version
  * may lack a video. Anything else that keeps a document from being read is an error.
  */
-import type { Costume3dAssetDocument, Costume3dFile } from "@/types/costume3d";
+import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import type { MvData, MvShaderDocument, MvTimelineDocument } from "@/types/mv";
 import { MvClip } from "./core/clipBinary.ts";
 import { MV_FORMATS, MV_FORMS, MvFormatError, mvDataAsset, mvTimelineAsset } from "./core/config.ts";
@@ -20,6 +21,8 @@ import { MV_FORMATS, MV_FORMS, MvFormatError, mvDataAsset, mvTimelineAsset } fro
 export interface MvAssetSource {
     asset(name: string): Promise<Costume3dAssetDocument>;
     file(asset: Costume3dAssetDocument, role: string): Costume3dFile | null;
+    /** The names of the files in a directory of the version, a path ending in `/`; none for one that is not published. */
+    files(directory: string): Promise<string[]>;
 }
 
 /** What an asset of a video cannot give: its conversion failed, it is of another form or version, or it lacks a file. */
@@ -39,6 +42,7 @@ export interface MvReadOptions {
 type Request = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
 
 const MODEL_FORM = "costume-model";
+const ASSET_DOCUMENT = ".asset.json";
 
 /** The music video documents of one published version. */
 export class MvPublication {
@@ -132,6 +136,40 @@ export class MvPublication {
     /** The clip a timeline's document names as `member` (`clip/<n>`). */
     async clip(asset: Costume3dAssetDocument, member: string, options: MvReadOptions = {}): Promise<MvClip> {
         return MvClip.parse(await (await this.read(asset, member, options)).arrayBuffer());
+    }
+
+    /** The `stage-model` asset `name`, a stage or a decoration; null when it is not published. */
+    stageModel(name: string): Promise<Costume3dAssetDocument | null> {
+        return this.document(name, "stage-model");
+    }
+
+    /** The file of the member `role` of an asset; null when it has none. */
+    file(asset: Costume3dAssetDocument, role: string): Costume3dFile | null {
+        return this.source.file(asset, role);
+    }
+
+    /** The scripts of a model its asset lists (`components`); none for a model without the member. */
+    async components(asset: Costume3dAssetDocument, options: MvReadOptions = {}): Promise<Costume3dComponent[]> {
+        if (!this.source.file(asset, "components")) return [];
+        return (await this.readDocument<{ format?: string; version?: number; components: Costume3dComponent[] }>(asset, "components", "components", options)).components;
+    }
+
+    /**
+     * The assets of a directory by the names of their files in lower case: the textures a video
+     * replaces those of its stage by are found so, by the names of the textures they replace.
+     */
+    async assets(directory: string): Promise<Map<string, string>> {
+        const found = new Map<string, string>();
+        for (const file of await this.source.files(directory)) {
+            if (file.endsWith(ASSET_DOCUMENT)) found.set(file.slice(0, -ASSET_DOCUMENT.length).toLowerCase(), `${directory}${file.slice(0, -ASSET_DOCUMENT.length)}`);
+        }
+        return found;
+    }
+
+    /** The image of the `texture` asset `name`; null when it is not published. */
+    async image(name: string): Promise<Costume3dFile | null> {
+        const asset = await this.document(name, "texture");
+        return asset && this.source.file(asset, "image");
     }
 
     /** The document of the `shader-program` asset `name`; null when it is not published. */

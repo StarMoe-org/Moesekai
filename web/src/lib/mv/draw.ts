@@ -6,9 +6,9 @@
  * identity as its object-to-world matrix; one that hangs from a node is drawn with the matrix of
  * that node (`skinCpu.ts`).
  */
-import type * as THREE from "three";
+import * as THREE from "three";
 import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
-import type { MvGpuSkin } from "./gl/skin.ts";
+import type { MvGpuSkin, MvGpuSkinning } from "./gl/skin.ts";
 import type { MvMaterial } from "./material.ts";
 import { readChannel, type MvCpuSkin } from "./skinCpu.ts";
 
@@ -59,11 +59,52 @@ export function drawn(draw: MvDraw): boolean {
     return true;
 }
 
+/** Poses the primitives of one model, frame after frame. */
+export class MvPoser {
+    /** The vertices the CPU posed in this `pose`, and whether they changed. */
+    private readonly posed = new Map<MvCpuSkin, boolean>();
+    private readonly inverse = new THREE.Matrix4();
+
+    /**
+     * Poses every primitive of `draws` that is shown: its vertices, or the matrix it is drawn
+     * with. The world matrices of the scene must be current. The meshes that follow a skeleton
+     * are posed on the GPU where that is possible, all those added for `owner` together, when
+     * the renderer next draws (`gl/skin.ts`); on the CPU otherwise, and then one that is not
+     * shown is not posed at all.
+     */
+    pose(draws: readonly MvDraw[], skinning: MvGpuSkinning, owner: object): void {
+        let onGpu = false;
+        const posed = this.posed;
+        posed.clear();
+        for (const draw of draws) {
+            if (draw.gpu) {
+                onGpu = true;
+                continue;
+            }
+            if (!drawn(draw)) continue;
+            // Primitives that share their vertices are posed once, and each keeps the result in its own buffers.
+            let changed = posed.get(draw.skin);
+            if (changed === undefined) posed.set(draw.skin, changed = draw.skin.update());
+            if (changed) {
+                draw.buffers.update("in_POSITION0", draw.skin.position);
+                draw.buffers.update("in_NORMAL0", draw.skin.normal);
+            }
+            if (!draw.skin.skinned) {
+                draw.objectToWorld.set(draw.mesh.matrixWorld.elements);
+                draw.worldToObject.set(this.inverse.copy(draw.mesh.matrixWorld).invert().elements);
+            }
+        }
+        if (onGpu) skinning.pose(owner);
+    }
+}
+
 /**
  * The buffers of a primitive. Texture coordinates go back to Unity's, whose v grows upwards.
  * A mesh posed on the GPU keeps no vertices of its own: it reads them where they are posed.
+ * The tangents are kept only `withTangents`, for the shaders that read them; they are those of
+ * the file, which no pose moves.
  */
-export function buffersOf(gl: WebGL2RenderingContext, mesh: THREE.Mesh, skin: MvCpuSkin, onGpu: boolean): MvMeshBuffers {
+export function buffersOf(gl: WebGL2RenderingContext, mesh: THREE.Mesh, skin: MvCpuSkin, onGpu: boolean, withTangents = false): MvMeshBuffers {
     const geometry = mesh.geometry;
     const count = geometry.attributes.position.count;
     const channels: MvVertexChannel[] = [
@@ -71,7 +112,8 @@ export function buffersOf(gl: WebGL2RenderingContext, mesh: THREE.Mesh, skin: Mv
         { name: "in_NORMAL0", data: onGpu ? undefined : skin.normal, size: 3, changes: skin.moves },
     ];
     if (geometry.attributes.color) channels.push({ name: "in_COLOR0", data: readChannel(geometry.attributes.color, count, 4, [1, 1, 1, 1]), size: 4 });
-    for (const [attribute, name] of [["uv", "in_TEXCOORD0"], ["uv1", "in_TEXCOORD1"], ["uv2", "in_TEXCOORD2"]]) {
+    if (withTangents && geometry.attributes.tangent) channels.push({ name: "in_TANGENT0", data: readChannel(geometry.attributes.tangent, count, 4, [1, 0, 0, 1]), size: 4 });
+    for (const [attribute, name] of [["uv", "in_TEXCOORD0"], ["uv1", "in_TEXCOORD1"], ["uv2", "in_TEXCOORD2"], ["uv3", "in_TEXCOORD3"]]) {
         if (!geometry.attributes[attribute]) continue;
         const data = readChannel(geometry.attributes[attribute], count, 2, [0, 0]);
         for (let i = 0; i < count; i++) data[i * 2 + 1] = 1 - data[i * 2 + 1];

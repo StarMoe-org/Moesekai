@@ -76,6 +76,7 @@ export class Costume3dPublication {
     /** The names of the `costume-role` assets, in name order. */
     readonly roles: string[];
     private readonly assets = new Map<string, Promise<Costume3dAssetDocument>>();
+    private readonly listings = new Map<string, Promise<string[]>>();
 
     private constructor(root: string, roles: string[]) {
         this.root = root;
@@ -109,6 +110,18 @@ export class Costume3dPublication {
             throw new Costume3dDocumentError("format", `${document.form} ${document.form_version}`);
         }
         return document;
+    }
+
+    /** The names of the files in `directory` of the version, a path ending in `/`; none for a directory that is not published. */
+    files(directory: string): Promise<string[]> {
+        return kept(this.listings, directory, async () => {
+            const response = await fetch(`${this.root}${directory}`);
+            if (response.status === 404) return [];
+            if (!response.ok) throw new Error(`${response.status} ${directory}`);
+            const listing = await response.json() as Costume3dDirectoryListing;
+            requireVersion(listing, "directory-listing");
+            return listing.files.map(file => file.name);
+        });
     }
 
     /** The member of `asset` with `role`, or null when it has none. */

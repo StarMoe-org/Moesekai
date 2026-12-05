@@ -20,7 +20,7 @@
  *    set what their materials need of the light and of their own pose;
  * 5. what the game does after all animation: the camera is lifted for the performer it follows
  *    and gets its field of view;
- * 6. the characters are posed and drawn.
+ * 6. the stage and the characters are posed and drawn.
  *
  * In the game the scripts of a frame run before its tracks and its animation, so they see the
  * animation of the frame before; `scriptsFirst` does the same, for comparisons with the game's
@@ -52,7 +52,9 @@ import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } 
 import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS } from "./core/config.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
+import type { MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, performerPresence, type MvSlot } from "./core/lineup.ts";
+import type { MvStagePlan } from "./core/stagePlan.ts";
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
@@ -60,6 +62,7 @@ import {
 } from "./core/tracks.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
+import { loadStage, type MvScenery } from "./scenery.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvMeshOffHandler, MvOverrideHandler,
     MvPartsAmbientHandler, MvPositions, MvSpringControlHandler, MvSpringSlowHandler, type MvTrackHandler,
@@ -111,9 +114,11 @@ export type MvLoadPhase = "timelines" | "models" | "motions" | "shaders";
 export interface MvPlayerOptions {
     signal?: AbortSignal;
     bind?: MvBindOptions;
+    /** The stage the video is played on (`mvStagePlan`); without one, the performers stand before the background alone. */
+    stage?: MvStagePlan | null;
     /**
      * Told how far the loading is: of `total`, `done` are there. The timelines and the models are
-     * counted, the motions are measured in bytes, and the shaders are one step.
+     * counted, the stage as one model, the motions are measured in bytes, and the shaders are one step.
      */
     onProgress?: (phase: MvLoadPhase, done: number, total: number) => void;
 }
@@ -164,6 +169,10 @@ export class MvPlayer {
     readonly camera = new MvCameraRig();
     /** The performers on the stage, in the order of their positions. */
     readonly characters: readonly MvCharacter[];
+    /** The models of the stage: the stage itself and its decorations, in the order the game puts them up. */
+    readonly scenery: readonly MvScenery[];
+    /** Everything that is drawn: the stage before the performers. */
+    private readonly drawables: readonly MvDrawable[];
     /** How long the longest of the timelines plays, in seconds. */
     readonly duration: number;
     /** The time last evaluated; NaN before the first. */
@@ -204,9 +213,12 @@ export class MvPlayer {
     private readonly playing: MvBoundOutput[] = [];
     private readonly driven = new Set<MvAnimator>();
 
-    private constructor(renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[]) {
+    private constructor(renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[]) {
         this.renderer = renderer;
         this.characters = loaded.map(entry => entry.character);
+        this.scenery = scenery;
+        this.drawables = [...scenery, ...this.characters];
+        for (const model of scenery) this.scene.add(model.group);
         this.directors = parts.map(part => part.director);
         this.duration = Math.max(0, ...parts.map(part => part.director.timeline.duration));
 
@@ -312,7 +324,14 @@ export class MvPlayer {
         }).sort((a, b) => a.slot.formation - b.slot.formation);
 
         let modelled = 0;
-        progress("models", 0, onStage.length);
+        const modelCount = onStage.length + (options.stage ? 1 : 0);
+        progress("models", 0, modelCount);
+        // The stage is read beside the performers.
+        const staging = (options.stage ? loadStage(renderer, publication, options.stage, signal) : Promise.resolve([])).then(scenery => {
+            if (options.stage) progress("models", ++modelled, modelCount);
+            return scenery;
+        });
+        staging.catch(() => {});
         const loaded = await Promise.allSettled(onStage.map(async performer => {
             const character = await MvCharacter.load(renderer, models, performer.parts, {
                 place: performer.slot.formation,
@@ -321,18 +340,20 @@ export class MvPlayer {
                 skin: performer.skin,
                 hairShadow: !!performer.slot.info.useHairShadow,
             }, signal);
-            progress("models", ++modelled, onStage.length);
+            progress("models", ++modelled, modelCount);
             return character;
         }));
         const characters = loaded.flatMap(result => (result.status === "fulfilled" ? [result.value] : []));
         const failed = loaded.find(result => result.status === "rejected");
+        let scenery: MvScenery[] = [];
         try {
+            scenery = await staging;
             if (failed) throw (failed as PromiseRejectedResult).reason;
             const staged = onStage.map((performer, i): Loaded => {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
-            const player = new MvPlayer(renderer, parts, staged, cast);
+            const player = new MvPlayer(renderer, parts, staged, cast, scenery);
             // Every clip is asked for before the first arrives, so the total is known from the start.
             const motions: Motions = { done: 0, total: 0 };
             const bound = parts.map(part => player.bind(publication, part, options, motions));
@@ -343,11 +364,12 @@ export class MvPlayer {
             progress("shaders", 0, 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            renderer.prepare(player.characters);
+            renderer.prepare(player.drawables);
             progress("shaders", 1, 1);
             return player;
         } catch (error) {
             for (const character of characters) character.dispose();
+            for (const model of scenery) model.dispose();
             throw error;
         }
     }
@@ -554,13 +576,15 @@ export class MvPlayer {
 
     /** Draws the stage as it was last evaluated. */
     render(): void {
+        for (const model of this.scenery) if (model.visible) model.pose();
         for (const character of this.characters) if (character.visible) character.pose();
-        this.renderer.render(this.characters);
+        this.renderer.render(this.drawables);
     }
 
-    /** Releases the performers. The renderer stays with its owner. */
+    /** Releases the performers and the stage. The renderer stays with its owner. */
     dispose(): void {
         for (const character of this.characters) character.dispose();
+        for (const model of this.scenery) model.dispose();
         this.scene.clear();
     }
 }
