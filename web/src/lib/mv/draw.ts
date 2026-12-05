@@ -12,7 +12,7 @@ import * as THREE from "three";
 import type { MvBox, MvPlace } from "./core/sort.ts";
 import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
 import type { MvGpuSkin, MvGpuSkinning } from "./gl/skin.ts";
-import type { MvMaterial } from "./material.ts";
+import type { MvMaterial, MvMaterialOverrides } from "./material.ts";
 import { readChannel, type MvCpuSkin } from "./skinCpu.ts";
 
 /** One primitive of a model and the material it is drawn with. */
@@ -46,6 +46,10 @@ export interface MvDrawRenderer {
     skinned: boolean;
     /** Unity's `Renderer.enabled`: whether the mesh is drawn. The node stays in the scene with what hangs from it. */
     enabled: boolean;
+    /** Whether a clip animates `enabled`: it is then written every frame, and what a script says of it does not last. */
+    enabledAnimated: boolean;
+    /** What the renderer has of the properties of its materials for itself; null while it has nothing but theirs. */
+    overrides: MvMaterialOverrides | null;
     /** Unity's sorting layer of the renderer and its order within it: what is drawn later, whatever the queues of the materials (`core/sort.ts`). */
     layer: number;
     order: number;
@@ -72,7 +76,10 @@ export interface MvRendererView {
 
 /** A renderer of the node `node`, with nothing known of where its mesh is. */
 export function drawRenderer(node: THREE.Object3D, skinned: boolean, enabled = true): MvDrawRenderer {
-    return { node, meshes: [], materials: [], skinned, enabled, layer: 0, order: 0, bounds: null, frame: node, view: { stamp: 0, inView: true, distance: 0 } };
+    return {
+        node, meshes: [], materials: [], skinned, enabled, enabledAnimated: false, overrides: null, layer: 0, order: 0, bounds: null, frame: node,
+        view: { stamp: 0, inView: true, distance: 0 },
+    };
 }
 
 /** The place of a draw before a frame gives it one. */

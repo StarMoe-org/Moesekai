@@ -48,23 +48,36 @@ const STAGES: readonly Stage[] = [
     { tag: MV_STAGE_BASE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true },
 ];
 
+/** WebGL's `TEXTURE_2D`: the kind of texture a renderer may have of its own. */
+const TEXTURE_2D = 0x0de1;
+
 /** Unity's `unity_WorldTransformParams`: its last number is -1 for a primitive its matrix mirrors, which turns what a program works out from the winding around. */
 const UPRIGHT = new Float32Array([0, 0, 0, 1]);
 const MIRRORED = new Float32Array([0, 0, 0, -1]);
 
-/** What a program reads for one draw: the matrices of the primitive, and everything else through its material. */
+/**
+ * What a program reads for one draw: the matrices of the primitive, what the renderer of the
+ * primitive has for itself of the properties of its materials, and everything else through the
+ * material.
+ */
 class DrawSource implements MvUniformSource {
     draw: MvDraw | null = null;
 
     value(name: string): MvValue | undefined {
-        if (name === "hlslcc_mtx4x4unity_ObjectToWorld") return this.draw?.objectToWorld;
-        if (name === "hlslcc_mtx4x4unity_WorldToObject") return this.draw?.worldToObject;
-        if (name === "unity_WorldTransformParams") return this.draw?.mirrored ? MIRRORED : UPRIGHT;
-        return this.draw?.material.value(name);
+        const draw = this.draw;
+        if (!draw) return undefined;
+        if (name === "hlslcc_mtx4x4unity_ObjectToWorld") return draw.objectToWorld;
+        if (name === "hlslcc_mtx4x4unity_WorldToObject") return draw.worldToObject;
+        if (name === "unity_WorldTransformParams") return draw.mirrored ? MIRRORED : UPRIGHT;
+        const own = draw.renderer.overrides?.value(name);
+        return own !== undefined ? own : draw.material.value(name);
     }
 
     texture(name: string, target: number): WebGLTexture | null {
-        return this.draw?.material.texture(name, target) ?? null;
+        const draw = this.draw;
+        if (!draw) return null;
+        const own = target === TEXTURE_2D ? draw.renderer.overrides?.texture(name) : undefined;
+        return own ?? draw.material.texture(name, target);
     }
 }
 

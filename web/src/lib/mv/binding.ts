@@ -3,10 +3,12 @@
  *
  * A clip names what each run of its curves drives by hashes: the path of a node below the
  * animated object, and on that node the position, rotation or scale of its transform, a blend
- * shape of its mesh, whether the node is there or its mesh is drawn, or a field of one of its
- * components. A rig lists what an object of the scene has of these; binding a clip registers a
- * property of the rig's animator for each binding that finds its target (`core/animator.ts`),
- * and notes each that does not.
+ * shape of its mesh, whether the node is there or its mesh is drawn, a property of the materials
+ * of its mesh, or a field of one of its components. A rig lists what an object of the scene has
+ * of these; binding a clip registers a property of the rig's animator for each binding that
+ * finds its target (`core/animator.ts`), and notes each that does not. A property of a material
+ * that no shader of the mesh has is the exception: Unity takes the curve and nothing reads its
+ * value, so it is left out without a note.
  *
  * The values of a clip are Unity's; the properties write them into the scene (`space.ts`).
  */
@@ -17,6 +19,8 @@ import {
 } from "./core/clipBinary.ts";
 import { mvFlag, type MvComponent } from "./core/components.ts";
 import { crc32 } from "./core/hash.ts";
+import { MvMaterialOverrides, type MvMaterial } from "./material.ts";
+import type { MvShader } from "./shaderProgram.ts";
 import { setUnityRotation, setUnityVector } from "./space.ts";
 import type { MvStats } from "./stats.ts";
 
@@ -28,9 +32,20 @@ const CLASS_SKINNED_MESH = 137;
 /** The properties a clip names by the hash of their name: whether a node is there, and whether its mesh is drawn. */
 const IS_ACTIVE = crc32("m_IsActive");
 const ENABLED = crc32("m_Enabled");
-/** `custom_type` of a binding to a blend shape, and to whether a component is enabled. */
+/** `custom_type` of a binding to a blend shape, to a property of the materials of a mesh, and to whether a component is enabled. */
 const CUSTOM_BLEND_SHAPE = 20;
+const CUSTOM_MATERIAL = 22;
 const CUSTOM_ENABLED = 24;
+/**
+ * A binding to a property of a material names it in the lower 28 bits of its attribute, by those
+ * of the hash of the property's name. The bits above say what of the property the curve is: the
+ * highest that it is a number, the next that it is a part of a colour and not of a vector, and
+ * the lowest two which of the four parts.
+ */
+const MATERIAL_NAME = 0x0fffffff;
+const MATERIAL_SCALAR = 0x8;
+const MATERIAL_PART = 0x3;
+const TILING = "_ST";
 /** Unity's weight of a blend shape that is fully applied. */
 const FULL_WEIGHT = 100;
 
@@ -43,9 +58,32 @@ interface Shape {
     targets: Array<{ influences: number[]; index: number; full: number }>;
 }
 
-/** The mesh of a node as far as a clip switches it: Unity's `Renderer.enabled`. */
+/**
+ * The mesh of a node as far as a clip animates it: whether it is drawn (Unity's
+ * `Renderer.enabled`), and the properties of its materials, which a clip changes for the
+ * renderer alone. One without `materials` has none a clip may animate.
+ */
 export interface MvRigRenderer {
     enabled: boolean;
+    /** Set once a clip animates `enabled`. */
+    enabledAnimated?: boolean;
+    readonly materials?: readonly MvMaterial[];
+    overrides?: MvMaterialOverrides | null;
+}
+
+/** The names a clip may name a property of each shader by: the properties themselves, and the scale and offset of each texture. */
+const propertyNames = new WeakMap<MvShader, Map<number, string>>();
+
+function propertyNamed(shader: MvShader, hash: number): string | undefined {
+    let names = propertyNames.get(shader);
+    if (!names) {
+        propertyNames.set(shader, names = new Map());
+        for (const [name, property] of shader.properties) {
+            names.set(crc32(name) & MATERIAL_NAME, name);
+            if (property.texture) names.set(crc32(name + TILING) & MATERIAL_NAME, name + TILING);
+        }
+    }
+    return names.get(hash);
 }
 
 interface Node {
@@ -114,7 +152,7 @@ export class MvRig {
         }
     }
 
-    /** The property a binding of a clip drives, registered with the animator; -1 with a note for one that finds nothing. */
+    /** The property a binding of a clip drives, registered with the animator; -1 for one that finds nothing, with a note where the game would have found something. */
     private resolve(binding: MvClipBinding, stats: MvStats): number {
         const node = this.nodes.get(binding.path);
         if (!node) {
@@ -164,12 +202,47 @@ export class MvRig {
                 object.visible = mvFlag(values[offset]);
             });
         }
-        if ((binding.classId === CLASS_SKINNED_MESH || binding.classId === CLASS_MESH_RENDERER || binding.classId === CLASS_RENDERER) && binding.attribute === ENABLED) {
+        const ofRenderer = binding.classId === CLASS_SKINNED_MESH || binding.classId === CLASS_MESH_RENDERER || binding.classId === CLASS_RENDERER;
+        if (ofRenderer && binding.customType === CUSTOM_MATERIAL) {
+            const drawn = node.renderer;
+            const hash = binding.attribute & MATERIAL_NAME, kind = binding.attribute >>> 28;
+            let name: string | undefined;
+            let material: MvMaterial | undefined;
+            for (const candidate of drawn?.materials ?? []) {
+                name = propertyNamed(candidate.shader, hash);
+                if (name === undefined) continue;
+                material = candidate;
+                break;
+            }
+            if (!drawn) {
+                stats.note(MV_NOTE_CURVE, `${this.name}: no mesh on node ${node.id}`);
+                return -1;
+            }
+            // A property none of the shaders of the mesh has is one nothing reads, in the game as here: the curve is left out, and that is not worth a note.
+            if (name === undefined || !material) return -1;
+            const property = name;
+            const overrides = drawn.overrides ??= new MvMaterialOverrides();
+            const current = overrides.value(property) ?? material.value(property);
+            if (kind & MATERIAL_SCALAR) {
+                const initial = typeof current === "number" ? current : current?.[0] ?? 0;
+                return animator.property(`${node.id}/material/${property}`, MV_BLEND_LINEAR, [initial], (values, offset) => {
+                    overrides.animate(property, values[offset]);
+                });
+            }
+            // A curve for each part of a colour or a vector; the parts no curve drives keep what the material has.
+            const part = kind & MATERIAL_PART;
+            const vector = overrides.vector(property, current);
+            return animator.property(`${node.id}/material/${property}/${part}`, MV_BLEND_LINEAR, [vector[part]], (values, offset) => {
+                vector[part] = values[offset];
+            });
+        }
+        if (ofRenderer && binding.attribute === ENABLED) {
             const drawn = node.renderer;
             if (!drawn) {
                 stats.note(MV_NOTE_CURVE, `${this.name}: no mesh on node ${node.id}`);
                 return -1;
             }
+            drawn.enabledAnimated = true;
             return animator.property(`${node.id}/drawn`, MV_BLEND_LINEAR, [drawn.enabled ? 1 : 0], (values, offset) => {
                 drawn.enabled = mvFlag(values[offset]);
             });

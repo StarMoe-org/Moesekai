@@ -1,6 +1,7 @@
 /**
  * A material of a model file as the player draws with it: the values its file stores, and what
- * the game sets on it while a video plays.
+ * the game sets on it while a video plays; and what a renderer has of the properties of its
+ * materials for itself.
  */
 import { materialType, type MvMaterialType } from "./core/material.ts";
 import type { MvUniformSource, MvValue } from "./gl/program.ts";
@@ -24,6 +25,60 @@ export interface MvStoredMaterial {
 export interface MvTexturedJson {
     textures?: Array<{ source?: number; sampler?: number }>;
     samplers?: MvSampler[];
+}
+
+/**
+ * What one renderer has of the properties of its materials for itself, whichever of them draws.
+ * Several renderers may share a material, and the game changes it for one of them in two ways.
+ * An animation writes into the property block of the renderer. A script asks the renderer for
+ * its materials, which gives the renderer copies of its own from then on, and writes into those.
+ * A program reads what the block holds first, then what the copies hold, then the material.
+ */
+export class MvMaterialOverrides {
+    private readonly animated = new Map<string, MvValue>();
+    private readonly own = new Map<string, MvValue>();
+    private readonly textures = new Map<string, WebGLTexture>();
+
+    /** The value the renderer has for the property `name`; undefined where it has the material's. */
+    value(name: string): MvValue | undefined {
+        const animated = this.animated.get(name);
+        return animated !== undefined ? animated : this.own.get(name);
+    }
+
+    /** Sets a property as a script does: on the renderer's own copies of its materials. */
+    set(name: string, value: MvValue): void {
+        this.own.set(name, value);
+    }
+
+    /** Sets a property as an animation does: in the property block of the renderer. */
+    animate(name: string, value: MvValue): void {
+        this.animated.set(name, value);
+    }
+
+    /**
+     * The four numbers of a property an animation writes one by one. The first time they are
+     * `initial`, what the renderer has for the property then; numbers that lacks are 0.
+     */
+    vector(name: string, initial: MvValue | undefined): Float32Array {
+        const known = this.animated.get(name);
+        if (known instanceof Float32Array && known.length === 4) return known;
+        const vector = new Float32Array(4);
+        if (typeof initial === "number") vector[0] = initial;
+        else if (initial) for (let i = 0; i < 4 && i < initial.length; i++) vector[i] = initial[i];
+        this.animated.set(name, vector);
+        return vector;
+    }
+
+    /** The texture the renderer has for the property `name`; undefined where it has the material's. */
+    texture(name: string): WebGLTexture | undefined {
+        return this.textures.get(name);
+    }
+
+    /** Gives the renderer's own copies of its materials a texture, as a script does; null gives the material's back. */
+    setTexture(name: string, texture: WebGLTexture | null): void {
+        if (texture) this.textures.set(name, texture);
+        else this.textures.delete(name);
+    }
 }
 
 const UNIT_TILING: readonly number[] = [1, 1, 0, 0];
