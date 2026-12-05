@@ -45,6 +45,8 @@ export class MvTextures {
     constructor(gl: WebGL2RenderingContext, request: Request = (url, init) => fetch(url, init)) {
         this.gl = gl;
         this.request = request;
+        // Made now and not when a draw first asks: making one binds it, in the middle of what that draw has bound.
+        for (const name of Object.keys(BUILT_IN)) this.named(name);
     }
 
     /** The memory the textures read so far take, in bytes, with their smaller copies. */

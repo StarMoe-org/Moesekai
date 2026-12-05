@@ -7,8 +7,13 @@
  * `UnityPerMaterial` (std140), its vertex inputs by name (`in_POSITION0`, `in_NORMAL0`, ...) and
  * the colour outputs its fragment stage writes. Matrices are arrays of four vectors in this text
  * (`hlslcc_mtx4x4...`), so no uniform is of a matrix type.
+ *
+ * A program keeps the values of its uniforms, and the buffers of its blocks keep what they were
+ * filled with. `apply` works out the values for every draw, but hands the context only those
+ * that are other than the last time: of the draws of a frame, most repeat most of them.
  */
 import type { MvStats } from "../stats.ts";
+import type { MvBindings } from "./bindings.ts";
 
 /** A value of a uniform: a number, or the numbers of a vector or of an array of them, in order. */
 export type MvValue = number | ArrayLike<number>;
@@ -51,6 +56,10 @@ interface Uniform {
     /** For a loose uniform: where it is set and the numbers it is set from. */
     location: WebGLUniformLocation | null;
     values: Float32Array | Int32Array | Uint32Array | null;
+    /** The same numbers as the words they are stored in, the words the program was last given, and whether it was given any. */
+    words: Uint32Array | null;
+    given: Uint32Array | null;
+    set: boolean;
     /** For a sampler: its texture unit and the target of the textures it reads. */
     unit: number;
     target: number;
@@ -63,6 +72,9 @@ interface Block {
     ints: Int32Array;
     uints: Uint32Array;
     buffer: WebGLBuffer;
+    /** The words the buffer was last filled with, and whether it was filled at all. */
+    given: Uint32Array;
+    filled: boolean;
     members: Uniform[];
 }
 
@@ -108,6 +120,19 @@ function write(target: Float32Array | Int32Array | Uint32Array, at: number, stri
             target[at + element * stride + c] = i < value.length ? value[i] : 0;
         }
     }
+}
+
+/** Whether two runs of words of one length differ. Words and not numbers: 0 and -0 differ, and a NaN is itself. */
+function differ(a: Uint32Array, b: Uint32Array): boolean {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return true;
+    return false;
+}
+
+/** The value `source` has for a uniform; one nothing sets is noted, the padding of a block aside. */
+function valueOf(source: MvUniformSource, stats: MvStats, uniform: Uniform): MvValue | undefined {
+    const value = source.value(uniform.name);
+    if (value === undefined && !uniform.name.startsWith(PADDING)) stats.note("uniform", uniform.name);
+    return value;
 }
 
 /** One linked program and what it declares. */
@@ -180,7 +205,8 @@ export class MvProgram {
             if (!buffer) throw new MvProgramError("link", label, "context lost");
             // Each block of a program is bound where its index says.
             gl.uniformBlockBinding(program, index, index);
-            blocks.push({ index, data, floats: new Float32Array(data), ints: new Int32Array(data), uints: new Uint32Array(data), buffer, members: [] });
+            const uints = new Uint32Array(data);
+            blocks.push({ index, data, floats: new Float32Array(data), ints: new Int32Array(data), uints, buffer, given: new Uint32Array(uints.length), filled: false, members: [] });
         }
         const loose: Uniform[] = [];
         let units = 0;
@@ -194,7 +220,7 @@ export class MvProgram {
                 stats.note("uniform type", `${name} 0x${info.type.toString(16)}`);
                 continue;
             }
-            const uniform: Uniform = { name, ...type, size: info.size, offset: offsets[i] >> 2, stride: strides[i] >> 2, location: null, values: null, unit: 0 };
+            const uniform: Uniform = { name, ...type, size: info.size, offset: offsets[i] >> 2, stride: strides[i] >> 2, location: null, values: null, words: null, given: null, set: false, unit: 0 };
             if (blockOf[i] >= 0) {
                 blocks[blockOf[i]].members.push(uniform);
                 continue;
@@ -207,6 +233,8 @@ export class MvProgram {
             } else {
                 const length = type.components * info.size;
                 uniform.values = type.kind === "float" ? new Float32Array(length) : type.kind === "int" ? new Int32Array(length) : new Uint32Array(length);
+                uniform.words = new Uint32Array(uniform.values.buffer);
+                uniform.given = new Uint32Array(length);
             }
             loose.push(uniform);
         }
@@ -221,40 +249,42 @@ export class MvProgram {
     }
 
     /** Makes this the program the next draws run. */
-    use(): void {
-        this.gl.useProgram(this.program);
+    use(bindings: MvBindings): void {
+        bindings.use(this.program);
     }
 
     /**
      * Sets every uniform from `source` and binds the blocks and textures the next draw reads; the
      * program must be in use. A uniform nothing sets is 0 and is noted in `stats`.
      */
-    apply(source: MvUniformSource, stats: MvStats): void {
+    apply(source: MvUniformSource, stats: MvStats, bindings: MvBindings): void {
         const gl = this.gl;
-        const valueOf = (uniform: Uniform): MvValue | undefined => {
-            const value = source.value(uniform.name);
-            if (value === undefined && !uniform.name.startsWith(PADDING)) stats.note("uniform", uniform.name);
-            return value;
-        };
         for (const block of this.blocks) {
             for (const uniform of block.members) {
                 const target = uniform.kind === "float" ? block.floats : uniform.kind === "int" ? block.ints : block.uints;
-                write(target, uniform.offset, uniform.stride, uniform, valueOf(uniform));
+                write(target, uniform.offset, uniform.stride, uniform, valueOf(source, stats, uniform));
             }
-            gl.bindBuffer(gl.UNIFORM_BUFFER, block.buffer);
-            gl.bufferData(gl.UNIFORM_BUFFER, block.data, gl.DYNAMIC_DRAW);
-            gl.bindBufferBase(gl.UNIFORM_BUFFER, block.index, block.buffer);
+            if (!block.filled || differ(block.uints, block.given)) {
+                block.given.set(block.uints);
+                block.filled = true;
+                gl.bindBuffer(gl.UNIFORM_BUFFER, block.buffer);
+                gl.bufferData(gl.UNIFORM_BUFFER, block.data, gl.DYNAMIC_DRAW);
+            }
+            bindings.block(block.index, block.buffer);
         }
         for (const uniform of this.loose) {
             if (uniform.kind === "sampler") {
                 const texture = source.texture(uniform.name, uniform.target);
                 if (!texture) stats.note("sampler", uniform.name);
-                gl.activeTexture(gl.TEXTURE0 + uniform.unit);
-                gl.bindTexture(uniform.target, texture);
+                bindings.texture(uniform.unit, uniform.target, texture);
                 continue;
             }
             const values = uniform.values as Float32Array | Int32Array | Uint32Array;
-            write(values, 0, uniform.components, uniform, valueOf(uniform));
+            write(values, 0, uniform.components, uniform, valueOf(source, stats, uniform));
+            const words = uniform.words as Uint32Array, given = uniform.given as Uint32Array;
+            if (uniform.set && !differ(words, given)) continue;
+            given.set(words);
+            uniform.set = true;
             if (uniform.kind === "float") {
                 const floats = values as Float32Array;
                 if (uniform.components === 1) gl.uniform1fv(uniform.location, floats);

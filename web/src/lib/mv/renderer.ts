@@ -14,6 +14,7 @@
  */
 import type { MvShaderStateValue } from "@/types/mv";
 import { drawn, type MvCharacter, type MvDraw, type MvMaterial } from "./character.ts";
+import { MvBindings } from "./gl/bindings.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
 import { MvGpuSkinning } from "./gl/skin.ts";
 import { MvPassState } from "./gl/state.ts";
@@ -85,6 +86,8 @@ export class MvRenderer {
     /** Called for every draw of a frame while set. */
     record: ((draw: MvDrawRecord) => void) | null = null;
     private readonly state: MvPassState;
+    /** What the draws of the frame have bound; nothing is known of it between frames. */
+    private readonly bindings: MvBindings;
     private readonly target: MvRenderTarget;
     /** The programs built so far, by the variant they were built from; null for one that does not build on this device. */
     private readonly programs = new Map<string, MvProgram | null>();
@@ -100,6 +103,7 @@ export class MvRenderer {
         this.shaders = new MvShaderLibrary(asset => publication.shader(asset), this.stats);
         this.skinning = new MvGpuSkinning(gl, detail => this.stats.note("program", detail));
         this.state = new MvPassState(gl);
+        this.bindings = new MvBindings(gl);
         this.target = new MvRenderTarget(gl, width, height, options.colors ?? 1);
     }
 
@@ -135,6 +139,8 @@ export class MvRenderer {
                 this.stats.note("program", error instanceof Error ? error.message : String(error));
                 program = null;
             }
+            // Building a program puts it in use, and may be asked for between two draws.
+            this.bindings.forget();
             this.programs.set(variant.id, program);
         }
         return program;
@@ -173,6 +179,8 @@ export class MvRenderer {
 
         this.state.reset();
         this.target.begin(this.background);
+        // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
+        this.bindings.forget();
         for (const stage of STAGES) {
             for (const draw of order) {
                 const material = draw.material;
@@ -181,11 +189,11 @@ export class MvRenderer {
                 const variant = pass && this.variant(material, pass);
                 const program = pass && variant ? this.program(pass, variant) : null;
                 if (!pass || !variant || !program) continue;
-                program.use();
+                program.use(this.bindings);
                 this.target.select(program.outputs);
                 this.state.apply(pass.state, (value: MvShaderStateValue) => (typeof value === "object" ? material.number(value.property) : value));
                 this.source.draw = draw;
-                program.apply(this.source, this.stats);
+                program.apply(this.source, this.stats, this.bindings);
                 draw.buffers.draw(program);
                 this.record?.({ stage: stage.tag, material, pass, variant, triangles: draw.buffers.triangles });
             }

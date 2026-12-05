@@ -91,3 +91,51 @@ test("what a state asks for that is not applied", () => {
     assert.deepEqual(unsupportedState(passState({ stencil: { ...stencil, front: { comp: 3, pass: 0, fail: 0, z_fail: 0 } } })), ["stencil by face"]);
     assert.deepEqual(unsupportedState(passState({ stencil: { ...stencil, back: { comp: 8, pass: { property: "_Op", value: 0 }, fail: 0, z_fail: 0 } } })), ["stencil by face"]);
 });
+
+test("within a frame a pass sets only what the one before left otherwise", () => {
+    const gl = recordingContext();
+    const state = new MvPassState(gl);
+    const plain = value => (typeof value === "object" ? 0 : value);
+    state.apply(passState(), plain);
+    gl.calls.length = 0;
+    state.apply(passState(), plain);
+    assert.deepEqual(gl.calls, []);
+    // The outline of the same mesh: the other faces, and nothing else.
+    state.apply(passState({ cull: 1 }), plain);
+    assert.deepEqual(gl.calls, [["cullFace", "FRONT"]]);
+    gl.calls.length = 0;
+    state.apply(passState({ cull: 0, z_write: 0 }), plain);
+    assert.deepEqual(gl.calls, [["disable", "CULL_FACE"], ["depthMask", false]]);
+    gl.calls.length = 0;
+    // Culling comes back with the face it had: it is not set again.
+    state.apply(passState({ cull: 1, z_write: 0 }), plain);
+    assert.deepEqual(gl.calls, [["enable", "CULL_FACE"]]);
+});
+
+test("the stencil reference of the next character is all that changes between two of them", () => {
+    const named = name => ({ property: name, value: 0 });
+    const stencil = {
+        ref: named("_Stencil"), read_mask: 255, write_mask: 255,
+        both: { comp: 8, pass: 2, fail: 0, z_fail: 0 }, front: { comp: 8, pass: 0, fail: 0, z_fail: 0 }, back: { comp: 8, pass: 0, fail: 0, z_fail: 0 },
+    };
+    const gl = recordingContext();
+    const state = new MvPassState(gl);
+    const of = properties => value => (typeof value === "object" ? properties[value.property] ?? 0 : value);
+    state.apply(passState({ stencil }), of({ _Stencil: 1 }));
+    assert.ok(has(gl.calls, ["stencilFunc", "ALWAYS", 1, 255]) && has(gl.calls, ["stencilMask", 255]) && has(gl.calls, ["stencilOp", "KEEP", "KEEP", "REPLACE"]));
+    gl.calls.length = 0;
+    state.apply(passState({ stencil }), of({ _Stencil: 2 }));
+    assert.deepEqual(gl.calls, [["stencilFunc", "ALWAYS", 2, 255]]);
+});
+
+test("after the start of a frame nothing counts as set", () => {
+    const gl = recordingContext();
+    const state = new MvPassState(gl);
+    const plain = value => (typeof value === "object" ? 0 : value);
+    state.apply(passState(), plain);
+    const first = gl.calls.slice();
+    state.reset();
+    gl.calls.length = 0;
+    state.apply(passState(), plain);
+    assert.deepEqual(gl.calls, first);
+});
