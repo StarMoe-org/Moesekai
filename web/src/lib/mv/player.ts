@@ -46,7 +46,7 @@ import { MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./cha
 import { MvCameraRig } from "./components/camera.ts";
 import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
 import {
-    MV_AMBIENT_LIGHT_TRACK, MV_SHADOW_LIGHT_TRACK, MvCharacterLightRig, MvDirectionalLightRig, MvGlobalSettingsRig, stageLightRig,
+    MvAmbientLightRig, MvCharacterLightRig, MvDirectionalLightRig, MvGlobalSettingsRig, shadowLightRig,
 } from "./components/lights.ts";
 import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
@@ -197,6 +197,7 @@ export class MvPlayer {
     private readonly directors: readonly MvDirector[];
     private readonly directional = new MvDirectionalLightRig();
     private readonly settings = new MvGlobalSettingsRig();
+    private readonly ambient = new MvAmbientLightRig();
     private readonly lights: MvCharacterLightRig[] = [];
     /** What the animation tracks are bound to, and the tracks that are bound like them, by their names. */
     private readonly targets = new Map<string, Target>();
@@ -229,8 +230,8 @@ export class MvPlayer {
         bind(this.camera.rig, this.camera.root);
         bind(this.directional.rig, this.directional.root);
         bind(this.settings.rig, this.settings.root);
-        bind(stageLightRig(MV_AMBIENT_LIGHT_TRACK), null);
-        bind(stageLightRig(MV_SHADOW_LIGHT_TRACK), null);
+        bind(this.ambient.rig, this.ambient.root);
+        bind(shadowLightRig(), null);
         // Every position that has lights has them, whether a track animates them or not.
         for (const { slot } of cast) {
             const tracks = lightTracks(slot);
@@ -548,6 +549,7 @@ export class MvPlayer {
     private scripts(): void {
         const globals = this.renderer.globals;
         this.settings.update(globals);
+        this.ambient.update(globals);
         this.directional.update(globals);
         for (const light of this.lights) light.update(globals, this.camera.node);
         for (const { character, eye } of this.staged) {

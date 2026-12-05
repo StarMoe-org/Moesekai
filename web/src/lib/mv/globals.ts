@@ -31,6 +31,14 @@ export interface MvGlobalSettings {
     intensity: number;
 }
 
+/** The light of the stage (`SekaiAmbientLight`). */
+export interface MvAmbientLight {
+    ambientColor: MvColor;
+    intensity: number;
+    /** How bright what glows on the stage is: its screens, its lamps, the beams of its lights. */
+    glowIntensity: number;
+}
+
 /** The ambient light of the character at one position (`SekaiCharacterAmbientLight`). */
 export interface MvCharacterAmbientLight {
     ambientColor: MvColor;
@@ -89,7 +97,12 @@ export class MvGlobals {
         // Until the components of a video set them: no fog, no spot light, the lights at full strength.
         this.set("unity_OrthoParams", [0, 0, 0, 0]);
         this.set("_GlobalMipBias", [0, 0]);
+        // The scene has none of Unity's own lights: the main light of its render pipeline is the one it has for none.
+        this.set("_MainLightPosition", [0, 0, 1, 0]);
         this.set("_SekaiAllLightIntensity", 1);
+        this.set("_SekaiAmbientLightColor", [0.503, 0.503, 0.503, 1]);
+        this.set("_SekaiLightIntensity", 1);
+        this.set("_SekaiGlowLightIntensity", 1);
         this.set("_SekaiGlobalSpotLightEnabled", 0);
         this.set("_SekaiGlobalSpotLightPos", [0, 0, 0]);
         this.set("_SekaiGlobalSpotLightColor", [0, 0, 0, 0]);
@@ -156,10 +169,12 @@ export class MvGlobals {
 
     /**
      * The time of the video in seconds, which the game's shaders animate by: the game counts the
-     * time a video has played for the shaders of the eyes, and Unity's own clock is set to the same.
+     * time a video has played for the shaders of the eyes and for those of the stage, and Unity's
+     * own clock is set to the same.
      */
     setTime(seconds: number): void {
         this.set("_SekaiGlobalEyeTime", seconds);
+        this.set("_PerformanceElapsedTime", seconds);
         this.set("_Time", [seconds / 20, seconds, seconds * 2, seconds * 3]);
     }
 
@@ -169,6 +184,12 @@ export class MvGlobals {
         this.set("_SekaiFogFactor", fogStart < fogEnd ? [fogEnd / (fogEnd - fogStart), 1 / (fogEnd - fogStart)] : [1, 0]);
         this.set("_SekaiFogColor", settings.fogColor);
         this.set("_SekaiAllLightIntensity", settings.intensity);
+    }
+
+    setAmbientLight(light: MvAmbientLight): void {
+        this.set("_SekaiAmbientLightColor", light.ambientColor);
+        this.set("_SekaiLightIntensity", light.intensity);
+        this.set("_SekaiGlowLightIntensity", light.glowIntensity);
     }
 
     setDirectionalLight(light: MvDirectionalLight): void {

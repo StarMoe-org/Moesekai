@@ -10,6 +10,8 @@
  *   position. `<n>` counts the main performers and the inserted ones apart (`lightTracks`); the
  *   shaders read the lights by the position itself.
  * - `GlobalSettings`: the fog and the strength of all lights.
+ *
+ * `AmbientLight` is the light of the stage, which no character's shader reads.
  */
 import * as THREE from "three";
 import { mvFlag, type MvComponent } from "../core/components.ts";
@@ -25,8 +27,9 @@ import { setUnityVector, unityForward } from "../space.ts";
 /** The names of the tracks of the lights there is one of. */
 export const MV_DIRECTIONAL_LIGHT_TRACK = "DirectionalLight";
 export const MV_GLOBAL_SETTINGS_TRACK = "GlobalSettings";
-/** The light of the stage, and the light that casts the characters' shadows on it: animated, and without effect on a character. */
+/** The light of the stage. */
 export const MV_AMBIENT_LIGHT_TRACK = "AmbientLight";
+/** The light that casts the characters' shadows on the stage: animated, and without effect here. */
 export const MV_SHADOW_LIGHT_TRACK = "SekaiGlobalCharacterShadowLight";
 
 type Color = [number, number, number, number];
@@ -124,6 +127,29 @@ export class MvGlobalSettingsRig {
     }
 }
 
+/** The light of the stage. */
+export class MvAmbientLightRig {
+    readonly rig: MvRig;
+    readonly root = new THREE.Group();
+    private readonly light: MvComponent;
+    private readonly ambientColor: () => Color;
+    private readonly intensity: () => number;
+    private readonly glowIntensity: () => number;
+
+    constructor() {
+        this.rig = new MvRig(MV_AMBIENT_LIGHT_TRACK, this.root);
+        this.light = this.rig.attach("", MV_AMBIENT_LIGHT.create());
+        this.ambientColor = color(this.light, "ambientColor");
+        this.intensity = field(this.light, "intensity");
+        this.glowIntensity = field(this.light, "glowIntensity");
+    }
+
+    update(globals: MvGlobals): void {
+        if (!this.light.enabled) return;
+        globals.setAmbientLight({ ambientColor: this.ambientColor(), intensity: this.intensity(), glowIntensity: this.glowIntensity() });
+    }
+}
+
 /** The direction of a rim light: along its object, or fixed on the screen. */
 const DIRECTION_FORWARD = 0;
 const DIRECTION_SCREEN = 1;
@@ -203,9 +229,9 @@ export class MvCharacterLightRig {
     }
 }
 
-/** A light a video animates that does not reach its characters: the object and its script, so that its curves are known for what they are. */
-export function stageLightRig(track: string): MvRig {
-    const rig = new MvRig(track, new THREE.Group());
-    rig.attach("", (track === MV_SHADOW_LIGHT_TRACK ? MV_CHARACTER_SHADOW_LIGHT : MV_AMBIENT_LIGHT).create());
+/** The light of the characters' shadows on the stage, which the player does not draw: the object and its script, so that its curves are known for what they are. */
+export function shadowLightRig(): MvRig {
+    const rig = new MvRig(MV_SHADOW_LIGHT_TRACK, new THREE.Group());
+    rig.attach("", MV_CHARACTER_SHADOW_LIGHT.create());
     return rig;
 }

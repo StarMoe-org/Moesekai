@@ -1,6 +1,6 @@
 /**
- * What is set for all shaders (src/lib/mv/globals.ts): the camera, the time, the light all
- * characters share, and the lights of the characters of each place.
+ * What is set for all shaders (src/lib/mv/globals.ts): the camera, the time, the light of the
+ * stage, the light all characters share, and the lights of the characters of each place.
  * Run with: node --experimental-strip-types --test tests/mv-globals.test.mjs
  */
 import test from "node:test";
@@ -84,6 +84,7 @@ test("the time and the focus", () => {
     const globals = new MvGlobals();
     globals.setTime(30);
     assert.equal(globals.value("_SekaiGlobalEyeTime"), 30);
+    assert.equal(globals.value("_PerformanceElapsedTime"), 30);
     assert.deepEqual(globals.value("_Time"), [1.5, 30, 60, 90]);
     globals.setFocus(4.5);
     assert.deepEqual(globals.value("_CoCParams"), [4.5, 0, 0, 0]);
@@ -105,6 +106,20 @@ test("the fog and the strength of all lights", () => {
     assert.deepEqual(globals.value("_SekaiFogFactor"), [1, 0]);
     globals.setGlobalSettings({ ...settings, fogStart: 80, fogEnd: 20 });
     assert.deepEqual(globals.value("_SekaiFogFactor"), [1, 0]);
+});
+
+test("the light of the stage", () => {
+    const globals = new MvGlobals();
+    // Before a video sets it, the light is the one the game puts up for every video.
+    assert.deepEqual(globals.value("_SekaiAmbientLightColor"), [0.503, 0.503, 0.503, 1]);
+    assert.equal(globals.value("_SekaiLightIntensity"), 1);
+    assert.equal(globals.value("_SekaiGlowLightIntensity"), 1);
+    globals.setAmbientLight({ ambientColor: [0.1, 0.2, 0.3, 1], intensity: 0.75, glowIntensity: 0.25 });
+    assert.deepEqual(globals.value("_SekaiAmbientLightColor"), [0.1, 0.2, 0.3, 1]);
+    assert.equal(globals.value("_SekaiLightIntensity"), 0.75);
+    assert.equal(globals.value("_SekaiGlowLightIntensity"), 0.25);
+    // None of Unity's own lights is in the scene.
+    assert.deepEqual(globals.value("_MainLightPosition"), [0, 0, 1, 0]);
 });
 
 test("the light all characters share", () => {

@@ -109,8 +109,15 @@ export const MV_CHARACTER_EYE = script(RENDERING, "Sekai.Rendering.SekaiCharacte
     "highlightTiling.Sample": mvInt(0),
 });
 
-/** The light of the stage. The shaders of characters do not read it. */
-export const MV_AMBIENT_LIGHT = script(GAME, "Sekai.SekaiAmbientLight", {}, true);
+/**
+ * The light of the stage: its colour and strength, and how bright what glows on the stage is.
+ * The shaders of characters do not read it.
+ */
+export const MV_AMBIENT_LIGHT = script(GAME, "Sekai.SekaiAmbientLight", {
+    ambientColor: mvColor(0.503, 0.503, 0.503, 1),
+    intensity: 1,
+    glowIntensity: 1,
+});
 /** The shadows characters cast on the stage. */
 export const MV_CHARACTER_SHADOW_LIGHT = script(GAME, "Sekai.Core.SekaiGlobalCharacterShadowLight", {}, true);
 /** The camera of the stage's screens. */
