@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { MvPostEffect } from "../src/lib/mv/core/postEffect.ts";
 import { MvBindings } from "../src/lib/mv/gl/bindings.ts";
 import { MvPassState } from "../src/lib/mv/gl/state.ts";
 import { MvSurface, mvTexelSize } from "../src/lib/mv/gl/surface.ts";
@@ -15,11 +16,14 @@ import { MvRenderTarget } from "../src/lib/mv/gl/target.ts";
 import { MvTextures } from "../src/lib/mv/gl/texture.ts";
 import { MvGlobals } from "../src/lib/mv/globals.ts";
 import { MV_NOTE_POST, MvPostPipeline, MvPostSource } from "../src/lib/mv/post/pipeline.ts";
+import { MvUber } from "../src/lib/mv/post/uber.ts";
 import { MvShaderLibrary, mvShaderAssets } from "../src/lib/mv/shaderProgram.ts";
 import { MvStats } from "../src/lib/mv/stats.ts";
 import { passState } from "./mv-helpers.mjs";
 
 const COPY = "Hidden/Sekai/PostEffect/Copy";
+const UBER = "Hidden/Sekai/V2/UberPost";
+const FADE = "Hidden/AfterPostProcess/FadeOutBlend";
 const TEXTURE_2D = 0x0de1, TEXTURE_3D = 0x806f;
 
 /**
@@ -67,20 +71,49 @@ const copyDocument = (passes = 1) => ({
     }],
 });
 
+/** The keywords of the composite the made-up shader has variants for. */
+const UBER_KEYWORDS = ["_LIGHT_OVERLAY", "_COLOR_LUT"];
+
+/** The composite as the game has it: the copy again, then its own passes, of which the second has a variant for every choice of its keywords. */
+const uberDocument = (passes = ["Final", "SaturationBlur", "PreDrectionalBlur", "DirectionalBlur"]) => ({
+    format: "shader-program", version: 1, name: UBER, fallback: "", properties: [], keywords: UBER_KEYWORDS, keyword_flags: UBER_KEYWORDS.map(() => 1), sources: ["uber.vert", "uber.frag"],
+    sub_shaders: [{
+        lod: 0, tags: {},
+        passes: [{ kind: "use", use: `${COPY}/BASE` }, ...passes.map(name => ({
+            kind: "pass", name, lod: 0, tags: {}, state: passState({ cull: 0, z_test: 8, z_write: 0 }),
+            programs: [[], [0], [1], [0, 1]].map(keywords => ({ keywords, type: 4, requirements: 0, vertex: 0, fragment: 1 })),
+        }))],
+    }],
+});
+
+const fadeDocument = () => ({ ...copyDocument(), name: FADE, sub_shaders: [{ lod: 0, tags: {}, passes: [{ ...copyDocument().sub_shaders[0].passes[0], name: "FadeOutBlend" }] }] });
+
+/** The three shaders post-processing draws with, by asset; `changes` replaces or, with null, leaves out. */
+function published(changes = {}) {
+    const documents = { [COPY]: copyDocument(), [UBER]: uberDocument(), [FADE]: fadeDocument(), ...changes };
+    return Object.fromEntries(Object.entries(documents).filter(([, document]) => document).map(([name, document]) => [mvShaderAssets(name)[0], document]));
+}
+
 /** Post-processing over a made-up context, with the shaders `documents` gives by asset and programs that keep what they were applied with. */
-function pipeline(documents) {
+function pipeline(documents = published()) {
     const { gl, calls } = context();
     const stats = new MvStats(), globals = new MvGlobals(), applied = [];
     const shaders = new MvShaderLibrary(async asset => documents[asset] ?? null, stats);
     const bindings = new MvBindings(gl);
+    const gray = { texture: "gray" };
     const host = {
-        gl, stats, globals, shaders, bindings, state: new MvPassState(gl),
+        gl, stats, globals, shaders, bindings, state: new MvPassState(gl), textures: { named: name => (name === "gray" ? gray : null) },
         program: (pass, variant) => ({
             use() { calls.push(["use", variant.id]); },
-            apply(source) { applied.push({ pass: `${pass.shader}/${pass.name}`, picture: source.texture("_BlitTexture", TEXTURE_2D), size: source.value("_BlitTexture_TexelSize"), whole: source.value("_BlitScaleBias") }); },
+            apply(source) {
+                applied.push({
+                    pass: `${pass.shader}/${pass.name}`, keywords: variant.keywords, target: gl.target, picture: source.texture("_BlitTexture", TEXTURE_2D),
+                    size: source.value("_BlitTexture_TexelSize"), whole: source.value("_BlitScaleBias"), value: name => source.value(name), texture: (name, kind = TEXTURE_2D) => source.texture(name, kind),
+                });
+            },
         }),
     };
-    return { gl, calls, stats, applied, post: new MvPostPipeline(host, 64, 32) };
+    return { gl, calls, stats, applied, gray, post: new MvPostPipeline(host, 64, 32) };
 }
 
 test("the size of a picture as a program is told it", () => {
@@ -162,7 +195,7 @@ test("the programs of the passes read what was set by name, and the rest as ever
 });
 
 test("post-processing runs once its shaders are read, and while it is switched on", async () => {
-    const { post, stats } = pipeline({ [mvShaderAssets(COPY)[0]]: copyDocument() });
+    const { post, stats } = pipeline();
     assert.equal(post.active, false);
     assert.equal(await post.load(), true);
     assert.equal(post.active, true);
@@ -175,19 +208,24 @@ test("without its shaders a video is shown as it is drawn, with a note", async (
     const unpublished = pipeline({});
     assert.equal(await unpublished.post.load(), false);
     assert.equal(unpublished.post.active, false);
-    assert.deepEqual(unpublished.stats.list("shader"), [COPY]);
+    assert.deepEqual(unpublished.stats.list("shader").sort(), [FADE, COPY, UBER].sort());
     // Rendering does nothing then.
     unpublished.post.render(null);
     assert.equal(unpublished.calls.some(call => call[0] === "drawArrays"), false);
 
+    // One of them missing is enough.
+    const partly = pipeline(published({ [FADE]: null }));
+    assert.equal(await partly.post.load(), false);
+    assert.deepEqual(partly.stats.list("shader"), [FADE]);
+
     // A shader that is not made as the game's: its passes are told apart by where they stand.
-    const other = pipeline({ [mvShaderAssets(COPY)[0]]: copyDocument(2) });
+    const other = pipeline(published({ [COPY]: copyDocument(2), [UBER]: uberDocument(["Final", "SaturationBlur"]) }));
     assert.equal(await other.post.load(), false);
-    assert.deepEqual(other.stats.list(MV_NOTE_POST), [`${COPY}: 2 passes for 1`]);
+    assert.deepEqual(other.stats.list(MV_NOTE_POST).sort(), [`${COPY}: 2 passes for 1`, `${UBER}: 3 passes for 5`]);
 });
 
-test("a frame is copied into the picture that is shown", async () => {
-    const { gl, calls, applied, post } = pipeline({ [mvShaderAssets(COPY)[0]]: copyDocument() });
+test("a frame goes through the composite into the picture that is shown", async () => {
+    const { gl, calls, applied, post, gray } = pipeline();
     await post.load();
     const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
     target.begin([0, 0, 0]);
@@ -200,9 +238,17 @@ test("a frame is copied into the picture that is shown", async () => {
     const output = draws[0][4];
     assert.equal(gl.attached.get(`${output.framebuffer}:0`), post.picture);
     assert.notEqual(post.picture, target.texture(0));
-    assert.deepEqual(applied, [{ pass: `${COPY}/BASE`, picture: target.texture(0), size: target.texel, whole: applied[0].whole }]);
+    assert.equal(applied.length, 1);
+    assert.deepEqual([applied[0].pass, applied[0].keywords, applied[0].picture, applied[0].size], [`${UBER}/Final`, [], target.texture(0), target.texel]);
     assert.deepEqual([...applied[0].whole], [1, 1, 0, 0]);
     assert.deepEqual(calls.filter(call => call[0] === "viewport").at(-1), ["viewport", 0, 0, 64, 32]);
+    // With the settings as the game makes them the composite is told to leave the picture as it is.
+    const told = applied[0];
+    assert.deepEqual([...told.value("_Vignette_Params2")], [0, 0, 0, Math.fround(0.01)]);
+    assert.deepEqual([[...told.value("_SekaiScreenDistortionParam")], told.value("_Solarisation"), told.value("_FadeOutBeforeProp"), told.value("_FadeOutBeforePropLerp")], [[0, 0, 0, 0], 0, 0, 0]);
+    assert.deepEqual([[...told.value("_MainCameraUvScrollOffset")], told.value("_MainCameraUvScrollWrapMode"), told.value("_MainCameraUvScrollApplyToScreenPos")], [[0, 0], 0, 0]);
+    // The ripple reads a noise that moves nothing until a video brings one.
+    assert.equal(told.texture("_ScreenDistortionNoiseTexture"), gray);
 
     // Showing copies that framebuffer to the canvas.
     calls.length = 0;
@@ -268,4 +314,184 @@ test("a colour look-up is a texture of three dimensions, read once and released 
     await new Promise(resolve => setTimeout(resolve));
     assert.deepEqual(gl.deleted, [bytes.handle, halves.handle]);
     assert.equal(textures.size, before);
+});
+
+test("the composite has the variant of the effects that show", async () => {
+    const { gl, applied, post } = pipeline();
+    await post.load();
+    const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
+    const { effect } = post;
+    effect.brightColor[0] = 1;
+    effect.brightPosition[1] = 0.5;
+    post.render(target);
+    assert.deepEqual(applied.map(drawn => [drawn.pass, drawn.keywords]), [[`${UBER}/Final`, ["_LIGHT_OVERLAY"]]]);
+    assert.deepEqual([[...applied[0].value("_BrightColor")], [...applied[0].value("_LightVector")]], [[1, 0.5, 0.5, 1], [0, 0.5, 0.5, 4]]);
+
+    // A look-up of three dimensions; where there is one only, the other is one that shows nothing.
+    const lut = { size: 16, handle: { texture: "lut" } };
+    Object.assign(effect.frontLut, { lut, blend: 0.75 });
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied[0].keywords, ["_LIGHT_OVERLAY", "_COLOR_LUT"]);
+    assert.equal(applied[0].texture("_FrontLut", TEXTURE_3D), lut.handle);
+    const empty = applied[0].texture("_BackLut", TEXTURE_3D);
+    assert.ok(empty && empty !== lut.handle);
+    assert.deepEqual([applied[0].value("_FrontLutBlend"), applied[0].value("_BackLutBlend")], [0.75, 0]);
+
+    // The effects are those of the moment: none again once the settings are as the game makes them.
+    effect.reset();
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.map(drawn => [drawn.pass, drawn.keywords]), [[`${UBER}/Final`, []]]);
+});
+
+test("a fade of the whole picture is drawn from the picture copied back over the frame", async () => {
+    const { gl, applied, post } = pipeline();
+    await post.load();
+    const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
+    post.effect.fadeOut = 0.25;
+    post.render(target);
+    assert.deepEqual(applied.map(drawn => drawn.pass), [`${UBER}/Final`, `${COPY}/BASE`, `${FADE}/FadeOutBlend`]);
+    const [composite, copy, fade] = applied;
+    // The composite into the picture; the picture over the frame, and over nothing else of it; the fade from there into the picture again.
+    assert.deepEqual([composite.picture, copy.picture, fade.picture], [target.texture(0), post.picture, target.texture(0)]);
+    assert.equal(gl.attached.get(`${composite.target.framebuffer}:0`), post.picture);
+    assert.equal(gl.attached.get(`${copy.target.framebuffer}:0`), target.texture(0));
+    assert.equal(gl.attached.has(`${copy.target.framebuffer}:1`), false);
+    assert.equal(fade.target, composite.target);
+    assert.deepEqual([...fade.value("_FadeOutParams")], [-0.5, 0, 0, 0]);
+
+    // No fade, no more than the composite.
+    post.effect.fadeOut = 0.5;
+    applied.length = 0;
+    post.render(target);
+    assert.deepEqual(applied.map(drawn => drawn.pass), [`${UBER}/Final`]);
+});
+
+/** A stand-in for what the programs of the passes read, that keeps what it is told. */
+function told() {
+    const values = new Map(), textures = new Map();
+    return {
+        values, textures,
+        set: (name, value) => values.set(name, typeof value === "number" ? value : [...value]),
+        sample: (name, texture, texel, kind) => textures.set(name, [texture, kind]),
+    };
+}
+
+test("the composite is told of an effect while it shows, and has its keyword then", () => {
+    const uber = new MvUber(), effect = new MvPostEffect(), noLut = { texture: "none" };
+    const update = () => {
+        const source = told();
+        uber.update(effect, source, noLut);
+        return source;
+    };
+    // What every variant reads is told whatever shows.
+    const always = [
+        "_Vignette_Params1", "_Vignette_Params2", "_SekaiScreenDistortionParam", "_SekaiScreenDistortionNoiseTextureParam", "_MainCameraUvScrollOffset",
+        "_MainCameraUvScrollWrapMode", "_MainCameraUvScrollApplyToScreenPos", "_Solarisation", "_FadeOutBeforeProp", "_FadeOutBeforePropLerp",
+    ];
+    let source = update();
+    assert.deepEqual([...source.values.keys()].sort(), [...always].sort());
+    assert.deepEqual([[...uber.keywords], source.textures.size], [[], 0]);
+
+    effect.vignetteIntensity = 0.5;
+    effect.vignetteRoundness = 1;
+    effect.vignetteColor[0] = 0.25;
+    effect.solarization = 0.5;
+    effect.uvScrollOffset[0] = 0.25;
+    effect.uvScrollWrap = 2;
+    effect.uvScrollScreen = true;
+    effect.fadeOutBeforeProp = 1;
+    effect.distortionIntensity = 0.5;
+    effect.distortionScale = 5;
+    source = update();
+    assert.deepEqual(always.map(name => source.values.get(name)), [[0.25, 0, 0, 1], [0, 0, 0.5, Math.fround(0.01)], [0.5, 5, 0, 0], [0, 0, 0, 0], [0.25, 0], 2, 1, 0.5, 1, 0]);
+    assert.deepEqual([...uber.keywords], []);
+
+    // Each effect with a keyword, alone.
+    const effects = [
+        ["_LIGHT_OVERLAY", () => { effect.darkColor[2] = 1; effect.darkPosition[0] = -1; effect.brightPosition[0] = 1; }, { _BrightColor: [0.5, 0.5, 0.5, 1], _DarkColor: [0.5, 0.5, 1, 1], _DarkPosition: [-1, 0], _LightVector: [2, 0, 2, 0.25] }],
+        ["_INCIDENT_LIGHT", () => { effect.incidentLength = 2; effect.incidentType = 1; effect.incidentColor[1] = 0.5; effect.incidentPosition[1] = 0.75; }, { _IncidentLightColor: [0, 0.5, 0, 1], _IncidentLightVector: [0, 0.75, 0.25, 1] }],
+        ["_SATURATION", () => { effect.saturation = 0.25; }, { _Saturation: 0.25 }],
+        [
+            "_CHROMATIC_ABERRATION", () => { effect.chromaticType = 1; effect.chromaticScale[0] = 0.5; effect.chromaticOffsetB[1] = 0.25; },
+            { _ChromaticAberrationParamType: 1, _ChromaticAberrationOffsetR: [0, 0], _ChromaticAberrationOffsetG: [0, 0], _ChromaticAberrationOffsetB: [0, 0.25], _ChromaticAberrationScale: [0.5, 0, 0] },
+        ],
+    ];
+    for (const [keyword, change, expected] of effects) {
+        effect.reset();
+        change();
+        source = update();
+        assert.deepEqual([...uber.keywords], [keyword]);
+        assert.deepEqual(Object.fromEntries(Object.keys(expected).map(name => [name, source.values.get(name)])), expected, keyword);
+        assert.equal(source.values.size, always.length + Object.keys(expected).length, keyword);
+    }
+
+    // All of them at once.
+    effect.reset();
+    for (const [, change] of effects) change();
+    update();
+    assert.deepEqual([...uber.keywords], effects.map(([keyword]) => keyword));
+});
+
+test("the composite is told of the colour look-ups that are there", () => {
+    const uber = new MvUber(), effect = new MvPostEffect(), noLut = { texture: "none" };
+    const front = { size: 16, handle: { texture: "front" } }, back = { size: 32, handle: { texture: "back" } };
+    const update = () => {
+        const source = told();
+        uber.update(effect, source, noLut);
+        return source;
+    };
+    const read = source => Object.fromEntries(["_FrontNonLutPosition", "_FrontLutVector", "_FrontLutBlend", "_BackNonLutPosition", "_BackLutVector", "_BackLutBlend", "_HalfCol", "_Threshold"].map(name => [name, source.values.get(name)]));
+
+    // The one the picture comes from alone: a colour is found by its size, and the other shows nothing.
+    Object.assign(effect.frontLut, { lut: front, blend: 0.75 });
+    effect.frontLut.point.fill(2);
+    effect.frontLut.nonPoint.fill(3);
+    let source = update();
+    assert.deepEqual([...uber.keywords], ["_COLOR_LUT"]);
+    assert.deepEqual([source.textures.get("_FrontLut"), source.textures.get("_BackLut")], [[front.handle, TEXTURE_3D], [noLut, TEXTURE_3D]]);
+    const all = read(source);
+    assert.deepEqual([all._FrontNonLutPosition, all._FrontLutBlend, all._BackNonLutPosition, all._BackLutVector, all._BackLutBlend], [[3, 3], 0.75, [0, 0], [0, 0, 0, 0], 0]);
+    assert.deepEqual([all._FrontLutVector.slice(0, 2), all._FrontLutVector[3], all._HalfCol, all._Threshold], [[-1, -1], 0.5, 0.5 / 16, 15 / 16]);
+
+    // Both: by the size of the one the picture goes to.
+    Object.assign(effect.backLut, { lut: back, blend: 0.25 });
+    effect.backLut.point.splice(0, 2, 1, 0);
+    source = update();
+    assert.deepEqual([source.textures.get("_FrontLut"), source.textures.get("_BackLut")], [[front.handle, TEXTURE_3D], [back.handle, TEXTURE_3D]]);
+    assert.deepEqual([read(source)._BackLutVector, read(source)._BackLutBlend, read(source)._HalfCol, read(source)._Threshold], [[1, 0, 1, 1], 0.25, 0.5 / 32, 31 / 32]);
+
+    // The one it goes to alone, the other weighing something still: that one shows nothing.
+    effect.frontLut.lut = null;
+    source = update();
+    assert.deepEqual([...uber.keywords], ["_COLOR_LUT"]);
+    assert.deepEqual([source.textures.get("_FrontLut"), read(source)._FrontLutBlend, read(source)._HalfCol], [[noLut, TEXTURE_3D], 0, 0.5 / 32]);
+
+    // Neither shows: nothing of them is told.
+    effect.backLut.blend = 0;
+    source = update();
+    assert.deepEqual([[...uber.keywords], source.textures.size, read(source)._HalfCol], [[], 0, undefined]);
+});
+
+test("what is drawn over the picture of a frame goes to the picture alone", () => {
+    const { gl, calls } = context();
+    const target = new MvRenderTarget(gl, 64, 32, { colors: 3, point: true });
+    target.begin([0, 0, 0]);
+    const frame = gl.target;
+    target.bindPicture();
+    const over = gl.target;
+    assert.notEqual(over, frame);
+    assert.equal(gl.attached.get(`${over.framebuffer}:0`), target.texture(0));
+    assert.deepEqual([1, 2].map(i => gl.attached.has(`${over.framebuffer}:${i}`)), [false, false]);
+    assert.deepEqual(calls.filter(call => call[0] === "viewport").at(-1), ["viewport", 0, 0, 64, 32]);
+    // The frame after is drawn as before, and the picture of a target made anew is the one drawn over.
+    target.begin([0, 0, 0]);
+    assert.equal(gl.target, frame);
+    target.resize(128, 64);
+    target.bindPicture();
+    assert.equal(gl.target, over);
+    assert.equal(gl.attached.get(`${over.framebuffer}:0`), target.texture(0));
+    assert.deepEqual(gl.stored.get(target.texture(0)), { levels: 1, width: 128, height: 64 });
+    assert.deepEqual(calls.filter(call => call[0] === "viewport").at(-1), ["viewport", 0, 0, 128, 64]);
 });

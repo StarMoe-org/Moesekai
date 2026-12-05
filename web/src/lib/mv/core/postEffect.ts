@@ -56,14 +56,17 @@ function set(target: number[], ...values: number[]): void {
     for (let i = 0; i < target.length; i++) target[i] = values[i];
 }
 
-/** `out` as the vector from `from` to `to`, its length, and one over its length: 0 for a vector without length. */
+/**
+ * `out` as the vector from `from` to `to`, its length, and one over the square of its length, 0
+ * for a vector without length: a program finds how far along the vector a point is with that.
+ */
 function span(out: Float32Array, to: readonly number[], from: readonly number[]): Float32Array {
     const x = fround(to[0] - from[0]), y = fround(to[1] - from[1]);
     const length = fround(Math.sqrt(fround(x * x) + fround(y * y)));
     out[0] = x;
     out[1] = y;
     out[2] = length;
-    out[3] = length !== 0 ? 1 / length : 0;
+    out[3] = length !== 0 ? 1 / length / length : 0;
     return out;
 }
 
@@ -429,7 +432,7 @@ export class MvPostEffect {
         return out;
     }
 
-    /** `_LightVector`: from the dark end of the light overlay to its bright end, the length of that and one over it. */
+    /** `_LightVector`: from the dark end of the light overlay to its bright end, the length of that and one over its square. */
     lightVector(out: Float32Array): Float32Array {
         return span(out, this.brightPosition, this.darkPosition);
     }

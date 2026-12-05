@@ -49,6 +49,9 @@ export class MvRenderTarget {
     private kept: WebGLTexture | null = null;
     /** Whether the picture is drawn to another texture than the framebuffer has. */
     private turned = false;
+    /** A framebuffer over the picture alone, once something is drawn over it (`bindPicture`), and the texture it has. */
+    private over: WebGLFramebuffer | null = null;
+    private overTexture: WebGLTexture | null = null;
 
     constructor(gl: WebGL2RenderingContext, width: number, height: number, options: MvRenderTargetOptions = {}) {
         this.gl = gl;
@@ -97,6 +100,7 @@ export class MvRenderTarget {
         }
         this.colors.length = this.count;
         this.turned = false;
+        this.overTexture = null;
         if (this.kept) {
             gl.deleteTexture(this.kept);
             this.kept = this.color();
@@ -170,6 +174,21 @@ export class MvRenderTarget {
         gl.drawBuffers(this.colors.map((_, i) => ((mask & (1 << i)) !== 0 ? gl.COLOR_ATTACHMENT0 + i : gl.NONE)));
     }
 
+    /**
+     * Has what is drawn from here on go to the picture of the frame alone, over what its draws
+     * left there and without their depth: post-processing writes the picture back so, as the
+     * game's does.
+     */
+    bindPicture(): void {
+        const gl = this.gl;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.over ??= gl.createFramebuffer() as WebGLFramebuffer);
+        if (this.overTexture !== this.colors[0]) {
+            this.overTexture = this.colors[0];
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.overTexture, 0);
+        }
+        gl.viewport(0, 0, this.currentWidth, this.currentHeight);
+    }
+
     /** Copies one of the colours to the canvas, and ends the frame: its picture is the last one from here on. */
     present(color = 0): void {
         mvShow(this.gl, this.framebuffer, Math.min(color, this.count - 1), this.currentWidth, this.currentHeight);
@@ -187,5 +206,6 @@ export class MvRenderTarget {
         if (this.kept) gl.deleteTexture(this.kept);
         gl.deleteRenderbuffer(this.depthStencil);
         gl.deleteFramebuffer(this.framebuffer);
+        if (this.over) gl.deleteFramebuffer(this.over);
     }
 }

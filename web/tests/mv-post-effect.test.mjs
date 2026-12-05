@@ -143,11 +143,11 @@ test("the passes are told the lights, the look-ups and the smear as the game wor
     const effect = new MvPostEffect();
     const out = new Float32Array(4);
 
-    // From the dark end to the bright end, the length of that and one over it.
+    // From the dark end to the bright end, the length of that and one over its square.
     assert.deepEqual([...effect.lightVector(out)], [0, 0, 0, 0]);
     effect.brightPosition.splice(0, 2, 0.5, 0.25);
     effect.darkPosition.splice(0, 2, 0.2, -0.15);
-    near(effect.lightVector(out), [0.3, 0.4, 0.5, 2]);
+    near(effect.lightVector(out), [0.3, 0.4, 0.5, 4]);
 
     // Where the light comes from, one over the square of how far it reaches, and its kind.
     assert.deepEqual([...effect.incidentLightVector(out)], [0, 0, 0, 0]);
@@ -159,7 +159,7 @@ test("the passes are told the lights, the look-ups and the smear as the game wor
     // A look-up that is in full everywhere has its ends off the picture.
     effect.frontLut.point.fill(2);
     effect.frontLut.nonPoint.fill(3);
-    near(effect.lutVector(out, effect.frontLut), [-1, -1, Math.SQRT2, Math.SQRT1_2]);
+    near(effect.lutVector(out, effect.frontLut), [-1, -1, Math.SQRT2, 0.5]);
     assert.deepEqual([...effect.lutVector(out, effect.backLut)], [0, 0, 0, 0]);
 
     // 0 degrees is upwards and 90 to the right.

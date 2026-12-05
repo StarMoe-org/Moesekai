@@ -224,7 +224,8 @@ export class MvStage {
         if (this.rendering?.models !== models) {
             this.rendering?.renderer.dispose();
             const publication = new MvPublication(models);
-            const renderer = new MvRenderer(this.gl, publication, this.canvas.width, this.canvas.height);
+            // With the game's post-processing, as far as its shaders are published with the version.
+            const renderer = new MvRenderer(this.gl, publication, this.canvas.width, this.canvas.height, { post: true });
             renderer.background = BACKGROUND;
             this.rendering = { models, publication, renderer };
         }

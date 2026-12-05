@@ -155,7 +155,7 @@ export class MvRenderer {
         this.target = new MvRenderTarget(gl, width, height, { colors: this.colors });
         this.post = options.post
             ? new MvPostPipeline({
-                gl, stats: this.stats, globals: this.globals, shaders: this.shaders, state: this.state, bindings: this.bindings,
+                gl, stats: this.stats, globals: this.globals, shaders: this.shaders, state: this.state, bindings: this.bindings, textures: this.textures,
                 program: (pass, variant) => this.program(pass, variant),
             }, width, height)
             : null;
