@@ -41,7 +41,7 @@ export interface MvStageSubCamera {
 export interface MvStageModel {
     /** The name of the model in the scene, by which the tracks of the stage's timeline find it. */
     name: string;
-    /** The `stage-model` asset. */
+    /** The `music-video-stage` asset. */
     asset: string;
     /** The asset that is read where the first is not published; null when nothing stands in for it. */
     fallback: string | null;
@@ -80,12 +80,12 @@ const DEFAULT_STAGE = 1;
 /** The properties of a material whose texture a video may replace. */
 export const MV_RETEXTURED_PROPERTIES: readonly string[] = ["_MainTex", "_ColorTex", "_LightMapTex", "_SubTex"];
 
-/** The `stage-model` asset of stage `id`. */
+/** The `music-video-stage` asset of stage `id`. */
 export function mvStageAsset(id: number): string {
     return `live_pv/model/stage/${mvDirectory(id)}/stage`;
 }
 
-/** The `stage-model` asset of decoration `id`. */
+/** The `music-video-stage` asset of decoration `id`. */
 export function mvDecorationAsset(id: number): string {
     return `live_pv/model/stage_decoration/${mvDirectory(id)}/decoration`;
 }

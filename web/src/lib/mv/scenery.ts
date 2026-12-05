@@ -1,6 +1,6 @@
 /**
- * A stage or a decoration of a video in the scene: a model of the form `stage-model`
- * (sekai-exporter `docs/spec/stage-model.md`) with its materials as its file stores them.
+ * A stage or a decoration of a video in the scene: a model of the form `music-video-stage`
+ * (sekai-exporter `docs/spec/music-video-stage.md`) with its materials as its file stores them.
  *
  * The game instantiates the prefab of each under a name (`core/stagePlan.ts`). Here the model is
  * a group of that name with the nodes of the prefab below it:
@@ -114,7 +114,7 @@ export class MvScenery implements MvDrawable {
     }
 
     /**
-     * Reads the model of the `stage-model` asset `asset` and names it `name`. A material whose
+     * Reads the model of the `music-video-stage` asset `asset` and names it `name`. A material whose
      * shader the player has no document for is left out, with a note.
      */
     static async load(renderer: MvRenderer, publication: MvPublication, asset: Costume3dAssetDocument, name: string, options: MvSceneryOptions = {}): Promise<MvScenery> {

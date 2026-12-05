@@ -2,7 +2,7 @@
  * Reading a music video from a published exporter output: the documents of the forms
  * `music-video-data`, `music-video-timeline` and `shader-program`, the clip binaries of a
  * timeline, and the models and textures of a stage (sekai-exporter `docs/spec/music-video.md`,
- * `clip-binaries.md`, `shader-program.md`, `stage-model.md`).
+ * `clip-binaries.md`, `shader-program.md`, `music-video-stage.md`).
  *
  * Assets are found through the reader of the costume pages (`Costume3dPublication`), which names
  * the version every file is read from, so a video and the models of its performers are of one
@@ -143,9 +143,9 @@ export class MvPublication {
         return (await this.read(asset, member, options)).arrayBuffer();
     }
 
-    /** The `stage-model` asset `name`, a stage or a decoration; null when it is not published. */
+    /** The `music-video-stage` asset `name`, a stage or a decoration; null when it is not published. */
     stageModel(name: string): Promise<Costume3dAssetDocument | null> {
-        return this.document(name, "stage-model");
+        return this.document(name, "music-video-stage");
     }
 
     /** The file of the member `role` of an asset; null when it has none. */
