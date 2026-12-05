@@ -104,6 +104,14 @@ const STAND_INS: Readonly<Record<string, string>> = {
  */
 const UNDRAWN: ReadonlySet<string> = new Set(["Hidden/Sekai/Live/Reflection"]);
 
+/**
+ * Shaders of materials the game's renderer for live shows draws nothing of: it draws the passes
+ * that are tagged for one of its stages, or not at all, and the passes of Unity's own lit shader
+ * are tagged for the stages of Unity's renderer. A few models carry such materials on meshes that
+ * were never given a shader of the game. They are not read, and nothing is noted for them.
+ */
+export const MV_SHADERS_NOT_DRAWN: ReadonlySet<string> = new Set(["Universal Render Pipeline/Lit"]);
+
 /** The program type of OpenGL ES 3.0, the only one WebGL2 runs. */
 const PROGRAM_GLES3 = 4;
 
@@ -282,12 +290,13 @@ export class MvShaderLibrary {
     /**
      * The shader `name`. Null when it cannot be drawn with: the player knows no asset for it, or
      * none that is published. A pass that stands for one of a shader without a document is
-     * left out; both are noted.
+     * left out; both are noted. Null as well, without a note, for a shader the game does not
+     * draw with either (`MV_SHADERS_NOT_DRAWN`).
      */
     load(name: string): Promise<MvShader | null> {
         let pending = this.shaders.get(name);
         if (!pending) {
-            pending = this.resolve(name);
+            pending = MV_SHADERS_NOT_DRAWN.has(name) ? Promise.resolve(null) : this.resolve(name);
             pending.catch(() => this.shaders.delete(name));
             this.shaders.set(name, pending);
         }

@@ -9,7 +9,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-    MV_QUEUE_DEFAULT, MV_SHADER_ASSETS, MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, mvQueueOf, mvShaderAssets, passOf, pickVariant,
+    MV_QUEUE_DEFAULT, MV_SHADER_ASSETS, MV_SHADERS_NOT_DRAWN, MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, mvQueueOf, mvShaderAssets, passOf,
+    pickVariant,
 } from "../src/lib/mv/shaderProgram.ts";
 import { MvStats } from "../src/lib/mv/stats.ts";
 import { passState } from "./mv-helpers.mjs";
@@ -236,6 +237,14 @@ test("what cannot be found is noted, and the rest is drawn", async () => {
     const hidden = await shaders.load(HIDDEN_V3);
     assert.deepEqual(passOf(hidden, MV_STAGE_OUTLINE).variants, []);
     assert.ok(stats.list("shader").includes(HIDDEN_V1));
+});
+
+test("a shader the game draws nothing of is neither read nor noted", async () => {
+    const { shaders, stats, read } = library([]);
+    for (const name of MV_SHADERS_NOT_DRAWN) assert.equal(await shaders.load(name), null);
+    assert.ok(MV_SHADERS_NOT_DRAWN.has("Universal Render Pipeline/Lit"));
+    assert.deepEqual(read, []);
+    assert.deepEqual(stats.all(), {});
 });
 
 test("a document that could not be read is read again", async () => {
