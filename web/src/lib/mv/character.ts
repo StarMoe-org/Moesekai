@@ -348,6 +348,7 @@ export class MvCharacter implements MvDrawable {
                     mesh, renderer: drawn, material, skin, buffers, gpu: onGpu ? renderer.skinning.add(skin, buffers, group) : null,
                     objectToWorld: skin.skinned ? MV_IDENTITY : new Float32Array(16),
                     worldToObject: skin.skinned ? MV_IDENTITY : new Float32Array(16),
+                    mirrored: false,
                 });
             });
         } catch (error) {

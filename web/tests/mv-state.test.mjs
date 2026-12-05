@@ -78,6 +78,25 @@ test("a frame starts with every mask open", () => {
     assert.deepEqual(gl.calls, [["frontFace", "CCW"], ["colorMask", true, true, true, true], ["depthMask", true], ["stencilMask", 255], ["disable", "SCISSOR_TEST"]]);
 });
 
+test("a mirrored primitive has its faces wound the other way round", () => {
+    const gl = recordingContext();
+    const state = new MvPassState(gl);
+    state.winding(false);
+    assert.deepEqual(gl.calls, []);
+    state.winding(true);
+    state.winding(true);
+    assert.deepEqual(gl.calls, [["frontFace", "CW"]]);
+    gl.calls.length = 0;
+    state.winding(false);
+    assert.deepEqual(gl.calls, [["frontFace", "CCW"]]);
+    // The next frame starts the usual way round, and a mirrored primitive turns it again.
+    state.winding(true);
+    state.reset();
+    gl.calls.length = 0;
+    state.winding(true);
+    assert.deepEqual(gl.calls, [["frontFace", "CW"]]);
+});
+
 test("what a state asks for that is not applied", () => {
     assert.deepEqual(unsupportedState(passState()), []);
     assert.deepEqual(unsupportedState(passState({ z_clip: 0 })), ["depth clamp"]);

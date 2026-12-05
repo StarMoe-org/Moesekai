@@ -4,7 +4,9 @@
  *
  * A primitive that follows a skeleton is posed in the space of the scene and drawn with the
  * identity as its object-to-world matrix; one that hangs from a node is drawn with the matrix of
- * that node (`skinCpu.ts`).
+ * that node (`skinCpu.ts`). A node may mirror what hangs from it, by a scale below zero along
+ * one axis or all three: the triangles then wind the other way round on the screen, and Unity
+ * turns the faces of such a primitive around as it draws it.
  */
 import * as THREE from "three";
 import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
@@ -26,6 +28,8 @@ export interface MvDraw {
     /** From the space of the vertices to that of the scene, and back: 16 numbers each, a column after another. */
     objectToWorld: Float32Array;
     worldToObject: Float32Array;
+    /** Whether `objectToWorld` mirrors the primitive. Never for one that follows a skeleton: Unity draws it without the scale of its skeleton. */
+    mirrored: boolean;
 }
 
 /** A node that draws a mesh: a renderer of Unity's. */
@@ -92,6 +96,7 @@ export class MvPoser {
             if (!draw.skin.skinned) {
                 draw.objectToWorld.set(draw.mesh.matrixWorld.elements);
                 draw.worldToObject.set(this.inverse.copy(draw.mesh.matrixWorld).invert().elements);
+                draw.mirrored = draw.mesh.matrixWorld.determinant() < 0;
             }
         }
         if (onGpu) skinning.pose(owner);

@@ -4,7 +4,8 @@
  * them (sekai-exporter `docs/spec/shader-program.md`). The numbers are those of Unity's enums.
  *
  * The scene is the mirror image of Unity's (`space.ts`), which turns the winding of every
- * triangle around: the front faces are the counter-clockwise ones here.
+ * triangle around: the front faces are the counter-clockwise ones here, and the clockwise ones
+ * of a primitive that its own matrix mirrors once more (`winding`).
  *
  * Within a frame a pass sets only what the passes before it left otherwise: the draws of a stage
  * mostly share their state, and what is set already costs a call for nothing.
@@ -55,6 +56,7 @@ export class MvPassState {
      * order `apply` sets it; a test that is missing, a NaN and a null are "not known".
      */
     private readonly tests = new Map<number, boolean>();
+    private mirrored = false;
     private cullFace = NaN;
     private depthFunc = NaN;
     private depthMask: boolean | null = null;
@@ -85,6 +87,7 @@ export class MvPassState {
     reset(): void {
         const gl = this.gl;
         gl.frontFace(gl.CCW);
+        this.mirrored = false;
         gl.colorMask(true, true, true, true);
         gl.depthMask(true);
         gl.stencilMask(255);
@@ -97,6 +100,13 @@ export class MvPassState {
         this.blendEquation.fill(NaN);
         this.stencilFunc.fill(NaN);
         this.stencilOp.fill(NaN);
+    }
+
+    /** Says which way the triangles of the next draws wind: the other way round for a primitive its matrix mirrors. */
+    winding(mirrored: boolean): void {
+        if (mirrored === this.mirrored) return;
+        this.mirrored = mirrored;
+        this.gl.frontFace(mirrored ? this.gl.CW : this.gl.CCW);
     }
 
     /** Switches a test on or off, unless it is so already. */

@@ -43,6 +43,10 @@ const STAGES: readonly Stage[] = [
     { tag: MV_STAGE_EYELASH, from: 2001, to: 2450 },
 ];
 
+/** Unity's `unity_WorldTransformParams`: its last number is -1 for a primitive its matrix mirrors, which turns what a program works out from the winding around. */
+const UPRIGHT = new Float32Array([0, 0, 0, 1]);
+const MIRRORED = new Float32Array([0, 0, 0, -1]);
+
 /** What a program reads for one draw: the matrices of the primitive, and everything else through its material. */
 class DrawSource implements MvUniformSource {
     draw: MvDraw | null = null;
@@ -50,6 +54,7 @@ class DrawSource implements MvUniformSource {
     value(name: string): MvValue | undefined {
         if (name === "hlslcc_mtx4x4unity_ObjectToWorld") return this.draw?.objectToWorld;
         if (name === "hlslcc_mtx4x4unity_WorldToObject") return this.draw?.worldToObject;
+        if (name === "unity_WorldTransformParams") return this.draw?.mirrored ? MIRRORED : UPRIGHT;
         return this.draw?.material.value(name);
     }
 
@@ -194,6 +199,7 @@ export class MvRenderer {
                 program.use(this.bindings);
                 this.target.select(program.outputs);
                 this.state.apply(pass.state, (value: MvShaderStateValue) => (typeof value === "object" ? material.number(value.property) : value));
+                this.state.winding(draw.mirrored);
                 this.source.draw = draw;
                 program.apply(this.source, this.stats, this.bindings);
                 draw.buffers.draw(program);
