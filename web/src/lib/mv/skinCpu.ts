@@ -2,7 +2,9 @@
  * Blend shapes and skinning on the CPU.
  *
  * Unity deforms a mesh outside its shaders, and the game's vertex programs read the result as
- * `in_POSITION0` and `in_NORMAL0`.
+ * `in_POSITION0` and `in_NORMAL0`. The blend shapes are always applied here; the skinning is done
+ * here too (`MvCpuSkin.update`) or, from what `MvCpuSkin.shape` leaves, on the GPU (`gl/skin.ts`),
+ * with the same result.
  *
  * - A mesh that follows a skeleton is posed in the space of the scene here, and drawn with the
  *   identity as its object-to-world matrix. Unity hands such a mesh to its programs in the space
@@ -22,23 +24,90 @@ export function readChannel(attribute: THREE.BufferAttribute | THREE.Interleaved
     return out;
 }
 
-/** The vertices of one mesh as its file has them, and as its pose puts them. */
+/** A blend shape as the vertices it moves: their numbers, and three numbers for each of them. */
+interface Shape {
+    vertices: Uint32Array;
+    positions: Float32Array;
+    normals: Float32Array | null;
+}
+
+/** The vertices a blend shape moves or turns; most shapes touch a small part of their mesh. */
+function sparse(positions: Float32Array, normals: Float32Array | undefined, count: number): Shape {
+    const moved: number[] = [];
+    for (let i = 0; i < count; i++) {
+        const at = i * 3;
+        if (positions[at] || positions[at + 1] || positions[at + 2] || (normals && (normals[at] || normals[at + 1] || normals[at + 2]))) moved.push(i);
+    }
+    const shape: Shape = { vertices: Uint32Array.from(moved), positions: new Float32Array(moved.length * 3), normals: normals ? new Float32Array(moved.length * 3) : null };
+    moved.forEach((vertex, i) => {
+        for (let c = 0; c < 3; c++) {
+            shape.positions[i * 3 + c] = positions[vertex * 3 + c];
+            if (shape.normals && normals) shape.normals[i * 3 + c] = normals[vertex * 3 + c];
+        }
+    });
+    return shape;
+}
+
+type Channel = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+
+/** Whether two channels hold the same numbers: they are one channel, or two that a file wrote out alike. */
+function sameChannel(a: Channel | undefined, b: Channel | undefined): boolean {
+    if (a === b) return true;
+    if (!a || !b || a.count !== b.count || a.itemSize !== b.itemSize || a.normalized !== b.normalized) return false;
+    if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || (b as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) return false;
+    const x = a.array, y = b.array;
+    if (x.constructor !== y.constructor || x.length !== y.length) return false;
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
+}
+
+/** Whether two skeletons move their meshes alike: the same joints in the same order, bound the same way. Each primitive may have one of its own. */
+function sameSkeleton(a: THREE.Skeleton | null, b: THREE.Skeleton | null): boolean {
+    if (a === b) return true;
+    if (!a || !b || a.bones.length !== b.bones.length) return false;
+    return a.bones.every((bone, i) => bone === b.bones[i]) && a.boneInverses.every((inverse, i) => inverse.equals(b.boneInverses[i]));
+}
+
+/**
+ * Whether two primitives have the same vertices and are deformed alike, so that one pose serves
+ * both: the primitives of a mesh with several materials, which differ in their triangles alone.
+ * Their blend shape weights must be kept the same, as those of one mesh are.
+ */
+export function sharesVertices(a: THREE.Mesh, b: THREE.Mesh): boolean {
+    const g = a.geometry, h = b.geometry;
+    const same = (x: readonly Channel[] | undefined, y: readonly Channel[] | undefined): boolean =>
+        (x?.length ?? 0) === (y?.length ?? 0) && (x ?? []).every((entry, i) => sameChannel(entry, y?.[i]));
+    const skeleton = (mesh: THREE.Mesh): THREE.Skeleton | null => ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true ? (mesh as THREE.SkinnedMesh).skeleton : null);
+    return sameSkeleton(skeleton(a), skeleton(b))
+        && sameChannel(g.attributes.position, h.attributes.position) && sameChannel(g.attributes.normal, h.attributes.normal)
+        && sameChannel(g.attributes.skinIndex, h.attributes.skinIndex) && sameChannel(g.attributes.skinWeight, h.attributes.skinWeight)
+        && same(g.morphAttributes.position, h.morphAttributes.position) && same(g.morphAttributes.normal, h.morphAttributes.normal);
+}
+
+/**
+ * The vertices of one mesh as its file has them, and as its pose puts them. Primitives that
+ * share their vertices (`sharesVertices`) share one of these.
+ */
 export class MvCpuSkin {
-    /** Where the pose puts the vertices, and the way their surface faces: three numbers a vertex, in the space the module comment gives. */
-    readonly position: Float32Array;
-    readonly normal: Float32Array;
-    private readonly mesh: THREE.Mesh;
-    private readonly count: number;
+    /** The number of vertices. */
+    readonly count: number;
+    /** Four joints a vertex and their weights; null for a mesh that hangs from one node. */
+    readonly joints: Float32Array | null;
+    readonly weights: Float32Array | null;
+    /** The vertices with the blend shapes applied and before the skeleton moves them, as `shape` left them. */
+    readonly shapedPosition: Float32Array;
+    readonly shapedNormal: Float32Array;
+    /** The mesh the vertices are read from, and whose blend shape weights and skeleton pose them. */
+    readonly mesh: THREE.Mesh;
     private readonly restPosition: Float32Array;
     private readonly restNormal: Float32Array;
-    /** Four joints a vertex and their weights; null for a mesh that hangs from one node. */
-    private readonly joints: Float32Array | null;
-    private readonly weights: Float32Array | null;
-    private readonly shapePositions: Float32Array[];
-    private readonly shapeNormals: Array<Float32Array | undefined>;
-    private readonly shapedPosition: Float32Array;
-    private readonly shapedNormal: Float32Array;
+    private readonly shapes: Shape[];
+    /** The weights `shape` last applied; NaN before the first time. */
+    private readonly applied: Float64Array;
     private readonly blend = new Float32Array(16);
+    /** What `update` writes; made when first asked for, since a mesh posed on the GPU never is. */
+    private posedPosition: Float32Array | null = null;
+    private posedNormal: Float32Array | null = null;
 
     constructor(mesh: THREE.Mesh) {
         const geometry = mesh.geometry;
@@ -50,16 +119,24 @@ export class MvCpuSkin {
         const skinned = (mesh as THREE.SkinnedMesh).isSkinnedMesh === true;
         this.joints = skinned ? readChannel(geometry.attributes.skinIndex, count, 4, [0, 0, 0, 0]) : null;
         this.weights = skinned ? readChannel(geometry.attributes.skinWeight, count, 4, [1, 0, 0, 0]) : null;
-        this.shapePositions = (geometry.morphAttributes.position ?? []).map(attribute => readChannel(attribute, count, 3, [0, 0, 0]));
-        this.shapeNormals = (geometry.morphAttributes.normal ?? []).map(attribute => readChannel(attribute, count, 3, [0, 0, 0]));
-        this.shapedPosition = new Float32Array(count * 3);
-        this.shapedNormal = new Float32Array(count * 3);
-        this.position = new Float32Array(count * 3);
-        this.normal = new Float32Array(count * 3);
-        if (!this.moves) {
-            this.position.set(this.restPosition);
-            this.normal.set(this.restNormal);
-        }
+        const shapeNormals = geometry.morphAttributes.normal ?? [];
+        this.shapes = (geometry.morphAttributes.position ?? []).map((attribute, shape) => sparse(
+            readChannel(attribute, count, 3, [0, 0, 0]), shapeNormals[shape] && readChannel(shapeNormals[shape], count, 3, [0, 0, 0]), count,
+        ));
+        this.applied = new Float64Array(this.shapes.length).fill(NaN);
+        // Without blend shapes the vertices before the skeleton are those of the file.
+        this.shapedPosition = this.shapes.length > 0 ? new Float32Array(this.restPosition) : this.restPosition;
+        this.shapedNormal = this.shapes.length > 0 ? new Float32Array(this.restNormal) : this.restNormal;
+    }
+
+    /** Where `update` puts the vertices: three numbers a vertex, in the space the module comment gives. Those of the file before the first `update`. */
+    get position(): Float32Array {
+        return this.posedPosition ??= new Float32Array(this.restPosition);
+    }
+
+    /** The way the surface faces at each vertex after `update`: three numbers a vertex. */
+    get normal(): Float32Array {
+        return this.posedNormal ??= new Float32Array(this.restNormal);
     }
 
     /** Whether the mesh follows a skeleton, or hangs from its node. */
@@ -69,28 +146,64 @@ export class MvCpuSkin {
 
     /** Whether a pose changes the vertices at all: the mesh follows a skeleton or has blend shapes. */
     get moves(): boolean {
-        return this.joints !== null || this.shapePositions.length > 0;
+        return this.joints !== null || this.shapes.length > 0;
+    }
+
+    /** Whether the mesh has blend shapes. */
+    get shaped(): boolean {
+        return this.shapes.length > 0;
+    }
+
+    /** The skeleton the mesh follows; null for a mesh that hangs from one node. */
+    get skeleton(): THREE.Skeleton | null {
+        return this.joints ? (this.mesh as THREE.SkinnedMesh).skeleton : null;
+    }
+
+    /**
+     * Applies the blend shapes by their weights, into `shapedPosition` and `shapedNormal`. Answers
+     * whether these changed: the weights are other than the last time, or it is the first time.
+     */
+    shape(): boolean {
+        const { shapes, applied, shapedPosition: p, shapedNormal: n } = this;
+        if (shapes.length === 0) return false;
+        const influences = this.mesh.morphTargetInfluences ?? [];
+        let same = true;
+        for (let shape = 0; shape < shapes.length; shape++) {
+            const weight = influences[shape] ?? 0;
+            if (applied[shape] !== weight) same = false;
+            applied[shape] = weight;
+        }
+        if (same) return false;
+        p.set(this.restPosition);
+        n.set(this.restNormal);
+        for (let shape = 0; shape < shapes.length; shape++) {
+            const weight = applied[shape];
+            if (!weight) continue;
+            const { vertices, positions, normals } = shapes[shape];
+            for (let i = 0; i < vertices.length; i++) {
+                const to = vertices[i] * 3, from = i * 3;
+                p[to] += positions[from] * weight;
+                p[to + 1] += positions[from + 1] * weight;
+                p[to + 2] += positions[from + 2] * weight;
+                if (normals) {
+                    n[to] += normals[from] * weight;
+                    n[to + 1] += normals[from + 1] * weight;
+                    n[to + 2] += normals[from + 2] * weight;
+                }
+            }
+        }
+        return true;
     }
 
     /**
      * Poses the vertices: the blend shapes by their weights, then each vertex by the joints it
-     * follows. The world matrices of the scene must be current.
+     * follows. The world matrices of the scene must be current. Answers whether `position` and
+     * `normal` may have changed.
      */
-    update(): void {
-        if (!this.moves) return;
+    update(): boolean {
+        if (!this.moves) return false;
+        const shaped = this.shape();
         const { count, mesh, shapedPosition: p, shapedNormal: n, position: outPosition, normal: outNormal } = this;
-        p.set(this.restPosition);
-        n.set(this.restNormal);
-        const influences = mesh.morphTargetInfluences ?? [];
-        for (let shape = 0; shape < this.shapePositions.length; shape++) {
-            const weight = influences[shape] ?? 0;
-            if (!weight) continue;
-            const positions = this.shapePositions[shape], normals = this.shapeNormals[shape];
-            for (let i = 0; i < count * 3; i++) {
-                p[i] += positions[i] * weight;
-                if (normals) n[i] += normals[i] * weight;
-            }
-        }
         const { joints, weights } = this;
         if (joints && weights) {
             const skeleton = (mesh as THREE.SkinnedMesh).skeleton;
@@ -116,9 +229,11 @@ export class MvCpuSkin {
                 outNormal[i * 3 + 1] = ny / length;
                 outNormal[i * 3 + 2] = nz / length;
             }
-            return;
+            return true;
         }
+        if (!shaped) return false;
         outPosition.set(p);
         outNormal.set(n);
+        return true;
     }
 }

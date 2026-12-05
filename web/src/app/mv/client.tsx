@@ -99,6 +99,9 @@ function MvContent() {
     const [vocalId, setVocalId] = useState<number | null>(initial.vocalId);
     const [chosenRegion, setChosenRegion] = useState<Costume3dRegion | null>(null);
     const [notes, setNotes] = useState<MvStageNotes | null>(null);
+    // How the frames go is asked for only while the panel that shows it is open.
+    const [timed, setTimed] = useState(false);
+    const [frameTimes, setFrameTimes] = useState<string | null>(null);
     const addressRegion = regions.find(region => region === initial.server) ?? null;
     const siteRegion = hydrated && hasHydratedThemeSettings ? serverSource : null;
     const region: Costume3dRegion | null = chosenRegion ?? addressRegion
@@ -204,7 +207,7 @@ function MvContent() {
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
                     <div className="min-w-0">
                         {playable ? (
-                            <MvViewport load={stageLoad} label={t("page.mv.stageLabel", { title })} onNotes={setNotes} />
+                            <MvViewport load={stageLoad} label={t("page.mv.stageLabel", { title })} onNotes={setNotes} onFrameTimes={timed ? setFrameTimes : undefined} />
                         ) : (
                             <div className="grid aspect-video place-items-center rounded-md3-lg bg-surface-container">
                                 <EmptyState icon={mdSmartDisplay} title={music ? t("page.mv.status.noMv") : t("page.mv.selectMusicHint")} />
@@ -258,9 +261,11 @@ function MvContent() {
             </div>
             {/* What this version of the player leaves out of the video, for those who look into it. */}
             {playable && noteKinds.length > 0 && (
-                <details className="mt-6 rounded-md3-lg bg-surface-container-low px-4 py-3 type-body-s text-on-surface-variant">
+                <details className="mt-6 rounded-md3-lg bg-surface-container-low px-4 py-3 type-body-s text-on-surface-variant" onToggle={event => setTimed(event.currentTarget.open)}>
                     <summary className="cursor-pointer type-label-l text-on-surface">{t("page.mv.notes.title")}</summary>
                     <p className="mt-2">{t("page.mv.notes.description")}</p>
+                    {/* How the last frames went on this device, in milliseconds: what a report of a slow video should quote. */}
+                    {timed && frameTimes && <p className="mt-2 font-mono" data-mv-frame-times>{frameTimes}</p>}
                     {noteKinds.map(([kind, details]) => (
                         <div key={kind} className="mt-3">
                             <h3 className="font-mono type-label-m text-on-surface">{kind} · {Object.keys(details).length}</h3>

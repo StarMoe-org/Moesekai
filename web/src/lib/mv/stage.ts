@@ -15,6 +15,7 @@ import { MvSoundChanges } from "./core/clock.ts";
 import { MV_NOTE_PERFORMER, MV_NOTE_TRACK, MvPlayer } from "./player.ts";
 import { MvPublication } from "./publication.ts";
 import { MvRenderer } from "./renderer.ts";
+import { describeFrameTimes, MvFrameTimes } from "./stats.ts";
 
 export { mvFailureOf, type MvFailure } from "./core/config.ts";
 
@@ -58,6 +59,9 @@ const MAX_PIXEL_RATIO = 2;
 const MAX_PIXELS = 3840 * 2160;
 /** The kind of note the stage leaves for what of a video's data it could not follow. */
 export const MV_NOTE_CAST = "cast";
+/** Two frames further apart than this many milliseconds do not follow each other: the playback stood still between them. */
+const FRAME_GAP = 250;
+
 /** The kinds of notes that are about one video; the others are about the shaders, which stay with the renderer. */
 const VIDEO_NOTES = [MV_NOTE_CAST, MV_NOTE_CURVE, MV_NOTE_IGNORED, MV_NOTE_PERFORMER, MV_NOTE_TRACK];
 
@@ -83,6 +87,11 @@ export class MvStage {
     private frameRequest = 0;
     /** The moment of the video that is on the canvas; NaN when the canvas does not show what the stage holds. */
     private drawn = NaN;
+    private readonly times = new MvFrameTimes();
+    /** The time of the page at which the last frame was drawn, and what its two halves took: milliseconds. */
+    private drawnAt = NaN;
+    private spentEvaluating = 0;
+    private spentRendering = 0;
     private lost = false;
     private disposed = false;
 
@@ -146,6 +155,12 @@ export class MvStage {
     /** What the player met of the video on the stage and does not handle. */
     get notes(): MvStageNotes {
         return this.rendering?.renderer.stats.all() ?? {};
+    }
+
+    /** How the last frames went, as a line for the debug panel; null before any frame of a video. */
+    get frameTimes(): string | null {
+        const summary = this.times.summary();
+        return summary && describeFrameTimes(summary, this.rendering?.renderer.skinning.active ? "gpu" : "cpu");
     }
 
     /**
@@ -331,8 +346,12 @@ export class MvStage {
         // While the sound is changed the clock is not where the video is.
         const time = this.changes.held ?? this.clock.time(frameTime);
         if (time === this.drawn) return;
+        const started = performance.now();
         player.evaluate(time);
+        const evaluated = performance.now();
         player.render();
+        this.spentEvaluating = evaluated - started;
+        this.spentRendering = performance.now() - evaluated;
         this.drawn = time;
     }
 
@@ -340,6 +359,12 @@ export class MvStage {
         this.frameRequest = 0;
         const before = this.drawn;
         this.draw(frameTime);
+        if (this.drawn !== before && this.player) {
+            // A frame follows another when the one before was drawn a moment ago; after a pause it starts anew.
+            const interval = frameTime - this.drawnAt;
+            this.times.add(interval > 0 && interval < FRAME_GAP ? interval : null, this.spentEvaluating, this.spentRendering);
+            this.drawnAt = frameTime;
+        }
         // After a stop the picture still moves for as long as the sound is on its way to the ear: frames go on until one shows nothing new.
         if (this.clock.playing || this.drawn !== before) this.schedule();
     };

@@ -13,6 +13,8 @@ interface MvViewportProps {
     label: string;
     /** Told what the player left out of a video once it is on the stage, and null when the stage is emptied. */
     onNotes?: (notes: MvStageNotes | null) => void;
+    /** Told once a second, while given, how the last frames went (`MvStage.frameTimes`). */
+    onFrameTimes?: (times: string | null) => void;
     className?: string;
 }
 
@@ -66,7 +68,7 @@ function usePosition(stage: MvStage | null, playing: boolean): number {
  * The stage of a music video with its controls. A video that cannot be shown leaves the stage
  * empty with the reason on it; only a failure that may pass offers to try again.
  */
-export function MvViewport({ load, label, onNotes, className }: MvViewportProps) {
+export function MvViewport({ load, label, onNotes, onFrameTimes, className }: MvViewportProps) {
     const { t } = useI18n();
     const rootRef = useRef<HTMLDivElement>(null);
     const hostRef = useRef<HTMLDivElement>(null);
@@ -83,6 +85,13 @@ export function MvViewport({ load, label, onNotes, className }: MvViewportProps)
     useEffect(() => {
         notesRef.current = onNotes;
     }, [onNotes]);
+    useEffect(() => {
+        if (!stage || !onFrameTimes) return;
+        const tell = () => onFrameTimes(stage.frameTimes);
+        tell();
+        const timer = window.setInterval(tell, 1000);
+        return () => window.clearInterval(timer);
+    }, [stage, onFrameTimes]);
     /** The video last asked of the stage: asking for it again, with another sound, leaves what was noted of it. */
     const askedRef = useRef<{ stage: MvStage; load: MvStageLoad } | null>(null);
 

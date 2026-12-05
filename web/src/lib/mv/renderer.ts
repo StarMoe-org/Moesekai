@@ -15,6 +15,7 @@
 import type { MvShaderStateValue } from "@/types/mv";
 import { drawn, type MvCharacter, type MvDraw, type MvMaterial } from "./character.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
+import { MvGpuSkinning } from "./gl/skin.ts";
 import { MvPassState } from "./gl/state.ts";
 import { MvRenderTarget } from "./gl/target.ts";
 import { MvTextures } from "./gl/texture.ts";
@@ -75,6 +76,8 @@ export class MvRenderer {
     readonly globals = new MvGlobals();
     readonly textures: MvTextures;
     readonly shaders: MvShaderLibrary;
+    /** Poses the meshes that follow a skeleton, where the context can. */
+    readonly skinning: MvGpuSkinning;
     /** The colour behind the characters. */
     background: [number, number, number] = [0, 0, 0];
     /** Which of the target's colours is shown: 0, the picture. */
@@ -95,6 +98,7 @@ export class MvRenderer {
         this.gl = gl;
         this.textures = new MvTextures(gl);
         this.shaders = new MvShaderLibrary(asset => publication.shader(asset), this.stats);
+        this.skinning = new MvGpuSkinning(gl, detail => this.stats.note("program", detail));
         this.state = new MvPassState(gl);
         this.target = new MvRenderTarget(gl, width, height, options.colors ?? 1);
     }
@@ -155,6 +159,8 @@ export class MvRenderer {
      */
     render(characters: Iterable<MvCharacter>): void {
         const gl = this.gl;
+        // The meshes the GPU poses, for the characters that were posed.
+        this.skinning.flush();
         const order = this.order;
         order.length = 0;
         for (const character of characters) {
@@ -194,6 +200,7 @@ export class MvRenderer {
         for (const program of this.programs.values()) program?.dispose();
         this.programs.clear();
         this.textures.dispose();
+        this.skinning.dispose();
         this.target.dispose();
     }
 }

@@ -29,12 +29,13 @@ import type { Costume3dPublication } from "../costume3d/publication.ts";
 import { MV_NOTE_IGNORED } from "./binding.ts";
 import { MV_STENCIL_KEEP, materialType, stencilSetup, type MvColor, type MvMaterialType } from "./core/material.ts";
 import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
+import type { MvGpuSkin, MvGpuSkinning } from "./gl/skin.ts";
 import type { MvUniformSource, MvValue } from "./gl/program.ts";
 import type { MvSampler, MvTexture } from "./gl/texture.ts";
 import { MvPhysics } from "./physics.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
-import { MvCpuSkin, readChannel } from "./skinCpu.ts";
+import { MvCpuSkin, readChannel, sharesVertices } from "./skinCpu.ts";
 import { setUnityVector, unityYaw } from "./space.ts";
 
 /** How the light all characters share has their shadows drawn (`SekaiCharacterDirectionalLight`). */
@@ -189,6 +190,8 @@ export interface MvDraw {
     material: MvMaterial;
     skin: MvCpuSkin;
     buffers: MvMeshBuffers;
+    /** The mesh among those the GPU poses; null for one that hangs from a node, and where the GPU cannot pose it. */
+    gpu: MvGpuSkin | null;
     /** From the space of the vertices to that of the scene, and back: 16 numbers each, a column after another. */
     objectToWorld: Float32Array;
     worldToObject: Float32Array;
@@ -291,14 +294,18 @@ export class MvCharacter {
     private readonly headUp = new THREE.Vector3();
     private readonly headCenter = new THREE.Vector3();
     private readonly inverse = new THREE.Matrix4();
+    private readonly skinning: MvGpuSkinning;
+    /** The vertices the CPU posed in this `pose`, and whether they changed. */
+    private readonly posed = new Map<MvCpuSkin, boolean>();
 
     private constructor(
         group: THREE.Group, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvCharacterRenderer[],
         nodes: { head: THREE.Object3D | null; height: THREE.Object3D | null; heel: THREE.Object3D | null }, heelOffset: number, setup: MvCharacterSetup,
-        physics: MvPhysics,
+        physics: MvPhysics, skinning: MvGpuSkinning,
     ) {
         this.group = group;
         this.physics = physics;
+        this.skinning = skinning;
         this.heelOffset = heelOffset;
         this.paths = paths;
         this.draws = draws;
@@ -465,6 +472,8 @@ export class MvCharacter {
         const draws: MvDraw[] = [];
         const renderers = new Map<THREE.Object3D, MvCharacterRenderer>();
         const dressed = new Set<MvMaterial>();
+        // The primitives of a mesh with several materials have the same vertices: they are posed once.
+        const skins = new Map<MvCharacterRenderer, MvCpuSkin[]>();
         try {
             meshes.forEach(({ mesh, owner }, i) => {
                 let drawn = renderers.get(owner);
@@ -477,20 +486,26 @@ export class MvCharacter {
                     dress(material, setup);
                 }
                 if (!drawn.materials.includes(material)) drawn.materials.push(material);
-                const skin = new MvCpuSkin(mesh);
+                let posed = skins.get(drawn);
+                if (!posed) skins.set(drawn, posed = []);
+                let skin = posed.find(known => sharesVertices(known.mesh, mesh));
+                if (!skin) posed.push(skin = new MvCpuSkin(mesh));
+                const onGpu = skin.skinned && renderer.skinning.active;
+                const buffers = buffersOf(renderer.gl, mesh, skin, onGpu);
                 draws.push({
-                    mesh, renderer: drawn, material, skin, buffers: buffersOf(renderer.gl, mesh, skin),
+                    mesh, renderer: drawn, material, skin, buffers, gpu: onGpu ? renderer.skinning.add(skin, buffers, group) : null,
                     objectToWorld: skin.skinned ? IDENTITY : new Float32Array(16),
                     worldToObject: skin.skinned ? IDENTITY : new Float32Array(16),
                 });
             });
         } catch (error) {
+            renderer.skinning.remove(group);
             for (const draw of draws) draw.buffers.dispose();
             disposeGroup(group);
             throw error;
         }
         const lifted = heel && setup.heelOffset ? heel : null;
-        return new MvCharacter(group, paths, draws, [...renderers.values()], { head: named(HEAD_NODE), height, heel: lifted }, lifted ? lifted.position.y : 0, setup, physics);
+        return new MvCharacter(group, paths, draws, [...renderers.values()], { head: named(HEAD_NODE), height, heel: lifted }, lifted ? lifted.position.y : 0, setup, physics, renderer.skinning);
     }
 
     /**
@@ -532,12 +547,26 @@ export class MvCharacter {
         }
     }
 
-    /** Poses every primitive that is shown: its vertices, or the matrix it is drawn with. The world matrices of the scene must be current. */
+    /**
+     * Poses every primitive that is shown: its vertices, or the matrix it is drawn with. The world
+     * matrices of the scene must be current. The meshes that follow a skeleton are posed on the
+     * GPU where that is possible, all of the character together, when the renderer next draws
+     * (`gl/skin.ts`); on the CPU otherwise, and then one that is not shown is not posed at all.
+     */
     pose(): void {
+        let onGpu = false;
+        const posed = this.posed;
+        posed.clear();
         for (const draw of this.draws) {
+            if (draw.gpu) {
+                onGpu = true;
+                continue;
+            }
             if (!drawn(draw)) continue;
-            if (draw.skin.moves) {
-                draw.skin.update();
+            // Primitives that share their vertices are posed once, and each keeps the result in its own buffers.
+            let changed = posed.get(draw.skin);
+            if (changed === undefined) posed.set(draw.skin, changed = draw.skin.update());
+            if (changed) {
                 draw.buffers.update("in_POSITION0", draw.skin.position);
                 draw.buffers.update("in_NORMAL0", draw.skin.normal);
             }
@@ -546,10 +575,12 @@ export class MvCharacter {
                 draw.worldToObject.set(this.inverse.copy(draw.mesh.matrixWorld).invert().elements);
             }
         }
+        if (onGpu) this.skinning.pose(this.group);
     }
 
     /** Releases the buffers of the character; its textures stay with the player. */
     dispose(): void {
+        this.skinning.remove(this.group);
         for (const draw of this.draws) draw.buffers.dispose();
         this.group.removeFromParent();
         disposeGroup(this.group);
@@ -600,13 +631,16 @@ function place(material: MvMaterial, lights: number, stencil: number): void {
     material.set("_EyelashStencilZFail", MV_STENCIL_KEEP);
 }
 
-/** The buffers of a primitive. Texture coordinates go back to Unity's, whose v grows upwards. */
-function buffersOf(gl: WebGL2RenderingContext, mesh: THREE.Mesh, skin: MvCpuSkin): MvMeshBuffers {
+/**
+ * The buffers of a primitive. Texture coordinates go back to Unity's, whose v grows upwards.
+ * A mesh posed on the GPU keeps no vertices of its own: it reads them where they are posed.
+ */
+function buffersOf(gl: WebGL2RenderingContext, mesh: THREE.Mesh, skin: MvCpuSkin, onGpu: boolean): MvMeshBuffers {
     const geometry = mesh.geometry;
     const count = geometry.attributes.position.count;
     const channels: MvVertexChannel[] = [
-        { name: "in_POSITION0", data: skin.position, size: 3, changes: skin.moves },
-        { name: "in_NORMAL0", data: skin.normal, size: 3, changes: skin.moves },
+        { name: "in_POSITION0", data: onGpu ? undefined : skin.position, size: 3, changes: skin.moves },
+        { name: "in_NORMAL0", data: onGpu ? undefined : skin.normal, size: 3, changes: skin.moves },
     ];
     if (geometry.attributes.color) channels.push({ name: "in_COLOR0", data: readChannel(geometry.attributes.color, count, 4, [1, 1, 1, 1]), size: 4 });
     for (const [attribute, name] of [["uv", "in_TEXCOORD0"], ["uv1", "in_TEXCOORD1"], ["uv2", "in_TEXCOORD2"]]) {
