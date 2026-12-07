@@ -135,6 +135,12 @@ function axes(module: Fields, names: readonly [string, string, string]): [MvMinM
 export function readParticleSystem(fields: Fields, note: (what: string) => void): MvParticleSystem {
     const initial = (fields.InitialModule ?? {}) as Fields;
     for (const [module, what] of UNWORKED) if (on(fields[module])) note(what);
+    const shapeModule = on(fields.ShapeModule) ? fields.ShapeModule : null;
+    if (shapeModule?.alignToDirection === true) note("particles aligned to their start direction");
+    const shapeType = shapeModule ? (shapeModule.type as number | undefined) ?? 4 : -1;
+    if (shapeType === 6 && !shapeModule!.m_Mesh) note("a shape of no mesh");
+    if (shapeType === 13 || shapeType === 14) note("the shape of a renderer");
+    if (shapeType === 19 || shapeType === 20) note("the shape of a sprite");
 
     const emission = on(fields.EmissionModule) ? fields.EmissionModule : null;
     const rateCurve = emission ? readMinMaxCurve(emission.rateOverTime) : constantMinMax(0);
@@ -462,7 +468,7 @@ const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 
     B_R_FORCE = 22, B_R_COLOR_OVER = 25, B_R_SIZE_OVER = 26, B_R_SHEET = 27, B_R_SPIN = 29, B_SHEET_START = 32, B_SHEET_ROW = 33, B_FLIP_U = 34,
     B_FLIP_V = 35;
 
-const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3);
+const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4);
 
 /**
  * What the particle `particle` of the system of seed `seed` is given as it is emitted, into `out`
@@ -471,7 +477,8 @@ const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3);
  */
 export function particleBirth(system: MvParticleSystem, seed: number, particle: MvParticle, frame: MvParticleFrame, out: Float64Array): void {
     const { key, loopTime } = particle;
-    emitFromShape(system.shape, purpose => particleRandom(seed, key, purpose), { time: particle.birth, spread: particle.spread }, emittedAt, emittedTo);
+    emittedColor.fill(1);
+    emitFromShape(system.shape, purpose => particleRandom(seed, key, purpose), { time: particle.birth, spread: particle.spread }, emittedAt, emittedTo, emittedColor);
     if (system.worldSpace) {
         const m = frame.matrix;
         const [x, y, z] = emittedAt;
@@ -487,6 +494,8 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     const flip = particleRandom(seed, key, R_FLIP_ROTATION) < system.flipRotation ? -1 : 1;
     for (let i = 0; i < 3; i++) out[B_ROTATION + i] = evaluateMinMax(system.startRotation[i], loopTime, particleRandom(seed, key, R_ROTATION + i)) * flip;
     evaluateMinMaxGradient(system.startColor, loopTime, particleRandom(seed, key, R_COLOR), out, B_COLOR);
+    // The colour of the mesh it starts on.
+    for (let i = 0; i < 4; i++) out[B_COLOR + i] *= emittedColor[i];
     for (let i = 0; i < 3; i++) {
         out[B_R_VELOCITY + i] = particleRandom(seed, key, R_VELOCITY + i);
         out[B_R_FORCE + i] = particleRandom(seed, key, R_FORCE + i);

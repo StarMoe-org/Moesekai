@@ -11,8 +11,10 @@ import assert from "node:assert/strict";
 import {
     evaluateGradient, evaluateMinMax, evaluateMinMaxGradient, maxOfMinMax, MvMinMaxIntegral, readGradient, readMinMaxCurve, readMinMaxGradient,
 } from "../src/lib/mv/core/minMax.ts";
-import { emitFromShape, readParticleShape, rotateByQuaternion, unityEuler } from "../src/lib/mv/core/particleShape.ts";
+import { emitFromShape, particleMesh, readParticleShape, rotateByQuaternion, unityEuler } from "../src/lib/mv/core/particleShape.ts";
 import { evaluateParticle, particleList, particleRandom, particlesAlive, particleState, readParticleSystem } from "../src/lib/mv/core/particles.ts";
+import * as THREE from "three";
+import { particleMeshOf } from "../src/lib/mv/particles.ts";
 
 const close = (actual, expected, tolerance = 1e-6, message = "") => assert.ok(Math.abs(actual - expected) <= tolerance, `${message} ${actual} is not ${expected}`);
 
@@ -274,6 +276,49 @@ test("a shape has a particle start within it, and in the direction it points", (
     assert.deepEqual([...position, ...direction], [0, 0, 0, 0, 0, 1]);
 });
 
+test("a shape of a mesh has particles start at its vertices, along its edges or within its triangles, along its normals", () => {
+    // Two triangles of a square of side 2 in the plane of x and y, facing -z, the colour of each corner its own.
+    const mesh = particleMesh(
+        new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), new Uint32Array([0, 1, 2, 0, 2, 3]),
+        new Float32Array([0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1]), null,
+        new Float32Array([1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 0]),
+    );
+    assert.deepEqual([...mesh.areas], [2, 4]);
+    const shape = (placementMode, extra = {}) => {
+        const read = readParticleShape({ enabled: true, type: 6, m_Mesh: { $ref: { mesh: 0 } }, placementMode, m_MeshSpawn: spread(1, 0), ...extra });
+        read.mesh = mesh;
+        return read;
+    };
+    const emit = (read, i, moment = { time: 0, spread: 0 }) => {
+        const position = new Float64Array(3), direction = new Float64Array(3), color = new Float64Array(4).fill(1);
+        emitFromShape(read, purpose => particleRandom(5, i, purpose), moment, position, direction, color);
+        return { position: [...position], direction: [...direction], color: [...color] };
+    };
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (let i = 0; i < 50; i++) {
+        const at = emit(shape(0), i);
+        const corner = corners.findIndex(([x, y]) => x === at.position[0] && y === at.position[1]);
+        assert.ok(corner >= 0);
+        assert.deepEqual(at.direction, [0, 0, -1]);
+        assert.deepEqual(at.color, [...mesh.colors.slice(corner * 4, corner * 4 + 4)]);
+        // Along an edge: on the border of the square or across it, from one corner to the next.
+        const edge = emit(shape(1), i).position;
+        assert.ok(Math.abs(Math.abs(edge[0]) - 1) < 1e-6 || Math.abs(Math.abs(edge[1]) - 1) < 1e-6 || Math.abs(edge[0] - edge[1]) < 1e-6);
+        // Within it, out along the normal as far as the offset says.
+        const within = emit(shape(2, { m_MeshNormalOffset: 0.5 }), i).position;
+        assert.ok(Math.abs(within[0]) <= 1 && Math.abs(within[1]) <= 1);
+        close(within[2], -0.5);
+    }
+    // Around the vertices in their order, once a second.
+    const looped = shape(0, { m_MeshSpawn: spread(1, 1) });
+    assert.deepEqual([0, 0.25, 0.5, 0.75].map(time => emit(looped, 0, { time, spread: 0 }).position.slice(0, 2)), corners);
+    // Without the mesh's colours, the particle's own.
+    assert.deepEqual(emit(shape(0, { m_UseMeshColors: false }), 3).color, [1, 1, 1, 1]);
+    // Until the mesh is read, from the middle in any direction.
+    const unread = readParticleShape({ enabled: true, type: 6, m_Mesh: { $ref: { mesh: 0 } } });
+    assert.deepEqual(emit(unread, 1).position, [0, 0, 0]);
+});
+
 test("Unity's Euler angles turn about z, then x, then y", () => {
     const turned = (x, y, z, v) => {
         const out = [...v];
@@ -293,4 +338,39 @@ test("a particle's random numbers are its own, and the same each time", () => {
     assert.notEqual(particleRandom(2, 5, 0), values[5]);
     const mean = values.reduce((a, b) => a + b) / values.length;
     close(mean, 0.5, 0.05);
+});
+
+test("a mesh particles are drawn as is read from the model file, all its primitives as one, back in Unity's space", async () => {
+    // Two primitives of a mesh as a model file has them: x negated, v downwards.
+    const primitive = (positions, uvs, indices, color) => {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+        geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(positions.length).fill(0).map((_, i) => (i % 3 === 0 ? 1 : 0)), 3));
+        geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+        if (color) geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(color), 4));
+        geometry.setIndex(indices);
+        return new THREE.Mesh(geometry);
+    };
+    const group = new THREE.Group();
+    group.add(primitive([1, 0, 0, 2, 0, 0, 1, 1, 0], [0, 0, 1, 0, 0, 0.25], [0, 1, 2]));
+    group.add(primitive([3, 0, 0, 4, 0, 0, 3, 1, 0], [0, 0, 1, 0, 0, 1], [0, 2, 1], [0.5, 0.5, 0.5, 1, 1, 1, 1, 1, 1, 1, 1, 1]));
+    let asked = 0;
+    const file = { gltf: { parser: { getDependency: async (kind, index) => { asked++; assert.deepEqual([kind, index], ["mesh", 4]); return group; } } } };
+    const mesh = await particleMeshOf(file, { $ref: { mesh: 4 } });
+    assert.deepEqual([...mesh.positions], [-1, 0, 0, -2, 0, 0, -1, 1, 0, -3, 0, 0, -4, 0, 0, -3, 1, 0]);
+    assert.deepEqual([...mesh.normals.slice(0, 3)], [-1, 0, 0]);
+    assert.deepEqual([...mesh.uvs.slice(0, 6)], [0, 1, 1, 1, 0, 0.75]);
+    assert.deepEqual([...mesh.indices], [0, 1, 2, 3, 5, 4]);
+    // The colours of the primitive without them are white.
+    assert.deepEqual([...mesh.colors.slice(0, 4)], [1, 1, 1, 1]);
+    assert.deepEqual([...mesh.colors.slice(12, 16)], [0.5, 0.5, 0.5, 1]);
+    // Read once for the file.
+    assert.equal(await particleMeshOf(file, { $ref: { mesh: 4 } }), mesh);
+    assert.equal(asked, 1);
+    // The engine's cube, and nothing for a reference to no mesh.
+    const cube = await particleMeshOf(file, { $ref: { external: "Library/unity default resources", id: "10202" } });
+    assert.equal(cube.positions.length, 24 * 3);
+    close(cube.areas[cube.areas.length - 1], 6);
+    assert.equal(await particleMeshOf(file, null), null);
+    assert.equal(await particleMeshOf(file, { $ref: { external: "Library/unity default resources", id: "10207" } }), null);
 });

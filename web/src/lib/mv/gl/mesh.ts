@@ -45,7 +45,8 @@ export class MvMeshBuffers {
     private drawnCount: number;
     private readonly bindings = new Map<MvProgram, Binding>();
 
-    constructor(gl: WebGL2RenderingContext, channels: MvVertexChannel[], index: Uint16Array | Uint32Array) {
+    /** `changesIndex` says that the indices are written again (`updateIndex`). */
+    constructor(gl: WebGL2RenderingContext, channels: MvVertexChannel[], index: Uint16Array | Uint32Array, changesIndex = false) {
         this.gl = gl;
         // No vertex array may be bound while the buffers are made: the index buffer would become its own.
         gl.bindVertexArray(null);
@@ -61,7 +62,7 @@ export class MvMeshBuffers {
         }
         this.index = gl.createBuffer() as WebGLBuffer;
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, changesIndex ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
         this.indexType = index instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
         this.indexCount = this.drawnCount = index.length;
     }
@@ -101,6 +102,20 @@ export class MvMeshBuffers {
         gl.bindBuffer(gl.ARRAY_BUFFER, channel.buffer);
         if (length === data.length) gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
         else gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, length);
+    }
+
+    /**
+     * Writes the indices again, the first `length` of `data`, and has them all drawn: for a
+     * primitive whose triangles change, made with indices of 32 bits.
+     */
+    updateIndex(data: Uint32Array, length: number): void {
+        if (this.indexType !== this.gl.UNSIGNED_INT) throw new Error("mv_mesh:indices of 16 bits are written once");
+        const gl = this.gl;
+        // The element array buffer belongs to the vertex array bound: none may be bound while it is written.
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
+        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, data, 0, Math.min(length, this.indexCount));
+        this.drawnCount = Math.min(length - (length % 3), this.indexCount);
     }
 
     /** Draws the primitive with `program`, which must be in use with its uniforms set. */

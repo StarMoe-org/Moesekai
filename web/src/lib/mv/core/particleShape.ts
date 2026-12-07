@@ -4,8 +4,10 @@
  * does, and lie in the plane of x and y where they are flat.
  *
  * A shape is worked out at its own size, moved, turned and scaled as the module says
- * (`m_Position`, `m_Rotation`, `m_Scale`); a box is a cube of side 1 before that. Of the
- * shapes that follow a mesh, a sprite or a renderer the particles start at the middle, in any
+ * (`m_Position`, `m_Rotation`, `m_Scale`); a box is a cube of side 1 before that. A mesh is
+ * the player's to read from the model file and give the shape (`MvParticleShape.mesh`): its
+ * vertices, its edges or its triangles, each along its normal. Of the shapes that follow a
+ * mesh not yet given, a sprite or a renderer the particles start at the middle, in any
  * direction.
  */
 import { documentNumber } from "./curve.ts";
@@ -16,6 +18,7 @@ export const MV_SHAPE_SPHERE = 0;
 export const MV_SHAPE_HEMISPHERE = 2;
 export const MV_SHAPE_CONE = 4;
 export const MV_SHAPE_BOX = 5;
+export const MV_SHAPE_MESH = 6;
 export const MV_SHAPE_CONE_VOLUME = 8;
 export const MV_SHAPE_CIRCLE = 10;
 export const MV_SHAPE_EDGE = 12;
@@ -46,6 +49,43 @@ export interface MvShapeSpread {
     readonly speed: MvMinMaxCurve;
 }
 
+/** Where on a mesh a particle starts (`placementMode`): at a vertex, along an edge, within a triangle. */
+export const MV_MESH_VERTEX = 0;
+export const MV_MESH_EDGE = 1;
+export const MV_MESH_TRIANGLE = 2;
+
+/**
+ * A mesh as particles are drawn as it or start on it, in Unity's space of the mesh: its
+ * vertices, with their normals, texture coordinates (Unity's, v upwards) and colours where it
+ * has them, and its triangles, as the scene winds them: each of Unity's the other way round.
+ */
+export interface MvParticleMesh {
+    readonly positions: Float32Array;
+    readonly normals: Float32Array | null;
+    readonly uvs: Float32Array | null;
+    /** Red, green, blue and alpha. */
+    readonly colors: Float32Array | null;
+    readonly indices: Uint32Array;
+    /** The areas of the triangles added up, one after another. */
+    readonly areas: Float64Array;
+}
+
+/** The mesh of `positions` and `indices`, and of what else it has. */
+export function particleMesh(
+    positions: Float32Array, indices: Uint32Array, normals: Float32Array | null = null, uvs: Float32Array | null = null, colors: Float32Array | null = null,
+): MvParticleMesh {
+    const areas = new Float64Array(indices.length / 3);
+    let sum = 0;
+    for (let t = 0; t < areas.length; t++) {
+        const a = indices[t * 3] * 3, b = indices[t * 3 + 1] * 3, c = indices[t * 3 + 2] * 3;
+        const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+        const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+        sum += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+        areas[t] = sum;
+    }
+    return { positions, normals, uvs, colors, indices, areas };
+}
+
 /** A shape module that is on. */
 export interface MvParticleShape {
     readonly type: number;
@@ -67,6 +107,17 @@ export interface MvParticleShape {
     readonly randomDirection: number;
     readonly sphericalDirection: number;
     readonly randomPosition: number;
+    /** The mesh the module names (`m_Mesh`), as the document stores the reference; null for none. */
+    readonly meshRef: unknown;
+    /** The mesh particles start on, once the player has read it; null until then. */
+    mesh: MvParticleMesh | null;
+    /** Where on the mesh (`MV_MESH_*`), and how a vertex or an edge is chosen, as a place along all of them. */
+    readonly placement: number;
+    readonly meshSpawn: MvShapeSpread;
+    /** How far out along its normal from the mesh a particle starts. */
+    readonly normalOffset: number;
+    /** Whether a particle takes on the colour of the mesh where it starts. */
+    readonly useMeshColors: boolean;
 }
 
 interface StoredVector {
@@ -138,6 +189,12 @@ export function readParticleShape(stored: unknown): MvParticleShape | null {
         randomDirection: documentNumber(value.randomDirectionAmount ?? 0),
         sphericalDirection: documentNumber(value.sphericalDirectionAmount ?? 0),
         randomPosition: documentNumber(value.randomPositionAmount ?? 0),
+        meshRef: type === MV_SHAPE_MESH ? value.m_Mesh ?? null : null,
+        mesh: null,
+        placement: (value.placementMode as number | undefined) ?? MV_MESH_VERTEX,
+        meshSpawn: readSpread(value.m_MeshSpawn, 1),
+        normalOffset: documentNumber(value.m_MeshNormalOffset ?? 0),
+        useMeshColors: value.m_UseMeshColors !== false,
     };
 }
 
@@ -198,19 +255,97 @@ function normalize(v: Float64Array | number[], offset = 0): void {
 
 const scratch = new Float64Array(3);
 
+/** Adds `weight` of the channel of `size` numbers a vertex of the vertex `at` to `out` from `offset` on. */
+function addVertex(channel: Float32Array, size: number, at: number, weight: number, out: Float64Array, offset: number): void {
+    for (let i = 0; i < size; i++) out[offset + i] += channel[at * size + i] * weight;
+}
+
+/** The vertices of a mesh a particle starts between, up to three, and the weight of each. */
+const corner = new Uint32Array(3);
+const weight = new Float64Array(3);
+
+/**
+ * Where on `mesh` a particle starts, into `position`; the direction of the mesh's normals there,
+ * into `direction`; and the mesh's colour there, into `color`, where the mesh has colours and
+ * the shape gives them.
+ */
+function emitFromMesh(
+    shape: MvParticleShape, mesh: MvParticleMesh, random: MvShapeRandom, moment: MvShapeMoment, position: Float64Array, direction: Float64Array,
+    color: Float64Array | null,
+): void {
+    const indices = mesh.indices, triangles = mesh.areas.length;
+    const vertices = mesh.positions.length / 3;
+    let count = 1;
+    corner.fill(0);
+    weight.fill(0);
+    weight[0] = 1;
+    if (shape.placement === MV_MESH_TRIANGLE && triangles > 0) {
+        // A triangle in proportion to its area, and a place within it.
+        const target = random(R_FACE) * mesh.areas[triangles - 1];
+        let low = 0, high = triangles - 1;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (mesh.areas[middle] < target) low = middle + 1;
+            else high = middle;
+        }
+        let s = random(R_ALONG), t = random(R_RADIUS);
+        if (s + t > 1) {
+            s = 1 - s;
+            t = 1 - t;
+        }
+        corner.set(indices.subarray(low * 3, low * 3 + 3));
+        weight[0] = 1 - s - t;
+        weight[1] = s;
+        weight[2] = t;
+        count = 3;
+    } else if (shape.placement === MV_MESH_EDGE && triangles > 0) {
+        // The edges of the triangles one after another, and a place along all of them.
+        const place = along(shape.meshSpawn, random(R_PLACE), moment) * triangles * 3;
+        const edge = Math.min(Math.floor(place), triangles * 3 - 1), t = Math.min(place - edge, 1);
+        const triangle = Math.floor(edge / 3), side = edge % 3;
+        corner[0] = indices[triangle * 3 + side];
+        corner[1] = indices[triangle * 3 + (side + 1) % 3];
+        weight[0] = 1 - t;
+        weight[1] = t;
+        count = 2;
+    } else if (vertices > 0) {
+        corner[0] = Math.min(Math.floor(along(shape.meshSpawn, random(R_PLACE), moment) * vertices), vertices - 1);
+    } else {
+        return;
+    }
+    direction.fill(0);
+    for (let i = 0; i < count; i++) {
+        addVertex(mesh.positions, 3, corner[i], weight[i], position, 0);
+        if (mesh.normals) addVertex(mesh.normals, 3, corner[i], weight[i], direction, 0);
+    }
+    if (Math.hypot(direction[0], direction[1], direction[2]) < 1e-9) anyDirection(random(R_DIRECTION_Z), random(R_DIRECTION_TURN), direction);
+    else normalize(direction);
+    for (let i = 0; i < 3; i++) position[i] += direction[i] * shape.normalOffset;
+    if (color && mesh.colors && shape.useMeshColors) {
+        color.fill(0);
+        for (let i = 0; i < count; i++) addVertex(mesh.colors, 4, corner[i], weight[i], color, 0);
+    }
+}
+
 /**
  * Where a particle starts in the space of its system, and the direction it starts in, into
  * `position` and `direction` (3 numbers each, Unity's). Without a shape module it starts at the
- * middle of the system, along +z.
+ * middle of the system, along +z. A shape of a mesh with colours the particles take on writes
+ * the colour where it starts into `color`, where one is given; it is left as it is otherwise.
  */
-export function emitFromShape(shape: MvParticleShape | null, random: MvShapeRandom, moment: MvShapeMoment, position: Float64Array, direction: Float64Array): void {
+export function emitFromShape(
+    shape: MvParticleShape | null, random: MvShapeRandom, moment: MvShapeMoment, position: Float64Array, direction: Float64Array, color: Float64Array | null = null,
+): void {
     position.fill(0);
     direction[0] = 0;
     direction[1] = 0;
     direction[2] = 1;
     if (!shape) return;
     const thickness = shape.radiusThickness;
-    switch (shape.known ? shape.type : -1) {
+    switch (shape.known ? shape.type : shape.mesh ? MV_SHAPE_MESH : -1) {
+        case MV_SHAPE_MESH:
+            emitFromMesh(shape, shape.mesh!, random, moment, position, direction, color);
+            break;
         case MV_SHAPE_SPHERE:
         case MV_SHAPE_HEMISPHERE: {
             anyDirection(random(R_DIRECTION_Z), random(R_DIRECTION_TURN), direction);

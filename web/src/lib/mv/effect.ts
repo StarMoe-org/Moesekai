@@ -321,7 +321,7 @@ async function instantiate(
     const collected = new Set(collectedNodes(root, MV_SCENE_TREE, node => extrasOf(node).active !== false));
     for (const drawn of model.renderers) if (collected.has(drawn.node)) drawn.enabled = true;
     try {
-        const particles = await MvParticleSystems.build(renderer, model, components, collected, label);
+        const particles = await MvParticleSystems.build(renderer, file, model, components, collected, label);
         return new MvEffectInstance(label, template, model, components, collected, particles);
     } catch (error) {
         model.dispose();
