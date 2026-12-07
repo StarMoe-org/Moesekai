@@ -10,6 +10,7 @@
  */
 import * as THREE from "three";
 import type { MvBox, MvPlace } from "./core/sort.ts";
+import { MV_VIEW_ALL, MV_VIEW_MAIN } from "./core/view.ts";
 import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
 import type { MvGpuSkin, MvGpuSkinning } from "./gl/skin.ts";
 import type { MvMaterial, MvMaterialOverrides } from "./material.ts";
@@ -48,8 +49,8 @@ export interface MvDrawRenderer {
     enabled: boolean;
     /** Whether a clip animates `enabled`: it is then written every frame, and what a script says of it does not last. */
     enabledAnimated: boolean;
-    /** Whether the main camera draws the mesh: a track of a stage may leave it to the camera of the stage's screens alone. */
-    onCamera: boolean;
+    /** The cameras that draw the mesh (`core/view.ts`): a track of a stage may keep it for one of them alone. */
+    cameras: number;
     /** What the renderer has of the properties of its materials for itself; null while it has nothing but theirs. */
     overrides: MvMaterialOverrides | null;
     /** Unity's sorting layer of the renderer and its order within it: what is drawn later, whatever the queues of the materials (`core/sort.ts`). */
@@ -62,13 +63,13 @@ export interface MvDrawRenderer {
     bounds: MvBox | null;
     /** The node `bounds` moves with: the node of the mesh, or the root of the skeleton the mesh follows. */
     frame: THREE.Object3D;
-    /** How the camera of the frame being drawn sees the mesh; the renderer's to keep (`renderer.ts`). */
+    /** How the camera being drawn for sees the mesh; the renderer's to keep (`renderer.ts`). */
     view: MvRendererView;
 }
 
 /** A mesh as one camera sees it in one frame. */
 export interface MvRendererView {
-    /** The frame this was worked out for. */
+    /** The camera of the frame this was worked out for: each that the renderer draws for counts anew. */
     stamp: number;
     /** Whether any of the box of the mesh may be seen. */
     inView: boolean;
@@ -79,7 +80,7 @@ export interface MvRendererView {
 /** A renderer of the node `node`, with nothing known of where its mesh is. */
 export function drawRenderer(node: THREE.Object3D, skinned: boolean, enabled = true): MvDrawRenderer {
     return {
-        node, meshes: [], materials: [], skinned, enabled, enabledAnimated: false, onCamera: true, overrides: null, layer: 0, order: 0, bounds: null, frame: node,
+        node, meshes: [], materials: [], skinned, enabled, enabledAnimated: false, cameras: MV_VIEW_ALL, overrides: null, layer: 0, order: 0, bounds: null, frame: node,
         view: { stamp: 0, inView: true, distance: 0 },
     };
 }
@@ -105,16 +106,19 @@ export function boxOf(meshes: readonly THREE.Mesh[]): MvBox | null {
 export interface MvDrawable {
     /** Its primitives, in the order they are drawn in within a render queue. */
     readonly draws: readonly MvDraw[];
-    /** Whether any of it is drawn at all. */
-    readonly visible: boolean;
+    /** Whether any of it is drawn by any of the cameras `views` (`core/view.ts`). */
+    shownIn(views: number): boolean;
 }
 
 /** The matrices of every primitive that is posed in the space of the scene. */
 export const MV_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
-/** Whether a primitive is drawn: its renderer is enabled and the camera's to draw, and it and every node above it is visible. */
-export function drawn(draw: MvDraw): boolean {
-    if (!draw.renderer.enabled || !draw.renderer.onCamera) return false;
+/**
+ * Whether a primitive is drawn by any of the cameras `views` (`core/view.ts`): its renderer is
+ * enabled and theirs to draw, and it and every node above it is visible.
+ */
+export function drawn(draw: MvDraw, views = MV_VIEW_MAIN): boolean {
+    if (!draw.renderer.enabled || (draw.renderer.cameras & views) === 0) return false;
     for (let node: THREE.Object3D | null = draw.mesh; node; node = node.parent) if (!node.visible) return false;
     return true;
 }
@@ -129,10 +133,10 @@ export class MvPoser {
      * Poses every primitive of `draws` that is shown: its vertices, or the matrix it is drawn
      * with. The world matrices of the scene must be current. The meshes that follow a skeleton
      * are posed on the GPU where that is possible, all those added for `owner` together, when
-     * the renderer next draws (`gl/skin.ts`); on the CPU otherwise, and then one that is not
-     * shown is not posed at all.
+     * the renderer next draws (`gl/skin.ts`); on the CPU otherwise, and then one that none of
+     * the cameras `views` draws is not posed at all.
      */
-    pose(draws: readonly MvDraw[], skinning: MvGpuSkinning, owner: object): void {
+    pose(draws: readonly MvDraw[], skinning: MvGpuSkinning, owner: object, views = MV_VIEW_MAIN): void {
         let onGpu = false;
         const posed = this.posed;
         posed.clear();
@@ -141,7 +145,7 @@ export class MvPoser {
                 onGpu = true;
                 continue;
             }
-            if (!drawn(draw)) continue;
+            if (!drawn(draw, views)) continue;
             // Primitives that share their vertices are posed once, and each keeps the result in its own buffers.
             let changed = posed.get(draw.skin);
             if (changed === undefined) posed.set(draw.skin, changed = draw.skin.update());

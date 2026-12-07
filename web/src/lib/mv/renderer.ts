@@ -21,6 +21,7 @@
  */
 import type { MvShaderStateValue } from "@/types/mv";
 import { MV_QUEUE_END, MV_QUEUE_OPAQUE_END, mvBoxInView, mvOpaqueOrder, mvTransparent, mvTransparentOrder, mvWorldBox } from "./core/sort.ts";
+import { MV_VIEW_MAIN } from "./core/view.ts";
 import { drawn, type MvDraw, type MvDrawRenderer, type MvDrawable, type MvRendererView } from "./draw.ts";
 import { MvBindings } from "./gl/bindings.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
@@ -138,7 +139,7 @@ export class MvRenderer {
     /** The primitives of the frame being drawn, in the order they are drawn in. */
     private readonly opaque: MvDraw[] = [];
     private readonly transparent: MvDraw[] = [];
-    /** Counts the frames, so that a mesh is looked at once in each. */
+    /** Counts the pictures drawn, one for each camera of a frame, so that a mesh is looked at once for each. */
     private frame = 0;
     private readonly box = new Float64Array(6);
     private readonly source = new DrawSource();
@@ -224,7 +225,7 @@ export class MvRenderer {
         this.post?.prepare();
     }
 
-    /** How the camera of the frame `stamp` sees the mesh of `renderer`: worked out once a frame. The world matrices of the scene must be current. */
+    /** How the camera of the picture `stamp` sees the mesh of `renderer`: worked out once for each. The world matrices of the scene must be current. */
     private see(renderer: MvDrawRenderer, stamp: number): MvRendererView {
         const view = renderer.view;
         if (view.stamp === stamp) return view;
@@ -249,18 +250,42 @@ export class MvRenderer {
         const gl = this.gl;
         // The meshes the GPU poses, for whatever was posed.
         this.skinning.flush();
+        this.culled = this.collect(drawables, MV_VIEW_MAIN);
+
+        // A frame that is post-processed is drawn with the colours that reads, kept the way the game keeps them.
+        const post = this.post?.active ? this.post : null;
+        this.target.configure(post ? POST_COLORS : this.colors, post !== null);
+        this.state.reset();
+        this.target.begin(this.background);
+        this.drawStages(STAGES, this.target);
+        if (post && this.shownColor === 0) {
+            post.render(this.target);
+            gl.bindVertexArray(null);
+            post.show();
+        } else {
+            gl.bindVertexArray(null);
+            this.target.present(this.shownColor);
+        }
+    }
+
+    /**
+     * Puts in order the primitives of `drawables` that one of the cameras `views` draws and the
+     * camera set on `globals` sees, for the stages to go over. Says how many it left out for
+     * being out of sight.
+     */
+    private collect(drawables: Iterable<MvDrawable>, views: number): number {
         const { opaque, transparent } = this;
         opaque.length = transparent.length = 0;
         const stamp = ++this.frame;
-        this.culled = 0;
+        let culled = 0;
         for (const drawable of drawables) {
-            // One none of whose meshes is shown has nothing to draw; a character the main camera does not draw is left out here.
-            if (!drawable.visible) continue;
+            // One none of whose meshes is shown has nothing to draw; a character another camera draws alone is left out here.
+            if (!drawable.shownIn(views)) continue;
             for (const draw of drawable.draws) {
-                if (!drawn(draw)) continue;
+                if (!drawn(draw, views)) continue;
                 const view = this.see(draw.renderer, stamp);
                 if (!view.inView) {
-                    this.culled++;
+                    culled++;
                     continue;
                 }
                 const place = draw.place;
@@ -274,15 +299,15 @@ export class MvRenderer {
         // Sorting keeps the order of what is drawn and of its primitives where nothing tells two of them apart.
         opaque.sort((a, b) => mvOpaqueOrder(a.place, b.place));
         transparent.sort((a, b) => mvTransparentOrder(a.place, b.place));
+        return culled;
+    }
 
-        // A frame that is post-processed is drawn with the colours that reads, kept the way the game keeps them.
-        const post = this.post?.active ? this.post : null;
-        this.target.configure(post ? POST_COLORS : this.colors, post !== null);
-        this.state.reset();
-        this.target.begin(this.background);
+    /** Draws what `collect` put in order to `target`, begun, stage after stage. */
+    private drawStages(stages: readonly Stage[], target: MvRenderTarget): void {
+        const { opaque, transparent } = this;
         // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
         this.bindings.forget();
-        for (const stage of STAGES) {
+        for (const stage of stages) {
             for (const draw of stage.transparent ? transparent : opaque) {
                 const material = draw.material;
                 if (material.queue < stage.from || material.queue > stage.to) continue;
@@ -291,7 +316,7 @@ export class MvRenderer {
                 const program = pass && variant ? this.program(pass, variant) : null;
                 if (!pass || !variant || !program) continue;
                 program.use(this.bindings);
-                this.target.select(program.outputs);
+                target.select(program.outputs);
                 this.state.apply(pass.state, (value: MvShaderStateValue) => (typeof value === "object" ? material.number(value.property) : value));
                 this.state.winding(draw.mirrored);
                 this.source.draw = draw;
@@ -301,14 +326,6 @@ export class MvRenderer {
             }
         }
         this.source.draw = null;
-        if (post && this.shownColor === 0) {
-            post.render(this.target);
-            gl.bindVertexArray(null);
-            post.show();
-        } else {
-            gl.bindVertexArray(null);
-            this.target.present(this.shownColor);
-        }
     }
 
     /** Releases everything the renderer made on the context. */

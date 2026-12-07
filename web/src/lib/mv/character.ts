@@ -26,6 +26,7 @@ import { assemble, disposeGroup, loadPart, type Part } from "../costume3d/assemb
 import type { Costume3dPublication } from "../costume3d/publication.ts";
 import { MV_NOTE_IGNORED } from "./binding.ts";
 import { MV_STENCIL_KEEP, stencilSetup, type MvColor } from "./core/material.ts";
+import { MV_VIEW_ALL, MV_VIEW_MAIN } from "./core/view.ts";
 import { MV_IDENTITY, MvPoser, buffersOf, drawPlace, drawRenderer, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import type { MvGpuSkinning } from "./gl/skin.ts";
 import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./material.ts";
@@ -135,8 +136,8 @@ export class MvCharacter implements MvDrawable {
     readonly headWear: readonly MvDrawRenderer[];
     /** What of the character follows its motion: the nodes that are held to others, and the hair and the clothes that swing. */
     readonly physics: MvPhysics;
-    /** Whether the main camera draws the character: a video may keep one for the camera of the stage's screens alone. */
-    onCamera = true;
+    /** The cameras that draw the character (`core/view.ts`): a video may keep one for one of them alone. */
+    cameras = MV_VIEW_ALL;
     private lightPlace: number;
     private stencilPlace: number;
     private readonly heightNode: THREE.Object3D | null;
@@ -209,9 +210,14 @@ export class MvCharacter implements MvDrawable {
         for (const renderer of this.renderers) renderer.enabled = visible;
     }
 
-    /** Whether anything of the character is drawn: it is in the scene (`group.visible`), the camera draws it, and a mesh of it is shown. */
+    /** Whether anything of the character is in the picture: the main camera draws it (`shownIn`). */
     get visible(): boolean {
-        return this.group.visible && this.onCamera && this.renderers.some(renderer => renderer.enabled);
+        return this.shownIn(MV_VIEW_MAIN);
+    }
+
+    /** Whether anything of the character is drawn by any of the cameras `views`: it is in the scene (`group.visible`), one of them draws it, and a mesh of it is shown. */
+    shownIn(views: number): boolean {
+        return this.group.visible && (this.cameras & views) !== 0 && this.renderers.some(renderer => renderer.enabled);
     }
 
     /**
@@ -402,11 +408,11 @@ export class MvCharacter implements MvDrawable {
     }
 
     /**
-     * Poses every primitive that is shown (`MvPoser.pose`). The world matrices of the scene must
-     * be current.
+     * Poses every primitive that one of the cameras `views` draws (`MvPoser.pose`). The world
+     * matrices of the scene must be current.
      */
-    pose(): void {
-        this.poser.pose(this.draws, this.skinning, this.group);
+    pose(views = MV_VIEW_MAIN): void {
+        this.poser.pose(this.draws, this.skinning, this.group, views);
     }
 
     /** Releases the buffers of the character; its textures stay with the player. */

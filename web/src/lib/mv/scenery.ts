@@ -25,6 +25,7 @@ import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
 import { MV_NOTE_SCENERY, MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
 import type { MvBox } from "./core/sort.ts";
+import { MV_VIEW_MAIN } from "./core/view.ts";
 import { MV_IDENTITY, MvPoser, boxOf, buffersOf, drawPlace, drawRenderer, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
 import type { MvGpuSkinning } from "./gl/skin.ts";
@@ -111,6 +112,11 @@ export class MvScenery implements MvDrawable {
     /** Whether anything of the model is drawn: it is in the scene. */
     get visible(): boolean {
         return this.group.visible;
+    }
+
+    /** Whether any of the model is drawn by the cameras `views`: what each mesh is drawn by is its renderer's to say. */
+    shownIn(views: number): boolean {
+        return views !== 0 && this.group.visible;
     }
 
     /**
@@ -286,9 +292,9 @@ export class MvScenery implements MvDrawable {
         return new MvScenery(name, group, root, paths, draws, [...renderers.values()], components, renderer.skinning);
     }
 
-    /** Poses every primitive that is shown (`MvPoser.pose`). The world matrices of the scene must be current. */
-    pose(): void {
-        this.poser.pose(this.draws, this.skinning, this.group);
+    /** Poses every primitive that one of the cameras `views` draws (`MvPoser.pose`). The world matrices of the scene must be current. */
+    pose(views = MV_VIEW_MAIN): void {
+        this.poser.pose(this.draws, this.skinning, this.group, views);
     }
 
     /** Releases the buffers of the model; its textures stay with the player. */

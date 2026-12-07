@@ -22,10 +22,11 @@ import type { MvPostEffect } from "./core/postEffect.ts";
 import { applyLutTrack, readLutClip, type MvLutClip, type MvPostTrack } from "./core/postTracks.ts";
 import type { MvTimelineClip } from "./core/timeline.ts";
 import {
-    MV_CAMERAS_SUB, MV_MESH_OFF_ALL, MV_MESH_OFF_BODY, MV_MESH_OFF_FACE, MV_MESH_OFF_HAIR, accessoryShown, clipAt, clipPlaying, drawCameras,
+    MV_MESH_OFF_ALL, MV_MESH_OFF_BODY, MV_MESH_OFF_FACE, MV_MESH_OFF_HAIR, accessoryShown, clipAt, clipPlaying, drawCameras,
     floatBlendAt, heaviestInput, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, readSpringControl,
     springSlowScale, type MvFloatBlend, type MvOverride, type MvPartsAmbient, type MvSpringControl,
 } from "./core/tracks.ts";
+import { mvViewsOf } from "./core/view.ts";
 import type { MvDrawRenderer } from "./draw.ts";
 import type { MvMaterial } from "./material.ts";
 
@@ -232,7 +233,7 @@ export class MvSpringSlowHandler implements MvTrackHandler {
     }
 }
 
-/** A track that says which cameras draw a performer (`CharacterDrawCameraSelectTrack`). The stage here has the main camera alone. */
+/** A track that says which cameras draw a performer (`CharacterDrawCameraSelectTrack`). */
 export class MvCameraSelectHandler implements MvTrackHandler {
     private readonly mixer: MvMixer;
     private readonly character: MvCharacter;
@@ -243,14 +244,13 @@ export class MvCameraSelectHandler implements MvTrackHandler {
     }
 
     apply(): void {
-        this.character.onCamera = drawCameras(this.mixer) !== MV_CAMERAS_SUB;
+        this.character.cameras = mvViewsOf(drawCameras(this.mixer));
     }
 }
 
 /**
  * A track that says which cameras draw a part of a stage (`StageObjDrawCameraSelectTrack`): a
- * node, and all that hangs from it. What only the camera of the stage's screens draws is not in
- * the picture here.
+ * node, and all that hangs from it.
  */
 export class MvStageCameraSelectHandler implements MvTrackHandler {
     private readonly mixer: MvMixer;
@@ -263,8 +263,8 @@ export class MvStageCameraSelectHandler implements MvTrackHandler {
     }
 
     apply(): void {
-        const onCamera = drawCameras(this.mixer) !== MV_CAMERAS_SUB;
-        for (const renderer of this.renderers) renderer.onCamera = onCamera;
+        const cameras = mvViewsOf(drawCameras(this.mixer));
+        for (const renderer of this.renderers) renderer.cameras = cameras;
     }
 }
 

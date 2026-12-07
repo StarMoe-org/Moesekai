@@ -13,6 +13,7 @@ import {
     accessoryShown, clipAt, clipPlaying, drawCameras, floatBlendAt, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn,
     partsAmbientColor, readOverride, readPartsAmbient, readSpringControl, springSlowScale,
 } from "../src/lib/mv/core/tracks.ts";
+import { MV_VIEW_ALL, MV_VIEW_MAIN, MV_VIEW_SUB, mvViewsOf } from "../src/lib/mv/core/view.ts";
 import { DOF_CLIP, DOF_TRACK, MESH_OFF_CLIP, MESH_OFF_TRACK, TimelineBuilder } from "./mv-helpers.mjs";
 
 const GAME = "Assembly-CSharp/Sekai.Core.Live.";
@@ -221,6 +222,14 @@ test("a draw-camera-select track names the cameras of its clip, and both without
         return drawCameras(output(director, "Character0_DrawCameraSelect").layers[0]);
     };
     assert.deepEqual([5, 12, 17, 22, 32, 50].map(at), [MV_CAMERAS_BOTH, MV_CAMERAS_SUB, MV_CAMERAS_BOTH, MV_CAMERAS_MAIN, MV_CAMERAS_BOTH, MV_CAMERAS_BOTH]);
+});
+
+test("what a draw-camera-select track names is drawn by one camera or by both", () => {
+    assert.equal(mvViewsOf(MV_CAMERAS_MAIN), MV_VIEW_MAIN);
+    assert.equal(mvViewsOf(MV_CAMERAS_SUB), MV_VIEW_SUB);
+    assert.equal(mvViewsOf(MV_CAMERAS_BOTH), MV_VIEW_ALL);
+    // A value the game does not have is drawn as the layer every object of a video starts on.
+    assert.equal(mvViewsOf(7), MV_VIEW_ALL);
 });
 
 /** The fields of a parts-ambient clip: a colour that stays, unless `rest` says otherwise. */
