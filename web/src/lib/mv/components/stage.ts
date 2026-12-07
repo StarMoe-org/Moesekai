@@ -10,6 +10,12 @@
  * - `CharacterAdjuster` scales its node to the height of a performer, once, as a model is put up.
  * - `CopyTransform` puts its node where an object it names is: the main camera for all but a few.
  * - `LookAtAxis` turns its node about one axis towards the camera.
+ * - `PlanarReflection` makes the meshes of its node and of those below it a mirror (`mirrors`),
+ *   and moves the first material of each to the queue just before the transparent ones, once,
+ *   as the model is put up. The game marks the first part of each mesh as the mirror, at the
+ *   place of the script's node; the stages that have one keep the mesh on that node.
+ * - `WaterSurfaceController` gives the renderer of its node, the water, to the track of the water
+ *   (`MvWaterSurfaceHandler`).
  * - `BrightnessMaterial`, on the particle systems of effects, gives the renderer of its node a
  *   strength and the tiling and offset of its texture.
  * - `LiveMonitor` makes the mesh of its node a screen: it shows the tiles of the texture of its
@@ -33,11 +39,12 @@ import type { Costume3dComponent } from "@/types/costume3d";
 import { MV_NOTE_IGNORED } from "../binding.ts";
 import { mvFillComponent, mvFlag, type MvComponent } from "../core/components.ts";
 import {
-    MV_BRIGHTNESS_MATERIAL, MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_SHADER_PROPERTY,
-    MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS,
+    MV_BRIGHTNESS_MATERIAL, MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_PLANAR_REFLECTION,
+    MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS, MV_WATER_SURFACE,
 } from "../core/scripts.ts";
 import { MV_NOTE_SCENERY } from "../core/stagePlan.ts";
 import type { MvDrawRenderer } from "../draw.ts";
+import type { MvPlanarMirror } from "../renderer.ts";
 import { MvMaterialOverrides, type MvMaterial, type MvTextureSource } from "../material.ts";
 import type { MvScenery } from "../scenery.ts";
 import type { MvStats } from "../stats.ts";
@@ -62,6 +69,9 @@ const TURN_AXIS = MV_LOOK_AT_AXIS.index("axis");
 const BRIGHT_INTENSITY = MV_BRIGHTNESS_MATERIAL.index("intensity");
 const BRIGHT_TILING = MV_BRIGHTNESS_MATERIAL.index("mainTexST.x");
 const ADJUSTED_FORMATION = MV_CHARACTER_ADJUSTER.index("_formationId");
+
+/** The queue `PlanarReflection` gives the materials of a mirror: Unity's `Transparent-1`. */
+const MIRROR_QUEUE = 2999;
 
 /** What a screen shows (`imageType`): the picture, what the camera of the screens sees, or the tiles of its own texture. */
 const SCREEN_PICTURE = 0;
@@ -189,6 +199,10 @@ export class MvStageScripts {
     readonly attached: ReadonlyArray<{ path: string; component: MvComponent }>;
     /** The nodes whose scripts say which cameras draw them, in the order of the model: the tracks of the model find them by their number. */
     readonly cameraSelected: readonly THREE.Object3D[];
+    /** The mirrors of the model (`PlanarReflection`), in its order: the game uses the last that is in the scene. */
+    readonly mirrors: MvPlanarMirror[] = [];
+    /** The renderers of the water of the model (`WaterSurfaceController`), in its order, for the track of the water. */
+    readonly waters: MvDrawRenderer[] = [];
     /** The screens in the scene that show what the camera of the screens sees, as of the last `update`: that camera draws while there is one. */
     readonly watching: MvDrawRenderer[] = [];
     private readonly model: MvScenery;
@@ -272,6 +286,19 @@ export class MvStageScripts {
                 this.turning.push(script);
             } else if (type === MV_DRAW_CAMERA_SELECT) {
                 cameraSelected.push(script.node);
+            } else if (type === MV_WATER_SURFACE) {
+                const renderer = renderers.get(script.node);
+                if (renderer) this.waters.push(renderer);
+            } else if (type === MV_PLANAR_REFLECTION) {
+                const within = (object: THREE.Object3D): boolean => {
+                    for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === script.node) return true;
+                    return false;
+                };
+                // Of the meshes of its node and below, the first part each; their renderers' first materials go before the transparent queue.
+                const mirrored = model.renderers.filter(renderer => within(renderer.node) && present(renderer.node));
+                for (const renderer of mirrored) if (renderer.materials[0]) renderer.materials[0].queue = MIRROR_QUEUE;
+                const first = new Set(mirrored.map(renderer => renderer.meshes[0]));
+                this.mirrors.push({ node: script.node, draws: model.draws.filter(draw => first.has(draw.mesh)) });
             }
         }
         this.turning.sort((a, b) => depth(a.node) - depth(b.node));

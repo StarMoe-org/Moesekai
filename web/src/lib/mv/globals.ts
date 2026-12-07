@@ -100,7 +100,10 @@ export class MvGlobals {
     readonly unityView = new Float32Array(16);
     readonly unityViewProjection = new Float32Array(16);
     private readonly values = new Map<string, MvValue>();
+    /** The textures set for all shaders (Unity's `Shader.SetGlobalTexture`), by name. */
+    private readonly textures = new Map<string, WebGLTexture>();
     private readonly viewProjection = new THREE.Matrix4();
+    private readonly inverse = new THREE.Matrix4();
     private readonly scratch = new THREE.Vector3();
 
     constructor() {
@@ -146,6 +149,17 @@ export class MvGlobals {
         this.values.set(name, value);
     }
 
+    /** The texture set under `name` for all shaders; undefined when none is. */
+    texture(name: string): WebGLTexture | undefined {
+        return this.textures.get(name);
+    }
+
+    /** Sets the texture all shaders read under `name` where their material has no such property, or takes it away. */
+    setTexture(name: string, texture: WebGLTexture | null): void {
+        if (texture) this.textures.set(name, texture);
+        else this.textures.delete(name);
+    }
+
     private array(name: string): Float32Array {
         return this.values.get(name) as Float32Array;
     }
@@ -177,6 +191,21 @@ export class MvGlobals {
         this.set("_SekaiOutlineFactor", [
             OUTLINE_DISTANCE_NEAR, 1 / (OUTLINE_DISTANCE_FAR - OUTLINE_DISTANCE_NEAR), camera.fov / evaluateCurve(OUTLINE_FOV_CURVE, camera.fov), 0,
         ]);
+    }
+
+    /**
+     * Has the shaders see the scene through `view` and `projection` (Unity's
+     * `CommandBuffer.SetViewProjectionMatrices`), and what is culled be what those see. Where the
+     * camera stands, the size of its picture and its planes stay those of the camera last set.
+     */
+    setMatrices(view: THREE.Matrix4, projection: THREE.Matrix4): void {
+        this.array("hlslcc_mtx4x4unity_MatrixV").set(view.elements);
+        this.array("hlslcc_mtx4x4unity_MatrixVP").set(this.viewProjection.multiplyMatrices(projection, view).elements);
+        setFromUnityWorld(this.unityView, view.elements);
+        setFromUnityWorld(this.unityViewProjection, this.viewProjection.elements);
+        this.array("hlslcc_mtx4x4unity_MatrixInvV").set(this.inverse.copy(view).invert().elements);
+        this.array("hlslcc_mtx4x4glstate_matrix_projection").set(projection.elements);
+        mvFrustum(this.frustum, this.viewProjection.elements);
     }
 
     /**

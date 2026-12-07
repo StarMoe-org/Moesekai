@@ -69,14 +69,15 @@ import { MV_DECORATION_NAME, MV_NOTE_SCENERY, MV_STAGE_NAME, type MvStagePlan } 
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
-    MV_TRACK_DECORATION_POST, MV_TRACK_REFLECTION_OFF, MV_TRACK_REFLECTION_OFF_ALL, MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, MV_TRACK_STAGE_CAMERA_SELECT, readOverride,
+    MV_TRACK_DECORATION_POST, MV_TRACK_REFLECTION_OFF, MV_TRACK_REFLECTION_OFF_ALL, MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, MV_TRACK_STAGE_CAMERA_SELECT, MV_TRACK_WATER_SURFACE, readOverride,
     type MvOverride,
 } from "./core/tracks.ts";
 import type { MvLutTexture } from "./gl/texture.ts";
 import type { MvMaterial } from "./material.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
-import type { MvOtherView, MvOverlay, MvRenderer } from "./renderer.ts";
+import type { MvOtherView, MvOverlay, MvPlanarMirror, MvRenderer } from "./renderer.ts";
+import type { MvShader } from "./shaderProgram.ts";
 import { MvRenderTarget } from "./gl/target.ts";
 import { MV_SUB_CAMERA_BACKGROUND, MV_SUB_CAMERA_NAME, MvSubCameraRig } from "./components/subCamera.ts";
 import { loadCameraDecoration, loadPenlight, loadStage, type MvScenery } from "./scenery.ts";
@@ -85,8 +86,13 @@ import { MV_NOTE_EFFECT, MV_TRACK_LIVE_EFFECT, MvEffects } from "./effect.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
     MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
-    MvSpringSlowHandler, MvStageCameraSelectHandler, type MvTrackHandler,
+    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, type MvTrackHandler,
 } from "./tracks.ts";
+
+/** The keyword with which the game's floors show what the stage's own mirror shows (`PlanarReflectionPass.SetShaderEnableKeyword`). */
+const MV_PLANAR_KEYWORD = "_USE_PLANAR_REFLECTION";
+/** The shader that marks where the stage's mirror is (`PlanarReflectionFeature._drawStencilShader`). */
+const MV_MIRROR_STENCIL_SHADER = "Sekai/Live/DrawStencil";
 
 /** The kind of note a track leaves that nothing answers to, and a performer the video's timelines do not address. */
 export const MV_NOTE_TRACK = "track";
@@ -271,6 +277,10 @@ export class MvPlayer {
     private readonly reflectionOff: MvReflectionOffAllHandler[] = [];
     /** Whether the stage has a mirror of its own, in place of the mirror image the performers otherwise have on the floor. */
     private readonly planarReflection: boolean;
+    private readonly planarSorting: boolean;
+    /** The mirror the game draws with, of those of the stage (`MvRenderer.mirror`), and the shader that marks where it is. */
+    private readonly mirror: MvPlanarMirror | null;
+    private mirrorStencil: MvShader | null = null;
     /** What is drawn over the picture, and the tracks that have it drawn before the picture's post-processing. */
     private readonly overlay: MvOverlay | null;
     private readonly overlayBeforePost: MvDecorationPostHandler[] = [];
@@ -291,6 +301,7 @@ export class MvPlayer {
         this.scenery = scenery;
         this.penlight = penlight;
         this.planarReflection = stage?.planarReflection ?? false;
+        this.planarSorting = stage?.planarSorting ?? false;
         for (const model of scenery) this.scene.add(model.group);
         if (penlight) this.scene.add(penlight.model.group);
         this.directors = parts.map(part => part.director);
@@ -434,6 +445,9 @@ export class MvPlayer {
         }
         this.cameraDecoration = cameraDecoration;
         this.overlay = cameraDecoration && { drawables: [cameraDecoration.model], beforePost: false };
+        // The game draws with the mirror whose script ran last; of the stage's, the last in the order they are put up.
+        const mirrors = this.stageScripts.flatMap(scripts => scripts.mirrors);
+        this.mirror = this.planarReflection ? mirrors[mirrors.length - 1] ?? null : null;
 
         // The effects go below what their tracks are bound to, as the game binds those: the cameras, the performers by the
         // names of their motions, and the models of the stage by theirs.
@@ -538,6 +552,8 @@ export class MvPlayer {
             return effects;
         });
         placing.catch(() => {});
+        // The shader that marks where a stage's mirror is, which the game keeps in its client package; without it the mirror shows nothing.
+        const mirrorStencil = options.stage?.planarReflection ? renderer.shaders.load(MV_MIRROR_STENCIL_SHADER).catch(() => null) : Promise.resolve(null);
         // The material of the shadows below the toes, which the game keeps in its client package.
         const crossShadow = options.stage ? loadCrossShadowMaterial(renderer, publication, signal) : Promise.resolve(null);
         crossShadow.catch(() => {});
@@ -568,6 +584,12 @@ export class MvPlayer {
             // Without their model, the timeline of the penlights moves nothing; without their prefabs, that of the effects is played all the same.
             const played = [...(penlight ? parts : parts.filter(part => part.name !== MV_PENLIGHT_PART)), ...(effectPart ? [effectPart] : [])];
             const player = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects);
+            // What the stage's mirror shows is drawn with passes of the materials' shaders that are only read for it.
+            if (player.mirror) {
+                const shaders = new Set(player.drawables.flatMap(drawable => drawable.draws.flatMap(draw => (draw.material ? [draw.material.shader] : []))));
+                await Promise.all([...shaders].map(shader => renderer.shaders.complete(shader)));
+                player.mirrorStencil = await mirrorStencil;
+            }
             // Every clip is asked for before the first arrives, so the total is known from the start.
             const motions: Motions = { done: 0, total: 0 };
             const bound = played.map(part => player.bind(publication, part, options, motions));
@@ -579,7 +601,7 @@ export class MvPlayer {
             progress("shaders", 0, 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            renderer.prepare(player.overlay ? [...player.drawables, ...player.overlay.drawables] : player.drawables);
+            renderer.prepare(player.overlay ? [...player.drawables, ...player.overlay.drawables] : player.drawables, player.mirror !== null);
             progress("shaders", 1, 1);
             return player;
         } catch (error) {
@@ -760,6 +782,11 @@ export class MvPlayer {
         } else if (type === MV_TRACK_LIVE_EFFECT) {
             // The effects play their own tracks; without their prefabs, nothing is placed.
             if (!this.effects) stats.note(MV_NOTE_IGNORED, label);
+        } else if (type === MV_TRACK_WATER_SURFACE) {
+            // The game binds the water where the video switches its mirrors on: the first of the stage's, then of its decorations'.
+            const water = this.planarReflection ? this.stageScripts.flatMap(scripts => scripts.waters)[0] : undefined;
+            if (!water) stats.note(unbound, label);
+            else this.others.push(new MvWaterSurfaceHandler(director, mixer.clips, water));
         } else if (type === MV_TRACK_STAGE_CAMERA_SELECT) {
             const renderers = this.cameraSelected.get(state.name);
             if (!renderers) stats.note(unbound, label);
@@ -789,6 +816,9 @@ export class MvPlayer {
         for (const track of this.ordered) track.apply();
         for (const track of this.others) track.apply();
         if (this.overlay) this.overlay.beforePost = this.overlayBeforePost.some(track => track.playing);
+        // The stage's own mirror, where the video switches the game's mirrors on: the floors that have one then show it.
+        this.renderer.keyword(MV_PLANAR_KEYWORD, this.planarReflection);
+        this.renderer.mirror(this.mirror, this.mirrorStencil, this.planarSorting);
         // The game leaves the mirror image of the performers out where no performer has one.
         this.renderer.reflections = this.reflections && this.scenery.length > 0 && !this.planarReflection && !this.reflectionOff.some(track => track.hiding)
             && !this.characters.every(character => character.reflectionHidden);

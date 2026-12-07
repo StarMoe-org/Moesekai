@@ -26,6 +26,7 @@ export interface MvStageInfo {
     inheritStage?: boolean | number;
     skipBaseStageLoad?: boolean | number;
     enablePlanarReflection?: boolean | number;
+    enablePlanarReflectionSorting?: boolean | number;
     penlightInfo?: { id: number } | null;
 }
 
@@ -107,6 +108,8 @@ export interface MvStagePlan {
      * what is above it, and the performers have no mirror image of their own drawn below it.
      */
     planarReflection: boolean;
+    /** Whether what the mirror shows is drawn from the farthest to the nearest (`enablePlanarReflectionSorting`), rather than as opaque things are. */
+    planarSorting: boolean;
 }
 
 /**
@@ -186,5 +189,6 @@ export function mvStagePlan(video: MvStageVideo, parent: MvStageVideo | null = n
         models, textures: models.some(model => model.retextured) ? textures : [], subCamera: mvSubCamera(video.cameraInfo), penlight,
         cameraDecoration: video.cameraInfo?.hasCameraDecoration ? mvCameraDecorationAsset(video.id) : null,
         planarReflection: !!own.enablePlanarReflection,
+        planarSorting: !!own.enablePlanarReflection && !!own.enablePlanarReflectionSorting,
     };
 }

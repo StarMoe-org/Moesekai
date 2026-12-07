@@ -20,7 +20,7 @@ const script = (name, node, fields = {}, enabled = true) => ({ class: "MonoBehav
  * A model with a node at each of `paths`, a node below the one its path names; those of `drawn`
  * draw a mesh.
  */
-function model(paths, components, drawn = [], screens = null) {
+function model(paths, components, drawn = [], screens = null, shape = null) {
     const root = new THREE.Group();
     const nodes = new Map();
     for (const path of paths) {
@@ -35,10 +35,15 @@ function model(paths, components, drawn = [], screens = null) {
         const [path, materials] = Array.isArray(entry) ? entry : [entry, []];
         const renderer = drawRenderer(nodes.get(path), false);
         renderer.materials.push(...materials);
+        shape?.(renderer);
         return renderer;
     });
+    // A node named Gone is not there.
+    for (const [path, node] of nodes) if (path.endsWith("Gone")) node.visible = false;
     const stats = new MvStats();
-    const made = { name: "Stage", root, paths: nodes, renderers, components };
+    // A primitive for each part of each mesh, should a test give a renderer any.
+    const draws = renderers.flatMap(renderer => renderer.meshes.map(mesh => ({ mesh, renderer })));
+    const made = { name: "Stage", root, paths: nodes, renderers, draws, components };
     root.updateMatrixWorld(true);
     return { scripts: new MvStageScripts(made, stats, screens), nodes, renderers, stats, root };
 }
@@ -385,19 +390,19 @@ test("the scripts of a model: what a clip may animate, what a track finds, and w
         script("Sekai.Core.LiveMonitor", "Screen", { imageType: 2, tileX: 4, tileY: 2, fps: 12 }),
         script("Sekai.Core.Live.StageObjDrawCameraSelectController", "Wall/Part"),
         script("Sekai.Core.Live.StageObjDrawCameraSelectController", "Floor"),
-        script("Sekai.Rendering.PlanarReflection", "Floor"),
+        script("Sekai.Core.ShaderPropertyControlGroup", "Floor"),
         script("Sekai.Core.Unheard", "Floor"),
         script("Sekai.Core.LookAtAxis", "Gone", { axis: 1 }),
         { class: "MonoBehaviour", script: null, node: "Wall", enabled: true, fields: {} },
     ]);
     assert.deepEqual(scripts.attached.map(entry => `${entry.path}: ${entry.component.type.name}`), [
-        "Screen: LiveMonitor", "Wall/Part: StageObjDrawCameraSelectController", "Floor: StageObjDrawCameraSelectController", "Floor: PlanarReflection",
+        "Screen: LiveMonitor", "Wall/Part: StageObjDrawCameraSelectController", "Floor: StageObjDrawCameraSelectController", "Floor: ShaderPropertyControlGroup",
     ]);
     const monitor = scripts.attached[0].component;
     assert.equal(monitor.values[monitor.type.index("tileX")], 4);
     assert.equal(monitor.values[monitor.type.index("fps")], 12);
     assert.deepEqual(scripts.cameraSelected, [nodes.get("Wall/Part"), nodes.get("Floor")]);
-    assert.deepEqual(stats.list(MV_NOTE_IGNORED), ["Stage: PlanarReflection"]);
+    assert.deepEqual(stats.list(MV_NOTE_IGNORED), ["Stage: ShaderPropertyControlGroup"]);
     assert.deepEqual(stats.list(MV_NOTE_SCENERY).sort(), ["Stage: no node Gone", "Stage: script MonoBehaviour", "Stage: script Assembly-CSharp/Sekai.Core.Unheard"].sort());
 });
 
@@ -406,4 +411,24 @@ test("the object of a name is the first node of the name that is there", () => {
     nodes.get("Hidden").visible = false;
     assert.equal(scripts.find("ChessBG"), nodes.get("Shown/ChessBG"));
     assert.equal(scripts.find("Nothing"), null);
+});
+
+test("a PlanarReflection makes the first part of the meshes below it a mirror, and a WaterSurfaceController gives the track its renderer", () => {
+    const material = queue => ({ queue });
+    const [first, second, other, hiddenOne] = [material(2001), material(2001), material(2000), material(2000)];
+    const { scripts, nodes, renderers } = model(["Sea", "Sea/Water", "Sea/Gone", "Wall"], [
+        script("Sekai.Rendering.WaterSurfaceController", "Sea/Water"),
+        script("Sekai.Rendering.PlanarReflection", "Sea"),
+    ], [["Sea/Water", [first, second]], ["Sea/Gone", [hiddenOne]], ["Wall", [other]]], null, renderer => {
+        // Two parts to the water's mesh, one to the others'.
+        const count = renderer.materials.length;
+        for (let i = 0; i < count; i++) renderer.meshes.push({ part: i });
+    });
+    assert.deepEqual(scripts.waters, [renderers[0]]);
+    assert.equal(scripts.mirrors.length, 1);
+    const [mirror] = scripts.mirrors;
+    assert.equal(mirror.node, nodes.get("Sea"));
+    // A node that is not there as the model is put up has no part in it.
+    assert.deepEqual(mirror.draws.map(draw => draw.mesh), [renderers[0].meshes[0]]);
+    assert.deepEqual([first.queue, second.queue, hiddenOne.queue, other.queue], [2999, 2001, 2000, 2000]);
 });

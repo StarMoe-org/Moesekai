@@ -34,9 +34,10 @@ test("a video stands on its stage among its decorations", () => {
         penlight: null,
         cameraDecoration: null,
         planarReflection: false,
+        planarSorting: false,
     });
     // The stage every other falls back to has nothing to fall back to; a video may have no list of decorations at all.
-    assert.deepEqual(mvStagePlan({ id: 1, stageInfo: { id: 1 } }), { models: [model("Stage", DEFAULT)], textures: [], subCamera: null, penlight: null, cameraDecoration: null, planarReflection: false });
+    assert.deepEqual(mvStagePlan({ id: 1, stageInfo: { id: 1 } }), { models: [model("Stage", DEFAULT)], textures: [], subCamera: null, penlight: null, cameraDecoration: null, planarReflection: false, planarSorting: false });
     assert.deepEqual(mvStagePlan(video(1, { id: 1, stageDecorationInfos: null })).models.length, 1);
 });
 
@@ -51,6 +52,7 @@ test("a video's textures replace those of its stage, not of its decorations", ()
         penlight: null,
         cameraDecoration: null,
         planarReflection: false,
+        planarSorting: false,
     });
 });
 
@@ -62,6 +64,7 @@ test("a video that leaves the stage out brings its decorations alone", () => {
         penlight: null,
         cameraDecoration: null,
         planarReflection: false,
+        planarSorting: false,
     });
     // Its textures have nothing to replace: none are read.
     assert.deepEqual(mvStagePlan(video(728, { id: 21, skipBaseStageLoad: 1, overrideTexture: 1, stageDecorationInfos: [{ id: 728 }] })).textures, []);
@@ -84,6 +87,7 @@ test("a video shown inside another takes that one's stage and decorations over",
         penlight: null,
         cameraDecoration: null,
         planarReflection: false,
+        planarSorting: false,
     });
     // The other's textures are read only where that video replaces textures itself; its own are, whatever its data says.
     const plain = mvStagePlan({ ...inside, stageInfo: { ...inside.stageInfo, overrideTexture: 0 } }, video(267, { id: 5, stageDecorationInfos: [{ id: 267 }] }));
@@ -106,6 +110,7 @@ test("played on its own, such a video stands on its own stage", () => {
         penlight: null,
         cameraDecoration: null,
         planarReflection: false,
+        planarSorting: false,
     });
     // A video that does not take a stage over is not changed by the one it is shown inside.
     const own = video(74, { id: 2, stageDecorationInfos: [{ id: 74 }] });
@@ -134,6 +139,10 @@ test("the stage has a mirror of its own where the video's data says so", () => {
     assert.equal(mvStagePlan(video(1, { id: 1 })).planarReflection, false);
     assert.equal(mvStagePlan(video(484, { id: 484, enablePlanarReflection: 1 })).planarReflection, true);
     assert.equal(mvStagePlan(video(484, { id: 484, enablePlanarReflection: 0 })).planarReflection, false);
+    // What the mirror shows is drawn from the farthest where the video asks for it, and has a mirror.
+    assert.equal(mvStagePlan(video(484, { id: 484, enablePlanarReflection: 1, enablePlanarReflectionSorting: 1 })).planarSorting, true);
+    assert.equal(mvStagePlan(video(484, { id: 484, enablePlanarReflection: 1, enablePlanarReflectionSorting: 0 })).planarSorting, false);
+    assert.equal(mvStagePlan(video(484, { id: 484, enablePlanarReflection: 0, enablePlanarReflectionSorting: 1 })).planarSorting, false);
 });
 
 test("the penlights are the video's own, on its stage or on another's", () => {

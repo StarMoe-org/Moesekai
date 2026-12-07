@@ -25,10 +25,11 @@ import type { MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_MESH_OFF_ALL, MV_MESH_OFF_BODY, MV_MESH_OFF_FACE, MV_MESH_OFF_HAIR, accessoryShown, clipAt, clipPlaying, drawCameras,
     floatBlendAt, heaviestInput, heightOverrideAt, heightOverrideRatio, meshOffState, overrideStandIn, partsAmbientColor, readPartsAmbient, readSpringControl,
-    springSlowScale, type MvFloatBlend, type MvOverride, type MvPartsAmbient, type MvSpringControl,
+    readWaterSurface, springSlowScale, vectorBlendAt, type MvFloatBlend, type MvOverride, type MvPartsAmbient, type MvSpringControl, type MvWaterSurface,
 } from "./core/tracks.ts";
 import { mvViewsOf } from "./core/view.ts";
 import type { MvDrawRenderer } from "./draw.ts";
+import { MvMaterialOverrides } from "./material.ts";
 import type { MvMaterial } from "./material.ts";
 import type { MvCharacterShadows } from "./shadow.ts";
 
@@ -455,5 +456,58 @@ export class MvLutHandler implements MvTrackHandler {
 
     apply(): void {
         applyLutTrack(this.effect, this.clips, this.mixer.weights, this.director.time);
+    }
+}
+
+/**
+ * The track of the water of a stage (`WaterSurfaceTrack`, `WaterSurfaceController`): while one
+ * of its clips plays, the water's material has the time of the video, which moves the waves,
+ * and what the clip gives it; outside them it keeps what it last had. The game hands the
+ * renderer a copy of its material for this, so it is the renderer's alone. Directions and
+ * points are turned into the scene's space (`space.ts`).
+ */
+export class MvWaterSurfaceHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly clips: readonly MvWaterSurface[];
+    private readonly overrides: MvMaterialOverrides;
+    private readonly two = new Float32Array(2);
+    private readonly three = new Float32Array(3);
+
+    constructor(director: MvDirector, clips: readonly MvTimelineClip[], renderer: MvDrawRenderer) {
+        this.director = director;
+        this.clips = clips.map(readWaterSurface);
+        this.overrides = renderer.overrides ??= new MvMaterialOverrides();
+    }
+
+    apply(): void {
+        const time = this.director.time;
+        const clip = clipAt(this.clips, time);
+        if (!clip) return;
+        const { start, end } = clip, own = this.overrides;
+        const float = (name: string, blend: MvFloatBlend): void => own.set(name, floatBlendAt(blend, start, end, time));
+        own.set("_WaterSurfaceTime", time);
+        float("_Smoothness", clip.smoothness);
+        float("_DistortionPower", clip.distortionPower);
+        float("_DistortionDistance", clip.distortionDistance);
+        const speed = vectorBlendAt(this.two, clip.waveMoveSpeed, start, end, time);
+        own.set("_MoveSpeedX", speed[0]);
+        own.set("_MoveSpeedY", speed[1]);
+        const noise = vectorBlendAt(this.two, clip.waveNoiseSize, start, end, time);
+        own.set("_NoiseTex_ST", [noise[0], noise[1], 0, 0]);
+        const normal = vectorBlendAt(this.two, clip.normalNoiseSize, start, end, time);
+        own.set("_NormalNoiseSize", [normal[0], normal[1], 0, 0]);
+        float("_NormalPower", clip.normalPower);
+        float("_Brightness", clip.brightness);
+        const light = vectorBlendAt(this.three, clip.lightDir, start, end, time);
+        own.set("_LightDir", [-light[0], light[1], light[2], 0]);
+        own.set("_UseSecondaryNormal", clip.useSecondaryNormal ? 1 : 0);
+        own.set("_UsePolarUV", clip.usePolarUV ? 1 : 0);
+        const center = vectorBlendAt(this.two, clip.polarCenterPos, start, end, time);
+        own.set("_CenterPos", [-center[0], center[1], 0, 0]);
+        float("_RadialScale", clip.radialScale);
+        float("_RadialSpreadSpeed", clip.radialSpreadSpeed);
+        float("_RotationSpeed", clip.rotationSpeed);
+        float("_PolarCenterMaskSize", clip.polarCenterMaskSize);
+        float("_PolarCenterMaskFade", clip.polarCenterMaskFade);
     }
 }

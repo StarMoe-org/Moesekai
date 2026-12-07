@@ -208,9 +208,14 @@ export const MV_PARTICLE_SHADER_SETTINGS = script(GAME, "Sekai.Core.Live.Particl
 export const MV_EFFECT_DRAW_CAMERA_SELECT = script(GAME, "Sekai.Core.Live.EffectDrawCameraSelectController", { _displayCameraLayerKind: mvInt(2) }, true);
 /** A list of `ShaderProperty` that tracks of colour and of strength drive; the player does not play those tracks yet. */
 export const MV_SHADER_PROPERTY_CONTROL_GROUP = script(GAME, "Sekai.Core.ShaderPropertyControlGroup", {}, true);
-/** The mirror of a floor, and the water of a stage: drawn with a second view of the scene, which the player does not have. */
-export const MV_PLANAR_REFLECTION = script(GAME, "Sekai.Rendering.PlanarReflection", {}, true);
-export const MV_WATER_SURFACE = script(GAME, "Sekai.Rendering.WaterSurfaceController", {}, true);
+/**
+ * Makes the meshes of its node and of those below it a mirror (`MvRenderer.mirror`), where the
+ * video switches the game's mirrors on, and moves the first material of each to the queue
+ * before the transparent ones.
+ */
+export const MV_PLANAR_REFLECTION = script(GAME, "Sekai.Rendering.PlanarReflection", {});
+/** Gives the renderer of its node, the water of a stage, what the video's `WaterSurfaceTrack` sets (`MvWaterSurfaceHandler`). */
+export const MV_WATER_SURFACE = script(GAME, "Sekai.Rendering.WaterSurfaceController", {});
 
 /**
  * Hangs its node before the main camera and scales it to the camera's field of view

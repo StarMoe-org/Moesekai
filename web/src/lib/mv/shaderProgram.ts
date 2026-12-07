@@ -28,6 +28,7 @@ export const MV_SHADER_ASSETS: Readonly<Record<string, string>> = {
     "Hidden/SekaiRP/PostEffect/Bloom": "player/shaders/rendering/bloom",
     "Hidden/CP/PostEffect/BoxBlur": "player/shaders/posteffect/boxblur",
     "Hidden/AfterPostProcess/FadeOutBlend": "player/shaders/fadeoutblend",
+    "Sekai/Live/DrawStencil": "player/shaders/planarreflection/drawstencil",
     "Hidden/Sekai/SubpixelMorphologicalAntialiasing": "player/shaders/subpixelmorphologicalantialiasing",
     "Sekai/Live/Character/Eye-Base": "shader/live/characterbrushup/character-eye-base",
     "Sekai/Live/Character/Eye-Highlight": "shader/live/characterbrushup/character-eye-highlight",
@@ -100,6 +101,8 @@ export const MV_STAGE_OUTLINE = "SEKAIOUTLINE";
 export const MV_STAGE_REFLECTION = "SEKAIREFLECTION";
 export const MV_STAGE_EYELASH = "SEKAIEYELASH";
 export const MV_STAGE_TRANSPARENT_REFLECTION = "SEKAITRANSPARENTREFLECTION";
+/** The stage of what a stage's own mirror shows (`MvRenderer.planar`): the passes the game's `PlanarReflectionPass` draws. */
+export const MV_STAGE_REFLECTION_CASTER = "REFLECTIONCASTER";
 
 /**
  * Passes the game's OpenGL ES build holds no program for, and the pass that is drawn in their
@@ -111,11 +114,12 @@ const STAND_INS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Shaders whose passes the player has no stage for: those that draw a character's mirror image on
- * the floor of a stage. A pass that stands for one of theirs is left out, and their documents are
- * not read.
+ * Shaders whose passes are drawn only where a stage has a mirror of its own: those that draw what
+ * the mirror shows (`MV_STAGE_REFLECTION_CASTER`). Their document is large and of no use
+ * elsewhere, so a pass that stands for one of theirs is left out until it is asked for
+ * (`MvShaderLibrary.complete`).
  */
-const UNDRAWN: ReadonlySet<string> = new Set(["Hidden/Sekai/Live/Reflection"]);
+const DEFERRED: ReadonlySet<string> = new Set(["Hidden/Sekai/Live/Reflection"]);
 
 /**
  * Shaders of materials the game's renderer for live shows draws nothing of: it draws the passes
@@ -159,6 +163,8 @@ export interface MvShader {
     properties: ReadonlyMap<string, MvShaderProperty>;
     /** The passes of the sub-shader the player uses, the first, in their order. */
     passes: MvPass[];
+    /** The passes it stands for that are left out until asked for (`DEFERRED`), by the names a `UsePass` gives them. */
+    deferred: string[];
 }
 
 /** The stage of a pass from its tags. Unity stores the names of some tags in upper case. */
@@ -262,7 +268,6 @@ export class MvShaderLibrary {
      */
     private async named(use: string): Promise<MvPass | null> {
         const cut = use.lastIndexOf("/");
-        if (UNDRAWN.has(use.slice(0, cut))) return null;
         const document = await this.document(use.slice(0, cut));
         if (!document) return null;
         const wanted = use.slice(cut + 1).toUpperCase();
@@ -285,19 +290,35 @@ export class MvShaderLibrary {
         if (!document) return null;
         const first: MvShaderPass[] = document.sub_shaders[0]?.passes ?? [];
         const own = this.passes(document)[0] ?? [];
-        const passes: MvPass[] = [];
+        const passes: MvPass[] = [], deferred: string[] = [];
         let next = 0;
         for (const pass of first) {
             if (pass.kind === "pass") passes.push(await this.drawable(own[next++]));
             else if (pass.kind === "use") {
+                if (DEFERRED.has(pass.use.slice(0, pass.use.lastIndexOf("/")))) {
+                    deferred.push(pass.use);
+                    continue;
+                }
                 const found = await this.named(pass.use);
                 if (found) passes.push(found);
             }
         }
         return {
             name: document.name, queue: mvQueueOf(document.sub_shaders[0]?.tags ?? {}),
-            properties: new Map(document.properties.map(property => [property.name, property])), passes,
+            properties: new Map(document.properties.map(property => [property.name, property])), passes, deferred,
         };
+    }
+
+    /**
+     * Gives `shader` the passes it stands for that were left out (`MvShader.deferred`), after
+     * the others. One that cannot be read is noted, as any pass a shader stands for.
+     */
+    async complete(shader: MvShader): Promise<void> {
+        while (shader.deferred.length > 0) {
+            const use = shader.deferred.shift() as string;
+            const found = await this.named(use);
+            if (found) shader.passes.push(found);
+        }
     }
 
     /**

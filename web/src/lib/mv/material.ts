@@ -184,9 +184,14 @@ export class MvMaterial implements MvUniformSource {
         if (target !== this.renderer.gl.TEXTURE_2D) return null;
         const texture = this.textures.get(name)?.texture;
         if (texture) return texture.handle;
-        // A material without the texture reads the one its shader names for the property, and grey where the shader has no such property.
+        // A material without the texture reads the one its shader names for the property; where the shader has no such
+        // property, the one set for all shaders, and grey where none is.
         const property = this.shader.properties.get(name);
-        if (!property) this.renderer.stats.note("sampler", name);
+        if (!property) {
+            const global = this.renderer.globals.texture(name);
+            if (global) return global;
+            this.renderer.stats.note("sampler", name);
+        }
         return this.renderer.textures.named(property?.texture?.name ?? "");
     }
 }

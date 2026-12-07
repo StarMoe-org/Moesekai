@@ -41,6 +41,7 @@ export const MV_TRACK_PARTS_AMBIENT = "CharacterPartsAmbientLightTrack";
 export const MV_TRACK_SPRING_CONTROL = "SpringBoneControlTrack";
 export const MV_TRACK_SPRING_SLOW = "SpringBoneSlowTrack";
 export const MV_TRACK_DECORATION_POST = "EnablePostEffectToCameraDecorationTrack";
+export const MV_TRACK_WATER_SURFACE = "WaterSurfaceTrack";
 
 /** The smallest positive 32-bit float: Unity's `Mathf.Epsilon`. */
 const FLOAT_EPSILON = 1.401298464324817e-45;
@@ -361,4 +362,69 @@ export function readSpringControl(clip: MvTimelineClip): MvSpringControl {
 export function springSlowScale(mixer: MvMixer): number {
     const scale = clipPlaying(mixer)?.asset?.fields?.slowMotionScale;
     return typeof scale === "number" ? scale : 1;
+}
+
+/** Numbers a clip of the game's goes from some values to others by, each by the same share (`Vector2Blend`, `Vector3Blend`). */
+export interface MvVectorBlend {
+    readonly constant: boolean;
+    readonly curve: MvCurve | null;
+    readonly begin: readonly number[];
+    readonly finish: readonly number[];
+}
+
+function readVectorBlend(value: unknown, axes: readonly string[]): MvVectorBlend {
+    const stored = (value ?? {}) as { blendType?: unknown; blendCurve?: MvAnimationCurve | null; beginValue?: Record<string, unknown>; endValue?: Record<string, unknown> };
+    return {
+        constant: !stored.blendType, curve: parseCurve(stored.blendCurve),
+        begin: axes.map(axis => numberOf(stored.beginValue?.[axis])), finish: axes.map(axis => numberOf(stored.endValue?.[axis])),
+    };
+}
+
+/** Sets `out` to the numbers of `blend` at `time`, for a clip that plays from `start` to `end`: each as `floatBlendAt` has a number. */
+export function vectorBlendAt(out: Float32Array, blend: MvVectorBlend, start: number, end: number, time: number): Float32Array {
+    const share = blendShare(blend, start, end, time);
+    for (let i = 0; i < blend.begin.length; i++) out[i] = fround(blend.begin[i] + fround(fround(blend.finish[i] - blend.begin[i]) * share));
+    return out;
+}
+
+/** A clip of a water surface track (`WaterSurfaceClip`): what it gives the water of the stage while it plays. */
+export interface MvWaterSurface {
+    readonly start: number;
+    readonly end: number;
+    readonly smoothness: MvFloatBlend;
+    readonly distortionPower: MvFloatBlend;
+    readonly distortionDistance: MvFloatBlend;
+    /** How fast the waves move, along the two axes of the texture. */
+    readonly waveMoveSpeed: MvVectorBlend;
+    readonly waveNoiseSize: MvVectorBlend;
+    readonly normalNoiseSize: MvVectorBlend;
+    readonly normalPower: MvFloatBlend;
+    readonly brightness: MvFloatBlend;
+    /** The way the light that brightens the waves comes from, in Unity's world. */
+    readonly lightDir: MvVectorBlend;
+    readonly useSecondaryNormal: boolean;
+    /** Whether the waves spread in rings around `polarCenterPos`, a point of the plane in Unity's x and z. */
+    readonly usePolarUV: boolean;
+    readonly polarCenterPos: MvVectorBlend;
+    readonly radialScale: MvFloatBlend;
+    readonly radialSpreadSpeed: MvFloatBlend;
+    readonly rotationSpeed: MvFloatBlend;
+    readonly polarCenterMaskSize: MvFloatBlend;
+    readonly polarCenterMaskFade: MvFloatBlend;
+}
+
+export function readWaterSurface(clip: MvTimelineClip): MvWaterSurface {
+    const fields = clip.asset?.fields ?? {};
+    const float = (name: string): MvFloatBlend => readFloatBlend(fields[name]);
+    const flag = (name: string): boolean => !!(fields[name] as { param?: unknown } | undefined)?.param;
+    const xy = (name: string): MvVectorBlend => readVectorBlend(fields[name], ["x", "y"]);
+    return {
+        start: clip.start, end: clip.end,
+        smoothness: float("_smoothness"), distortionPower: float("_distortionPower"), distortionDistance: float("_distortionDistance"),
+        waveMoveSpeed: xy("_waveMoveSpeed"), waveNoiseSize: xy("_waveNoiseSize"), normalNoiseSize: xy("_normalNoiseSize"),
+        normalPower: float("_normalPower"), brightness: float("_brightness"), lightDir: readVectorBlend(fields._lightDir, ["x", "y", "z"]),
+        useSecondaryNormal: flag("_useSecondaryNormal"), usePolarUV: flag("_usePolarUV"), polarCenterPos: xy("_polarCenterPos"),
+        radialScale: float("_radialScale"), radialSpreadSpeed: float("_radialSpreadSpeed"), rotationSpeed: float("_rotationSpeed"),
+        polarCenterMaskSize: float("_polarCenterMaskSize"), polarCenterMaskFade: float("_polarCenterMaskFade"),
+    };
 }
