@@ -95,11 +95,11 @@ function Live2DViewerContent() {
     }, [region, shownId, linkedCharacter, listLoading]);
 
     // The viewer.
+    const [loop, setLoop] = useState(false);
     // one object per server/line: the viewer is made again when it changes
     const line = assetSource.startsWith("backup") ? "backup" : "main";
     const sources = useMemo(() => live2dSources(region ?? "jp", line), [region, line]);
-    const { hostRef, phase, state, view, setView, act, clipError, retry } = useLive2DViewer({ sources, model: current });
-    const [loop, setLoop] = useState(false);
+    const { hostRef, phase, state, view, setView, act, clipError, retry } = useLive2DViewer({ sources, model: current, loop });
     const [background, setBackground] = useState<string | null>(null);
     const backgroundUrl = background && region ? getBackgroundImageUrl(background, `${line}-${region}` as AssetSourceType) : null;
     const ready = phase.kind === "ready" ? state : null;
