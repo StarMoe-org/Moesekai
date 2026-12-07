@@ -27,6 +27,7 @@ import { mvFlag, type MvComponent } from "../core/components.ts";
 import type { MvCameraPerformers } from "../core/camera.ts";
 import { MV_CAMERA, MV_CAMERA_ADJUSTMENT, MV_SUB_CAMERA } from "../core/scripts.ts";
 import { MvRig } from "../binding.ts";
+import { nameGameObject } from "../hierarchy.ts";
 import { setUnityCameraRotation, setUnityVector } from "../space.ts";
 import { NO_PERFORMERS, adjustmentLift } from "./camera.ts";
 
@@ -70,6 +71,12 @@ export class MvSubCameraRig {
         this.node.add(this.turn);
         this.stand.add(this.node, this.target, this.parameters);
         this.root.add(this.stand);
+        // What hangs from the game's camera turns with it: the node it is turned on stands for it.
+        nameGameObject(this.root, MV_SUB_CAMERA_NAME);
+        nameGameObject(this.stand, "subCam");
+        nameGameObject(this.turn, "Camera");
+        nameGameObject(this.target, "target");
+        nameGameObject(this.parameters, "CamParam");
 
         this.rig = new MvRig(MV_SUB_CAMERA_NAME, this.root);
         this.rig.node("subCam", this.stand);

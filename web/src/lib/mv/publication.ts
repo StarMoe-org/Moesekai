@@ -1,8 +1,9 @@
 /**
  * Reading a music video from a published exporter output: the documents of the forms
- * `music-video-data`, `music-video-timeline` and `shader-program`, the clip binaries of a
- * timeline, and the models and textures of a stage (sekai-exporter `docs/spec/music-video.md`,
- * `clip-binaries.md`, `shader-program.md`, `music-video-stage.md`).
+ * `music-video-data`, `music-video-timeline`, `music-video-effect` and `shader-program`, the clip
+ * binaries of a timeline, and the models and textures of a stage and of the effects
+ * (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`, `shader-program.md`,
+ * `music-video-stage.md`, `music-video-effect.md`).
  *
  * Assets are found through the reader of the costume pages (`Costume3dPublication`), which names
  * the version every file is read from, so a video and the models of its performers are of one
@@ -12,7 +13,7 @@
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import type { MvData, MvShaderDocument, MvTimelineDocument } from "@/types/mv";
 import { MvClip } from "./core/clipBinary.ts";
-import { MV_FORMATS, MV_FORMS, MvFormatError, mvDataAsset, mvTimelineAsset } from "./core/config.ts";
+import { MV_FORMATS, MV_FORMS, MV_SCENE_COMPONENTS_VERSION, MvFormatError, mvDataAsset, mvEffectAsset, mvTimelineAsset } from "./core/config.ts";
 
 /**
  * What this reader needs of a published version; `Costume3dPublication` is one. `asset` rejects
@@ -115,12 +116,12 @@ export class MvPublication {
         return response;
     }
 
-    /** A member that is a document of `format`, in the version this reader knows. */
+    /** A member that is a document of `format`, in the version this reader knows, or in `version`. */
     private async readDocument<T extends { format?: string; version?: number }>(
-        asset: Costume3dAssetDocument, role: string, format: string, options: MvReadOptions,
+        asset: Costume3dAssetDocument, role: string, format: string, options: MvReadOptions, version = MV_FORMATS[format],
     ): Promise<T> {
         const document = await (await this.read(asset, role, options)).json() as T | null;
-        if (!document || document.format !== format || document.version !== MV_FORMATS[format]) {
+        if (!document || document.format !== format || document.version !== version) {
             throw new MvDocumentError("format", `${asset.name}#${role} ${document?.format} ${document?.version}`);
         }
         return document;
@@ -162,6 +163,27 @@ export class MvPublication {
     /** The document of a timeline asset. */
     timeline(asset: Costume3dAssetDocument, options: MvReadOptions = {}): Promise<MvTimelineDocument> {
         return this.readDocument<MvTimelineDocument>(asset, "timeline", "music-video-timeline", options);
+    }
+
+    /** The asset of the effects of video `mvId`; null when the video has none, or they are not published. */
+    effectAsset(mvId: number): Promise<Costume3dAssetDocument | null> {
+        return this.document(mvEffectAsset(mvId), "music-video-effect");
+    }
+
+    /** The document of the effects' asset: a timeline. */
+    effectTimeline(asset: Costume3dAssetDocument, options: MvReadOptions = {}): Promise<MvTimelineDocument> {
+        return this.readDocument<MvTimelineDocument>(asset, "timeline", "music-video-effect", options);
+    }
+
+    /**
+     * The scripts and other components of scene `scene` of the effects' model file
+     * (`components/<scene>`); none for a scene without the member.
+     */
+    async sceneComponents(asset: Costume3dAssetDocument, scene: number, options: MvReadOptions = {}): Promise<Costume3dComponent[]> {
+        const role = `components/${scene}`;
+        if (!this.source.file(asset, role)) return [];
+        type Document = { format?: string; version?: number; components: Costume3dComponent[] };
+        return (await this.readDocument<Document>(asset, role, "components", options, MV_SCENE_COMPONENTS_VERSION)).components;
     }
 
     /** The clip a timeline's document names as `member` (`clip/<n>`). */

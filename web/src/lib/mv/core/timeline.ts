@@ -248,9 +248,13 @@ type Draft<T> = { -readonly [K in keyof T]: T[K] };
 const DEFAULT_MIX_IN = easeInOutCurve(0, 0, 1, 1);
 const DEFAULT_MIX_OUT = easeInOutCurve(0, 1, 1, 0);
 
-/** Reads a timeline document. */
+/**
+ * Reads a timeline document: one of a part of a video, or that of its effects, which is written
+ * the same way (`music-video-effect`).
+ */
 export function parseTimeline(document: MvTimelineDocument): MvTimeline {
-    if (document?.format !== "music-video-timeline" || document.version !== MV_FORMATS["music-video-timeline"]) {
+    const format = document?.format;
+    if ((format !== "music-video-timeline" && format !== "music-video-effect") || document.version !== MV_FORMATS[format]) {
         fail(`format ${document?.format} ${document?.version}`);
     }
     const objects = document.objects;

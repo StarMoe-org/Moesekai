@@ -1,0 +1,348 @@
+/**
+ * The effects of a video in the scene (sekai-exporter `docs/spec/music-video-effect.md`): the
+ * prefabs the clips of its tracks of effects place (`core/effect.ts`), each an instance of a scene
+ * of the effects' model file.
+ *
+ * As the game does when it builds the timeline, each clip of a track that plays gets an instance
+ * of its own, whose root is switched on whatever its prefab stores. Before the first frame the
+ * instance is placed below the object its track is bound to, keeping the transform its prefab
+ * stores for its root; where the node its template names is not there, the game fails to place it,
+ * and it stays at the origin of the scene. While its clip plays the instance is shown, with every
+ * renderer the game collected switched on, and its animation clip is played at the time since the
+ * clip started; otherwise it is not drawn at all.
+ *
+ * The animation clip of a clip plays on the first animator of the instance the game finds (the
+ * root's, or the first below it), as another output over what that animator's controller plays.
+ * An animator that is switched off plays nothing. What the controllers play is given as one clip
+ * each (`animatorClip`). A controller plays from the moment the game switches the instance on, as
+ * it builds the timeline, whether the instance is drawn or not: none of the game's animators stops
+ * while it is not seen (`animatorCulling`). Its clip is therefore played at the time of the video,
+ * the game building its timelines a moment before the video starts, which is taken as none.
+ *
+ * The scripts of the instances are those of a stage (`components/stage.ts`). Particle systems
+ * and the scripts of the effects themselves are not drawn or run yet: they are noted.
+ */
+import * as THREE from "three";
+import { clone as cloneSkeletal } from "three/examples/jsm/utils/SkeletonUtils.js";
+import type { Costume3dAssetDocument, Costume3dComponent } from "@/types/costume3d";
+import { MvRig, MV_NOTE_IGNORED } from "./binding.ts";
+import type { MvBindOptions, MvBoundClip } from "./core/animator.ts";
+import type { MvClip } from "./core/clipBinary.ts";
+import type { MvDirector, MvOutputState } from "./core/director.ts";
+import { collectedNodes, findEffectParent, readEffectTemplate, type MvEffectTemplate } from "./core/effect.ts";
+import { MV_SCENE_TREE, nameGameObject } from "./hierarchy.ts";
+import { MV_LOOP_USE_SOURCE } from "./core/timeline.ts";
+import { MV_VIEW_MAIN } from "./core/view.ts";
+import type { MvDrawable } from "./draw.ts";
+import { MvStageScripts, type MvStageScreens } from "./components/stage.ts";
+import type { MvPublication } from "./publication.ts";
+import type { MvRenderer } from "./renderer.ts";
+import { MvScenery, readModelFile, type MvModelFile } from "./scenery.ts";
+import type { MvStats } from "./stats.ts";
+
+/** The kind of note of the effects. */
+export const MV_NOTE_EFFECT = "effect";
+/** The class of the tracks of effects. */
+export const MV_TRACK_LIVE_EFFECT = "LiveEffectTrack";
+
+/** The classes of the components the effects' documents list that the player does not run yet. */
+const NOT_RUN = new Set(["ParticleSystem", "ParticleSystemRenderer", "TrailRenderer", "SpriteRenderer", "SpriteMask", "BoxCollider", "MeshCollider"]);
+
+/** What a node of the effects' model file says of its animator (`extras`). */
+interface AnimatorExtras {
+    name?: string;
+    active?: boolean;
+    animator?: boolean;
+    animatorEnabled?: boolean;
+    animatorClip?: number;
+}
+
+const extrasOf = (object: THREE.Object3D): AnimatorExtras => object.userData as AnimatorExtras;
+
+/** One animator of an instance: what its controller plays, and over that the clip's own clip on the first. */
+interface Animator {
+    readonly rig: MvRig;
+    /** The member that holds the clip of its controller, and that of the clip's own clip. */
+    readonly controllerClip: string | null;
+    readonly ownClip: string | null;
+    controller: MvBoundClip | null;
+    own: MvBoundClip | null;
+}
+
+/** The instance of one clip of a track of effects. */
+export class MvEffectInstance {
+    /** The track and the clip, for the notes. */
+    readonly label: string;
+    readonly template: MvEffectTemplate;
+    readonly model: MvScenery;
+    /** Every component of the scene the effects' document lists, the scripts and the particle systems. */
+    readonly components: readonly Costume3dComponent[];
+    /** The nodes whose components the game collects as it builds the instance (`collectedNodes`), in depth-first order. */
+    readonly collected: ReadonlySet<THREE.Object3D>;
+    readonly animators: Animator[] = [];
+    scripts: MvStageScripts | null = null;
+
+    constructor(label: string, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>) {
+        this.label = label;
+        this.template = template;
+        this.model = model;
+        this.components = components;
+        this.collected = collected;
+    }
+
+    /** Whether the instance is shown: its clip plays. */
+    get shown(): boolean {
+        return this.model.group.visible;
+    }
+}
+
+/** The instances of the clips of one track of effects, in the order of the inputs of its mixer; null for a clip that places nothing. */
+interface Track {
+    readonly state: MvOutputState;
+    readonly instances: ReadonlyArray<MvEffectInstance | null>;
+}
+
+/** The effects of a video. */
+export class MvEffects {
+    /** The node `Effect` below the root of the video, where the tracks that name nothing else place their effects. */
+    readonly root = new THREE.Group();
+    readonly instances: readonly MvEffectInstance[];
+    /** What the renderer draws of the effects: the models of the instances. */
+    readonly drawables: readonly MvDrawable[];
+    private readonly tracks: readonly Track[];
+    private readonly director: MvDirector;
+
+    private constructor(tracks: Track[], director: MvDirector) {
+        this.tracks = tracks;
+        this.director = director;
+        this.instances = tracks.flatMap(track => track.instances.filter((instance): instance is MvEffectInstance => instance !== null));
+        this.drawables = this.instances.map(instance => instance.model);
+        nameGameObject(this.root, "Effect");
+    }
+
+    /**
+     * Reads the prefabs the tracks of effects of `director`, the timeline of the effects' asset
+     * `asset`, place, and makes an instance for each clip. A clip whose prefab the player cannot
+     * read places nothing, with a note.
+     */
+    static async load(renderer: MvRenderer, publication: MvPublication, asset: Costume3dAssetDocument, director: MvDirector, signal?: AbortSignal): Promise<MvEffects> {
+        const stats = renderer.stats;
+        const document = director.timeline.document;
+        const states = director.outputs.filter(state => state.track.type === MV_TRACK_LIVE_EFFECT);
+        const templates = states.map(state => state.layers[0].clips.map(clip => {
+            const template = readEffectTemplate(clip, document);
+            if (typeof template === "string") {
+                stats.note(MV_NOTE_EFFECT, `${state.name} #${clip.index}: ${template}`);
+                return null;
+            }
+            return template;
+        }));
+        const scenes = [...new Set(templates.flat().flatMap(template => (template ? [template.scene] : [])))];
+        if (scenes.length === 0) return new MvEffects(states.map(state => ({ state, instances: state.layers[0].clips.map(() => null) })), director);
+        const [file, components] = await Promise.all([
+            readModelFile(publication, asset),
+            Promise.all(scenes.map(scene => publication.sceneComponents(asset, scene, { signal }))),
+        ]);
+        signal?.throwIfAborted();
+        const componentsOf = new Map(scenes.map((scene, i) => [scene, components[i]]));
+        const made: MvEffectInstance[] = [];
+        try {
+            const tracks = await Promise.all(states.map(async (state, t): Promise<Track> => ({
+                state,
+                instances: await Promise.all(templates[t].map(async (template, input): Promise<MvEffectInstance | null> => {
+                    if (!template) return null;
+                    const label = `${state.name} #${state.layers[0].clips[input].index}`;
+                    const source = file.gltf.scenes[template.scene];
+                    if (!source) {
+                        stats.note(MV_NOTE_EFFECT, `${label}: no scene ${template.scene}`);
+                        return null;
+                    }
+                    const instance = await instantiate(renderer, publication, file, source, label, componentsOf.get(template.scene) ?? [], template, signal);
+                    made.push(instance);
+                    return instance;
+                })),
+            })));
+            return new MvEffects(tracks, director);
+        } catch (error) {
+            for (const instance of made) instance.model.dispose();
+            throw error;
+        }
+    }
+
+    /**
+     * Places each instance below the object its track is bound to: the one `bound` gives for the
+     * name of the track, or the node `Effect`. `scene` is the root of the video, which holds that
+     * node and the instances the game fails to place. `screens` is what the screens among the
+     * effects show (`MvStageScripts`).
+     */
+    place(scene: THREE.Object3D, bound: (name: string) => THREE.Object3D | null, stats: MvStats, screens: MvStageScreens | null): void {
+        scene.add(this.root);
+        for (const { state, instances } of this.tracks) {
+            const object = bound(state.name) ?? this.root;
+            for (const instance of instances) {
+                if (!instance) continue;
+                const parent = findEffectParent(object, instance.template.parentNodeName, MV_SCENE_TREE);
+                if (!parent) stats.note(MV_NOTE_EFFECT, `${state.name}: no node ${instance.template.parentNodeName}`);
+                (parent ?? scene).add(instance.model.group);
+                instance.scripts = new MvStageScripts(instance.model, stats, screens);
+                rigsOf(instance, stats);
+            }
+        }
+    }
+
+    /**
+     * Binds the clips of the instances, which `clipOf` reads by their members. Call after `place`,
+     * before the first frame.
+     */
+    async bind(clipOf: (member: string) => Promise<MvClip>, stats: MvStats, options: MvBindOptions = {}): Promise<void> {
+        const pending: Array<Promise<void>> = [];
+        for (const instance of this.instances) {
+            for (const animator of instance.animators) {
+                if (animator.controllerClip) {
+                    pending.push(clipOf(animator.controllerClip).then(clip => void (animator.controller = animator.rig.bind(clip, MV_LOOP_USE_SOURCE, stats, options))));
+                }
+                if (animator.ownClip) {
+                    pending.push(clipOf(animator.ownClip).then(clip => void (animator.own = animator.rig.bind(clip, MV_LOOP_USE_SOURCE, stats, options))));
+                }
+            }
+        }
+        await Promise.all(pending);
+    }
+
+    /**
+     * Shows the instances whose clips play as the timeline was last evaluated, and writes their
+     * animation; hides the others. Before the world matrices are brought up to date.
+     */
+    animate(): void {
+        const { ended, time: videoTime } = this.director;
+        for (const { state, instances } of this.tracks) {
+            for (const instance of instances) if (instance) instance.model.group.visible = false;
+            if (ended) continue;
+            const mixer = state.layers[0];
+            for (let n = 0; n < mixer.activeCount; n++) {
+                const input = mixer.active[n];
+                const instance = instances[input];
+                if (!instance) continue;
+                instance.model.group.visible = true;
+                // The clip's own clip at the time since the clip started, the controllers' at that of the video.
+                const time = mixer.times[input];
+                for (const { rig, controller, own } of instance.animators) {
+                    if (!controller && !own) continue;
+                    const animator = rig.animator;
+                    animator.begin();
+                    for (const [clip, at] of [[controller, videoTime], [own, time]] as const) {
+                        if (!clip) continue;
+                        clip.sample(at);
+                        animator.add(clip, 1);
+                        animator.closeLayer(1);
+                        animator.closeOutput(1);
+                    }
+                    animator.write();
+                }
+            }
+        }
+    }
+
+    /** What the scripts of the instances shown do after the animation of the frame of `time` (`MvStageScripts.update`). */
+    update(time: number): void {
+        for (const instance of this.instances) if (instance.shown) instance.scripts?.update(time);
+    }
+
+    /** What the scripts of the instances shown do once the camera stands (`MvStageScripts.follow`). */
+    follow(eye: THREE.Vector3, find: (name: string) => THREE.Object3D | null): void {
+        for (const instance of this.instances) if (instance.shown) instance.scripts?.follow(eye, find);
+    }
+
+    /** Brings the world matrices of the instances shown up to date, after whatever they hang from has moved: the cameras stand last. */
+    lateUpdate(): void {
+        for (const instance of this.instances) if (instance.shown) instance.model.group.updateMatrixWorld(true);
+    }
+
+    /** Poses the instances that the cameras `views` draw. */
+    pose(views = MV_VIEW_MAIN): void {
+        for (const instance of this.instances) if (instance.model.shownIn(views)) instance.model.pose(views);
+    }
+
+    dispose(): void {
+        for (const instance of this.instances) instance.model.dispose();
+        this.root.removeFromParent();
+    }
+}
+
+/**
+ * The instance of `source`, a scene of the effects' model file, that clip `label` places, with
+ * the components `components` of that scene: a copy of the scene put together as the game builds
+ * it. Its root is switched on, and every renderer the game collects is switched on as well, for the
+ * instance is only drawn while its clip plays.
+ */
+async function instantiate(
+    renderer: MvRenderer, publication: MvPublication, file: MvModelFile, source: THREE.Object3D, label: string, components: readonly Costume3dComponent[],
+    template: MvEffectTemplate, signal?: AbortSignal,
+): Promise<MvEffectInstance> {
+    const copy = cloneSkeletal(source);
+    const original = new Map<THREE.Object3D, THREE.Object3D>();
+    const pair = (from: THREE.Object3D, to: THREE.Object3D): void => {
+        original.set(to, from);
+        from.children.forEach((child, i) => pair(child, to.children[i]));
+    };
+    pair(source, copy);
+    // The scripts of a stage go to the scripts of the instance; the rest are the effects' own.
+    const scripts = components.filter(component => component.class === "MonoBehaviour");
+    for (const component of components) if (NOT_RUN.has(component.class)) renderer.stats.note(MV_NOTE_IGNORED, `effect: ${component.class}`);
+    // Named after the prefab, so that the notes of its instances are counted together.
+    const prefab = (source.children[0] ? extrasOf(source.children[0]).name : undefined) ?? source.name;
+    const model = await MvScenery.build(renderer, publication, file, copy, `effect ${prefab}`, scripts, { original, signal });
+    const root = model.root;
+    const stored = extrasOf(root);
+    // Unity names an instance after its prefab.
+    stored.name = `${stored.name ?? ""}(Clone)`;
+    root.visible = true;
+    const collected = new Set(collectedNodes(root, MV_SCENE_TREE, node => extrasOf(node).active !== false));
+    for (const drawn of model.renderers) if (collected.has(drawn.node)) drawn.enabled = true;
+    return new MvEffectInstance(label, template, model, components, collected);
+}
+
+/**
+ * Gives an instance its animators, each the rig of its node: the first the game finds plays the
+ * clip's own clip, over what its controller plays, and has one where the prefab gives it none;
+ * every other one plays what its controller plays. One that is switched off plays nothing.
+ */
+function rigsOf(instance: MvEffectInstance, stats: MvStats): void {
+    const { model, template } = instance;
+    const root = model.root;
+    const first = [...instance.collected].find(node => extrasOf(node).animator === true) ?? root;
+    const nodes: THREE.Object3D[] = [];
+    root.traverse(node => { if (node === first || extrasOf(node).animator === true) nodes.push(node); });
+    const pathOf = new Map<THREE.Object3D, string>([[root, ""]]);
+    for (const [path, node] of model.paths) if (!pathOf.has(node)) pathOf.set(node, path);
+    for (const node of nodes) {
+        const extras = extrasOf(node);
+        const controllerClip = extras.animatorClip === undefined ? null : `clip/${extras.animatorClip}`;
+        const ownClip = node === first ? template.clip : null;
+        if (!controllerClip && !ownClip) continue;
+        if (extras.animatorEnabled === false) {
+            stats.note(MV_NOTE_EFFECT, `${model.name}: an animator that is switched off`);
+            continue;
+        }
+        const base = pathOf.get(node);
+        if (base === undefined) continue;
+        const rig = new MvRig(model.name, node);
+        const relative = (path: string): string | null => (base === "" ? path : path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null);
+        for (const [path, object] of model.paths) {
+            const below = relative(path);
+            if (below !== null) rig.node(below, object);
+        }
+        for (const drawn of model.renderers) {
+            const path = pathOf.get(drawn.node);
+            const below = path === undefined ? null : path === base ? "" : relative(path);
+            if (below === null) continue;
+            rig.shapes(below, drawn.meshes);
+            rig.renderer(below, drawn);
+        }
+        for (const { path, component } of instance.scripts?.attached ?? []) {
+            const below = path === base ? "" : relative(path);
+            if (below !== null) rig.attach(below, component);
+        }
+        instance.animators.push({ rig, controllerClip, ownClip, controller: null, own: null });
+    }
+}

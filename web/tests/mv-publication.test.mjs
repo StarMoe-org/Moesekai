@@ -236,6 +236,32 @@ test("a stage model gives its files and the scripts it lists", async () => {
     await assert.rejects(publication.stageModel("failed"), refused("failed", "malformed"));
 });
 
+test("the effects of a video are a timeline of their own, with a document of components for each scene that has them", async () => {
+    const name = "live_pv/timeline/0001/effect/timeline";
+    const timeline = { format: "music-video-effect", version: 1, objects: [{ script: "Unity.Timeline/UnityEngine.Timeline.TimelineAsset", fields: {} }] };
+    const scene = { format: "components", version: 2, components: [{ class: "ParticleSystem", script: null, node: "root", enabled: true, fields: {} }] };
+    const { publication, requests } = published({
+        [name]: asset(name, "music-video-effect", [["timeline", "json"], ["model", "glb"], ["components/2", "json"], ["components/5", "json"]]),
+        "live_pv/timeline/0002/effect/timeline": asset("live_pv/timeline/0002/effect/timeline", "music-video-timeline", [["timeline", "json"]]),
+    }, {
+        [`${name}/timeline.json`]: timeline,
+        [`${name}/components/2.json`]: scene,
+        [`${name}/components/5.json`]: { ...scene, version: 1 },
+    });
+    const found = await publication.effectAsset(1);
+    assert.deepEqual(await publication.effectTimeline(found), timeline);
+    assert.deepEqual(await publication.sceneComponents(found, 2), scene.components);
+    // A scene without components has no member, and nothing is asked for.
+    const before = requests.length;
+    assert.deepEqual(await publication.sceneComponents(found, 0), []);
+    assert.equal(requests.length, before);
+    // The documents of the scenes are of the version of a model file of several scenes.
+    await assert.rejects(publication.sceneComponents(found, 5), refused("format", "components 1"));
+    // A video without effects, and one whose effects are of another form.
+    assert.equal(await publication.effectAsset(3), null);
+    await assert.rejects(publication.effectAsset(2), refused("format", "music-video-timeline"));
+});
+
 test("the textures of a directory are found by the names of their files, whatever the case", async () => {
     const directory = "live_pv/model/stage_override_texture/0074/";
     const { publication } = published({

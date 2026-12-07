@@ -15,6 +15,7 @@ import { cameraLift, verticalFieldOfView, type MvCameraPerformers } from "../cor
 import type { MvComponent } from "../core/components.ts";
 import { MV_CAMERA, MV_CAMERA_ADJUSTMENT, MV_POST_EFFECT } from "../core/scripts.ts";
 import { MvRig } from "../binding.ts";
+import { nameGameObject } from "../hierarchy.ts";
 import { setUnityCameraRotation, setUnityRotation, setUnityVector } from "../space.ts";
 
 /** The name of the main camera's tracks. */
@@ -66,6 +67,10 @@ export class MvCameraRig {
         this.node.add(this.camera);
         stand.add(this.node, this.parameters);
         this.root.add(stand);
+        nameGameObject(this.root, MV_MAIN_CAMERA);
+        nameGameObject(stand, "mainCam");
+        nameGameObject(this.node, "Camera");
+        nameGameObject(this.parameters, "CamParam");
 
         this.rig = new MvRig(MV_MAIN_CAMERA, this.root);
         this.rig.node("mainCam", stand);

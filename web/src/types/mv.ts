@@ -73,7 +73,7 @@ export interface MvObject {
 
 /** `music-video-timeline`: a timeline and every object it reaches, the timeline first. */
 export interface MvTimelineDocument {
-    format: "music-video-timeline";
+    format: "music-video-timeline" | "music-video-effect";
     version: number;
     objects: MvObject[];
 }

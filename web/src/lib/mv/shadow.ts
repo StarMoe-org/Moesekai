@@ -17,6 +17,7 @@ import type { MvTimeline } from "./core/timeline.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import { buffersOf, drawPlace, drawRenderer, drawn, type MvDraw, type MvDrawable } from "./draw.ts";
 import type { MvCharacter } from "./character.ts";
+import { nameGameObject } from "./hierarchy.ts";
 import { MvMaterial, MvMaterialOverrides } from "./material.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
@@ -95,6 +96,7 @@ export class MvCharacterShadows implements MvDrawable {
         const names = shadowPaths(formation);
         const root = this.root = new THREE.Group();
         root.name = names.root;
+        nameGameObject(root, names.root);
         character.group.add(root);
         this.paths.set(names.root, root);
         character.group.updateMatrixWorld(true);
@@ -105,12 +107,14 @@ export class MvCharacterShadows implements MvDrawable {
             if (!toe) return;
             const node = new THREE.Group();
             node.name = toe.name;
+            nameGameObject(node, bone.slice(bone.lastIndexOf("/") + 1));
             root.add(node);
             this.paths.set(paths.toe, node);
             const initial = toe.getWorldPosition(scratch).y;
             for (const [path, list, near, far] of [[paths.cross, this.crosses, -0.5, 0.5], [paths.directional, this.cast, 0, 1]] as const) {
                 const { mesh, skin, buffers } = square(renderer.gl, near, far);
                 mesh.name = path.slice(path.lastIndexOf("/") + 1);
+                nameGameObject(mesh, mesh.name);
                 node.add(mesh);
                 this.paths.set(path, mesh);
                 const owner = drawRenderer(mesh, false);

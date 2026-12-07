@@ -22,6 +22,11 @@
  *    and gets its field of view, and what hangs before it is scaled to that;
  * 6. the stage and the characters are posed and drawn, and what hangs before the camera over them.
  *
+ * Where a stage is shown the effects of the video are too (`effect.ts`): the timeline of its
+ * effects has a director of its own, and the effects whose clips play are shown and animated with
+ * the animation of the frame (3), their scripts run with the others (4), and they are drawn with
+ * the stage (6).
+ *
  * In the game the scripts of a frame run before its tracks and its animation, so they see the
  * animation of the frame before; `scriptsFirst` does the same, for comparisons with the game's
  * own frames.
@@ -43,7 +48,7 @@ import type { Costume3dAssetDocument } from "@/types/costume3d";
 import type { Costume3dPublication } from "../costume3d/publication.ts";
 import { MV_NOTE_IGNORED, MvRig, mvModelRig } from "./binding.ts";
 import { MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
-import { MvCameraRig } from "./components/camera.ts";
+import { MV_MAIN_CAMERA, MvCameraRig } from "./components/camera.ts";
 import { MV_CAMERA_DECORATION_NAME, MvCameraDecoration } from "./components/cameraDecoration.ts";
 import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
 import { MV_PENLIGHT_NAME, type MvPenlight } from "./components/penlight.ts";
@@ -53,7 +58,7 @@ import {
 } from "./components/lights.ts";
 import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
-import { MV_DRIVEN_PARTS, MV_PENLIGHT_PART, MV_STAGE_PART } from "./core/config.ts";
+import { MV_DRIVEN_PARTS, MV_EFFECT_PART, MV_PENLIGHT_PART, MV_STAGE_PART } from "./core/config.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
@@ -76,6 +81,7 @@ import { MvRenderTarget } from "./gl/target.ts";
 import { MV_SUB_CAMERA_BACKGROUND, MV_SUB_CAMERA_NAME, MvSubCameraRig } from "./components/subCamera.ts";
 import { loadCameraDecoration, loadPenlight, loadStage, type MvScenery } from "./scenery.ts";
 import { MV_NOTE_SHADOW, MvCharacterShadows, loadCrossShadowMaterial, loadTimelineMaterial } from "./shadow.ts";
+import { MV_NOTE_EFFECT, MV_TRACK_LIVE_EFFECT, MvEffects } from "./effect.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
     MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
@@ -135,6 +141,8 @@ export interface MvPlayerOptions {
     bind?: MvBindOptions;
     /** The stage the video is played on (`mvStagePlan`); without one, the performers stand before the background alone. */
     stage?: MvStagePlan | null;
+    /** Whether the effects of the video are shown with its stage, where they are published; they are by default. */
+    effects?: boolean;
     /**
      * Told how far the loading is: of `total`, `done` are there. The timelines and the models are
      * counted, the stage as one model, the motions are measured in bytes, and the shaders are one step.
@@ -198,9 +206,11 @@ export class MvPlayer {
     readonly penlight: MvPenlight | null;
     /** What the video hangs before the main camera, put up with the stage; null without either, and where it is not published. */
     readonly cameraDecoration: MvCameraDecoration | null;
+    /** The effects of the video, shown with the stage; null without a stage, and where they are not published. */
+    readonly effects: MvEffects | null;
     /** Everything that is drawn: the stage before the performers, and their shadows last. */
     private readonly drawables: readonly MvDrawable[];
-    /** How long the longest of the timelines plays, in seconds. */
+    /** How long the longest of the timelines plays, in seconds; that of the effects does not count. */
     readonly duration: number;
     /** The time last evaluated; NaN before the first. */
     time = NaN;
@@ -274,7 +284,7 @@ export class MvPlayer {
 
     private constructor(
         renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[], stage: MvStagePlan | null,
-        crossShadow: MvMaterial | null, penlight: MvPenlight | null, decoration: MvScenery | null,
+        crossShadow: MvMaterial | null, penlight: MvPenlight | null, decoration: MvScenery | null, effects: MvEffects | null,
     ) {
         this.renderer = renderer;
         this.characters = loaded.map(entry => entry.character);
@@ -284,7 +294,7 @@ export class MvPlayer {
         for (const model of scenery) this.scene.add(model.group);
         if (penlight) this.scene.add(penlight.model.group);
         this.directors = parts.map(part => part.director);
-        this.duration = Math.max(0, ...parts.map(part => part.director.timeline.duration));
+        this.duration = Math.max(0, ...parts.filter(part => part.name !== MV_EFFECT_PART).map(part => part.director.timeline.duration));
 
         const bind = (rig: MvRig, root: THREE.Object3D | null, staged: Staged | null = null, ...names: string[]): void => {
             if (root) this.scene.add(root);
@@ -361,7 +371,9 @@ export class MvPlayer {
             return staged;
         });
         this.positions = new MvPositions(performers);
-        this.drawables = [...scenery, ...(penlight ? [penlight.model] : []), ...this.characters, ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : []))];
+        this.drawables = [
+            ...scenery, ...(penlight ? [penlight.model] : []), ...(effects?.drawables ?? []), ...this.characters, ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : [])),
+        ];
         // The camera is lifted by the heights of the performers, each at its position.
         const heights = new Array<number>(positions).fill(NaN), heelOffsets = new Array<number>(positions).fill(0), defaultHeelOffsets = new Array<number>(positions).fill(0);
         for (const performer of cast) {
@@ -422,6 +434,20 @@ export class MvPlayer {
         }
         this.cameraDecoration = cameraDecoration;
         this.overlay = cameraDecoration && { drawables: [cameraDecoration.model], beforePost: false };
+
+        // The effects go below what their tracks are bound to, as the game binds those: the cameras, the performers by the
+        // names of their motions, and the models of the stage by theirs.
+        this.effects = effects;
+        if (effects) {
+            const bound = new Map<string, THREE.Object3D>([[MV_MAIN_CAMERA, this.camera.root]]);
+            if (subRig) bound.set(MV_SUB_CAMERA_NAME, subRig.root);
+            for (const staged of this.staged) {
+                for (const [name, target] of this.targets) if (target.staged === staged && !bound.has(name)) bound.set(name, staged.character.group);
+            }
+            for (const model of scenery) if (!bound.has(model.name)) bound.set(model.name, model.root);
+            effects.place(this.scene, name => bound.get(name) ?? null, renderer.stats, screens);
+            for (const instance of effects.instances) instance.scripts?.adjust(formation => heights[formation] ?? NaN);
+        }
     }
 
     /**
@@ -447,6 +473,9 @@ export class MvPlayer {
         const penlightKnown = penlightAsset ? publication.penlightModel(penlightAsset).then(found => found !== null, () => true) : Promise.resolve(false);
         const driven = !options.stage ? MV_DRIVEN_PARTS : [...MV_DRIVEN_PARTS, MV_STAGE_PART, ...(penlightAsset ? [MV_PENLIGHT_PART] : [])];
         progress("timelines", 0, driven.length);
+        // The effects are read with the stage; a video is shown without them where they cannot be.
+        const effectReading = options.stage && options.effects !== false ? readEffects(publication, mvId, stats, signal) : Promise.resolve(null);
+        effectReading.catch(() => {});
         const read = await Promise.all(driven.map(async (name): Promise<Part | null> => {
             let part: Part | null = null;
             try {
@@ -462,6 +491,7 @@ export class MvPlayer {
         }));
         const parts = read.filter((part): part is Part => part !== null);
         if (parts.length === 0) throw new Error(`mv_player:video ${mvId} has no timeline`);
+        const effectPart = await effectReading;
 
         // Who the timelines address. A performer without a track of its own stands as it was loaded, or waits out of sight:
         // that one is on the stage only for a track of another position that puts it there.
@@ -478,7 +508,7 @@ export class MvPlayer {
 
         let modelled = 0;
         const decorationAsset = options.stage?.cameraDecoration ?? null;
-        const modelCount = onStage.length + (options.stage ? 1 : 0) + (penlightAsset ? 1 : 0) + (decorationAsset ? 1 : 0);
+        const modelCount = onStage.length + (options.stage ? 1 : 0) + (penlightAsset ? 1 : 0) + (decorationAsset ? 1 : 0) + (effectPart ? 1 : 0);
         progress("models", 0, modelCount);
         // The stage is read beside the performers.
         const staging = (options.stage ? loadStage(renderer, publication, options.stage, signal) : Promise.resolve([])).then(scenery => {
@@ -498,6 +528,16 @@ export class MvPlayer {
             return decoration;
         });
         hanging.catch(() => {});
+        // And the effects.
+        const placing = (effectPart ? MvEffects.load(renderer, publication, effectPart.asset, effectPart.director, signal).catch(error => {
+            if (!(error instanceof MvDocumentError)) throw error;
+            stats.note(MV_NOTE_EFFECT, `models ${error.reason}`);
+            return null;
+        }) : Promise.resolve(null)).then(effects => {
+            if (effectPart) progress("models", ++modelled, modelCount);
+            return effects;
+        });
+        placing.catch(() => {});
         // The material of the shadows below the toes, which the game keeps in its client package.
         const crossShadow = options.stage ? loadCrossShadowMaterial(renderer, publication, signal) : Promise.resolve(null);
         crossShadow.catch(() => {});
@@ -517,16 +557,17 @@ export class MvPlayer {
         let scenery: MvScenery[] = [];
         let penlight: MvPenlight | null = null;
         let decoration: MvScenery | null = null;
+        let effects: MvEffects | null = null;
         try {
-            [scenery, penlight, decoration] = await Promise.all([staging, lighting, hanging]);
+            [scenery, penlight, decoration, effects] = await Promise.all([staging, lighting, hanging, placing]);
             if (failed) throw (failed as PromiseRejectedResult).reason;
             const staged = onStage.map((performer, i): Loaded => {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
-            // Without their model, the timeline of the penlights moves nothing.
-            const played = penlight ? parts : parts.filter(part => part.name !== MV_PENLIGHT_PART);
-            const player = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration);
+            // Without their model, the timeline of the penlights moves nothing; without their prefabs, that of the effects is played all the same.
+            const played = [...(penlight ? parts : parts.filter(part => part.name !== MV_PENLIGHT_PART)), ...(effectPart ? [effectPart] : [])];
+            const player = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects);
             // Every clip is asked for before the first arrives, so the total is known from the start.
             const motions: Motions = { done: 0, total: 0 };
             const bound = played.map(part => player.bind(publication, part, options, motions));
@@ -546,6 +587,7 @@ export class MvPlayer {
             for (const model of scenery) model.dispose();
             penlight?.dispose();
             decoration?.dispose();
+            effects?.dispose();
             throw error;
         }
     }
@@ -616,6 +658,7 @@ export class MvPlayer {
             const override = readOverride(state.track);
             if (!overrides.has(override.motion)) overrides.set(override.motion, override);
         }
+        if (part.name === MV_EFFECT_PART && this.effects) pending.push(this.effects.bind(clipOf, stats, options.bind));
         for (const state of part.director.outputs) {
             const target = this.targets.get(state.name);
             const label = `${part.name}: ${state.name} · ${state.track.type}`;
@@ -638,8 +681,9 @@ export class MvPlayer {
                 // A track of a model of the stage that is not there, or that nothing animates, moves nothing in the game either;
                 // nor does the motion track of the build the performer of a position is not of. Nor does one of the penlights'
                 // that names none of their objects: the game binds it to the object of the timelines, which has no animator.
+                // Nor does one of the effects' that names nothing else: the game binds it to the node of the effects, which has no animator.
                 const settled = this.still.has(state.name) || (part.name === MV_STAGE_PART && STAGE_MODEL.test(state.name))
-                    || part.name === MV_PENLIGHT_PART || this.targets.has(otherBuildTrack(state.name) ?? "");
+                    || part.name === MV_PENLIGHT_PART || part.name === MV_EFFECT_PART || this.targets.has(otherBuildTrack(state.name) ?? "");
                 if (!settled) stats.note(unbound, label);
                 continue;
             }
@@ -713,6 +757,9 @@ export class MvPlayer {
                 this.others.push(handler);
                 this.overlayBeforePost.push(handler);
             }
+        } else if (type === MV_TRACK_LIVE_EFFECT) {
+            // The effects play their own tracks; without their prefabs, nothing is placed.
+            if (!this.effects) stats.note(MV_NOTE_IGNORED, label);
         } else if (type === MV_TRACK_STAGE_CAMERA_SELECT) {
             const renderers = this.cameraSelected.get(state.name);
             if (!renderers) stats.note(unbound, label);
@@ -775,6 +822,7 @@ export class MvPlayer {
         for (const animator of driven) animator.begin();
         for (const output of playing) output.apply();
         for (const animator of driven) animator.write();
+        this.effects?.animate();
     }
 
     /**
@@ -820,6 +868,7 @@ export class MvPlayer {
             character.update(this.directional.forward, this.directional.shading);
         }
         for (const scripts of this.stageScripts) scripts.update(time);
+        this.effects?.update(time);
         this.penlight?.update();
     }
 
@@ -849,9 +898,12 @@ export class MvPlayer {
         this.cameraDecoration?.lateUpdate(this.camera.camera.fov, renderer.width / renderer.height);
         const sub = this.subCamera;
         if (sub) sub.rig.lateUpdate(sub.view.target.width / sub.view.target.height);
+        // The effects that hang from the cameras move with them.
+        this.effects?.lateUpdate();
         renderer.globals.setCamera(this.camera.camera, renderer.width, renderer.height);
         // What of the stage follows the camera, now that it stands.
         for (const scripts of this.stageScripts) scripts.follow(renderer.globals.eye, this.find);
+        this.effects?.follow(renderer.globals.eye, this.find);
         const effect = renderer.post?.effect;
         if (effect) {
             // The depth of field is focused where the camera says, and blurs as its tracks say.
@@ -872,6 +924,7 @@ export class MvPlayer {
         const views = other ? MV_VIEW_ALL : MV_VIEW_MAIN;
         for (const model of this.scenery) if (model.shownIn(views)) model.pose(views);
         if (this.penlight?.model.shownIn(views)) this.penlight.pose(views);
+        this.effects?.pose(views);
         for (const character of this.characters) if (character.shownIn(views)) character.pose(views);
         for (const { shadows } of this.staged) shadows?.pose(views, this.shadows);
         const overlay = this.overlay && this.cameraDecoration?.model.shownIn(MV_VIEW_MAIN) ? this.overlay : null;
@@ -906,6 +959,27 @@ export class MvPlayer {
         for (const model of this.scenery) model.dispose();
         this.penlight?.dispose();
         this.cameraDecoration?.dispose();
+        this.effects?.dispose();
         this.scene.clear();
+    }
+}
+
+/**
+ * The timeline of the effects of video `mvId`, as a part of the video; null where the video has
+ * none, or where it is not published. One this player cannot read is noted, and the video is
+ * played without its effects.
+ */
+async function readEffects(publication: MvPublication, mvId: number, stats: MvRenderer["stats"], signal?: AbortSignal): Promise<Part | null> {
+    try {
+        const asset = await publication.effectAsset(mvId);
+        if (!asset) {
+            stats.note(MV_NOTE_EFFECT, "missing");
+            return null;
+        }
+        return { name: MV_EFFECT_PART, asset, director: new MvDirector(parseTimeline(await publication.effectTimeline(asset, { signal }))) };
+    } catch (error) {
+        if (!(error instanceof MvDocumentError)) throw error;
+        stats.note(MV_NOTE_EFFECT, `timeline ${error.reason}`);
+        return null;
     }
 }

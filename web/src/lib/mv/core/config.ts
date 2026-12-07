@@ -1,13 +1,14 @@
 /**
  * Constants of the music video player's data layer: the document formats and asset forms it reads
  * (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`, `shader-program.md`,
- * `music-video-stage.md`, `music-video-penlight.md`, `music-video-camera-decoration.md`), and the
- * names of the assets of one video.
+ * `music-video-stage.md`, `music-video-penlight.md`, `music-video-camera-decoration.md`,
+ * `music-video-effect.md`), and the names of the assets of one video.
  */
 
 /** The versions of the documents the player understands, by `format`. A document of another version is not read. */
 export const MV_FORMATS: Readonly<Record<string, number>> = {
     "music-video-timeline": 1,
+    "music-video-effect": 1,
     "shader-program": 1,
     components: 1,
 };
@@ -20,15 +21,20 @@ export const MV_FORMS: Readonly<Record<string, number>> = {
     "music-video-stage": 1,
     "music-video-penlight": 1,
     "music-video-camera-decoration": 1,
+    "music-video-effect": 1,
     texture: 3,
 };
+
+/** The version of the component documents of the effects: those of a model file of several scenes (`component-documents.md`). */
+export const MV_SCENE_COMPONENTS_VERSION = 2;
 
 /** The version of the clip binary format the player reads. */
 export const MV_CLIP_BINARY_VERSION = 1;
 
 /**
  * The parts of a video that are published as timelines, by what they drive. A video may lack some
- * of them, and a few videos have a `cutin` part as well. The game's `effect` part is not published.
+ * of them, and a few videos have a `cutin` part as well. The game's `effect` part is published in a
+ * form of its own, with the prefabs it places (`mvEffectAsset`).
  */
 export const MV_PARTS = ["character", "camera", "light", "stage", "penlight"] as const;
 
@@ -39,6 +45,8 @@ export const MV_DRIVEN_PARTS: readonly MvPart[] = ["character", "camera", "light
 /** The parts it evaluates as well when the video is played on its stage: the stage's, and that of the penlights where they are published. */
 export const MV_STAGE_PART: MvPart = "stage";
 export const MV_PENLIGHT_PART: MvPart = "penlight";
+/** The name the player gives the timeline of the effects, which it reads with the stage (`mvEffectAsset`). */
+export const MV_EFFECT_PART = "effect";
 
 /** The name of a video's directories: its id in four digits. */
 export function mvDirectory(mvId: number): string {
@@ -53,6 +61,11 @@ export function mvDataAsset(mvId: number): string {
 /** The `music-video-timeline` asset of one part of a video. */
 export function mvTimelineAsset(mvId: number, part: string): string {
     return `live_pv/timeline/${mvDirectory(mvId)}/${part}/timeline`;
+}
+
+/** The `music-video-effect` asset of a video: the timeline of its effects. */
+export function mvEffectAsset(mvId: number): string {
+    return mvTimelineAsset(mvId, "effect");
 }
 
 /** A document or a binary that does not follow its format: `what` names it, `detail` says how. */

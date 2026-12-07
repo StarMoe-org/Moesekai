@@ -25,6 +25,7 @@ import { invertVerticalFieldOfView } from "../core/camera.ts";
 import type { MvComponent } from "../core/components.ts";
 import { MV_CAMERA_DECORATION } from "../core/scripts.ts";
 import { MV_VIEW_MAIN } from "../core/view.ts";
+import { nameGameObject } from "../hierarchy.ts";
 import type { MvScenery } from "../scenery.ts";
 import { setUnityVector } from "../space.ts";
 import type { MvStageScripts } from "./stage.ts";
@@ -57,6 +58,8 @@ export class MvCameraDecoration {
         this.scalers = [...stored, own];
         camera.add(model.group);
         const root = model.root;
+        // The name the game gives it: effects find it by it.
+        nameGameObject(root, MV_CAMERA_DECORATION_NAME);
         setUnityVector(root.position, 0, 0, DISTANCE);
         root.quaternion.identity();
         root.scale.setScalar(1);

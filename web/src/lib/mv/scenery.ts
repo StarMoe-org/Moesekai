@@ -2,7 +2,9 @@
  * A stage or a decoration of a video in the scene: a model of the form `music-video-stage`
  * (sekai-exporter `docs/spec/music-video-stage.md`) with its materials as its file stores them.
  * The penlights and what a video hangs before its camera are models of the same kind
- * (`components/penlight.ts`, `components/cameraDecoration.ts`).
+ * (`components/penlight.ts`, `components/cameraDecoration.ts`), and so are the prefabs of the
+ * effects, which are the scenes of one file, each put together as often as a clip places it
+ * (`effect.ts`, `readModelFile` and `MvScenery.build`).
  *
  * The game instantiates the prefab of each under a name (`core/stagePlan.ts`). Here the model is
  * a group of that name with the nodes of the prefab below it:
@@ -23,6 +25,7 @@
  * The tangents of a mesh that follows a skeleton are those of its file: no pose turns them.
  */
 import * as THREE from "three";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
 import { MV_CAMERA_DECORATION_NAME } from "./components/cameraDecoration.ts";
@@ -53,11 +56,47 @@ export interface MvSceneryOptions {
      * it does where they are not directions. Only for meshes that hang from a node.
      */
     unitySpace?: boolean;
+    /**
+     * For a scene that is a copy of one of the file: the object of the file each of its objects
+     * is a copy of. The file says what it does of those.
+     */
+    original?: ReadonlyMap<THREE.Object3D, THREE.Object3D>;
     signal?: AbortSignal;
 }
 
+/** What the file says an object or a material of the model is: the node, the mesh and the primitive, the material (GLTFLoader's associations). */
+type Association = { nodes?: number; meshes?: number; primitives?: number; materials?: number };
+
+/** A model file as it is read once, for one model or several (`MvScenery.build`). */
+export interface MvModelFile {
+    readonly gltf: GLTF;
+    readonly json: SceneryJson;
+    /**
+     * What the file says each object and material of its scenes is. GLTFLoader keeps this for the
+     * last scene it reads alone; every node is known here by its number.
+     */
+    readonly associations: ReadonlyMap<unknown, Association>;
+    /** The member of the asset that holds each image of the file; null for one it does not name. */
+    readonly images: ReadonlyArray<Costume3dFile | null>;
+    /** The materials of the file as they are dressed, by their numbers in it; those of models whose textures a video replaces are their own. */
+    readonly materials: Map<number, Promise<MvMaterial | null>>;
+}
+
+/** Reads the model file of `asset`. */
+export async function readModelFile(publication: MvPublication, asset: Costume3dAssetDocument): Promise<MvModelFile> {
+    const file = publication.file(asset, "model");
+    if (!file) throw new Error(`mv_scenery:${asset.name} has no model`);
+    const gltf = await loadModel(file.url);
+    const json = gltf.parser.json as SceneryJson;
+    const associations = new Map<unknown, Association>(gltf.parser.associations as Map<unknown, Association>);
+    // The loader made each node once, and has it still.
+    const nodes: THREE.Object3D[] = await Promise.all((json.nodes ?? []).map((_, i) => gltf.parser.getDependency("node", i)));
+    nodes.forEach((node, i) => associations.set(node, { ...associations.get(node), nodes: i }));
+    return { gltf, json, associations, images: imageMembers(json.images ?? [], role => publication.file(asset, role)), materials: new Map() };
+}
+
 /** The JSON of a model file, as far as it is read here. */
-interface SceneryJson extends MvTexturedJson {
+export interface SceneryJson extends MvTexturedJson {
     images?: Array<{ name?: string; uri?: string }>;
     materials?: Array<{ name?: string; extras?: { unity?: MvStoredMaterial } }>;
     nodes?: Array<{ skin?: number }>;
@@ -137,20 +176,34 @@ export class MvScenery implements MvDrawable {
      */
     static async load(renderer: MvRenderer, publication: MvPublication, asset: Costume3dAssetDocument, name: string, options: MvSceneryOptions = {}): Promise<MvScenery> {
         const { signal } = options;
-        const file = publication.file(asset, "model");
-        if (!file) throw new Error(`mv_scenery:${asset.name} has no model`);
-        const [model, components] = await Promise.all([loadModel(file.url), publication.components(asset, { signal })]);
+        const [file, components] = await Promise.all([readModelFile(publication, asset), publication.components(asset, { signal })]);
         signal?.throwIfAborted();
-        const json = model.parser.json as SceneryJson;
-        const associations = model.parser.associations;
-        const images = imageMembers(json.images ?? [], role => publication.file(asset, role));
+        return MvScenery.build(renderer, publication, file, file.gltf.scene, name, components, options);
+    }
+
+    /**
+     * Puts together the model of one scene of a model file, `scene`, and names it `name`; the
+     * model takes the object over. `components` are the scripts of the scene its asset lists. A
+     * scene that is a copy of one of the file (`MvSceneryOptions.original`) shares its meshes
+     * and its materials with that one.
+     */
+    static async build(
+        renderer: MvRenderer, publication: MvPublication, file: MvModelFile, scene: THREE.Object3D, name: string, components: Costume3dComponent[],
+        options: MvSceneryOptions = {},
+    ): Promise<MvScenery> {
+        const { signal } = options;
+        const json = file.json;
+        const known = file.associations;
+        const original = options.original;
+        const associations = { get: (object: THREE.Object3D | THREE.Material) => known.get(original?.get(object as THREE.Object3D) ?? object) };
+        const images = file.images;
 
         const group = new THREE.Group();
         group.name = name;
-        group.add(model.scene);
-        const root = model.scene.children[0] ?? model.scene;
+        group.add(scene);
+        const root = scene.children[0] ?? scene;
         // A game object that is not active is not there, with what hangs from it; whether a renderer draws is its own matter.
-        model.scene.traverse(object => { if (extrasOf(object).active === false) object.visible = false; });
+        scene.traverse(object => { if (extrasOf(object).active === false) object.visible = false; });
 
         const paths = new Map<string, THREE.Object3D>();
         const walk = (object: THREE.Object3D, prefix: string): void => {
@@ -169,7 +222,7 @@ export class MvScenery implements MvDrawable {
 
         // The primitives of the file, and those of the meshes of the engine that are made here.
         const primitives: Primitive[] = [];
-        model.scene.traverse(object => {
+        scene.traverse(object => {
             const mesh = object as THREE.Mesh;
             if (!mesh.isMesh) return;
             const source = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material;
@@ -179,7 +232,7 @@ export class MvScenery implements MvDrawable {
             if (material !== undefined) primitives.push({ mesh, owner, material });
         });
         const engineNodes: THREE.Object3D[] = [];
-        model.scene.traverse(object => { if (extrasOf(object).engineMesh) engineNodes.push(object); });
+        scene.traverse(object => { if (extrasOf(object).engineMesh) engineNodes.push(object); });
         for (const node of engineNodes) {
             const drawn = extrasOf(node).engineMesh!;
             const geometry = engineMesh(drawn.file ?? "", drawn.pathId ?? "");
@@ -218,7 +271,8 @@ export class MvScenery implements MvDrawable {
             }
             return found;
         };
-        const materials = new Map<number, Promise<MvMaterial | null>>();
+        // A file whose textures the video does not replace has its materials dressed once for all its models.
+        const materials = options.textures ? new Map<number, Promise<MvMaterial | null>>() : file.materials;
         const materialOf = (index: number): Promise<MvMaterial | null> => {
             let pending = materials.get(index);
             if (!pending) materials.set(index, pending = dress(index));
@@ -267,7 +321,7 @@ export class MvScenery implements MvDrawable {
 
         // The nodes of the file by their numbers in it, for the root a skeleton names.
         const nodes = new Map<number, THREE.Object3D>();
-        model.scene.traverse(object => {
+        scene.traverse(object => {
             const index = associations.get(object)?.nodes;
             if (index !== undefined && !nodes.has(index)) nodes.set(index, object);
         });
