@@ -22,9 +22,13 @@ import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { MvCpuSkin } from "./skinCpu.ts";
 
-/** The shader of the crosses, and the texture of their material (`Materials/Live/CharacterShadow`), which the client view publishes. */
+/**
+ * The shader of the crosses, and the texture of their material (`Materials/Live/CharacterShadow`).
+ * The client package stores the texture without a path of its own; the client view publishes it
+ * by its name, as one a material of the package refers to.
+ */
 export const MV_CROSS_SHADOW_SHADER = "Sekai/Live/Character/Shadow";
-export const MV_CROSS_SHADOW_TEXTURE = "player/materials/live/charactershadow/_MainTex";
+export const MV_CROSS_SHADOW_TEXTURE = "player/loose/Texture2D/shadow";
 
 /** The kind of note a shadow leaves that the player cannot draw. */
 export const MV_NOTE_SHADOW = "shadow";
