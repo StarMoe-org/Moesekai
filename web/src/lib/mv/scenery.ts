@@ -23,6 +23,7 @@
 import * as THREE from "three";
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
+import { MV_PENLIGHT_NAME, MvPenlight } from "./components/penlight.ts";
 import { MV_NOTE_SCENERY, MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
 import type { MvBox } from "./core/sort.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
@@ -34,6 +35,7 @@ import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./materi
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { MvCpuSkin, sharesVertices } from "./skinCpu.ts";
+import { toUnityVertices } from "./space.ts";
 
 export interface MvSceneryOptions {
     /**
@@ -41,6 +43,13 @@ export interface MvSceneryOptions {
      * case, of the texture it replaces. None leaves the model its own.
      */
     textures?: ReadonlyMap<string, string> | null;
+    /**
+     * Draws the meshes in Unity's space (`MvDraw.unitySpace`), for shaders that work out where a
+     * vertex goes from the vertex itself: their positions and normals are turned back, and the
+     * normals are those the file writes as an attribute of its own (`_NORMAL`) where it does, as
+     * it does where they are not directions. Only for meshes that hang from a node.
+     */
+    unitySpace?: boolean;
     signal?: AbortSignal;
 }
 
@@ -235,6 +244,24 @@ export class MvScenery implements MvDrawable {
         const dressed = await Promise.all(primitives.map(primitive => materialOf(primitive.material)));
         signal?.throwIfAborted();
 
+        if (options.unitySpace) {
+            // Primitives may share their vertices: each channel is turned once.
+            const turned = new Set<unknown>();
+            for (const { mesh, owner } of primitives) {
+                // The meshes of the engine are shared among the models, and turned for this one alone.
+                if (extrasOf(owner).engineMesh) mesh.geometry = mesh.geometry.clone();
+                const geometry = mesh.geometry;
+                // Three.js names an attribute of the application in lower case.
+                const offsets = geometry.getAttribute("_normal");
+                if (offsets) geometry.setAttribute("normal", offsets);
+                for (const channel of [geometry.getAttribute("position"), geometry.getAttribute("normal")]) {
+                    if (!channel || turned.has(channel)) continue;
+                    turned.add(channel);
+                    toUnityVertices(channel);
+                }
+            }
+        }
+
         // The nodes of the file by their numbers in it, for the root a skeleton names.
         const nodes = new Map<number, THREE.Object3D>();
         model.scene.traverse(object => {
@@ -279,10 +306,16 @@ export class MvScenery implements MvDrawable {
                     objectToWorld: skin.skinned ? MV_IDENTITY : new Float32Array(16),
                     worldToObject: skin.skinned ? MV_IDENTITY : new Float32Array(16),
                     mirrored: false,
+                    unitySpace: options.unitySpace && !skin.skinned,
                     place: drawPlace(),
                 });
             });
-            for (const drawn of renderers.values()) if (!drawn.skinned) drawn.bounds = boxOf(drawn.meshes);
+            for (const drawn of renderers.values()) {
+                if (drawn.skinned) continue;
+                const box = boxOf(drawn.meshes);
+                // The box of vertices in Unity's space, turned back into the scene's.
+                drawn.bounds = box && options.unitySpace ? { center: [-box.center[0], box.center[1], box.center[2]], extent: box.extent } : box;
+            }
         } catch (error) {
             renderer.skinning.remove(group);
             for (const draw of draws) draw.buffers.dispose();
@@ -340,4 +373,24 @@ export async function loadStage(renderer: MvRenderer, publication: MvPublication
         throw (failed as PromiseRejectedResult).reason;
     }
     return models;
+}
+
+/**
+ * Reads the penlights of the `music-video-penlight` asset `asset` (`components/penlight.ts`).
+ * Penlights that are not published, or that this player cannot read, are left out with a note;
+ * anything else that keeps them from being read is an error.
+ */
+export async function loadPenlight(renderer: MvRenderer, publication: MvPublication, asset: string, signal?: AbortSignal): Promise<MvPenlight | null> {
+    const note = (reason: string): null => {
+        renderer.stats.note(MV_NOTE_SCENERY, `${MV_PENLIGHT_NAME}: ${asset} ${reason}`);
+        return null;
+    };
+    try {
+        const document = await publication.penlightModel(asset);
+        if (!document) return note("missing");
+        return new MvPenlight(await MvScenery.load(renderer, publication, document, MV_PENLIGHT_NAME, { unitySpace: true, signal }));
+    } catch (error) {
+        if (!(error instanceof MvDocumentError)) throw error;
+        return note(error.reason);
+    }
 }

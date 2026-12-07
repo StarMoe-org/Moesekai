@@ -45,13 +45,14 @@ import { MV_NOTE_IGNORED, MvRig } from "./binding.ts";
 import { MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
 import { MvCameraRig } from "./components/camera.ts";
 import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
+import { MV_PENLIGHT_NAME, type MvPenlight } from "./components/penlight.ts";
 import { MV_MAIN_CAMERA_NODE, MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import {
     MvAmbientLightRig, MvCharacterLightRig, MvDirectionalLightRig, MvGlobalSettingsRig, shadowLightRig,
 } from "./components/lights.ts";
 import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
-import { MV_DRIVEN_PARTS, MV_STAGE_PART } from "./core/config.ts";
+import { MV_DRIVEN_PARTS, MV_PENLIGHT_PART, MV_STAGE_PART } from "./core/config.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
@@ -72,7 +73,7 @@ import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvOtherView, MvRenderer } from "./renderer.ts";
 import { MvRenderTarget } from "./gl/target.ts";
 import { MV_SUB_CAMERA_BACKGROUND, MV_SUB_CAMERA_NAME, MvSubCameraRig } from "./components/subCamera.ts";
-import { loadStage, type MvScenery } from "./scenery.ts";
+import { loadPenlight, loadStage, type MvScenery } from "./scenery.ts";
 import { MV_NOTE_SHADOW, MvCharacterShadows, loadCrossShadowMaterial, loadTimelineMaterial } from "./shadow.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
@@ -192,6 +193,8 @@ export class MvPlayer {
     readonly characters: readonly MvCharacter[];
     /** The models of the stage: the stage itself and its decorations, in the order the game puts them up. */
     readonly scenery: readonly MvScenery[];
+    /** The penlights of the audience, which the game puts up with the stage; null without a stage, and where they are not published. */
+    readonly penlight: MvPenlight | null;
     /** Everything that is drawn: the stage before the performers, and their shadows last. */
     private readonly drawables: readonly MvDrawable[];
     /** How long the longest of the timelines plays, in seconds. */
@@ -265,13 +268,15 @@ export class MvPlayer {
 
     private constructor(
         renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[], stage: MvStagePlan | null,
-        crossShadow: MvMaterial | null,
+        crossShadow: MvMaterial | null, penlight: MvPenlight | null,
     ) {
         this.renderer = renderer;
         this.characters = loaded.map(entry => entry.character);
         this.scenery = scenery;
+        this.penlight = penlight;
         this.planarReflection = stage?.planarReflection ?? false;
         for (const model of scenery) this.scene.add(model.group);
+        if (penlight) this.scene.add(penlight.model.group);
         this.directors = parts.map(part => part.director);
         this.duration = Math.max(0, ...parts.map(part => part.director.timeline.duration));
 
@@ -293,6 +298,10 @@ export class MvPlayer {
         if (subRig) bind(subRig.rig, subRig.root);
         const shadowLight = shadowLightRig();
         bind(shadowLight, null);
+        if (penlight) {
+            for (const rig of penlight.rigs) bind(rig, null);
+            if (!penlight.model.animated) this.still.add(MV_PENLIGHT_NAME);
+        }
         // Every position that has lights has them, whether a track animates them or not.
         for (const { slot } of cast) {
             const tracks = lightTracks(slot);
@@ -346,7 +355,7 @@ export class MvPlayer {
             return staged;
         });
         this.positions = new MvPositions(performers);
-        this.drawables = [...scenery, ...this.characters, ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : []))];
+        this.drawables = [...scenery, ...(penlight ? [penlight.model] : []), ...this.characters, ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : []))];
         // The camera is lifted by the heights of the performers, each at its position.
         const heights = new Array<number>(positions).fill(NaN), heelOffsets = new Array<number>(positions).fill(0), defaultHeelOffsets = new Array<number>(positions).fill(0);
         for (const performer of cast) {
@@ -425,17 +434,20 @@ export class MvPlayer {
             stats.note(MV_NOTE_POST, "shaders not read");
             return false;
         });
-        // The timeline of the stage is played where the stage is put up.
-        const driven = options.stage ? [...MV_DRIVEN_PARTS, MV_STAGE_PART] : MV_DRIVEN_PARTS;
+        // The timelines of the stage and of the penlights are played where the stage is put up; that of penlights that
+        // are not published is not read, which is asked beside the timelines (where it cannot be told, it is read).
+        const penlightAsset = options.stage?.penlight ?? null;
+        const penlightKnown = penlightAsset ? publication.penlightModel(penlightAsset).then(found => found !== null, () => true) : Promise.resolve(false);
+        const driven = !options.stage ? MV_DRIVEN_PARTS : [...MV_DRIVEN_PARTS, MV_STAGE_PART, ...(penlightAsset ? [MV_PENLIGHT_PART] : [])];
         progress("timelines", 0, driven.length);
         const read = await Promise.all(driven.map(async (name): Promise<Part | null> => {
             let part: Part | null = null;
             try {
-                const asset = await publication.timelineAsset(mvId, name);
+                const asset = name === MV_PENLIGHT_PART && !(await penlightKnown) ? null : await publication.timelineAsset(mvId, name);
                 part = asset && { name, asset, director: new MvDirector(parseTimeline(await publication.timeline(asset, { signal }))) };
             } catch (error) {
-                // A stage whose timeline this player cannot read stands as its models were made, with a note; any other timeline is needed.
-                if (name !== MV_STAGE_PART || !(error instanceof MvDocumentError)) throw error;
+                // A stage or penlights whose timeline this player cannot read stand as their models were made, with a note; any other timeline is needed.
+                if ((name !== MV_STAGE_PART && name !== MV_PENLIGHT_PART) || !(error instanceof MvDocumentError)) throw error;
                 stats.note(MV_NOTE_SCENERY, `${name} timeline ${error.reason}`);
             }
             progress("timelines", ++timelines, driven.length);
@@ -458,7 +470,7 @@ export class MvPlayer {
         }).sort((a, b) => a.slot.formation - b.slot.formation);
 
         let modelled = 0;
-        const modelCount = onStage.length + (options.stage ? 1 : 0);
+        const modelCount = onStage.length + (options.stage ? 1 : 0) + (penlightAsset ? 1 : 0);
         progress("models", 0, modelCount);
         // The stage is read beside the performers.
         const staging = (options.stage ? loadStage(renderer, publication, options.stage, signal) : Promise.resolve([])).then(scenery => {
@@ -466,6 +478,12 @@ export class MvPlayer {
             return scenery;
         });
         staging.catch(() => {});
+        // And the penlights with it.
+        const lighting = (penlightAsset ? loadPenlight(renderer, publication, penlightAsset, signal) : Promise.resolve(null)).then(penlight => {
+            if (penlightAsset) progress("models", ++modelled, modelCount);
+            return penlight;
+        });
+        lighting.catch(() => {});
         // The material of the shadows below the toes, which the game keeps in its client package.
         const crossShadow = options.stage ? loadCrossShadowMaterial(renderer, publication, signal) : Promise.resolve(null);
         crossShadow.catch(() => {});
@@ -483,17 +501,20 @@ export class MvPlayer {
         const characters = loaded.flatMap(result => (result.status === "fulfilled" ? [result.value] : []));
         const failed = loaded.find(result => result.status === "rejected");
         let scenery: MvScenery[] = [];
+        let penlight: MvPenlight | null = null;
         try {
-            scenery = await staging;
+            [scenery, penlight] = await Promise.all([staging, lighting]);
             if (failed) throw (failed as PromiseRejectedResult).reason;
             const staged = onStage.map((performer, i): Loaded => {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
-            const player = new MvPlayer(renderer, parts, staged, cast, scenery, options.stage ?? null, await crossShadow);
+            // Without their model, the timeline of the penlights moves nothing.
+            const played = penlight ? parts : parts.filter(part => part.name !== MV_PENLIGHT_PART);
+            const player = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight);
             // Every clip is asked for before the first arrives, so the total is known from the start.
             const motions: Motions = { done: 0, total: 0 };
-            const bound = parts.map(part => player.bind(publication, part, options, motions));
+            const bound = played.map(part => player.bind(publication, part, options, motions));
             progress("motions", 0, motions.total);
             await Promise.all(bound);
             await post;
@@ -508,6 +529,7 @@ export class MvPlayer {
         } catch (error) {
             for (const character of characters) character.dispose();
             for (const model of scenery) model.dispose();
+            penlight?.dispose();
             throw error;
         }
     }
@@ -598,9 +620,10 @@ export class MvPlayer {
             }
             if (!target && guests.size === 0) {
                 // A track of a model of the stage that is not there, or that nothing animates, moves nothing in the game either;
-                // nor does the motion track of the build the performer of a position is not of.
+                // nor does the motion track of the build the performer of a position is not of. Nor does one of the penlights'
+                // that names none of their objects: the game binds it to the object of the timelines, which has no animator.
                 const settled = this.still.has(state.name) || (part.name === MV_STAGE_PART && STAGE_MODEL.test(state.name))
-                    || this.targets.has(otherBuildTrack(state.name) ?? "");
+                    || part.name === MV_PENLIGHT_PART || this.targets.has(otherBuildTrack(state.name) ?? "");
                 if (!settled) stats.note(unbound, label);
                 continue;
             }
@@ -771,6 +794,7 @@ export class MvPlayer {
             character.update(this.directional.forward, this.directional.shading);
         }
         for (const scripts of this.stageScripts) scripts.update(time);
+        this.penlight?.update();
     }
 
     /** The object of the scene a script of the stage names: the node the main camera stands on, or a node of the stage. */
@@ -819,6 +843,7 @@ export class MvPlayer {
         this.subCameraDrew = other !== null;
         const views = other ? MV_VIEW_ALL : MV_VIEW_MAIN;
         for (const model of this.scenery) if (model.shownIn(views)) model.pose(views);
+        if (this.penlight?.model.shownIn(views)) this.penlight.pose(views);
         for (const character of this.characters) if (character.shownIn(views)) character.pose(views);
         for (const { shadows } of this.staged) shadows?.pose(views, this.shadows);
         this.renderer.render(this.drawables, other);
@@ -849,6 +874,7 @@ export class MvPlayer {
         this.subCamera?.view.target.dispose();
         for (const character of this.characters) character.dispose();
         for (const model of this.scenery) model.dispose();
+        this.penlight?.dispose();
         this.scene.clear();
     }
 }

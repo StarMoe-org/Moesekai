@@ -17,6 +17,7 @@ export const MV_FORMS: Readonly<Record<string, number>> = {
     "music-video-timeline": 1,
     "shader-program": 1,
     "music-video-stage": 1,
+    "music-video-penlight": 1,
     texture: 3,
 };
 
@@ -33,8 +34,9 @@ export type MvPart = (typeof MV_PARTS)[number];
 
 /** The parts the player evaluates. It reads the others only to count what it leaves out. */
 export const MV_DRIVEN_PARTS: readonly MvPart[] = ["character", "camera", "light"];
-/** The part it evaluates as well when the video is played on its stage. */
+/** The parts it evaluates as well when the video is played on its stage: the stage's, and that of the penlights where they are published. */
 export const MV_STAGE_PART: MvPart = "stage";
+export const MV_PENLIGHT_PART: MvPart = "penlight";
 
 /** The name of a video's directories: its id in four digits. */
 export function mvDirectory(mvId: number): string {

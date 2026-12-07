@@ -38,3 +38,30 @@ export function unityForward(target: THREE.Vector3, rotation: THREE.Quaternion):
 export function unityYaw(forward: THREE.Vector3): number {
     return (Math.atan2(-forward.x, forward.z) * 180 / Math.PI + 360) % 360;
 }
+
+/**
+ * A matrix of the scene's that takes one space of the scene to another (16 numbers, a column
+ * after another), between the same spaces as Unity has them: both turned around along x.
+ */
+export function setUnityMatrix(out: Float32Array, m: ArrayLike<number>): Float32Array {
+    for (let i = 0; i < 16; i++) out[i] = m[i];
+    // Turning x around on both sides negates the first row and the first column, and leaves where they meet.
+    for (let i = 1; i < 4; i++) {
+        out[i] = -m[i];
+        out[i * 4] = -m[i * 4];
+    }
+    return out;
+}
+
+/** A matrix of the scene's that takes its world somewhere (a camera's view, or view and projection), for Unity's world. */
+export function setFromUnityWorld(out: Float32Array, m: ArrayLike<number>): Float32Array {
+    for (let i = 0; i < 16; i++) out[i] = i < 4 ? -m[i] : m[i];
+    return out;
+}
+
+/** Turns channels of the vertices of a mesh of the scene (positions, normals) around along x, into Unity's space. */
+export function toUnityVertices(...channels: Array<THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined>): void {
+    for (const channel of channels) {
+        if (channel) for (let i = 0; i < channel.count; i++) channel.setX(i, -channel.getX(i));
+    }
+}

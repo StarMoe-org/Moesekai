@@ -47,6 +47,26 @@ export interface MvComponentOptions {
     unused?: readonly string[];
 }
 
+/**
+ * Fills the values of `component` from what an asset stores of it (a component document's
+ * `fields`): a number, a truth value, or the parts of a colour or a vector. What the class does
+ * not list, and what is not a number, is left as it is.
+ */
+export function mvFillComponent(component: MvComponent, fields: Record<string, unknown>): void {
+    const type = component.type, values = component.values;
+    const set = (name: string, value: unknown): void => {
+        const at = type.fields.indexOf(name);
+        if (at >= 0 && (typeof value === "number" || typeof value === "boolean")) values[at] = Number(value);
+    };
+    for (const [name, value] of Object.entries(fields)) {
+        if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+            for (const parts of [COLOR_PARTS, VECTOR_PARTS]) for (const part of parts) set(`${name}.${part}`, (value as Record<string, unknown>)[part]);
+        } else {
+            set(name, value);
+        }
+    }
+}
+
 /** A class of component. */
 export class MvComponentClass {
     /** Unity's class: 114 for a script, otherwise the engine's own (20 `Camera`). */

@@ -82,6 +82,11 @@ const MIRRORED = new Float32Array([0, 0, 0, -1]);
  */
 class DrawSource implements MvUniformSource {
     draw: MvDraw | null = null;
+    private readonly globals: MvGlobals;
+
+    constructor(globals: MvGlobals) {
+        this.globals = globals;
+    }
 
     value(name: string): MvValue | undefined {
         const draw = this.draw;
@@ -89,6 +94,11 @@ class DrawSource implements MvUniformSource {
         if (name === "hlslcc_mtx4x4unity_ObjectToWorld") return draw.objectToWorld;
         if (name === "hlslcc_mtx4x4unity_WorldToObject") return draw.worldToObject;
         if (name === "unity_WorldTransformParams") return draw.mirrored ? MIRRORED : UPRIGHT;
+        // A primitive drawn in Unity's space is seen from there; nothing else of the scene's space is given it otherwise.
+        if (draw.unitySpace) {
+            if (name === "hlslcc_mtx4x4unity_MatrixVP") return this.globals.unityViewProjection;
+            if (name === "hlslcc_mtx4x4unity_MatrixV") return this.globals.unityView;
+        }
         const own = draw.renderer.overrides?.value(name);
         return own !== undefined ? own : draw.material.value(name);
     }
@@ -183,11 +193,12 @@ export class MvRenderer {
     /** Counts the pictures drawn, one for each camera of a frame, so that a mesh is looked at once for each. */
     private frame = 0;
     private readonly box = new Float64Array(6);
-    private readonly source = new DrawSource();
+    private readonly source: DrawSource;
 
     /** The shaders are read from `publication`; the picture is `width` by `height` pixels. */
     constructor(gl: WebGL2RenderingContext, publication: MvPublication, width: number, height: number, options: MvRendererOptions = {}) {
         this.gl = gl;
+        this.source = new DrawSource(this.globals);
         this.textures = new MvTextures(gl);
         this.shaders = new MvShaderLibrary(asset => publication.shader(asset), this.stats);
         this.skinning = new MvGpuSkinning(gl, detail => this.stats.note("program", detail));

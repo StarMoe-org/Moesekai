@@ -15,6 +15,7 @@ import { MvMeshBuffers, type MvVertexChannel } from "./gl/mesh.ts";
 import type { MvGpuSkin, MvGpuSkinning } from "./gl/skin.ts";
 import type { MvMaterial, MvMaterialOverrides } from "./material.ts";
 import { readChannel, type MvCpuSkin } from "./skinCpu.ts";
+import { setUnityMatrix } from "./space.ts";
 
 /** One primitive of a model and the material it is drawn with. */
 export interface MvDraw {
@@ -32,6 +33,14 @@ export interface MvDraw {
     worldToObject: Float32Array;
     /** Whether `objectToWorld` mirrors the primitive. Never for one that follows a skeleton: Unity draws it without the scale of its skeleton. */
     mirrored: boolean;
+    /**
+     * Whether the primitive is drawn in Unity's space rather than the scene's (`space.ts`): its
+     * vertices are as Unity has them, its matrices take them to Unity's world, and the camera's
+     * view and projection are given from there. For a shader that works out where a vertex goes
+     * from the vertex itself, which the turn of the scene would turn around too (the penlights).
+     * Only one that hangs from a node.
+     */
+    unitySpace?: boolean;
     /** Where the primitive comes among the draws of the frame being drawn; the renderer's to keep (`renderer.ts`). */
     place: MvPlace;
 }
@@ -161,9 +170,17 @@ export class MvPoser {
                 draw.buffers.update("in_NORMAL0", draw.skin.normal);
             }
             if (!draw.skin.skinned) {
-                draw.objectToWorld.set(draw.mesh.matrixWorld.elements);
-                draw.worldToObject.set(this.inverse.copy(draw.mesh.matrixWorld).invert().elements);
-                draw.mirrored = draw.mesh.matrixWorld.determinant() < 0;
+                const world = draw.mesh.matrixWorld;
+                this.inverse.copy(world).invert();
+                if (draw.unitySpace) {
+                    setUnityMatrix(draw.objectToWorld, world.elements);
+                    setUnityMatrix(draw.worldToObject, this.inverse.elements);
+                } else {
+                    draw.objectToWorld.set(world.elements);
+                    draw.worldToObject.set(this.inverse.elements);
+                }
+                // Turning both spaces around mirrors nothing more.
+                draw.mirrored = world.determinant() < 0;
             }
         }
         if (onGpu) skinning.pose(owner);

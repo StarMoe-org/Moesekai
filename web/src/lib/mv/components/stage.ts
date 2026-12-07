@@ -29,7 +29,7 @@
 import * as THREE from "three";
 import type { Costume3dComponent } from "@/types/costume3d";
 import { MV_NOTE_IGNORED } from "../binding.ts";
-import { mvFlag, type MvComponent } from "../core/components.ts";
+import { mvFillComponent, mvFlag, type MvComponent } from "../core/components.ts";
 import {
     MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS,
 } from "../core/scripts.ts";
@@ -57,8 +57,6 @@ const GROUP_INTENSITY = MV_SHADER_PROPERTY_GROUP.index("intensity");
 const GROUP_OVERRIDE_INTENSITY = MV_SHADER_PROPERTY_GROUP.index("overrideIntensity");
 const TURN_AXIS = MV_LOOK_AT_AXIS.index("axis");
 const ADJUSTED_FORMATION = MV_CHARACTER_ADJUSTER.index("_formationId");
-const COLOR_PARTS = ["r", "g", "b", "a"];
-const VECTOR_PARTS = ["x", "y", "z", "w"];
 
 /** What a screen shows (`imageType`): the picture, what the camera of the screens sees, or the tiles of its own texture. */
 const SCREEN_PICTURE = 0;
@@ -155,22 +153,6 @@ function depth(node: THREE.Object3D): number {
     return levels;
 }
 
-/** Fills the values of a component from what an asset stores of it: a number, a truth value, or the parts of a colour or a vector. */
-function fill(component: MvComponent, fields: Record<string, unknown>): void {
-    const type = component.type, values = component.values;
-    const set = (name: string, value: unknown): void => {
-        const at = type.fields.indexOf(name);
-        if (at >= 0 && (typeof value === "number" || typeof value === "boolean")) values[at] = Number(value);
-    };
-    for (const [name, value] of Object.entries(fields)) {
-        if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-            for (const parts of [COLOR_PARTS, VECTOR_PARTS]) for (const part of parts) set(`${name}.${part}`, (value as Record<string, unknown>)[part]);
-        } else {
-            set(name, value);
-        }
-    }
-}
-
 /**
  * Unity's Euler angles of a rotation, in degrees: about z first, then x, then y. Where the
  * rotation about x is a quarter turn the other two are not told apart, and z is 0.
@@ -239,7 +221,7 @@ export class MvStageScripts {
             }
             const component = type.create();
             component.enabled = stored.enabled;
-            fill(component, stored.fields);
+            mvFillComponent(component, stored.fields);
             return { component, path: stored.node, node, fields: stored.fields };
         });
         const cameraSelected: THREE.Object3D[] = [];

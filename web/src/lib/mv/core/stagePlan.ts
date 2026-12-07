@@ -22,6 +22,7 @@ export interface MvStageInfo {
     inheritStage?: boolean | number;
     skipBaseStageLoad?: boolean | number;
     enablePlanarReflection?: boolean | number;
+    penlightInfo?: { id: number } | null;
 }
 
 /** A video as far as its stage goes. */
@@ -83,6 +84,12 @@ export interface MvStagePlan {
     /** The camera of the screens; null for a video without one. */
     subCamera: MvStageSubCamera | null;
     /**
+     * The `music-video-penlight` asset of the audience's penlights, which the game puts up with
+     * the stage; null where the video's data names none. The penlights of many videos are an
+     * empty model.
+     */
+    penlight: string | null;
+    /**
      * Whether the stage has a mirror of its own (`enablePlanarReflection`): the floor then shows
      * what is above it, and the performers have no mirror image of their own drawn below it.
      */
@@ -114,6 +121,11 @@ export function mvStageAsset(id: number): string {
 /** The `music-video-stage` asset of decoration `id`. */
 export function mvDecorationAsset(id: number): string {
     return `live_pv/model/stage_decoration/${mvDirectory(id)}/decoration`;
+}
+
+/** The `music-video-penlight` asset of penlights `id`. */
+export function mvPenlightAsset(id: number): string {
+    return `live_pv/model/penlight/${mvDirectory(id)}/penlight`;
 }
 
 /** The directory of the textures video `mvId` replaces those of its stage by. */
@@ -150,7 +162,10 @@ export function mvStagePlan(video: MvStageVideo, parent: MvStageVideo | null = n
     // The video's own decorations keep their textures; those it takes over with the stage are given the video's.
     decorate(own.stageDecorationInfos, false);
     if (inherited) decorate(inherited.stageDecorationInfos, retextured);
+    // The penlights are the video's own, even on a stage it takes over.
+    const penlight = typeof own.penlightInfo?.id === "number" ? mvPenlightAsset(own.penlightInfo.id) : null;
     return {
-        models, textures: models.some(model => model.retextured) ? textures : [], subCamera: mvSubCamera(video.cameraInfo), planarReflection: !!own.enablePlanarReflection,
+        models, textures: models.some(model => model.retextured) ? textures : [], subCamera: mvSubCamera(video.cameraInfo), penlight,
+        planarReflection: !!own.enablePlanarReflection,
     };
 }

@@ -14,6 +14,7 @@ import { MV_CHARACTER_LIGHTS } from "./core/lineup.ts";
 import { mvFrustum } from "./core/sort.ts";
 import type { MvColor } from "./core/material.ts";
 import type { MvValue } from "./gl/program.ts";
+import { setFromUnityWorld } from "./space.ts";
 
 /** The light all characters share (`SekaiDirectionalLight`). */
 export interface MvDirectionalLight {
@@ -95,6 +96,9 @@ export class MvGlobals {
     readonly frustum = new Float64Array(24);
     /** The camera last set and the size of its picture (`setCamera`), for setting it again after another. */
     readonly view: { camera: THREE.PerspectiveCamera | null; width: number; height: number } = { camera: null, width: 0, height: 0 };
+    /** The camera's view, and its view and projection, from Unity's world rather than the scene's: for what is drawn in Unity's space (`MvDraw.unitySpace`). */
+    readonly unityView = new Float32Array(16);
+    readonly unityViewProjection = new Float32Array(16);
     private readonly values = new Map<string, MvValue>();
     private readonly viewProjection = new THREE.Matrix4();
     private readonly scratch = new THREE.Vector3();
@@ -160,6 +164,8 @@ export class MvGlobals {
         const { near, far } = camera;
         this.array("hlslcc_mtx4x4unity_MatrixV").set(camera.matrixWorldInverse.elements);
         this.array("hlslcc_mtx4x4unity_MatrixVP").set(this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
+        setFromUnityWorld(this.unityView, camera.matrixWorldInverse.elements);
+        setFromUnityWorld(this.unityViewProjection, this.viewProjection.elements);
         this.array("hlslcc_mtx4x4unity_MatrixInvV").set(camera.matrixWorld.elements);
         this.array("hlslcc_mtx4x4glstate_matrix_projection").set(camera.projectionMatrix.elements);
         this.set("_WorldSpaceCameraPos", camera.getWorldPosition(this.eye).toArray());

@@ -199,6 +199,53 @@ export const MV_STAGE_SCRIPTS: ReadonlyMap<string, MvComponentClass> = new Map([
 ].map(type => [type.script as string, type]));
 
 /**
+ * The scripts of the penlights (`components/penlight.ts`). `PenlightParameter`, on the root of
+ * the model, gives the material of its renderer the colours and the movements of its children
+ * and its own values. Its pattern, where it uses one: `_patternFadePreset` 0 none, 1 a circle,
+ * 2 a line; the rotations are in degrees.
+ */
+export const MV_PENLIGHT_PARAMETER = script(GAME, "Sekai.Live.PenlightParameter", {
+    viewThreshold: 1,
+    bloomIntensity: 0.5,
+    BloomSatMultiplier: 3.5,
+    consolidationRateY: 0.2,
+    _usePatternTexture: 0,
+    _patternFadePreset: mvInt(0),
+    _patternAnimation: 0,
+    _patternThreshold: 0,
+    _patternFade: 0,
+    _usePolarPatternAnimation: 0,
+    _patternAnimationOffset: mvVector(0, 0),
+    _patternAnimationUVRotation: 0,
+    _usePolarPatternColor: 0,
+    _patternColorOffset: mvVector(0, 0),
+    _patternColorUVRotation: 0,
+    _usePatternMask: 0,
+    _patternMaskThreshold: 0,
+});
+/** One of the eight colours of the penlights, and how many of them have it. */
+export const MV_PENLIGHT_COLOR = script(GAME, "Sekai.Live.PenlightColor", {
+    weight: 0,
+    color: mvColor(1, 1, 1, 1),
+});
+/** One of the eight ways the penlights move, and how many of them move so. */
+export const MV_PENLIGHT_ANIMATION_KEY = script(GAME, "Sekai.Live.PenlightAnimationKey", {
+    weight: 0,
+    armPitch: 0,
+    armRoll: 0,
+    handPitch: 0,
+    handRoll: 0,
+    yawOffset: 0,
+    elbowPosition: mvVector(0, 1, 0),
+    centerPosition: mvVector(0, 0),
+    armRandomness: mvVector(0, 0),
+    handRandomness: mvVector(0, 0),
+    yawRandomness: 0,
+    armLength: 1,
+    handLength: 0.2,
+});
+
+/**
  * What steps the hair and the clothes of a character that swing (`physics.ts`): one on the hip
  * for all of them, one on the neck for the hair. A clip switches one off where the motion itself
  * has the swing, and nothing else of it.

@@ -179,6 +179,11 @@ export class MvPublication {
         return this.document(name, "music-video-stage");
     }
 
+    /** The `music-video-penlight` asset `name`, the penlights of a video; null when it is not published. */
+    penlightModel(name: string): Promise<Costume3dAssetDocument | null> {
+        return this.document(name, "music-video-penlight");
+    }
+
     /** The file of the member `role` of an asset; null when it has none. */
     file(asset: Costume3dAssetDocument, role: string): Costume3dFile | null {
         return this.source.file(asset, role);
