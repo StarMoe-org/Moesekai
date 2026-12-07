@@ -18,6 +18,7 @@
 import type { MvCharacter } from "./character.ts";
 import { activationOf, type MvDirector, type MvMixer, type MvOutputState } from "./core/director.ts";
 import { MV_MATERIAL_TYPES } from "./core/material.ts";
+import { readShadowClip, shadowMix, type MvShadowClip } from "./core/shadow.ts";
 import type { MvPostEffect } from "./core/postEffect.ts";
 import { applyLutTrack, readLutClip, type MvLutClip, type MvPostTrack } from "./core/postTracks.ts";
 import type { MvTimelineClip } from "./core/timeline.ts";
@@ -29,6 +30,7 @@ import {
 import { mvViewsOf } from "./core/view.ts";
 import type { MvDrawRenderer } from "./draw.ts";
 import type { MvMaterial } from "./material.ts";
+import type { MvCharacterShadows } from "./shadow.ts";
 
 /** What a track does on the stage at the time its timeline was last evaluated at. */
 export interface MvTrackHandler {
@@ -260,6 +262,36 @@ export class MvReflectionOffAllHandler implements MvTrackHandler {
 
     apply(): void {
         this.hiding = clipPlaying(this.mixer) !== null;
+    }
+}
+
+/**
+ * A performer's shadow track (`CharacterShadowTrack`): whether its shadows are cast from the
+ * light rather than crosses, how large, in which colour and with which material. The material of
+ * a clip stays from its start on; `materials` has those that were read, by their objects.
+ */
+export class MvShadowHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly mixer: MvMixer;
+    private readonly shadows: MvCharacterShadows;
+    private readonly clips: readonly MvShadowClip[];
+    private readonly fade: boolean;
+    private readonly materials: ReadonlyMap<number, MvMaterial | null>;
+
+    constructor(director: MvDirector, mixer: MvMixer, shadows: MvCharacterShadows, fade: boolean, materials: ReadonlyMap<number, MvMaterial | null>) {
+        this.director = director;
+        this.mixer = mixer;
+        this.shadows = shadows;
+        this.clips = mixer.clips.map(readShadowClip);
+        this.fade = fade;
+        this.materials = materials;
+    }
+
+    apply(): void {
+        const mix = shadowMix(this.clips, this.mixer, this.director.time);
+        this.shadows.mix = mix;
+        this.shadows.fadeCast = this.fade;
+        this.shadows.castMaterial = mix.started < 0 ? null : this.materials.get(this.clips[mix.started].material) ?? null;
     }
 }
 

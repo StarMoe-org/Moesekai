@@ -235,6 +235,8 @@ export class MvRenderer {
     prepare(drawables: Iterable<MvDrawable>): void {
         for (const drawable of drawables) {
             for (const draw of drawable.draws) {
+                // A primitive may wait for its material, as a shadow does for a clip to give it one.
+                if (!draw.material) continue;
                 for (const stage of STAGES) {
                     const pass = passOf(draw.material.shader, stage.tag);
                     const variant = pass && this.variant(draw.material, pass);

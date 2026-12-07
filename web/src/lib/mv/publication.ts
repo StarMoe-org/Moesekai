@@ -205,7 +205,7 @@ export class MvPublication {
     /** The image of the `texture` asset `name`; null when it is not published. */
     async image(name: string): Promise<Costume3dFile | null> {
         const asset = await this.document(name, "texture");
-        return asset && this.source.file(asset, "image");
+        return asset && ((await this.view(asset.name))?.file(asset, "image") ?? null);
     }
 
     /** The document of the `shader-program` asset `name`; null when it is not published. */

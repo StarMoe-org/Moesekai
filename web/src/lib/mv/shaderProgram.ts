@@ -33,6 +33,7 @@ export const MV_SHADER_ASSETS: Readonly<Record<string, string>> = {
     "Sekai/Live/Character/Eye-Highlight": "shader/live/characterbrushup/character-eye-highlight",
     "Sekai/Live/Character/Toon-v3": "shader/live/characterbrushup/character-toon-v3",
     "Hidden/Sekai/Live/Character/Toon-v3": "shader/live/characterbrushup/hidden-character-toon-v3",
+    "Sekai/Live/Character/Shadow-Directional": "shader/live/character-directionalshadow",
     "Sekai/Live/Brightness/SphereMap": "shader/extend_live/brightness-spheremap",
     "Sekai/Live/Default/ColorMap-Smoke": "shader/extend_live/default-colormap-smoke",
     "Sekai/Live/Default/Soft-Transparent": "shader/extend_live/default-soft-transparent",

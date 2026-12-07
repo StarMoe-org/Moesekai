@@ -78,3 +78,51 @@ export function stencilSetup(type: MvMaterialType, place: number): { queue: numb
         overlay: { reference: 0, readMask: 255, writeMask: 255, comparison: COMPARE_DISABLED, pass: MV_STENCIL_KEEP },
     };
 }
+
+/** A material an object of a timeline's document stores: its shader and textures as objects of that document, and its values. */
+export interface MvTimelineMaterial {
+    /** The object that is the shader; -1 for none. */
+    shader: number;
+    keywords: string[];
+    renderQueue: number;
+    floats: Record<string, number>;
+    ints: Record<string, number>;
+    colors: Record<string, number[]>;
+    /** The textures by property: the object that is the texture (-1 for none) and its tiling. */
+    textures: Record<string, { object: number; scale: [number, number]; offset: [number, number] }>;
+}
+
+const referenceOf = (value: unknown): number => {
+    const reference = (value as { $ref?: unknown } | null | undefined)?.$ref;
+    return typeof reference === "number" ? reference : -1;
+};
+
+/** The pairs of a saved property list (`[name, value]`), as Unity's serialized maps are written. */
+function pairs(value: unknown): Array<[string, unknown]> {
+    return Array.isArray(value) ? value.filter((pair): pair is [string, unknown] => Array.isArray(pair) && typeof pair[0] === "string") : [];
+}
+
+/** Reads the fields of a `Material` object of a timeline's document. */
+export function readTimelineMaterial(fields: Readonly<Record<string, unknown>>): MvTimelineMaterial {
+    const saved = (fields.m_SavedProperties ?? {}) as Record<string, unknown>;
+    const material: MvTimelineMaterial = {
+        shader: referenceOf(fields.m_Shader),
+        keywords: Array.isArray(fields.m_ValidKeywords) ? fields.m_ValidKeywords.filter((keyword): keyword is string => typeof keyword === "string") : [],
+        renderQueue: typeof fields.m_CustomRenderQueue === "number" ? fields.m_CustomRenderQueue : -1,
+        floats: {}, ints: {}, colors: {}, textures: {},
+    };
+    for (const [name, value] of pairs(saved.m_Floats)) if (typeof value === "number") material.floats[name] = value;
+    for (const [name, value] of pairs(saved.m_Ints)) if (typeof value === "number") material.ints[name] = value;
+    for (const [name, value] of pairs(saved.m_Colors)) {
+        const color = (value ?? {}) as Record<string, unknown>;
+        material.colors[name] = ["r", "g", "b", "a"].map(channel => (typeof color[channel] === "number" ? color[channel] as number : 0));
+    }
+    for (const [name, value] of pairs(saved.m_TexEnvs)) {
+        const slot = (value ?? {}) as { m_Texture?: unknown; m_Scale?: { x?: unknown; y?: unknown }; m_Offset?: { x?: unknown; y?: unknown } };
+        const at = (vector: { x?: unknown; y?: unknown } | undefined, fallback: number): [number, number] => [
+            typeof vector?.x === "number" ? vector.x : fallback, typeof vector?.y === "number" ? vector.y : fallback,
+        ];
+        material.textures[name] = { object: referenceOf(slot.m_Texture), scale: at(slot.m_Scale, 1), offset: at(slot.m_Offset, 0) };
+    }
+    return material;
+}

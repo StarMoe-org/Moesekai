@@ -56,6 +56,8 @@ import { MvDirector, type MvOutputState } from "./core/director.ts";
 import type { MvDrawRenderer, MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
 import { MV_TRACK_LUT, MvPostTrack, isPostTrack, readLutImage, type MvLutClip } from "./core/postTracks.ts";
+import { MV_TRACK_CHARACTER_SHADOW, readShadowClip, shadowPaths } from "./core/shadow.ts";
+import { MV_VIEW_MAIN } from "./core/view.ts";
 import { MV_DECORATION_NAME, MV_NOTE_SCENERY, MV_STAGE_NAME, type MvStagePlan } from "./core/stagePlan.ts";
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
@@ -64,14 +66,16 @@ import {
     type MvOverride,
 } from "./core/tracks.ts";
 import type { MvLutTexture } from "./gl/texture.ts";
+import type { MvMaterial } from "./material.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { loadStage, type MvScenery } from "./scenery.ts";
+import { MV_NOTE_SHADOW, MvCharacterShadows, loadCrossShadowMaterial, loadTimelineMaterial } from "./shadow.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
-    MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvSpringControlHandler, MvSpringSlowHandler,
-    MvStageCameraSelectHandler, type MvTrackHandler,
+    MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
+    MvSpringSlowHandler, MvStageCameraSelectHandler, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The kind of note a track leaves that nothing answers to, and a performer the video's timelines do not address. */
@@ -96,7 +100,7 @@ const STAGE_MODEL = new RegExp(`^(?:${MV_STAGE_NAME}|${MV_DECORATION_NAME}\\d+)$
  */
 const UNSTAGED_TRACKS: ReadonlySet<string> = new Set([
     "MeshFlareParaTrack",
-    "CharacterShadowTrack", "WaterEyeTrack",
+    "WaterEyeTrack",
     "CharacterWindVolumeTrack", "MusicItemUvScrollTrack",
     "HeightFogTrack", "TypeWriterTrack", "TextUpdateTrack", "StageSpecularActiveTrack", "ColorTrack", "IntensityTrack", "MetaColorTrack", "MetaIntensityTrack",
 ]);
@@ -149,6 +153,8 @@ interface Loaded {
 /** A performer on the stage. */
 interface Staged extends Loaded {
     rig: MvRig;
+    /** The shadows of the performer on the floor; null where no stage is shown. */
+    shadows: MvCharacterShadows | null;
 }
 
 /** What a track name is bound to. */
@@ -181,7 +187,7 @@ export class MvPlayer {
     readonly characters: readonly MvCharacter[];
     /** The models of the stage: the stage itself and its decorations, in the order the game puts them up. */
     readonly scenery: readonly MvScenery[];
-    /** Everything that is drawn: the stage before the performers. */
+    /** Everything that is drawn: the stage before the performers, and their shadows last. */
     private readonly drawables: readonly MvDrawable[];
     /** How long the longest of the timelines plays, in seconds. */
     readonly duration: number;
@@ -203,6 +209,8 @@ export class MvPlayer {
     skipHidden = false;
     /** Whether the performers have their mirror image on the floor where the game draws it; without, never (for comparing pictures). */
     reflections = true;
+    /** Whether the performers have their shadows on the floor; without, never (for comparing pictures). */
+    shadows = true;
     /** The time what swings has been stepped to; NaN before the first frame. */
     private stepped = NaN;
     private readonly staged: readonly Staged[];
@@ -242,12 +250,12 @@ export class MvPlayer {
 
     private constructor(
         renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[], stage: MvStagePlan | null,
+        crossShadow: MvMaterial | null,
     ) {
         this.renderer = renderer;
         this.characters = loaded.map(entry => entry.character);
         this.scenery = scenery;
         this.planarReflection = stage?.planarReflection ?? false;
-        this.drawables = [...scenery, ...this.characters];
         for (const model of scenery) this.scene.add(model.group);
         this.directors = parts.map(part => part.director);
         this.duration = Math.max(0, ...parts.map(part => part.director.timeline.duration));
@@ -260,7 +268,8 @@ export class MvPlayer {
         bind(this.directional.rig, this.directional.root);
         bind(this.settings.rig, this.settings.root);
         bind(this.ambient.rig, this.ambient.root);
-        bind(shadowLightRig(), null);
+        const shadowLight = shadowLightRig();
+        bind(shadowLight, null);
         // Every position that has lights has them, whether a track animates them or not.
         for (const { slot } of cast) {
             const tracks = lightTracks(slot);
@@ -294,7 +303,15 @@ export class MvPlayer {
             }
             // A performer that waits out of sight is in the scene with its meshes hidden, until a track shows them.
             character.show(!performer.slot.loadInactive);
-            const staged: Staged = { performer, character, eye, rig };
+            // The shadows are on the floor of a stage, and have nothing to fall on without one.
+            const shadows = scenery.length === 0 ? null
+                : new MvCharacterShadows(renderer, character, performer.slot.formation, shadowLight.root, performer.height + character.heelOffset);
+            if (shadows) {
+                for (const [path, node] of shadows.paths) rig.node(path, node);
+                if (crossShadow) shadows.setCrossMaterial(crossShadow);
+            }
+            const staged: Staged = { performer, character, eye, rig, shadows };
+            if (shadows) this.named.set(shadowPaths(performer.slot.formation).root, staged);
             bind(rig, character.group, staged, tracks.motionMv);
             for (const name of [
                 tracks.meshOff, tracks.reflectionOff, tracks.heelOffsetOff, tracks.heightOverride, tracks.drawCameraSelect, tracks.partsAmbientLight,
@@ -306,6 +323,7 @@ export class MvPlayer {
             return staged;
         });
         this.positions = new MvPositions(performers);
+        this.drawables = [...scenery, ...this.characters, ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : []))];
         // The camera is lifted by the heights of the performers, each at its position.
         const heights = new Array<number>(positions).fill(NaN), heelOffsets = new Array<number>(positions).fill(0), defaultHeelOffsets = new Array<number>(positions).fill(0);
         for (const performer of cast) {
@@ -418,6 +436,9 @@ export class MvPlayer {
             return scenery;
         });
         staging.catch(() => {});
+        // The material of the shadows below the toes, which the game keeps in its client package.
+        const crossShadow = options.stage ? loadCrossShadowMaterial(renderer, publication, signal) : Promise.resolve(null);
+        crossShadow.catch(() => {});
         const loaded = await Promise.allSettled(onStage.map(async performer => {
             const character = await MvCharacter.load(renderer, models, performer.parts, {
                 place: performer.slot.formation,
@@ -439,7 +460,7 @@ export class MvPlayer {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
-            const player = new MvPlayer(renderer, parts, staged, cast, scenery, options.stage ?? null);
+            const player = new MvPlayer(renderer, parts, staged, cast, scenery, options.stage ?? null, await crossShadow);
             // Every clip is asked for before the first arrives, so the total is known from the start.
             const motions: Motions = { done: 0, total: 0 };
             const bound = parts.map(part => player.bind(publication, part, options, motions));
@@ -495,6 +516,19 @@ export class MvPlayer {
                 clip.lut = { size: image.size, handle: texture.handle } as MvLutTexture;
             }, () => stats.note(MV_NOTE_POST, `${label}: not read`)));
         };
+        /** Reads the materials of the timeline that are the objects `references`, each once; the map has those read so far, and null for one that cannot be. */
+        const materials = new Map<number, MvMaterial | null>();
+        const readMaterials = (references: readonly number[]): ReadonlyMap<number, MvMaterial | null> => {
+            for (const reference of references) {
+                if (reference < 0 || materials.has(reference)) continue;
+                materials.set(reference, null);
+                pending.push(loadTimelineMaterial(this.renderer, publication, part.asset, part.director.timeline, reference, options.signal).then(
+                    material => void materials.set(reference, material),
+                    () => stats.note(MV_NOTE_SHADOW, `${part.name}: material ${reference} not read`),
+                ));
+            }
+            return materials;
+        };
         /** One output on one object: the clips `plays` says the object ever plays, bound to it. */
         const bound = (state: MvOutputState, rig: MvRig, plays: (clip: MvTimelineClip) => boolean): MvBoundOutput => {
             const layers: Array<Array<MvBoundClip | null>> = state.layers.map(mixer => mixer.clips.map(() => null));
@@ -520,7 +554,7 @@ export class MvPlayer {
             // A track of an object that is not on the stage is known and left out; any other that finds nothing is not handled.
             const unbound = UNSTAGED_OBJECTS.some(prefix => state.name.startsWith(prefix)) ? MV_NOTE_IGNORED : MV_NOTE_TRACK;
             if (!state.animation) {
-                this.track(part.director, state, target?.staged ?? null, label, unbound, readLut);
+                this.track(part.director, state, target?.staged ?? null, label, unbound, readLut, readMaterials);
                 continue;
             }
             const override = overrides.get(state.name);
@@ -554,7 +588,10 @@ export class MvPlayer {
      * when it is bound like an animation track, by the names of a performer's motion; `readLut`
      * reads the colour look-up of a clip.
      */
-    private track(director: MvDirector, state: MvOutputState, performer: Staged | null, label: string, unbound: string, readLut: (clip: MvLutClip) => void): void {
+    private track(
+        director: MvDirector, state: MvOutputState, performer: Staged | null, label: string, unbound: string, readLut: (clip: MvLutClip) => void,
+        readMaterials: (references: readonly number[]) => ReadonlyMap<number, MvMaterial | null>,
+    ): void {
         const stats = this.renderer.stats;
         const mixer = state.layers[0];
         /** The performer the game binds to a track of its own for performers, by the track's name. */
@@ -570,6 +607,13 @@ export class MvPlayer {
             if (!performer) stats.note(unbound, label);
             else if (type === ACTIVATION_TRACK) this.others.push(new MvActivationHandler(director, state, performer.character));
             else this.ordered.push(new MvAccessoryHandler(director, mixer.clips, performer.character));
+        } else if (type === MV_TRACK_CHARACTER_SHADOW) {
+            if (!own?.shadows) {
+                stats.note(this.scenery.length === 0 ? MV_NOTE_IGNORED : unbound, label);
+            } else {
+                const materials = readMaterials(mixer.clips.map(clip => readShadowClip(clip).material));
+                this.others.push(new MvShadowHandler(director, mixer, own.shadows, !!state.track.object.fields?.isAdjustShadowAlpha, materials));
+            }
         } else if (type === MV_TRACK_REFLECTION_OFF_ALL) {
             const handler = new MvReflectionOffAllHandler(mixer);
             this.others.push(handler);
@@ -741,12 +785,14 @@ export class MvPlayer {
     render(): void {
         for (const model of this.scenery) if (model.visible) model.pose();
         for (const character of this.characters) if (character.visible) character.pose();
+        for (const { shadows } of this.staged) shadows?.pose(MV_VIEW_MAIN, this.shadows);
         this.renderer.render(this.drawables);
     }
 
     /** Releases the performers and the stage. The renderer stays with its owner, its post-processing set as the game makes it. */
     dispose(): void {
         this.renderer.post?.effect.reset();
+        for (const { shadows } of this.staged) shadows?.dispose();
         for (const character of this.characters) character.dispose();
         for (const model of this.scenery) model.dispose();
         this.scene.clear();

@@ -68,6 +68,8 @@ test("the name of a shader gives the assets it may be", () => {
     // One that is kept elsewhere is listed, and looked for nowhere else.
     assert.deepEqual(mvShaderAssets(TOON_V3), ["shader/live/characterbrushup/character-toon-v3"]);
     assert.deepEqual(mvShaderAssets("Sekai/Live/Stage/LightMap-Cutout"), ["shader/extend_live/stage-lightmap-cutout"]);
+    // One whose file is named otherwise than the shader: the cast shadows of the performers.
+    assert.deepEqual(mvShaderAssets("Sekai/Live/Character/Shadow-Directional"), ["shader/live/character-directionalshadow"]);
     assert.deepEqual(mvShaderAssets("Sandbox/Standard"), ["shader/sandbox/standard"]);
     // The shaders of post-processing come with the game itself, under the paths it loads them by.
     assert.deepEqual(mvShaderAssets("Hidden/Sekai/V2/UberPost"), ["player/shaders/sekaiuberpostv2"]);
