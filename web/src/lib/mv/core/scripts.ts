@@ -192,10 +192,20 @@ export const MV_SHADER_PROPERTY_CONTROL_GROUP = script(GAME, "Sekai.Core.ShaderP
 export const MV_PLANAR_REFLECTION = script(GAME, "Sekai.Rendering.PlanarReflection", {}, true);
 export const MV_WATER_SURFACE = script(GAME, "Sekai.Rendering.WaterSurfaceController", {}, true);
 
-/** The classes of script a model of a stage may carry, by the name its asset lists them under. */
+/**
+ * Hangs its node before the main camera and scales it to the camera's field of view
+ * (`components/cameraDecoration.ts`). The game adds one to what a video hangs before its camera;
+ * one such model of the game stores another on its root, which does the same.
+ */
+export const MV_CAMERA_DECORATION = script(GAME, "Sekai.CameraDecoration", {});
+
+/**
+ * The classes of script a model of a stage may carry, by the name its asset lists them under,
+ * and so may what a video hangs before its camera.
+ */
 export const MV_STAGE_SCRIPTS: ReadonlyMap<string, MvComponentClass> = new Map([
     MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_LOOK_AT_AXIS, MV_COPY_TRANSFORM, MV_CHARACTER_ADJUSTER, MV_LIVE_MONITOR, MV_DRAW_CAMERA_SELECT,
-    MV_SHADER_PROPERTY_CONTROL_GROUP, MV_PLANAR_REFLECTION, MV_WATER_SURFACE,
+    MV_SHADER_PROPERTY_CONTROL_GROUP, MV_PLANAR_REFLECTION, MV_WATER_SURFACE, MV_CAMERA_DECORATION,
 ].map(type => [type.script as string, type]));
 
 /**

@@ -11,6 +11,10 @@
  *   over (`inheritStage`): it then stands on the other's stage, among the other's decorations
  *   after its own, and both are given its textures, and the other's where that one replaces
  *   textures too.
+ *
+ * The game puts up the audience's penlights with the stage, and hangs what a video has before
+ * its camera (`cameraInfo.hasCameraDecoration`) before the main camera; the tracks of both are
+ * in timelines that are played with the stage's, so the player puts them up with the stage too.
  */
 import { mvDirectory } from "./config.ts";
 
@@ -29,7 +33,10 @@ export interface MvStageInfo {
 export interface MvStageVideo {
     id: number;
     stageInfo: MvStageInfo;
-    /** What the video's data says of its cameras: `useSubCamera` and the size of that camera's picture are read. */
+    /**
+     * What the video's data says of its cameras: `useSubCamera` and the size of that camera's
+     * picture, and `hasCameraDecoration`, are read.
+     */
     cameraInfo?: Readonly<Record<string, unknown>> | null;
 }
 
@@ -90,6 +97,12 @@ export interface MvStagePlan {
      */
     penlight: string | null;
     /**
+     * The `music-video-camera-decoration` asset of what the video hangs before the main camera
+     * (`components/cameraDecoration.ts`); null where its data says it has none. It is the video's
+     * own, even on a stage it takes over.
+     */
+    cameraDecoration: string | null;
+    /**
      * Whether the stage has a mirror of its own (`enablePlanarReflection`): the floor then shows
      * what is above it, and the performers have no mirror image of their own drawn below it.
      */
@@ -126,6 +139,11 @@ export function mvDecorationAsset(id: number): string {
 /** The `music-video-penlight` asset of penlights `id`. */
 export function mvPenlightAsset(id: number): string {
     return `live_pv/model/penlight/${mvDirectory(id)}/penlight`;
+}
+
+/** The `music-video-camera-decoration` asset of what video `mvId` hangs before its camera. */
+export function mvCameraDecorationAsset(mvId: number): string {
+    return `live_pv/model/camera_decoration/${mvDirectory(mvId)}/decoration`;
 }
 
 /** The directory of the textures video `mvId` replaces those of its stage by. */
@@ -166,6 +184,7 @@ export function mvStagePlan(video: MvStageVideo, parent: MvStageVideo | null = n
     const penlight = typeof own.penlightInfo?.id === "number" ? mvPenlightAsset(own.penlightInfo.id) : null;
     return {
         models, textures: models.some(model => model.retextured) ? textures : [], subCamera: mvSubCamera(video.cameraInfo), penlight,
+        cameraDecoration: video.cameraInfo?.hasCameraDecoration ? mvCameraDecorationAsset(video.id) : null,
         planarReflection: !!own.enablePlanarReflection,
     };
 }

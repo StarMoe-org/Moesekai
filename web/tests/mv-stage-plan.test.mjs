@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { mvDecorationAsset, mvPenlightAsset, mvStageAsset, mvStagePlan, mvStageTextureDirectory } from "../src/lib/mv/core/stagePlan.ts";
+import { mvCameraDecorationAsset, mvDecorationAsset, mvPenlightAsset, mvStageAsset, mvStagePlan, mvStageTextureDirectory } from "../src/lib/mv/core/stagePlan.ts";
 
 const video = (id, stageInfo) => ({ id, stageInfo: { overrideTexture: 0, stageDecorationInfos: [], inheritStage: 0, skipBaseStageLoad: 0, ...stageInfo } });
 const model = (name, asset, retextured = false, fallback = null) => ({ name, asset, fallback, retextured });
@@ -18,6 +18,8 @@ test("assets are named by ids of at least four digits", () => {
     assert.equal(mvDecorationAsset(104242), "live_pv/model/stage_decoration/104242/decoration");
     assert.equal(mvStageTextureDirectory(74), "live_pv/model/stage_override_texture/0074/");
     assert.equal(mvPenlightAsset(1), "live_pv/model/penlight/0001/penlight");
+    assert.equal(mvCameraDecorationAsset(643), "live_pv/model/camera_decoration/0643/decoration");
+    assert.equal(mvCameraDecorationAsset(103450), "live_pv/model/camera_decoration/103450/decoration");
 });
 
 test("a video stands on its stage among its decorations", () => {
@@ -30,10 +32,11 @@ test("a video stands on its stage among its decorations", () => {
         textures: [],
         subCamera: null,
         penlight: null,
+        cameraDecoration: null,
         planarReflection: false,
     });
     // The stage every other falls back to has nothing to fall back to; a video may have no list of decorations at all.
-    assert.deepEqual(mvStagePlan({ id: 1, stageInfo: { id: 1 } }), { models: [model("Stage", DEFAULT)], textures: [], subCamera: null, penlight: null, planarReflection: false });
+    assert.deepEqual(mvStagePlan({ id: 1, stageInfo: { id: 1 } }), { models: [model("Stage", DEFAULT)], textures: [], subCamera: null, penlight: null, cameraDecoration: null, planarReflection: false });
     assert.deepEqual(mvStagePlan(video(1, { id: 1, stageDecorationInfos: null })).models.length, 1);
 });
 
@@ -46,6 +49,7 @@ test("a video's textures replace those of its stage, not of its decorations", ()
         textures: ["live_pv/model/stage_override_texture/0074/"],
         subCamera: null,
         penlight: null,
+        cameraDecoration: null,
         planarReflection: false,
     });
 });
@@ -56,6 +60,7 @@ test("a video that leaves the stage out brings its decorations alone", () => {
         textures: [],
         subCamera: null,
         penlight: null,
+        cameraDecoration: null,
         planarReflection: false,
     });
     // Its textures have nothing to replace: none are read.
@@ -77,6 +82,7 @@ test("a video shown inside another takes that one's stage and decorations over",
         textures: ["live_pv/model/stage_override_texture/102670/", "live_pv/model/stage_override_texture/0267/"],
         subCamera: null,
         penlight: null,
+        cameraDecoration: null,
         planarReflection: false,
     });
     // The other's textures are read only where that video replaces textures itself; its own are, whatever its data says.
@@ -98,6 +104,7 @@ test("played on its own, such a video stands on its own stage", () => {
         textures: ["live_pv/model/stage_override_texture/102670/"],
         subCamera: null,
         penlight: null,
+        cameraDecoration: null,
         planarReflection: false,
     });
     // A video that does not take a stage over is not changed by the one it is shown inside.
@@ -135,4 +142,15 @@ test("the penlights are the video's own, on its stage or on another's", () => {
     const parent = video(10, { id: 10, penlightInfo: { id: 10 } });
     assert.equal(mvStagePlan(video(11, { id: 11, inheritStage: 1, penlightInfo: { id: 11 } }), parent).penlight, "live_pv/model/penlight/0011/penlight");
     assert.equal(mvStagePlan(video(12, { id: 12, inheritStage: 1 }), parent).penlight, null);
+});
+
+test("what hangs before the camera is the video's own, where its data says it has any", () => {
+    const own = video(643, { id: 643 });
+    assert.equal(mvStagePlan(own).cameraDecoration, null);
+    assert.equal(mvStagePlan({ ...own, cameraInfo: { hasCameraDecoration: 0 } }).cameraDecoration, null);
+    assert.equal(mvStagePlan({ ...own, cameraInfo: { hasCameraDecoration: 1 } }).cameraDecoration, "live_pv/model/camera_decoration/0643/decoration");
+    // A video shown inside another has its own, not the other's.
+    const inside = { ...video(103450, { id: 18, inheritStage: 1 }), cameraInfo: { hasCameraDecoration: 1 } };
+    assert.equal(mvStagePlan(inside, { ...video(345, { id: 5 }), cameraInfo: { hasCameraDecoration: 1 } }).cameraDecoration, "live_pv/model/camera_decoration/103450/decoration");
+    assert.equal(mvStagePlan({ ...inside, cameraInfo: {} }, { ...video(345, { id: 5 }), cameraInfo: { hasCameraDecoration: 1 } }).cameraDecoration, null);
 });

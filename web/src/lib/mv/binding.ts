@@ -285,3 +285,31 @@ export class MvRig {
         return new MvBoundClip(clip, loop, binding => this.resolve(binding, stats), options);
     }
 }
+
+/** A model of the stage's kind as its rig needs it (`MvScenery`): its root, its nodes by their paths, and the nodes that draw. */
+export interface MvRigModel {
+    readonly root: THREE.Object3D;
+    readonly paths: ReadonlyMap<string, THREE.Object3D>;
+    readonly renderers: ReadonlyArray<MvRigRenderer & { readonly node: THREE.Object3D; readonly meshes: readonly THREE.Mesh[] }>;
+}
+
+/**
+ * The rig of `model` under the name `name`: its root, every node by its path below the root, and
+ * of each node that draws its renderer and the blend shapes of its meshes. The scripts of the
+ * model are the caller's to attach.
+ */
+export function mvModelRig(name: string, model: MvRigModel): MvRig {
+    const rig = new MvRig(name, model.root);
+    const pathOf = new Map<THREE.Object3D, string>([[model.root, ""]]);
+    for (const [path, node] of model.paths) {
+        rig.node(path, node);
+        pathOf.set(node, path);
+    }
+    for (const drawn of model.renderers) {
+        const path = pathOf.get(drawn.node);
+        if (path === undefined) continue;
+        rig.shapes(path, drawn.meshes);
+        rig.renderer(path, drawn);
+    }
+    return rig;
+}

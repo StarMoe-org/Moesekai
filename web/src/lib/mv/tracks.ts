@@ -295,6 +295,27 @@ export class MvShadowHandler implements MvTrackHandler {
     }
 }
 
+/**
+ * A track that has what hangs before the camera drawn with the scene, before the picture's
+ * post-processing, while one of its clips plays (`EnablePostEffectToCameraDecorationTrack`): the
+ * game looks the clip up by the time.
+ */
+export class MvDecorationPostHandler implements MvTrackHandler {
+    /** Whether a clip of the track plays at the time it was last applied at. */
+    playing = false;
+    private readonly director: MvDirector;
+    private readonly clips: readonly MvTimelineClip[];
+
+    constructor(director: MvDirector, clips: readonly MvTimelineClip[]) {
+        this.director = director;
+        this.clips = clips;
+    }
+
+    apply(): void {
+        this.playing = clipAt(this.clips, this.director.time) !== null;
+    }
+}
+
 /** A track that says which cameras draw a performer (`CharacterDrawCameraSelectTrack`). */
 export class MvCameraSelectHandler implements MvTrackHandler {
     private readonly mixer: MvMixer;

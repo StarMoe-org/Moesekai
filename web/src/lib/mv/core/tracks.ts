@@ -40,6 +40,7 @@ export const MV_TRACK_REFLECTION_OFF_ALL = "CharacterReflectionOffAllTrack";
 export const MV_TRACK_PARTS_AMBIENT = "CharacterPartsAmbientLightTrack";
 export const MV_TRACK_SPRING_CONTROL = "SpringBoneControlTrack";
 export const MV_TRACK_SPRING_SLOW = "SpringBoneSlowTrack";
+export const MV_TRACK_DECORATION_POST = "EnablePostEffectToCameraDecorationTrack";
 
 /** The smallest positive 32-bit float: Unity's `Mathf.Epsilon`. */
 const FLOAT_EPSILON = 1.401298464324817e-45;

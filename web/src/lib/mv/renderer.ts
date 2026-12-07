@@ -23,7 +23,8 @@
  * The frame is drawn into a target of its own and copied to the canvas; where the game's
  * post-processing is asked for and can run, it works on the frame in between (`post/pipeline.ts`).
  * Before it, the camera of the stage's screens may draw what it sees, in the same stages, into a
- * target of its own (`MvOtherView`).
+ * target of its own (`MvOtherView`). What hangs before the camera is drawn over the picture last,
+ * in stages of its own (`MvOverlay`).
  */
 import type * as THREE from "three";
 import type { MvShaderStateValue } from "@/types/mv";
@@ -67,6 +68,19 @@ const STAGES: readonly Stage[] = [
     // The game draws this one after the transparent picture, but of the opaque materials.
     { tag: MV_STAGE_TRANSPARENT_REFLECTION, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: true },
 ];
+
+/**
+ * The stages of what hangs before the camera (`MvOverlay`): the passes its shaders have for no
+ * stage in particular, of the opaque materials and then of the transparent ones, as the game's
+ * `SekaiAfterPostProcessRenderPass` draws them.
+ */
+const OVERLAY_STAGES: readonly Stage[] = [
+    { tag: MV_STAGE_BASE, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: false },
+    { tag: MV_STAGE_BASE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true, reflection: false },
+];
+
+/** The colours what hangs before the camera writes: the picture alone, the game's pass having no other target. */
+const PICTURE_ONLY: readonly number[] = [0];
 
 /** WebGL's `TEXTURE_2D`: the kind of texture a renderer may have of its own. */
 const TEXTURE_2D = 0x0de1;
@@ -121,6 +135,19 @@ export interface MvOtherView {
     camera: THREE.PerspectiveCamera;
     target: MvRenderTarget;
     background: readonly [number, number, number];
+}
+
+/**
+ * What hangs before the camera of the picture (`components/cameraDecoration.ts`), which the game
+ * keeps on a layer of its own that the stages of the scene leave out. It is drawn after them, on
+ * a depth of its own, into the picture alone: over the picture post-processing made, before the
+ * fade of the picture to black or to white, and where a track has it so (`beforePost`), before
+ * post-processing, which then works on it with the rest of the frame. Its primitives must be
+ * posed for the picture.
+ */
+export interface MvOverlay {
+    drawables: Iterable<MvDrawable>;
+    beforePost: boolean;
 }
 
 /** The primitives one camera draws in a frame, in the order they are drawn in. */
@@ -190,6 +217,7 @@ export class MvRenderer {
     /** The primitives of the frame being drawn, in the order they are drawn in: of the picture, and of another camera's. */
     private readonly listed: Listed = { opaque: [], transparent: [] };
     private readonly otherListed: Listed = { opaque: [], transparent: [] };
+    private readonly overlayListed: Listed = { opaque: [], transparent: [] };
     /** Counts the pictures drawn, one for each camera of a frame, so that a mesh is looked at once for each. */
     private frame = 0;
     private readonly box = new Float64Array(6);
@@ -307,25 +335,34 @@ export class MvRenderer {
 
     /**
      * Draws a frame of `drawables` and shows it, after what `other` draws of them where it is
-     * given. Their primitives must be posed for every camera that draws, and the camera of the
-     * picture and the lights set on `globals`.
+     * given, and with `overlay` over it. Their primitives must be posed for every camera that
+     * draws, and the camera of the picture and the lights set on `globals`.
      */
-    render(drawables: Iterable<MvDrawable>, other: MvOtherView | null = null): void {
+    render(drawables: Iterable<MvDrawable>, other: MvOtherView | null = null, overlay: MvOverlay | null = null): void {
         const gl = this.gl;
         // The meshes the GPU poses, for whatever was posed.
         this.skinning.flush();
         this.culled = this.collect(drawables, MV_VIEW_MAIN, this.listed);
         // The primitives of the picture are in order before the other camera puts its own: the places it gives them are not read again.
         if (other) this.drawOther(drawables, other);
+        // What hangs before the camera is seen by it as well.
+        let drawFront: (() => void) | null = null;
+        if (overlay) {
+            const front = this.overlayListed;
+            this.culled += this.collect(overlay.drawables, MV_VIEW_MAIN, front);
+            if (front.opaque.length > 0 || front.transparent.length > 0) drawFront = () => this.drawOverlay(front);
+        }
 
         // A frame that is post-processed is drawn with the colours that reads, kept the way the game keeps them.
         const post = this.post?.active ? this.post : null;
+        const processed = post !== null && this.shownColor === 0;
         this.target.configure(post ? POST_COLORS : this.colors, post !== null);
         this.state.reset();
         this.target.begin(this.background);
         this.drawStages(STAGES, this.target, this.listed);
-        if (post && this.shownColor === 0) {
-            post.render(this.target);
+        if (drawFront && (!processed || overlay?.beforePost)) drawFront();
+        if (post && processed) {
+            post.render(this.target, overlay?.beforePost ? null : drawFront);
             gl.bindVertexArray(null);
             post.show();
         } else {
@@ -347,6 +384,13 @@ export class MvRenderer {
         this.gl.bindVertexArray(null);
         target.finish();
         if (camera) globals.setCamera(camera, width, height);
+    }
+
+    /** Draws what hangs before the camera, put in order into `listed`, over the picture of the frame, on a depth of its own (`MvOverlay`). */
+    private drawOverlay(listed: Listed): void {
+        this.state.reset();
+        this.target.clearDepth();
+        this.drawStages(OVERLAY_STAGES, this.target, listed, true);
     }
 
     /**
@@ -383,8 +427,8 @@ export class MvRenderer {
         return culled;
     }
 
-    /** Draws what `collect` put in order into `listed` to `target`, begun, stage after stage. */
-    private drawStages(stages: readonly Stage[], target: MvRenderTarget, listed: Listed): void {
+    /** Draws what `collect` put in order into `listed` to `target`, begun, stage after stage; into its picture alone where `picture` says so. */
+    private drawStages(stages: readonly Stage[], target: MvRenderTarget, listed: Listed, picture = false): void {
         const { opaque, transparent } = listed;
         // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
         this.bindings.forget();
@@ -398,7 +442,7 @@ export class MvRenderer {
                 const program = pass && variant ? this.program(pass, variant) : null;
                 if (!pass || !variant || !program) continue;
                 program.use(this.bindings);
-                target.select(program.outputs);
+                target.select(picture ? PICTURE_ONLY : program.outputs);
                 this.state.apply(pass.state, (value: MvShaderStateValue) => (typeof value === "object" ? material.number(value.property) : value));
                 this.state.winding(draw.mirrored);
                 this.source.draw = draw;

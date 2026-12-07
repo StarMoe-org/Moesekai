@@ -1,7 +1,8 @@
 /**
  * Constants of the music video player's data layer: the document formats and asset forms it reads
  * (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`, `shader-program.md`,
- * `music-video-stage.md`), and the names of the assets of one video.
+ * `music-video-stage.md`, `music-video-penlight.md`, `music-video-camera-decoration.md`), and the
+ * names of the assets of one video.
  */
 
 /** The versions of the documents the player understands, by `format`. A document of another version is not read. */
@@ -18,6 +19,7 @@ export const MV_FORMS: Readonly<Record<string, number>> = {
     "shader-program": 1,
     "music-video-stage": 1,
     "music-video-penlight": 1,
+    "music-video-camera-decoration": 1,
     texture: 3,
 };
 

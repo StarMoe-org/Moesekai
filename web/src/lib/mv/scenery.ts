@@ -1,6 +1,8 @@
 /**
  * A stage or a decoration of a video in the scene: a model of the form `music-video-stage`
  * (sekai-exporter `docs/spec/music-video-stage.md`) with its materials as its file stores them.
+ * The penlights and what a video hangs before its camera are models of the same kind
+ * (`components/penlight.ts`, `components/cameraDecoration.ts`).
  *
  * The game instantiates the prefab of each under a name (`core/stagePlan.ts`). Here the model is
  * a group of that name with the nodes of the prefab below it:
@@ -23,6 +25,7 @@
 import * as THREE from "three";
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
+import { MV_CAMERA_DECORATION_NAME } from "./components/cameraDecoration.ts";
 import { MV_PENLIGHT_NAME, MvPenlight } from "./components/penlight.ts";
 import { MV_NOTE_SCENERY, MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
 import type { MvBox } from "./core/sort.ts";
@@ -373,6 +376,27 @@ export async function loadStage(renderer: MvRenderer, publication: MvPublication
         throw (failed as PromiseRejectedResult).reason;
     }
     return models;
+}
+
+/**
+ * Reads what a video hangs before its camera, the `music-video-camera-decoration` asset `asset`,
+ * as a model of the stage's kind (`components/cameraDecoration.ts`). One that is not published,
+ * or that this player cannot read, is left out with a note; anything else that keeps it from
+ * being read is an error.
+ */
+export async function loadCameraDecoration(renderer: MvRenderer, publication: MvPublication, asset: string, signal?: AbortSignal): Promise<MvScenery | null> {
+    const note = (reason: string): null => {
+        renderer.stats.note(MV_NOTE_SCENERY, `${MV_CAMERA_DECORATION_NAME}: ${asset} ${reason}`);
+        return null;
+    };
+    try {
+        const document = await publication.cameraDecorationModel(asset);
+        if (!document) return note("missing");
+        return await MvScenery.load(renderer, publication, document, MV_CAMERA_DECORATION_NAME, { signal });
+    } catch (error) {
+        if (!(error instanceof MvDocumentError)) throw error;
+        return note(error.reason);
+    }
 }
 
 /**

@@ -165,6 +165,18 @@ export class MvRenderTarget {
         gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1, 0);
     }
 
+    /**
+     * Has what is drawn from here on go to the frame again, over what its draws left and with its
+     * depth cleared, its stencil as it is: what is drawn before the camera has a depth of its own.
+     * The mask of depth must allow writing.
+     */
+    clearDepth(): void {
+        const gl = this.gl;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+        gl.viewport(0, 0, this.currentWidth, this.currentHeight);
+        gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    }
+
     /** Lets the next draws write the colours a program has outputs for: WebGL refuses a draw to a colour the program does not write. */
     select(outputs: readonly number[]): void {
         let mask = 0;

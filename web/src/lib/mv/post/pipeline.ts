@@ -17,8 +17,9 @@
  * 2. the glow (`bloom.ts`), made from the brightness the draws wrote beside the picture;
  * 3. the composite (`uber.ts`): the frame with the glow and the lights over it, its colours
  *    looked up, the vignette, and whatever else the settings say;
- * 4. the fade of the whole picture to black or to white. The game copies the picture back over
- *    the frame for it and fades from there.
+ * 4. what hangs before the camera, drawn over the picture where the renderer has it so
+ *    (`MvOverlay` in `renderer.ts`), and the fade of the whole picture to black or to white. The
+ *    game copies the picture back over the frame for both, and fades from there.
  *
  * Between the depth of field and the composite the blur that glows over the picture is made
  * (`blur.ts`), and the composite is followed by the smear where the settings have one: the
@@ -223,9 +224,10 @@ export class MvPostPipeline {
 
     /**
      * Works on the frame in `target`, whose draws are done, and leaves the picture to show
-     * (`show`). Only while `active`. The vertex array of the last pass stays bound.
+     * (`show`). Only while `active`. `front` draws what hangs before the camera over the picture
+     * in `target`, when there is any. The vertex array of the last pass stays bound.
      */
-    render(target: MvRenderTarget): void {
+    render(target: MvRenderTarget, front: (() => void) | null = null): void {
         const passes = this.passes;
         if (!passes) return;
         const { effect, source, uber, painter } = this;
@@ -268,14 +270,20 @@ export class MvPostPipeline {
             painter.draw(passes.final, uber.keywords);
         }
 
-        if (effect.fadeOutActive) {
+        const fades = effect.fadeOutActive;
+        if (front || fades) {
             source.sample(MV_BLIT_TEXTURE, output.texture(), output.texel);
             target.bindPicture();
             painter.draw(passes.copy);
+            if (front) {
+                // With a depth of its own, which the frame's target has.
+                front();
+                painter.forget();
+            }
             source.sample(MV_BLIT_TEXTURE, target.texture(MV_COLOR_PICTURE), target.texel);
-            source.set("_FadeOutParams", effect.fadeOutParams(this.fade));
+            if (fades) source.set("_FadeOutParams", effect.fadeOutParams(this.fade));
             output.bind();
-            painter.draw(passes.fadeOut);
+            painter.draw(fades ? passes.fadeOut : passes.copy);
         }
     }
 

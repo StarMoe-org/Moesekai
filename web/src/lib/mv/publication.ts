@@ -184,6 +184,11 @@ export class MvPublication {
         return this.document(name, "music-video-penlight");
     }
 
+    /** The `music-video-camera-decoration` asset `name`, what a video hangs before its camera; null when it is not published. */
+    cameraDecorationModel(name: string): Promise<Costume3dAssetDocument | null> {
+        return this.document(name, "music-video-camera-decoration");
+    }
+
     /** The file of the member `role` of an asset; null when it has none. */
     file(asset: Costume3dAssetDocument, role: string): Costume3dFile | null {
         return this.source.file(asset, role);

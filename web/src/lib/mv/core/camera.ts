@@ -19,6 +19,17 @@ export function verticalFieldOfView(fieldOfView: number, aspect: number): number
     return Math.atan(half) * 360 / Math.PI;
 }
 
+/**
+ * The vertical field of view, in degrees, of a picture of 16 to 9 from that of a picture `aspect`
+ * wide to 1 high: what `verticalFieldOfView` widened for a narrower picture, narrowed back (the
+ * game's `CalculateInvertVerticalFov`).
+ */
+export function invertVerticalFieldOfView(fieldOfView: number, aspect: number): number {
+    if (!(Math.fround(aspect) < Math.fround(MV_CAMERA_ASPECT))) return fieldOfView;
+    const half = Math.tan(fieldOfView * Math.PI / 360) * aspect / MV_CAMERA_ASPECT;
+    return Math.atan(half) * 360 / Math.PI;
+}
+
 /** The fields of the camera's `CameraAdjustment`. `target` and `secondTarget` are positions of the video, -1 for none. */
 export interface MvCameraAdjustment {
     defaultHeight: number;
