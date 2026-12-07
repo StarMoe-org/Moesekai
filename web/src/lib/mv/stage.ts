@@ -16,6 +16,7 @@ import { MV_NOTE_SCENERY, mvStagePlan } from "./core/stagePlan.ts";
 import { MV_NOTE_PERFORMER, MV_NOTE_TRACK, MvPlayer } from "./player.ts";
 import { MV_CLIENT_SHADERS, MvPublication } from "./publication.ts";
 import { MvRenderer } from "./renderer.ts";
+import { MV_NOTE_SHADOW } from "./shadow.ts";
 import { describeFrameTimes, MvFrameTimes } from "./stats.ts";
 
 export { mvFailureOf, type MvFailure } from "./core/config.ts";
@@ -72,7 +73,7 @@ export const MV_NOTE_CAST = "cast";
 const FRAME_GAP = 250;
 
 /** The kinds of notes that are about one video; the others are about the shaders, which stay with the renderer. */
-const VIDEO_NOTES = [MV_NOTE_CAST, MV_NOTE_CURVE, MV_NOTE_IGNORED, MV_NOTE_PERFORMER, MV_NOTE_SCENERY, MV_NOTE_TRACK];
+const VIDEO_NOTES = [MV_NOTE_CAST, MV_NOTE_CURVE, MV_NOTE_IGNORED, MV_NOTE_PERFORMER, MV_NOTE_SCENERY, MV_NOTE_SHADOW, MV_NOTE_TRACK];
 
 /** What a load ends with when another took its place. */
 function superseded(): Error {
