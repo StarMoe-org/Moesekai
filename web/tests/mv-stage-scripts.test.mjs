@@ -346,6 +346,40 @@ test("the camera of the screens draws for a screen in the scene that shows it, e
     assert.deepEqual(scripts.watching, [renderers[1], renderers[2]]);
 });
 
+test("a BrightnessMaterial gives the renderer of a particle system its strength and the tiling of its texture", () => {
+    const root = new THREE.Group();
+    const node = new THREE.Group();
+    node.userData.name = "Sparks";
+    root.add(node);
+    const stats = new MvStats();
+    const made = {
+        name: "effect", root, paths: new Map([["Sparks", node]]), renderers: [],
+        components: [
+            script("Sekai.Core.Live.MaterialController.BrightnessMaterial", "Sparks", { intensity: 2, mainTexST: { x: 1, y: 1, z: 0, w: 0 } }),
+            script("Sekai.Core.Live.ParticleShaderSettings", "Sparks", { mode: 0 }),
+            script("Sekai.Core.Live.EffectDrawCameraSelectController", "Sparks", { _displayCameraLayerKind: 0 }),
+        ],
+    };
+    // The renderer of the particle system is not among the model's meshes: it is given apart.
+    const particles = drawRenderer(node, false);
+    const scripts = new MvStageScripts(made, stats, null, [particles]);
+    scripts.update();
+    assert.equal(particles.overrides.value("_Intensity"), 2);
+    near(particles.overrides.value("_MainTex_ST"), [1, 1, 0, 0]);
+    // A clip changes the strength; switched off, the script leaves what it gave last.
+    const [{ component }] = scripts.attached;
+    component.values[component.type.index("intensity")] = 0.5;
+    scripts.update();
+    assert.equal(particles.overrides.value("_Intensity"), 0.5);
+    component.enabled = false;
+    component.values[component.type.index("intensity")] = 1;
+    scripts.update();
+    assert.equal(particles.overrides.value("_Intensity"), 0.5);
+    // The other two are known: the one that changes nothing drawn is not noted.
+    assert.deepEqual(stats.list(MV_NOTE_IGNORED), ["effect: EffectDrawCameraSelectController"]);
+    assert.deepEqual(stats.list(MV_NOTE_SCENERY), []);
+});
+
 test("the scripts of a model: what a clip may animate, what a track finds, and what is left out", () => {
     const { scripts, nodes, stats } = model(["Screen", "Wall", "Wall/Part", "Floor"], [
         script("Sekai.Core.LiveMonitor", "Screen", { imageType: 2, tileX: 4, tileY: 2, fps: 12 }),

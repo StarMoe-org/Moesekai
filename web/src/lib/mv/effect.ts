@@ -21,7 +21,9 @@
  *
  * The particle systems the game collects play from the start of the clip, restarted each time it
  * starts (`particles.ts`). The scripts of the instances are those of a stage
- * (`components/stage.ts`); the scripts of the effects themselves are not run yet, and are noted.
+ * (`components/stage.ts`), and the effects' own: `BrightnessMaterial` gives the renderer of a
+ * particle system its strength, `ParticleShaderSettings` changes nothing that is drawn, and
+ * `EffectDrawCameraSelectController` is noted, the player not knowing the layers of nodes.
  */
 import * as THREE from "three";
 import { clone as cloneSkeletal } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -197,7 +199,7 @@ export class MvEffects {
                 const parent = findEffectParent(object, instance.template.parentNodeName, MV_SCENE_TREE);
                 if (!parent) stats.note(MV_NOTE_EFFECT, `${state.name}: no node ${instance.template.parentNodeName}`);
                 (parent ?? scene).add(instance.model.group);
-                instance.scripts = new MvStageScripts(instance.model, stats, screens);
+                instance.scripts = new MvStageScripts(instance.model, stats, screens, instance.particles.renderers);
                 rigsOf(instance, stats);
             }
         }

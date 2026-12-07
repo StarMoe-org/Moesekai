@@ -6,7 +6,10 @@
  * out anew, and drawn as one primitive with the first material of the renderer (the second is
  * that of the trails), made here in Unity's space (`MvDraw.unitySpace`). The vertices carry the
  * streams Unity gives a particle by default: the place, the colour, and the texture's
- * coordinates; and the normal, for a mesh.
+ * coordinates; and the normal, for a mesh. A renderer that asks for streams of its own asks, in
+ * the game's videos, for normals and for one more number after the texture's coordinates (the
+ * frame of the sheet, or custom data): none of the shaders it draws with reads either, so the
+ * default ones stand for them.
  *
  * A particle drawn as a square faces the camera of the picture (`View`), lies along the axes of
  * the world or of the system (`World`, `Local`), faces the camera's place (`Facing`) or the way
@@ -77,7 +80,6 @@ interface StoredRenderer {
     m_Flip?: { x?: number; y?: number; z?: number };
     m_Materials?: StoredRef[];
     m_SortingOrder?: number;
-    m_UseCustomVertexStreams?: boolean;
     m_MaskInteraction?: number;
     m_LengthScale?: number;
     m_VelocityScale?: number;
@@ -256,7 +258,6 @@ export class MvParticleSystems implements MvDrawable {
             const spec = readParticleSystem(component.fields as Record<string, unknown>, note);
             const mode = stored.m_RenderMode ?? MODE_BILLBOARD;
             if (mode === MODE_STRETCH && (stored.m_CameraVelocityScale ?? 0) !== 0) note("stretched by the camera's velocity");
-            if (stored.m_UseCustomVertexStreams) note("vertex streams of its own");
             if (stored.m_MaskInteraction) note("masked by sprites");
             const drawn = drawRenderer(node, false, true);
             drawn.frame = WORLD;

@@ -186,6 +186,26 @@ export const MV_LIVE_MONITOR = script(GAME, "Sekai.Core.LiveMonitor", {
 });
 /** Says, through a track of its own, which cameras draw its node and what hangs from it. */
 export const MV_DRAW_CAMERA_SELECT = script(GAME, "Sekai.Core.Live.StageObjDrawCameraSelectController", {});
+/**
+ * Gives the renderer of its node a strength (`_Intensity`) and the tiling and offset of its
+ * texture (`_MainTex_ST`), every frame: on particle systems of the effects.
+ */
+export const MV_BRIGHTNESS_MATERIAL = script(GAME, "Sekai.Core.Live.MaterialController.BrightnessMaterial", {
+    intensity: 0.1,
+    mainTexST: mvVector(1, 1, 0, 0),
+});
+/**
+ * Has the particles of its system carry 1 (`mode` 0, additive) or 0 (alpha blended) as the first
+ * number of their custom data, the third of their first texture coordinates. None of the game's
+ * particle shaders reads more of those than two, so it changes nothing that is drawn.
+ */
+export const MV_PARTICLE_SHADER_SETTINGS = script(GAME, "Sekai.Core.Live.ParticleShaderSettings", { mode: mvInt(0) });
+/**
+ * Moves its node, and what hangs from it, to the layer of the cameras `_displayCameraLayerKind`
+ * names (0 the main camera alone, 1 the screens' camera alone, 2 both) when a clip changes it;
+ * the player does not know the layers of nodes yet.
+ */
+export const MV_EFFECT_DRAW_CAMERA_SELECT = script(GAME, "Sekai.Core.Live.EffectDrawCameraSelectController", { _displayCameraLayerKind: mvInt(2) }, true);
 /** A list of `ShaderProperty` that tracks of colour and of strength drive; the player does not play those tracks yet. */
 export const MV_SHADER_PROPERTY_CONTROL_GROUP = script(GAME, "Sekai.Core.ShaderPropertyControlGroup", {}, true);
 /** The mirror of a floor, and the water of a stage: drawn with a second view of the scene, which the player does not have. */
@@ -201,11 +221,12 @@ export const MV_CAMERA_DECORATION = script(GAME, "Sekai.CameraDecoration", {});
 
 /**
  * The classes of script a model of a stage may carry, by the name its asset lists them under,
- * and so may what a video hangs before its camera.
+ * and so may what a video hangs before its camera and its effects.
  */
 export const MV_STAGE_SCRIPTS: ReadonlyMap<string, MvComponentClass> = new Map([
     MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_LOOK_AT_AXIS, MV_COPY_TRANSFORM, MV_CHARACTER_ADJUSTER, MV_LIVE_MONITOR, MV_DRAW_CAMERA_SELECT,
-    MV_SHADER_PROPERTY_CONTROL_GROUP, MV_PLANAR_REFLECTION, MV_WATER_SURFACE, MV_CAMERA_DECORATION,
+    MV_SHADER_PROPERTY_CONTROL_GROUP, MV_PLANAR_REFLECTION, MV_WATER_SURFACE, MV_CAMERA_DECORATION, MV_BRIGHTNESS_MATERIAL, MV_PARTICLE_SHADER_SETTINGS,
+    MV_EFFECT_DRAW_CAMERA_SELECT,
 ].map(type => [type.script as string, type]));
 
 /**

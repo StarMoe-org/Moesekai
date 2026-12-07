@@ -10,6 +10,8 @@
  * - `CharacterAdjuster` scales its node to the height of a performer, once, as a model is put up.
  * - `CopyTransform` puts its node where an object it names is: the main camera for all but a few.
  * - `LookAtAxis` turns its node about one axis towards the camera.
+ * - `BrightnessMaterial`, on the particle systems of effects, gives the renderer of its node a
+ *   strength and the tiling and offset of its texture.
  * - `LiveMonitor` makes the mesh of its node a screen: it shows the tiles of the texture of its
  *   material one after another, or what the main camera sees, which is the picture of the frame
  *   before. One that shows what the camera of the screens sees is given the picture as well, as
@@ -31,7 +33,8 @@ import type { Costume3dComponent } from "@/types/costume3d";
 import { MV_NOTE_IGNORED } from "../binding.ts";
 import { mvFillComponent, mvFlag, type MvComponent } from "../core/components.ts";
 import {
-    MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS,
+    MV_BRIGHTNESS_MATERIAL, MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_SHADER_PROPERTY,
+    MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS,
 } from "../core/scripts.ts";
 import { MV_NOTE_SCENERY } from "../core/stagePlan.ts";
 import type { MvDrawRenderer } from "../draw.ts";
@@ -56,6 +59,8 @@ const GROUP_OVERRIDE_COLOR = MV_SHADER_PROPERTY_GROUP.index("overrideColor");
 const GROUP_INTENSITY = MV_SHADER_PROPERTY_GROUP.index("intensity");
 const GROUP_OVERRIDE_INTENSITY = MV_SHADER_PROPERTY_GROUP.index("overrideIntensity");
 const TURN_AXIS = MV_LOOK_AT_AXIS.index("axis");
+const BRIGHT_INTENSITY = MV_BRIGHTNESS_MATERIAL.index("intensity");
+const BRIGHT_TILING = MV_BRIGHTNESS_MATERIAL.index("mainTexST.x");
 const ADJUSTED_FORMATION = MV_CHARACTER_ADJUSTER.index("_formationId");
 
 /** What a screen shows (`imageType`): the picture, what the camera of the screens sees, or the tiles of its own texture. */
@@ -193,6 +198,7 @@ export class MvStageScripts {
     private readonly monitors: Screen[] = [];
     private readonly screens: MvStageScreens | null;
     private readonly adjusters: Script[] = [];
+    private readonly brightened: Array<Script & { renderer: MvDrawRenderer; tiling: Float32Array }> = [];
     private readonly copies: Array<Script & { name: string }> = [];
     /** Those that turn towards the camera, a node before what hangs from it. */
     private readonly turning: Script[] = [];
@@ -205,12 +211,16 @@ export class MvStageScripts {
     private readonly position = new THREE.Vector3();
     private readonly angles = [0, 0, 0];
 
-    /** `screens`: what the screens of the model show; without it they are left as their materials are. */
-    constructor(model: MvScenery, stats: MvStats, screens: MvStageScreens | null = null) {
+    /**
+     * `screens`: what the screens of the model show; without it they are left as their materials
+     * are. `more`: the renderers of the model's nodes other than its meshes', as those of particle
+     * systems, for the scripts that act on a renderer.
+     */
+    constructor(model: MvScenery, stats: MvStats, screens: MvStageScreens | null = null, more: readonly MvDrawRenderer[] = []) {
         this.model = model;
         this.stats = stats;
         this.screens = screens;
-        const renderers = new Map(model.renderers.map(renderer => [renderer.node, renderer]));
+        const renderers = new Map([...model.renderers, ...more].map(renderer => [renderer.node, renderer]));
         // By their places in the asset, which is how one script points to another.
         const scripts: Array<Script | null> = model.components.map((stored: Costume3dComponent): Script | null => {
             const type = stored.script === null ? undefined : MV_STAGE_SCRIPTS.get(stored.script);
@@ -249,6 +259,9 @@ export class MvStageScripts {
                     ...script, renderer, material, intensity: material.number("_Intensity"),
                     tiles: new Float32Array(4), tiling: new Float32Array(4), ground: new Float32Array(4), baseColor: new Float32Array(4), fadeColor: new Float32Array(4),
                 });
+            } else if (type === MV_BRIGHTNESS_MATERIAL) {
+                const renderer = renderers.get(script.node);
+                if (renderer) this.brightened.push({ ...script, renderer, tiling: new Float32Array(4) });
             } else if (type === MV_CHARACTER_ADJUSTER) {
                 this.adjusters.push(script);
             } else if (type === MV_COPY_TRANSFORM) {
@@ -373,6 +386,14 @@ export class MvStageScripts {
             overrides.set(COLOR, color);
             overrides.set(Y_AXIS, up);
             if (!renderer.enabledAnimated) renderer.enabled = color[3] > CLEAR || !mvFlag(values[PAINT_AUTO_DISABLE]);
+        }
+        for (const bright of this.brightened) {
+            if (!bright.component.enabled || !present(bright.node)) continue;
+            const values = bright.component.values;
+            for (let i = 0; i < 4; i++) bright.tiling[i] = values[BRIGHT_TILING + i];
+            const overrides = bright.renderer.overrides ??= new MvMaterialOverrides();
+            overrides.set("_Intensity", values[BRIGHT_INTENSITY]);
+            overrides.set("_MainTex_ST", bright.tiling);
         }
     }
 
