@@ -14,7 +14,7 @@ import { resolveCast } from "./core/cast.ts";
 import { MvSoundChanges } from "./core/clock.ts";
 import { MV_NOTE_SCENERY, mvStagePlan } from "./core/stagePlan.ts";
 import { MV_NOTE_PERFORMER, MV_NOTE_TRACK, MvPlayer } from "./player.ts";
-import { MvPublication } from "./publication.ts";
+import { MV_CLIENT_SHADERS, MvPublication } from "./publication.ts";
 import { MvRenderer } from "./renderer.ts";
 import { describeFrameTimes, MvFrameTimes } from "./stats.ts";
 
@@ -37,6 +37,12 @@ export class MvStageError extends Error {
 export interface MvStageLoad {
     /** The published version the video and the models of its performers are read from. */
     models: Costume3dPublication;
+    /**
+     * Opens the client view of the same server, as the listing of `directory` in it names it: the
+     * shaders of post-processing are there. It gives null where that directory is not published,
+     * and the video is then shown without post-processing. None reads no client view.
+     */
+    client?: (directory: string) => Promise<Costume3dPublication | null>;
     mvId: number;
     /** The address of the video's sound; null for a video that plays in silence. */
     audio: string | null;
@@ -159,7 +165,7 @@ export class MvStage {
 
     /**
      * Whether the frames are post-processed: null where they cannot be (no video yet, or the
-     * shaders of post-processing are not published with the version), and else whether it is
+     * shaders of post-processing are not published in the client view), and else whether it is
      * switched on.
      */
     get postProcessing(): boolean | null {
@@ -239,12 +245,15 @@ export class MvStage {
         this.draw(performance.now());
     }
 
-    /** The renderer for the published version `models`: the shaders are read from the version the video is. */
-    private rendererFor(models: Costume3dPublication): { publication: MvPublication; renderer: MvRenderer } {
+    /**
+     * The renderer for the published version `models`: the shaders are read from the version the
+     * video is, and those of post-processing from the client view `client` opens.
+     */
+    private rendererFor(models: Costume3dPublication, client?: MvStageLoad["client"]): { publication: MvPublication; renderer: MvRenderer } {
         if (this.rendering?.models !== models) {
             this.rendering?.renderer.dispose();
-            const publication = new MvPublication(models);
-            // With the game's post-processing, as far as its shaders are published with the version.
+            const publication = new MvPublication(models, undefined, client && (() => client(MV_CLIENT_SHADERS)));
+            // With the game's post-processing, as far as its shaders are published in the client view.
             const renderer = new MvRenderer(this.gl, publication, this.canvas.width, this.canvas.height, { post: true });
             if (renderer.post) renderer.post.enabled = this.postEnabled;
             renderer.background = BACKGROUND;
@@ -327,7 +336,7 @@ export class MvStage {
         const { signal } = options;
         const progress = options.onProgress ?? (() => {});
         this.clear();
-        const { publication, renderer } = this.rendererFor(load.models);
+        const { publication, renderer } = this.rendererFor(load.models, load.client);
         for (const kind of VIDEO_NOTES) renderer.stats.clear(kind);
         // The stage waits in the colour the video will have behind its performers, which only the renderer paints.
         this.drawn = NaN;

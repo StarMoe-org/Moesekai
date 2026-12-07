@@ -9,7 +9,7 @@ import type {
     Costume3dAssetDocument, Costume3dCatalog, Costume3dClip, Costume3dComponents, Costume3dCostume,
     Costume3dDirectoryListing, Costume3dFile,
 } from "@/types/costume3d";
-import { COSTUME3D_FORMATS, COSTUME3D_FORMS, costume3dSource } from "./config";
+import { COSTUME3D_FORMATS, COSTUME3D_FORMS, costume3dClientSource, costume3dSource } from "./config";
 
 /** The directory of the `costume-role` assets: one per role, `costume/role/<characterId>-<unit>`. */
 const ROLE_DIRECTORY = "costume/role/";
@@ -37,6 +37,7 @@ export class Costume3dDocumentError extends Error {
 
 const documents = new Map<string, Promise<unknown>>();
 const publications = new Map<string, Promise<Costume3dPublication>>();
+const views = new Map<string, Promise<Costume3dPublication | null>>();
 
 /** A JSON document, read once for the page. */
 function fetchJson<T>(url: string): Promise<T> {
@@ -92,6 +93,20 @@ export class Costume3dPublication {
             .map(file => `${ROLE_DIRECTORY}${file.name.slice(0, -ASSET_DOCUMENT.length)}`);
         const root = `${source.slice(0, -1)}@${listing.published_version}/`;
         return new Costume3dPublication(root, roles);
+    }
+
+    /**
+     * Opens the current version of a view at `source` that has no costume roles, such as the
+     * client view, as the listing of `directory` in it names it. Null when that directory is not
+     * published.
+     */
+    static async openAt(source: string, directory: string): Promise<Costume3dPublication | null> {
+        const response = await fetch(`${source}${directory}`);
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`${response.status} ${directory}`);
+        const listing = await response.json() as Costume3dDirectoryListing;
+        requireVersion(listing, "directory-listing");
+        return new Costume3dPublication(`${source.slice(0, -1)}@${listing.published_version}/`, []);
     }
 
     /** The document of asset `name`; refuses an asset that was not published or whose form this reader does not know. */
@@ -182,4 +197,15 @@ export function openOutput(region: string): Promise<Costume3dPublication> {
         if (error instanceof Costume3dUnavailableError) throw error;
         throw new Costume3dUnavailableError("network", error instanceof Error ? error.message : String(error));
     }));
+}
+
+/**
+ * Opens the current version of `region`'s client view, as the listing of `directory` in it names
+ * it, once per page; null where that directory is not published. A failed open is tried again on
+ * the next call.
+ */
+export function openClientOutput(region: string, directory: string): Promise<Costume3dPublication | null> {
+    const source = costume3dClientSource(region);
+    if (!source) return Promise.resolve(null);
+    return kept(views, `${source}${directory}`, () => Costume3dPublication.openAt(source, directory));
 }

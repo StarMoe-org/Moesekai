@@ -13,7 +13,7 @@ import { replaceAssetSourceRegion, useTheme, type ServerSourceType } from "@/con
 import { useTranslation } from "@/contexts/TranslationContext";
 import { getCharacterIconUrl, getMusicVocalAudioUrl } from "@/lib/assets";
 import { costume3dRegions, type Costume3dRegion } from "@/lib/costume3d/config";
-import { Costume3dUnavailableError, openOutput, type Costume3dPublication } from "@/lib/costume3d/publication";
+import { Costume3dUnavailableError, openClientOutput, openOutput, type Costume3dPublication } from "@/lib/costume3d/publication";
 import { fetchMasterData } from "@/lib/fetch";
 import { getCharacterName } from "@/lib/i18n";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
@@ -150,8 +150,10 @@ function MvContent() {
     const heights = game.value?.heights ?? null;
     const mvId = playable ? music.id : null;
     const stageLoad = useMemo<MvStageLoad | null>(
-        () => (publication && heights && mvId !== null ? { models: publication, mvId, audio, height: id => heights.get(id) } : null),
-        [publication, heights, mvId, audio],
+        () => (publication && heights && mvId !== null && region
+            ? { models: publication, client: (directory: string) => openClientOutput(region, directory), mvId, audio, height: id => heights.get(id) }
+            : null),
+        [publication, region, heights, mvId, audio],
     );
 
     const header = (

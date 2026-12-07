@@ -42,23 +42,54 @@ export interface MvReadOptions {
 type Request = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
 
 const MODEL_FORM = "costume-model";
+/**
+ * Where the assets of the game's client package are named: those it ships inside its package
+ * instead of downloading them, such as the shaders of post-processing. They are published in the
+ * client view of a server, apart from the versions of its downloads.
+ */
+export const MV_CLIENT_ASSETS = "player/";
+/** The directory of the client view the shaders of post-processing are in, which names the version read. */
+export const MV_CLIENT_SHADERS = "player/shaders/";
 const ASSET_DOCUMENT = ".asset.json";
 
 /** The music video documents of one published version. */
 export class MvPublication {
     private readonly source: MvAssetSource;
     private readonly request: Request;
+    private readonly openClient: () => Promise<MvAssetSource | null>;
+    private client: Promise<MvAssetSource | null> | null = null;
     private readonly models = new Map<string, Promise<boolean>>();
 
-    constructor(source: MvAssetSource, request: Request = (url, init) => fetch(url, init)) {
+    /**
+     * Reads the assets of a version from `source`, and those of the client package (named under
+     * `MV_CLIENT_ASSETS`) from the view `client` opens, once it is first needed; it gives null
+     * where the client view is not published, and by default.
+     */
+    constructor(source: MvAssetSource, request: Request = (url, init) => fetch(url, init), client: () => Promise<MvAssetSource | null> = async () => null) {
         this.source = source;
         this.request = request;
+        this.openClient = client;
+    }
+
+    /** The view asset `name` is in; null for one of the client package where its view is not published. A failed open is tried again. */
+    private view(name: string): Promise<MvAssetSource | null> {
+        if (!name.startsWith(MV_CLIENT_ASSETS)) return Promise.resolve(this.source);
+        if (!this.client) {
+            const opening = this.openClient();
+            opening.catch(() => {
+                if (this.client === opening) this.client = null;
+            });
+            this.client = opening;
+        }
+        return this.client;
     }
 
     /** The document of asset `name`, or null when it is not published. */
     private async find(name: string): Promise<Costume3dAssetDocument | null> {
+        const source = await this.view(name);
+        if (!source) return null;
         try {
-            return await this.source.asset(name);
+            return await source.asset(name);
         } catch (error) {
             if (error instanceof Error && (error as { reason?: unknown }).reason === "missing") return null;
             throw error;
@@ -77,7 +108,7 @@ export class MvPublication {
     }
 
     private async read(asset: Costume3dAssetDocument, role: string, options: MvReadOptions): Promise<Response> {
-        const file = this.source.file(asset, role);
+        const file = (await this.view(asset.name))?.file(asset, role) ?? null;
         if (!file) throw new MvDocumentError("missing", `${asset.name}#${role}`);
         const response = await this.request(file.url, { signal: options.signal });
         if (!response.ok) throw new Error(`${response.status} ${asset.name}#${role}`);

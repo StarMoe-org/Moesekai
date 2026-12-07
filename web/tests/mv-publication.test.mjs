@@ -6,11 +6,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MvDocumentError, MvPublication } from "../src/lib/mv/publication.ts";
+import { MV_CLIENT_ASSETS, MvDocumentError, MvPublication } from "../src/lib/mv/publication.ts";
 import { MvFormatError, mvFailureOf } from "../src/lib/mv/core/config.ts";
 import { encodeClip } from "./mv-helpers.mjs";
 
 const ROOT = "https://assets.example/jp@v1/";
+const CLIENT_ROOT = "https://assets.example/client/jp@7.1.1-c1/";
 
 /** The error the costume pages' reader gives for an asset that is not published. */
 class Missing extends Error {
@@ -26,10 +27,29 @@ const asset = (name, form, members, rest = {}) => ({
  * A published version: `assets` by name, `files` by path under the root. Follows the layout of a
  * real one: an asset of one file is `<name>.<extension>`, one of several `<name>/<role>.<extension>`.
  */
-function published(assets, files = {}) {
+function published(assets, files = {}, client = undefined) {
     const requests = [];
     const lookups = [];
-    const source = {
+    const source = view(ROOT, assets, lookups);
+    const request = async (url, init) => {
+        requests.push([url.startsWith(CLIENT_ROOT) ? `client:${url.slice(CLIENT_ROOT.length)}` : url.slice(ROOT.length), init?.signal ?? null]);
+        const body = url.startsWith(CLIENT_ROOT) ? files[`client:${url.slice(CLIENT_ROOT.length)}`] : files[url.slice(ROOT.length)];
+        if (body === undefined) return new Response("", { status: 503 });
+        return new Response(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body));
+    };
+    // `client`: the assets of the client view by name; null for a server without one, an error for one that cannot be opened.
+    const opens = { count: 0 };
+    const open = client === undefined ? undefined : async () => {
+        opens.count++;
+        if (client instanceof Error) throw client;
+        return client && view(CLIENT_ROOT, client, lookups);
+    };
+    return { publication: new MvPublication(source, request, open), requests, lookups, opens };
+}
+
+/** A view at `root` with `assets` by name, as the costume pages' reader gives it. */
+function view(root, assets, lookups) {
+    return {
         async asset(name) {
             lookups.push(name);
             const found = assets[name];
@@ -41,7 +61,7 @@ function published(assets, files = {}) {
             const member = document.members.find(entry => entry.role === role);
             if (!member) return null;
             const path = document.members.length === 1 ? document.name : `${document.name}/${role}`;
-            return { sha256: member.sha256, url: `${ROOT}${path}.${member.extension}` };
+            return { sha256: member.sha256, url: `${root}${path}.${member.extension}` };
         },
         async files(directory) {
             lookups.push(directory);
@@ -50,13 +70,6 @@ function published(assets, files = {}) {
                 .flatMap(found => [`${found.name.slice(directory.length)}.asset.json`, ...(found.members.length === 1 ? [`${found.name.slice(directory.length)}.${found.members[0].extension}`] : [])]);
         },
     };
-    const request = async (url, init) => {
-        requests.push([url.slice(ROOT.length), init?.signal ?? null]);
-        const body = files[url.slice(ROOT.length)];
-        if (body === undefined) return new Response("", { status: 503 });
-        return new Response(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body));
-    };
-    return { publication: new MvPublication(source, request), requests, lookups };
 }
 
 const refused = (reason, detail) => error => error instanceof MvDocumentError && error.reason === reason && (!detail || error.message.includes(detail));
@@ -145,6 +158,39 @@ test("a shader is read by the name of its asset", async () => {
     assert.equal(await publication.shader("shader/live/other"), null);
     const old = published({ [name]: asset(name, "shader-program", [["shader", "json"]]) }, { "shader/live/made-up.json": { ...document, version: 0 } });
     await assert.rejects(old.publication.shader(name), refused("format"));
+});
+
+test("a shader of the client package is read from the client view, which is opened once", async () => {
+    const name = `${MV_CLIENT_ASSETS}shaders/made-up`;
+    const document = { format: "shader-program", version: 1, name: "Hidden/Made/Up", fallback: "", properties: [], keywords: [], keyword_flags: [], sub_shaders: [], sources: [] };
+    const { publication, requests, lookups, opens } = published(
+        {}, { [`client:${name}.json`]: document }, { [name]: asset(name, "shader-program", [["shader", "json"]]) },
+    );
+    assert.deepEqual(await publication.shader(name), document);
+    assert.deepEqual(await publication.shader(name), document);
+    assert.deepEqual(requests.map(([path]) => path), [`client:${name}.json`, `client:${name}.json`]);
+    assert.equal(opens.count, 1);
+    assert.deepEqual(lookups, [name, name]);
+});
+
+test("a shader of the client package is not published where the server has no client view", async () => {
+    const name = `${MV_CLIENT_ASSETS}shaders/made-up`;
+    // The version of the downloads has an asset of that name, which is not looked at.
+    const here = published({ [name]: asset(name, "shader-program", [["shader", "json"]]) }, {}, null);
+    assert.equal(await here.publication.shader(name), null);
+    assert.deepEqual(here.lookups, []);
+    // Without a way to open one, as by default.
+    const none = published({ [name]: asset(name, "shader-program", [["shader", "json"]]) });
+    assert.equal(await none.publication.shader(name), null);
+    assert.deepEqual(none.lookups, []);
+});
+
+test("a client view that cannot be opened is tried again", async () => {
+    const name = `${MV_CLIENT_ASSETS}shaders/made-up`;
+    const { publication, opens } = published({}, {}, new Error("offline"));
+    await assert.rejects(publication.shader(name), /offline/);
+    await assert.rejects(publication.shader(name), /offline/);
+    assert.equal(opens.count, 2);
 });
 
 test("a model is published when its asset is one that was converted, and the answer is kept", async () => {
