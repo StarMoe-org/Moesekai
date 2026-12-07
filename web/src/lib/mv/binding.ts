@@ -29,6 +29,7 @@ const CLASS_TRANSFORM = 4;
 const CLASS_MESH_RENDERER = 23;
 const CLASS_RENDERER = 25;
 const CLASS_SKINNED_MESH = 137;
+const CLASS_PARTICLE_SYSTEM_RENDERER = 199;
 /** The properties a clip names by the hash of their name: whether a node is there, and whether its mesh is drawn. */
 const IS_ACTIVE = crc32("m_IsActive");
 const ENABLED = crc32("m_Enabled");
@@ -202,7 +203,8 @@ export class MvRig {
                 object.visible = mvFlag(values[offset]);
             });
         }
-        const ofRenderer = binding.classId === CLASS_SKINNED_MESH || binding.classId === CLASS_MESH_RENDERER || binding.classId === CLASS_RENDERER;
+        const ofRenderer = binding.classId === CLASS_SKINNED_MESH || binding.classId === CLASS_MESH_RENDERER || binding.classId === CLASS_RENDERER
+            || binding.classId === CLASS_PARTICLE_SYSTEM_RENDERER;
         if (ofRenderer && binding.customType === CUSTOM_MATERIAL) {
             const drawn = node.renderer;
             const hash = binding.attribute & MATERIAL_NAME, kind = binding.attribute >>> 28;

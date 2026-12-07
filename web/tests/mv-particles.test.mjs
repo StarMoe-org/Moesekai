@@ -1,0 +1,296 @@
+/**
+ * Unity's particle systems as pure functions of time (src/lib/mv/core/minMax.ts,
+ * src/lib/mv/core/particleShape.ts, src/lib/mv/core/particles.ts): the values that may vary and
+ * what they add up to, where a shape has a particle start, which particles are alive when, and
+ * where each is and what it looks like.
+ * Run with: node --experimental-strip-types --test tests/mv-particles.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+    evaluateGradient, evaluateMinMax, evaluateMinMaxGradient, maxOfMinMax, MvMinMaxIntegral, readGradient, readMinMaxCurve, readMinMaxGradient,
+} from "../src/lib/mv/core/minMax.ts";
+import { emitFromShape, readParticleShape, rotateByQuaternion, unityEuler } from "../src/lib/mv/core/particleShape.ts";
+import { evaluateParticle, particleList, particleRandom, particlesAlive, particleState, readParticleSystem } from "../src/lib/mv/core/particles.ts";
+
+const close = (actual, expected, tolerance = 1e-6, message = "") => assert.ok(Math.abs(actual - expected) <= tolerance, `${message} ${actual} is not ${expected}`);
+
+/** A curve as a component document stores it: keys of time and value, with their slopes. */
+const curve = (...keys) => ({ m_Curve: keys.map(([time, value, slope = 0]) => ({ time, value, inSlope: slope, outSlope: slope, weightedMode: 0 })), m_PreInfinity: 2, m_PostInfinity: 2 });
+/** The straight line from 0 to 1. */
+const RISING = curve([0, 0, 1], [1, 1, 1]);
+const constant = value => ({ minMaxState: 0, scalar: value, minScalar: value });
+const between = (low, high) => ({ minMaxState: 3, scalar: high, minScalar: low });
+const curved = (scalar, stored) => ({ minMaxState: 1, scalar, maxCurve: stored });
+
+test("a value is a constant, a curve times its scalar, or between two of either at the particle's random number", () => {
+    assert.equal(evaluateMinMax(readMinMaxCurve(constant(3)), 0.5, 0.9), 3);
+    assert.equal(evaluateMinMax(readMinMaxCurve(between(2, 4)), 0.5, 0.25), 2.5);
+    close(evaluateMinMax(readMinMaxCurve(curved(2, RISING)), 0.25, 0), 0.5);
+    const two = readMinMaxCurve({ minMaxState: 2, scalar: 2, minCurve: curve([0, 0], [1, 0]), maxCurve: RISING });
+    close(evaluateMinMax(two, 0.5, 0.5), 0.5);
+    // What a document leaves out is the fallback; a curve without keys is 0 along all of it.
+    assert.equal(evaluateMinMax(readMinMaxCurve(undefined, 5), 0, 0), 5);
+    assert.equal(evaluateMinMax(readMinMaxCurve({ minMaxState: 1, scalar: 3, maxCurve: { m_Curve: [] } }), 0.5, 0), 0);
+    // The largest a value may be.
+    assert.equal(maxOfMinMax(readMinMaxCurve(between(2, 4))), 4);
+    close(maxOfMinMax(readMinMaxCurve(curved(3, RISING))), 3);
+});
+
+test("a value adds up over the time of its curve once, as a speed does, and twice, as a force does", () => {
+    const steady = new MvMinMaxIntegral(readMinMaxCurve(constant(2)));
+    assert.equal(steady.first(0.5, 0), 1);
+    assert.equal(steady.second(0.5, 0), 0.25);
+    // Of the line from 0 to 1: u²/2, and u³/6.
+    const rising = new MvMinMaxIntegral(readMinMaxCurve(curved(1, RISING)));
+    close(rising.first(0.5, 0), 0.125, 1e-4);
+    close(rising.second(0.5, 0), 0.5 ** 3 / 6, 1e-4);
+    close(rising.total, 0.5, 1e-4);
+    // When a rate has emitted so much.
+    close(rising.reach(0.125), 0.5, 1e-3);
+    assert.equal(rising.reach(1), 1);
+    close(steady.reach(1), 0.5);
+});
+
+test("a gradient blends its colours and its alphas apart, or holds each until the next key", () => {
+    const key = (r, g, b, a) => ({ r, g, b, a });
+    const stored = {
+        key0: key(1, 0, 0, 1), key1: key(0, 0, 1, 0), key2: key(0, 0, 0, 0),
+        ctime0: 0, ctime1: 65535, atime0: 0, atime1: 32767, m_Mode: 0, m_NumColorKeys: 2, m_NumAlphaKeys: 2,
+    };
+    const out = [0, 0, 0, 0];
+    evaluateGradient(readGradient(stored), 0.25, out);
+    close(out[0], 0.75);
+    close(out[2], 0.25);
+    close(out[3], 0.5, 1e-4);
+    evaluateGradient(readGradient({ ...stored, m_Mode: 1 }), 0.25, out);
+    assert.deepEqual(out.slice(0, 3), [0, 0, 1]);
+    // A colour of each kind.
+    const color = { minMaxState: 2, minColor: key(0, 0, 0, 0), maxColor: key(1, 1, 1, 1), maxGradient: stored, minGradient: stored };
+    evaluateMinMaxGradient(readMinMaxGradient(color), 0, 0.5, out);
+    assert.deepEqual(out, [0.5, 0.5, 0.5, 0.5]);
+    evaluateMinMaxGradient(readMinMaxGradient({ ...color, minMaxState: 4 }), 0, 1, out);
+    assert.deepEqual(out.slice(0, 3), [0, 0, 1]);
+    evaluateMinMaxGradient(readMinMaxGradient({ ...color, minMaxState: 0 }), 0.7, 0, out);
+    assert.deepEqual(out, [1, 1, 1, 1]);
+});
+
+/** A particle system as a component document stores it, of the fields given: one particle a second, living a second, by default. */
+function system(fields = {}, initial = {}, notes = []) {
+    return readParticleSystem({
+        lengthInSec: 5, simulationSpeed: 1, looping: true, prewarm: false, startDelay: constant(0), moveWithTransform: 0, scalingMode: 1,
+        autoRandomSeed: true,
+        InitialModule: {
+            enabled: true, startLifetime: constant(1), startSpeed: constant(0), startColor: { minMaxState: 0, maxColor: { r: 1, g: 1, b: 1, a: 1 } },
+            startSize: constant(1), startRotation: constant(0), gravityModifier: constant(0), maxNumParticles: 1000, ...initial,
+        },
+        EmissionModule: { enabled: true, rateOverTime: constant(1), m_BurstCount: 0, m_Bursts: [] },
+        ...fields,
+    }, what => notes.push(what));
+}
+
+const alive = (spec, time, seed = 7, list = particleList()) => {
+    const count = particlesAlive(spec, seed, time, list);
+    return list.all.slice(0, count).map(particle => ({ ...particle }));
+};
+
+test("a system emits at its rate from the start, each particle as the count reaches a whole one, and keeps it for its lifetime", () => {
+    const spec = system({ EmissionModule: { enabled: true, rateOverTime: constant(10), m_BurstCount: 0, m_Bursts: [] } });
+    assert.equal(alive(spec, 0.05).length, 0);
+    assert.equal(alive(spec, 0.1).length, 1);
+    const now = alive(spec, 2);
+    // Those emitted after 1 second.
+    assert.equal(now.length, 10);
+    close(now[0].birth, 1.1);
+    close(now[9].birth, 2);
+    close(now[0].age, 0.9);
+    // The emission carries on into the next loop.
+    assert.equal(alive(spec, 5.5).length, 10);
+    // A system that does not loop stops emitting after its duration.
+    assert.equal(alive(system({ looping: false, lengthInSec: 1, EmissionModule: { enabled: true, rateOverTime: constant(10), m_BurstCount: 0, m_Bursts: [] } }), 1.5).length, 5);
+    // A system at twice the speed has played twice as long.
+    assert.equal(alive(system({ simulationSpeed: 2, EmissionModule: { enabled: true, rateOverTime: constant(10), m_BurstCount: 0, m_Bursts: [] } }), 0.05).length, 1);
+});
+
+test("a system bursts in cycles with their probability, after its delay, and as if it had played a loop where it is prewarmed", () => {
+    const burst = (extra = {}) => ({ time: 0.5, countCurve: constant(3), cycleCount: 2, repeatInterval: 0.25, probability: 1, ...extra });
+    const emission = bursts => ({ EmissionModule: { enabled: true, rateOverTime: constant(0), m_BurstCount: bursts.length, m_Bursts: bursts } });
+    const long = { startLifetime: constant(10) };
+    assert.equal(alive(system(emission([burst()]), long), 0.6).length, 3);
+    assert.equal(alive(system(emission([burst()]), long), 1).length, 6);
+    // Particles of one burst start spread over it, for a shape that spreads them.
+    assert.deepEqual(alive(system(emission([burst()]), long), 0.6).map(p => p.spread), [0, 1 / 3, 2 / 3]);
+    assert.equal(alive(system(emission([burst({ probability: 0 })]), long), 1).length, 0);
+    // Each loop bursts again.
+    assert.equal(alive(system(emission([burst({ cycleCount: 1 })]), long), 5.6).length, 6);
+    // After the delay.
+    assert.equal(alive(system({ ...emission([burst()]), startDelay: constant(1) }, long), 1).length, 0);
+    assert.equal(alive(system({ ...emission([burst()]), startDelay: constant(1) }, long), 1.5).length, 3);
+    // Prewarmed, a loop of particles is there at once, and the delay does not count.
+    const warm = system({ prewarm: true, startDelay: constant(1), EmissionModule: { enabled: true, rateOverTime: constant(10), m_BurstCount: 0, m_Bursts: [] } });
+    assert.equal(alive(warm, 0).length, 10);
+    // No more particles than the system holds, the earliest kept.
+    const full = alive(system({ EmissionModule: { enabled: true, rateOverTime: constant(100), m_BurstCount: 0, m_Bursts: [] } }, { maxNumParticles: 10 }), 2);
+    assert.equal(full.length, 10);
+    assert.ok(full.every((p, i) => i === 0 || p.birth >= full[i - 1].birth));
+    close(full[0].birth, 1.01);
+});
+
+test("a list of particles brought forward frame by frame holds what one worked out anew does", () => {
+    const spec = system({
+        EmissionModule: {
+            enabled: true, rateOverTime: curved(30, curve([0, 0.2, 0], [0.5, 1, 0], [1, 0.4, 0])), m_BurstCount: 2,
+            m_Bursts: [
+                { time: 0.3, countCurve: between(2, 6), cycleCount: 3, repeatInterval: 0.4, probability: 0.7 },
+                { time: 1.2, countCurve: constant(4), cycleCount: 0, repeatInterval: 0.9, probability: 1 },
+            ],
+        },
+        lengthInSec: 2.5,
+    }, { startLifetime: between(0.5, 2), maxNumParticles: 40 });
+    const list = particleList();
+    for (let frame = 0; frame <= 400; frame++) {
+        const time = frame / 60;
+        const stepped = alive(spec, time, 7, list);
+        const anew = alive(spec, time);
+        assert.deepEqual(stepped.map(p => p.key), anew.map(p => p.key), `at ${time}`);
+        stepped.forEach((p, i) => close(p.age, anew[i].age, 1e-9));
+    }
+    // Back in time, the list is worked out anew.
+    assert.deepEqual(alive(spec, 1, 7, list).map(p => p.key), alive(spec, 1).map(p => p.key));
+});
+
+const IDENTITY = { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] };
+/** A quarter turn about y, which takes x to -z and z to x, as Unity has it. */
+const TURNED = { rotation: [0, 0, -1, 0, 1, 0, 1, 0, 0], matrix: [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 3, 0, 0, 1] };
+
+/** The state of the single particle a system of `fields` and `initial` has alive at `time`. */
+function stateAt(fields, initial, time, frame = IDENTITY) {
+    const spec = system({ EmissionModule: { enabled: true, rateOverTime: constant(0), m_BurstCount: 1, m_Bursts: [{ time: 0, countCurve: constant(1), cycleCount: 1, repeatInterval: 1, probability: 1 }] }, ...fields }, { startLifetime: constant(4), ...initial });
+    const [particle] = alive(spec, time);
+    const state = particleState();
+    evaluateParticle(spec, 7, particle, frame, state);
+    return state;
+}
+
+test("a particle moves at its start speed along +z without a shape, and gravity, velocity and force add to that", () => {
+    let state = stateAt({}, { startSpeed: constant(2) }, 1.5);
+    assert.deepEqual([...state.position], [0, 0, 3]);
+    assert.deepEqual([...state.velocity], [0, 0, 2]);
+    state = stateAt({}, { gravityModifier: constant(1) }, 2);
+    close(state.position[1], -9.81 * 2);
+    close(state.velocity[1], -9.81 * 2);
+    state = stateAt({ VelocityModule: { enabled: true, x: constant(1), y: constant(0), z: constant(0), speedModifier: constant(1), inWorldSpace: false } }, {}, 2);
+    close(state.position[0], 2);
+    state = stateAt({ ForceModule: { enabled: true, x: constant(0), y: constant(2), z: constant(0), inWorldSpace: false } }, {}, 2);
+    close(state.position[1], 4);
+    close(state.velocity[1], 4);
+    // A velocity in the world's space, for a system turned a quarter about y: +x of the world is +z of its own.
+    state = stateAt({ VelocityModule: { enabled: true, x: constant(1), y: constant(0), z: constant(0), speedModifier: constant(1), inWorldSpace: true } }, {}, 2, TURNED);
+    close(state.position[2], 2);
+    // A system whose particles stay in the world emits them where it stands.
+    state = stateAt({ moveWithTransform: 1 }, { startSpeed: constant(1) }, 1, TURNED);
+    assert.deepEqual([...state.position].map(v => Math.round(v * 1e6) / 1e6), [4, 0, 0]);
+});
+
+test("a particle's size, colour and turn follow its modules over its lifetime", () => {
+    const falling = curve([0, 1, -1], [1, 0, -1]);
+    let state = stateAt({ SizeModule: { enabled: true, curve: curved(1, falling), separateAxes: false } }, { startSize: constant(2) }, 1);
+    close(state.size[0], 1.5, 1e-6);
+    close(state.size[1], 1.5, 1e-6);
+    const red = { minMaxState: 0, maxColor: { r: 1, g: 0, b: 0, a: 0.5 } };
+    state = stateAt({ ColorModule: { enabled: true, gradient: red } }, { startColor: { minMaxState: 0, maxColor: { r: 0.5, g: 1, b: 1, a: 1 } } }, 1);
+    assert.deepEqual([...state.color], [0.5, 0, 0, 0.5]);
+    state = stateAt({ RotationModule: { enabled: true, curve: constant(1), x: constant(0), y: constant(0), separateAxes: false } }, { startRotation: constant(0.5) }, 2);
+    close(state.rotation[2], 2.5);
+    state = stateAt({}, { startRotation: constant(0.5), randomizeRotationDirection: 1 }, 2);
+    close(state.rotation[2], -0.5);
+});
+
+test("a particle shows the frame of its texture sheet its time says, the frames running from the top left", () => {
+    const sheet = { enabled: true, mode: 0, timeMode: 0, tilesX: 2, tilesY: 2, animationType: 0, rowMode: 1, frameOverTime: curved(0.9999, RISING), startFrame: constant(0), cycles: 1, flipU: 0, flipV: 0 };
+    // At 0.6 of its lifetime, the third frame: the bottom left one.
+    let state = stateAt({ UVModule: sheet }, {}, 0.6 * 4);
+    assert.deepEqual([...state.uv], [0, 0, 0.5, 0.5]);
+    state = stateAt({ UVModule: sheet }, {}, 0.1);
+    assert.deepEqual([...state.uv], [0, 0.5, 0.5, 1]);
+    // At a rate of frames a second.
+    state = stateAt({ UVModule: { ...sheet, timeMode: 2, fps: 10 } }, {}, 0.15);
+    assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
+});
+
+test("what a system does that is not worked out is noted", () => {
+    const notes = [];
+    system({ NoiseModule: { enabled: true }, TrailModule: { enabled: true }, SubModule: { enabled: false } }, {}, notes);
+    assert.deepEqual(notes, ["noise", "trails"]);
+});
+
+/** Where `count` particles of `shape` start, and the directions they start in. */
+function emitted(stored, count = 200, moment = () => ({ time: 0, spread: 0 })) {
+    const shape = readParticleShape({ enabled: true, ...stored });
+    return Array.from({ length: count }, (_, i) => {
+        const position = new Float64Array(3), direction = new Float64Array(3);
+        emitFromShape(shape, purpose => particleRandom(3, i, purpose), moment(i), position, direction);
+        return { position: [...position], direction: [...direction] };
+    });
+}
+const spread = (radius = 1, mode = 0) => ({ value: radius, mode, spread: 0, speed: constant(1) });
+
+test("a shape has a particle start within it, and in the direction it points", () => {
+    // A cone of no angle: within its base, along +z.
+    for (const { position, direction } of emitted({ type: 4, angle: 0, radius: spread(1), arc: spread(360), radiusThickness: 1 })) {
+        assert.ok(Math.hypot(position[0], position[1]) <= 1 + 1e-9 && position[2] === 0);
+        assert.deepEqual(direction.map(v => Math.round(v * 1e9) / 1e9), [0, 0, 1]);
+    }
+    // A cone leans out to its angle at its rim.
+    for (const { position, direction } of emitted({ type: 4, angle: 30, radius: spread(1), arc: spread(360), radiusThickness: 0 })) {
+        close(Math.hypot(position[0], position[1]), 1, 1e-9);
+        close(Math.acos(direction[2]), Math.PI / 6, 1e-9);
+    }
+    // The surface of a sphere, outwards.
+    for (const { position, direction } of emitted({ type: 0, radius: spread(2), radiusThickness: 0 })) {
+        close(Math.hypot(...position), 2, 1e-9);
+        position.forEach((v, i) => close(v / 2, direction[i], 1e-9));
+    }
+    // An edge along x, upwards.
+    for (const { position, direction } of emitted({ type: 12, radius: spread(3) })) {
+        assert.ok(Math.abs(position[0]) <= 3 && position[1] === 0 && position[2] === 0);
+        assert.deepEqual(direction, [0, 1, 0]);
+    }
+    // A box of side 1, scaled.
+    for (const { position } of emitted({ type: 5, m_Scale: { x: 2, y: 4, z: 6 } })) {
+        position.forEach((v, i) => assert.ok(Math.abs(v) <= [1, 2, 3][i]));
+    }
+    // A circle spread over a burst: evenly round it.
+    const round = emitted({ type: 10, radius: spread(1), arc: spread(360, 3), radiusThickness: 0 }, 4, i => ({ time: 0, spread: i / 4 }));
+    assert.deepEqual(round.map(({ direction }) => direction.map(v => Math.round(v * 1e9) / 1e9)), [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [-0, -1, 0]]);
+    // Turned a quarter about x, the shape points down; moved, it starts elsewhere.
+    const [down] = emitted({ type: 4, angle: 0, radius: spread(0), arc: spread(360), m_Rotation: { x: 90, y: 0, z: 0 }, m_Position: { x: 1, y: 2, z: 3 } }, 1);
+    assert.deepEqual(down.direction.map(v => Math.round(v * 1e9) / 1e9), [0, -1, 0]);
+    assert.deepEqual(down.position.map(v => Math.round(v * 1e9) / 1e9), [1, 2, 3]);
+    // Without a shape module, from the middle along +z.
+    const position = new Float64Array(3), direction = new Float64Array(3);
+    emitFromShape(null, () => 0.5, { time: 0, spread: 0 }, position, direction);
+    assert.deepEqual([...position, ...direction], [0, 0, 0, 0, 0, 1]);
+});
+
+test("Unity's Euler angles turn about z, then x, then y", () => {
+    const turned = (x, y, z, v) => {
+        const out = [...v];
+        rotateByQuaternion(unityEuler(x, y, z), out);
+        return out.map(n => Math.round(n * 1e9) / 1e9 + 0);
+    };
+    assert.deepEqual(turned(0, 90, 0, [0, 0, 1]), [1, 0, 0]);
+    assert.deepEqual(turned(90, 0, 0, [0, 0, 1]), [0, -1, 0]);
+    // z first: +x to +y, then x takes +y to +z.
+    assert.deepEqual(turned(90, 0, 90, [1, 0, 0]), [0, 0, 1]);
+});
+
+test("a particle's random numbers are its own, and the same each time", () => {
+    const values = Array.from({ length: 1000 }, (_, i) => particleRandom(1, i, 0));
+    assert.ok(values.every(v => v >= 0 && v < 1));
+    assert.equal(particleRandom(1, 5, 0), values[5]);
+    assert.notEqual(particleRandom(2, 5, 0), values[5]);
+    const mean = values.reduce((a, b) => a + b) / values.length;
+    close(mean, 0.5, 0.05);
+});

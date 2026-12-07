@@ -41,6 +41,8 @@ export class MvMeshBuffers {
     private readonly index: WebGLBuffer;
     private readonly indexType: number;
     private readonly indexCount: number;
+    /** How many of the indices are drawn: all of them unless fewer are asked for. */
+    private drawnCount: number;
     private readonly bindings = new Map<MvProgram, Binding>();
 
     constructor(gl: WebGL2RenderingContext, channels: MvVertexChannel[], index: Uint16Array | Uint32Array) {
@@ -61,12 +63,17 @@ export class MvMeshBuffers {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
         this.indexType = index instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
-        this.indexCount = index.length;
+        this.indexCount = this.drawnCount = index.length;
     }
 
-    /** The number of triangles. */
+    /** The number of triangles drawn. */
     get triangles(): number {
-        return this.indexCount / 3;
+        return this.drawnCount / 3;
+    }
+
+    /** Has the first `count` triangles drawn alone, for a primitive whose vertices fill only part of its buffers; all of them for none. */
+    set drawnTriangles(count: number | null) {
+        this.drawnCount = count === null ? this.indexCount : Math.min(Math.max(count, 0) * 3, this.indexCount);
     }
 
     /** Where a channel is read from: the buffer and the byte it starts at; null without the channel or before it has a buffer. */
@@ -86,13 +93,14 @@ export class MvMeshBuffers {
         this.bindings.clear();
     }
 
-    /** Writes a channel of the primitive's own again. */
-    update(name: string, data: Float32Array): void {
+    /** Writes a channel of the primitive's own again: the first `length` numbers of `data`, or all of them. */
+    update(name: string, data: Float32Array, length = data.length): void {
         const channel = this.channels.get(name);
         if (!channel || !channel.own) return;
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, channel.buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+        if (length === data.length) gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+        else gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, length);
     }
 
     /** Draws the primitive with `program`, which must be in use with its uniforms set. */
@@ -119,7 +127,7 @@ export class MvMeshBuffers {
         }
         // The value of an input without an array belongs to the context, not to the vertex array.
         for (const { location, value } of binding.absent) gl.vertexAttrib4f(location, value, value, value, value);
-        gl.drawElements(gl.TRIANGLES, this.indexCount, this.indexType, 0);
+        gl.drawElements(gl.TRIANGLES, this.drawnCount, this.indexType, 0);
     }
 
     /** Releases the buffers. */

@@ -144,10 +144,11 @@ export class MvScenery implements MvDrawable {
     readonly animated: boolean;
     private readonly skinning: MvGpuSkinning;
     private readonly poser = new MvPoser();
+    private readonly materialOf: (index: number) => Promise<MvMaterial | null>;
 
     private constructor(
         name: string, group: THREE.Group, root: THREE.Object3D, paths: Map<string, THREE.Object3D>, draws: MvDraw[], renderers: MvDrawRenderer[],
-        components: Costume3dComponent[], skinning: MvGpuSkinning,
+        components: Costume3dComponent[], skinning: MvGpuSkinning, materialOf: (index: number) => Promise<MvMaterial | null>,
     ) {
         this.name = name;
         this.group = group;
@@ -158,6 +159,16 @@ export class MvScenery implements MvDrawable {
         this.components = components;
         this.animated = extrasOf(root).animator === true;
         this.skinning = skinning;
+        this.materialOf = materialOf;
+    }
+
+    /**
+     * The material of the model file at `index`, as the model draws it: for what draws with the
+     * materials of the file other than its meshes, as particle systems do. Null for one whose
+     * shader the player has no document for.
+     */
+    material(index: number): Promise<MvMaterial | null> {
+        return this.materialOf(index);
     }
 
     /** Whether anything of the model is drawn: it is in the scene. */
@@ -379,7 +390,7 @@ export class MvScenery implements MvDrawable {
             disposeGroup(group);
             throw error;
         }
-        return new MvScenery(name, group, root, paths, draws, [...renderers.values()], components, renderer.skinning);
+        return new MvScenery(name, group, root, paths, draws, [...renderers.values()], components, renderer.skinning, materialOf);
     }
 
     /** Poses every primitive that one of the cameras `views` draws (`MvPoser.pose`). The world matrices of the scene must be current. */

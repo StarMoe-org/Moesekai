@@ -320,7 +320,7 @@ export class MvRenderer {
             [x, y, z] = box;
             if (this.culling) view.inView = mvBoxInView(this.globals.frustum, box);
         }
-        view.distance = (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2;
+        view.distance = Math.sqrt((x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2) + renderer.fudge;
         return view;
     }
 
@@ -407,7 +407,8 @@ export class MvRenderer {
             // One none of whose meshes is shown has nothing to draw; a character another camera draws alone is left out here.
             if (!drawable.shownIn(views)) continue;
             for (const draw of drawable.draws) {
-                if (!drawn(draw, views)) continue;
+                // A primitive whose buffers hold nothing now, as a particle system without a particle, has nothing to draw.
+                if (draw.buffers.triangles === 0 || !drawn(draw, views)) continue;
                 const view = this.see(draw.renderer, stamp);
                 if (!view.inView) {
                     culled++;

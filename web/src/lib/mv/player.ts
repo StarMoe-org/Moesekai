@@ -924,7 +924,7 @@ export class MvPlayer {
         const views = other ? MV_VIEW_ALL : MV_VIEW_MAIN;
         for (const model of this.scenery) if (model.shownIn(views)) model.pose(views);
         if (this.penlight?.model.shownIn(views)) this.penlight.pose(views);
-        this.effects?.pose(views);
+        this.effects?.pose(this.camera.camera, views);
         for (const character of this.characters) if (character.shownIn(views)) character.pose(views);
         for (const { shadows } of this.staged) shadows?.pose(views, this.shadows);
         const overlay = this.overlay && this.cameraDecoration?.model.shownIn(MV_VIEW_MAIN) ? this.overlay : null;

@@ -19,8 +19,9 @@
  * while it is not seen (`animatorCulling`). Its clip is therefore played at the time of the video,
  * the game building its timelines a moment before the video starts, which is taken as none.
  *
- * The scripts of the instances are those of a stage (`components/stage.ts`). Particle systems
- * and the scripts of the effects themselves are not drawn or run yet: they are noted.
+ * The particle systems the game collects play from the start of the clip, restarted each time it
+ * starts (`particles.ts`). The scripts of the instances are those of a stage
+ * (`components/stage.ts`); the scripts of the effects themselves are not run yet, and are noted.
  */
 import * as THREE from "three";
 import { clone as cloneSkeletal } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -34,6 +35,7 @@ import { MV_SCENE_TREE, nameGameObject } from "./hierarchy.ts";
 import { MV_LOOP_USE_SOURCE } from "./core/timeline.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import type { MvDrawable } from "./draw.ts";
+import { MvParticleSystems } from "./particles.ts";
 import { MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
@@ -46,7 +48,7 @@ export const MV_NOTE_EFFECT = "effect";
 export const MV_TRACK_LIVE_EFFECT = "LiveEffectTrack";
 
 /** The classes of the components the effects' documents list that the player does not run yet. */
-const NOT_RUN = new Set(["ParticleSystem", "ParticleSystemRenderer", "TrailRenderer", "SpriteRenderer", "SpriteMask", "BoxCollider", "MeshCollider"]);
+const NOT_RUN = new Set(["TrailRenderer", "SpriteRenderer", "SpriteMask", "BoxCollider", "MeshCollider"]);
 
 /** What a node of the effects' model file says of its animator (`extras`). */
 interface AnimatorExtras {
@@ -80,14 +82,22 @@ export class MvEffectInstance {
     /** The nodes whose components the game collects as it builds the instance (`collectedNodes`), in depth-first order. */
     readonly collected: ReadonlySet<THREE.Object3D>;
     readonly animators: Animator[] = [];
+    /** The particle systems the game collects, which play from the start of the clip. */
+    readonly particles: MvParticleSystems;
     scripts: MvStageScripts | null = null;
+    /** The time since the clip started, as the timeline was last evaluated. */
+    time = 0;
 
-    constructor(label: string, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>) {
+    constructor(
+        label: string, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>,
+        particles: MvParticleSystems,
+    ) {
         this.label = label;
         this.template = template;
         this.model = model;
         this.components = components;
         this.collected = collected;
+        this.particles = particles;
     }
 
     /** Whether the instance is shown: its clip plays. */
@@ -107,7 +117,7 @@ export class MvEffects {
     /** The node `Effect` below the root of the video, where the tracks that name nothing else place their effects. */
     readonly root = new THREE.Group();
     readonly instances: readonly MvEffectInstance[];
-    /** What the renderer draws of the effects: the models of the instances. */
+    /** What the renderer draws of the effects: the models of the instances, and their particles. */
     readonly drawables: readonly MvDrawable[];
     private readonly tracks: readonly Track[];
     private readonly director: MvDirector;
@@ -116,7 +126,7 @@ export class MvEffects {
         this.tracks = tracks;
         this.director = director;
         this.instances = tracks.flatMap(track => track.instances.filter((instance): instance is MvEffectInstance => instance !== null));
-        this.drawables = this.instances.map(instance => instance.model);
+        this.drawables = this.instances.flatMap(instance => [instance.model, instance.particles]);
         nameGameObject(this.root, "Effect");
     }
 
@@ -164,7 +174,10 @@ export class MvEffects {
             })));
             return new MvEffects(tracks, director);
         } catch (error) {
-            for (const instance of made) instance.model.dispose();
+            for (const instance of made) {
+                instance.particles.dispose();
+                instance.model.dispose();
+            }
             throw error;
         }
     }
@@ -226,6 +239,7 @@ export class MvEffects {
                 instance.model.group.visible = true;
                 // The clip's own clip at the time since the clip started, the controllers' at that of the video.
                 const time = mixer.times[input];
+                instance.time = time;
                 for (const { rig, controller, own } of instance.animators) {
                     if (!controller && !own) continue;
                     const animator = rig.animator;
@@ -258,13 +272,20 @@ export class MvEffects {
         for (const instance of this.instances) if (instance.shown) instance.model.group.updateMatrixWorld(true);
     }
 
-    /** Poses the instances that the cameras `views` draw. */
-    pose(views = MV_VIEW_MAIN): void {
-        for (const instance of this.instances) if (instance.model.shownIn(views)) instance.model.pose(views);
+    /** Poses the instances that the cameras `views` draw, and works out their particles, facing `camera`. */
+    pose(camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
+        for (const instance of this.instances) {
+            if (!instance.model.shownIn(views)) continue;
+            instance.model.pose(views);
+            instance.particles.draw(instance.time, camera, views);
+        }
     }
 
     dispose(): void {
-        for (const instance of this.instances) instance.model.dispose();
+        for (const instance of this.instances) {
+            instance.particles.dispose();
+            instance.model.dispose();
+        }
         this.root.removeFromParent();
     }
 }
@@ -299,7 +320,13 @@ async function instantiate(
     root.visible = true;
     const collected = new Set(collectedNodes(root, MV_SCENE_TREE, node => extrasOf(node).active !== false));
     for (const drawn of model.renderers) if (collected.has(drawn.node)) drawn.enabled = true;
-    return new MvEffectInstance(label, template, model, components, collected);
+    try {
+        const particles = await MvParticleSystems.build(renderer, model, components, collected, label);
+        return new MvEffectInstance(label, template, model, components, collected, particles);
+    } catch (error) {
+        model.dispose();
+        throw error;
+    }
 }
 
 /**
@@ -338,6 +365,11 @@ function rigsOf(instance: MvEffectInstance, stats: MvStats): void {
             if (below === null) continue;
             rig.shapes(below, drawn.meshes);
             rig.renderer(below, drawn);
+        }
+        for (const drawn of instance.particles.renderers) {
+            const path = pathOf.get(drawn.node);
+            const below = path === undefined ? null : path === base ? "" : relative(path);
+            if (below !== null) rig.renderer(below, drawn);
         }
         for (const { path, component } of instance.scripts?.attached ?? []) {
             const below = path === base ? "" : relative(path);

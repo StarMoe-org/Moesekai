@@ -24,7 +24,8 @@ export interface MvDraw {
     /** The node whose mesh the primitive is of. */
     renderer: MvDrawRenderer;
     material: MvMaterial;
-    skin: MvCpuSkin;
+    /** What poses its vertices; null for one whose vertices are made elsewhere, as the particles' are (`particles.ts`). */
+    skin: MvCpuSkin | null;
     buffers: MvMeshBuffers;
     /** The mesh among those the GPU poses; null for one that hangs from a node, and where the GPU cannot pose it. */
     gpu: MvGpuSkin | null;
@@ -72,6 +73,11 @@ export interface MvDrawRenderer {
     bounds: MvBox | null;
     /** The node `bounds` moves with: the node of the mesh, or the root of the skeleton the mesh follows. */
     frame: THREE.Object3D;
+    /**
+     * How much farther from the camera the renderer counts as being than it is, as transparent
+     * draws are put in order: a particle system's sorting fudge (`m_SortingFudge`); 0 for others.
+     */
+    fudge: number;
     /** How the camera being drawn for sees the mesh; the renderer's to keep (`renderer.ts`). */
     view: MvRendererView;
 }
@@ -82,7 +88,7 @@ export interface MvRendererView {
     stamp: number;
     /** Whether any of the box of the mesh may be seen. */
     inView: boolean;
-    /** The distance from the camera to the middle of the box, squared. */
+    /** The distance from the camera to the middle of the box, and the renderer's `fudge`. */
     distance: number;
 }
 
@@ -90,7 +96,7 @@ export interface MvRendererView {
 export function drawRenderer(node: THREE.Object3D, skinned: boolean, enabled = true): MvDrawRenderer {
     return {
         node, meshes: [], materials: [], skinned, enabled, enabledAnimated: false, cameras: MV_VIEW_ALL, overrides: null, layer: 0, order: 0, bounds: null, frame: node,
-        view: { stamp: 0, inView: true, distance: 0 },
+        fudge: 0, view: { stamp: 0, inView: true, distance: 0 },
     };
 }
 
@@ -161,15 +167,16 @@ export class MvPoser {
                 onGpu = true;
                 continue;
             }
-            if (!drawn(draw, views)) continue;
+            const skin = draw.skin;
+            if (!skin || !drawn(draw, views)) continue;
             // Primitives that share their vertices are posed once, and each keeps the result in its own buffers.
-            let changed = posed.get(draw.skin);
-            if (changed === undefined) posed.set(draw.skin, changed = draw.skin.update());
+            let changed = posed.get(skin);
+            if (changed === undefined) posed.set(skin, changed = skin.update());
             if (changed) {
-                draw.buffers.update("in_POSITION0", draw.skin.position);
-                draw.buffers.update("in_NORMAL0", draw.skin.normal);
+                draw.buffers.update("in_POSITION0", skin.position);
+                draw.buffers.update("in_NORMAL0", skin.normal);
             }
-            if (!draw.skin.skinned) {
+            if (!skin.skinned) {
                 const world = draw.mesh.matrixWorld;
                 this.inverse.copy(world).invert();
                 if (draw.unitySpace) {
