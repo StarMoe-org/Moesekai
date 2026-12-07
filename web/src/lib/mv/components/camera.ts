@@ -28,7 +28,16 @@ const TARGET = MV_CAMERA_ADJUSTMENT.index("target");
 const SECOND_TARGET = MV_CAMERA_ADJUSTMENT.index("secondTarget");
 const TARGET_LERP = MV_CAMERA_ADJUSTMENT.index("targetLerp");
 
-const NO_PERFORMERS: MvCameraPerformers = { heights: [], heelOffsets: [], defaultHeelOffsets: [] };
+export const NO_PERFORMERS: MvCameraPerformers = { heights: [], heelOffsets: [], defaultHeelOffsets: [] };
+
+/** How high a camera's root is lifted by its `CameraAdjustment`, `adjustment`, for the performers it knows of. */
+export function adjustmentLift(adjustment: MvComponent, performers: MvCameraPerformers): number {
+    const values = adjustment.values;
+    return cameraLift({
+        defaultHeight: values[DEFAULT_HEIGHT], secondDefaultHeight: values[SECOND_DEFAULT_HEIGHT],
+        target: values[TARGET], secondTarget: values[SECOND_TARGET], targetLerp: values[TARGET_LERP],
+    }, performers);
+}
 
 export class MvCameraRig {
     readonly rig: MvRig;
@@ -77,14 +86,7 @@ export class MvCameraRig {
      * width of the picture over its height. The matrices of the rig are brought up to date.
      */
     lateUpdate(aspect: number): void {
-        const adjustment = this.adjustment;
-        if (adjustment.enabled) {
-            const values = adjustment.values;
-            this.root.position.y = cameraLift({
-                defaultHeight: values[DEFAULT_HEIGHT], secondDefaultHeight: values[SECOND_DEFAULT_HEIGHT],
-                target: values[TARGET], secondTarget: values[SECOND_TARGET], targetLerp: values[TARGET_LERP],
-            }, this.performers);
-        }
+        if (this.adjustment.enabled) this.root.position.y = adjustmentLift(this.adjustment, this.performers);
         const camera = this.camera;
         camera.fov = verticalFieldOfView(this.parameters.position.z * 100, aspect);
         camera.aspect = aspect;

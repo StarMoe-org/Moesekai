@@ -218,11 +218,16 @@ const screenMaterial = (intensity = 0.3) => {
     const switched = new Map();
     return { number: name => (name === "_Intensity" ? intensity : 0), keyword: (name, on) => switched.set(name, on), switched };
 };
-const PICTURE = { picture: true }, WHITE = { white: true }, CLEAR = { clear: true };
-/** What the screens are given to show: the picture is `aspect` times as wide as it is high. */
-const screensOf = (subCamera, aspect = 16 / 9) => {
-    const screens = { subCamera, asked: 0, picture: () => (screens.asked++, PICTURE), aspect: () => aspect, white: WHITE, clear: CLEAR };
+const PICTURE = { picture: true }, WHITE = { white: true }, CLEAR = { clear: true }, SUB = { sub: true };
+/** What the screens are given to show, with the camera of the screens `subCamera`. */
+const screensOf = subCamera => {
+    const screens = { subCamera, asked: 0, picture: () => (screens.asked++, PICTURE), white: WHITE, clear: CLEAR };
     return screens;
+};
+/** A camera of the screens whose picture is `aspect` times as wide as it is high. */
+const subCameraOf = (manyCharacters, aspect) => {
+    const camera = { manyCharacters, aspect, asked: 0, picture: () => (camera.asked++, SUB) };
+    return camera;
 };
 const monitor = (node, fields, enabled = true) => script("Sekai.Core.LiveMonitor", node, {
     time: 0, imageType: 2, tileX: 0, tileY: 0, isOverrideBgTextureTilingOffset: false, bgTexTilingX: 1, bgTexTilingY: 1, bgTexOffsetX: 0, bgTexOffsetY: 0,
@@ -287,31 +292,58 @@ test("a screen shows the picture of the frame before", () => {
     near(screen.value("_SheetValue"), [0.25, 0.25, 16, 30]);
 });
 
-test("a screen of the camera of the screens shows the picture in its place", () => {
-    const make = (subCamera, aspect) => {
+test("a screen of the camera of the screens shows what that camera drew", () => {
+    const make = subCamera => {
         const material = screenMaterial();
-        const made = model(["Screen", "Tiles"], [monitor("Screen", { imageType: 1 }), monitor("Tiles", {})], [["Screen", [material]], ["Tiles", [material]]], screensOf(subCamera, aspect));
+        const made = model(["Screen", "Tiles"], [monitor("Screen", { imageType: 1 }), monitor("Tiles", {})], [["Screen", [material]], ["Tiles", [material]]], screensOf(subCamera));
         made.scripts.update(4);
         return { ...made, material, screen: made.renderers[0].overrides };
     };
-    // The picture, cut to the proportions of the game's screens about its middle: here it is wider, there higher.
-    const wide = make({ manyCharacters: false }, 2);
-    assert.equal(wide.screen.texture("_MainTex"), PICTURE);
+    // Its picture, cut to the proportions of the game's screens about its middle: here it is wider, there higher.
+    const camera = subCameraOf(false, 2);
+    const wide = make(camera);
+    // Asked for once as the screen is set up, so that it is kept, and again whenever the screen is drawn.
+    assert.equal(camera.asked, 1);
+    assert.equal(wide.screen.texture("_MainTex"), SUB);
+    assert.equal(camera.asked, 2);
     near(wide.screen.value("_MainTex_ST"), [8 / 9, 1, 1 / 18, 0]);
-    near(make({ manyCharacters: false }, 4 / 3).screen.value("_MainTex_ST"), [1, 0.75, 0, 0.125]);
+    near(make(subCameraOf(false, 4 / 3)).screen.value("_MainTex_ST"), [1, 0.75, 0, 0.125]);
     assert.deepEqual([...wide.material.switched], [["_MANY_CHARACTER", false]]);
-    assert.deepEqual(wide.stats.list(MV_NOTE_IGNORED), ["Stage: the camera of 1 screens"]);
+    assert.deepEqual(wide.stats.list(MV_NOTE_IGNORED), []);
+    // The camera draws for this screen alone: the other shows its tiles.
+    assert.deepEqual(wide.scripts.watching, [wide.renderers[0]]);
     // Where that camera draws the performers one by one over the screen's own background, the background alone.
-    const many = make({ manyCharacters: true }, 2);
+    const sideBySide = subCameraOf(true, 2);
+    const many = make(sideBySide);
     assert.equal(many.screen.texture("_MainTex"), CLEAR);
     near(many.screen.value("_MainTex_ST"), [1, 1, 0, 0]);
     assert.deepEqual([...many.material.switched], [["_MANY_CHARACTER", true]]);
+    // A clip may switch that from frame to frame, and the keyword follows.
+    sideBySide.manyCharacters = false;
+    many.scripts.update(5);
+    assert.equal(many.screen.texture("_MainTex"), SUB);
+    assert.deepEqual([...many.material.switched], [["_MANY_CHARACTER", false]]);
     // A video without such a camera leaves the screen white, and its layout as the material has it.
-    const none = make(null, 2);
+    const none = make(null);
     assert.equal(none.screen.texture("_MainTex"), WHITE);
     assert.equal(none.screen.value("_MainTex_ST"), undefined);
     near(none.screen.value("_SheetValue"), [1, 1, 1, 1]);
     assert.deepEqual(none.stats.list(MV_NOTE_IGNORED), []);
+});
+
+test("the camera of the screens draws for a screen in the scene that shows it, enabled or not", () => {
+    const { scripts, renderers, nodes } = model(["Shown", "Off", "Away", "Away/Screen"], [
+        monitor("Shown", { imageType: 1 }), monitor("Off", { imageType: 1 }, false), monitor("Away/Screen", { imageType: 1 }),
+    ], [["Shown", [screenMaterial()]], ["Off", [screenMaterial()]], ["Away/Screen", [screenMaterial()]]], screensOf(subCameraOf(false, 2)));
+    nodes.get("Away").visible = false;
+    scripts.update(1);
+    assert.deepEqual(scripts.watching, [renderers[0], renderers[1]]);
+    // A clip that has a screen show something else takes it out of those.
+    const shown = scripts.attached[0].component;
+    shown.values[shown.type.index("imageType")] = 0;
+    nodes.get("Away").visible = true;
+    scripts.update(2);
+    assert.deepEqual(scripts.watching, [renderers[1], renderers[2]]);
 });
 
 test("the scripts of a model: what a clip may animate, what a track finds, and what is left out", () => {

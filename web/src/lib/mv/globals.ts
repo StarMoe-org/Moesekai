@@ -93,6 +93,8 @@ export class MvGlobals {
     /** Where the camera of the frame stands, and the six sides of what it sees (`mvFrustum`): all there is until a camera is set. */
     readonly eye = new THREE.Vector3();
     readonly frustum = new Float64Array(24);
+    /** The camera last set and the size of its picture (`setCamera`), for setting it again after another. */
+    readonly view: { camera: THREE.PerspectiveCamera | null; width: number; height: number } = { camera: null, width: 0, height: 0 };
     private readonly values = new Map<string, MvValue>();
     private readonly viewProjection = new THREE.Matrix4();
     private readonly scratch = new THREE.Vector3();
@@ -149,6 +151,10 @@ export class MvGlobals {
      * position, rotation, field of view and planes are read; its matrices are brought up to date.
      */
     setCamera(camera: THREE.PerspectiveCamera, width: number, height: number): void {
+        const view = this.view;
+        view.camera = camera;
+        view.width = width;
+        view.height = height;
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld(true);
         const { near, far } = camera;

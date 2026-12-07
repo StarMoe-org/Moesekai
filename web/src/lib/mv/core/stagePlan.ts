@@ -28,14 +28,34 @@ export interface MvStageInfo {
 export interface MvStageVideo {
     id: number;
     stageInfo: MvStageInfo;
-    /** What the video's data says of its cameras: `useSubCamera` and `isRenderManyCharacter` are read. */
+    /** What the video's data says of its cameras: `useSubCamera` and the size of that camera's picture are read. */
     cameraInfo?: Readonly<Record<string, unknown>> | null;
 }
 
-/** The camera of the screens of a stage, which shows them another view than the picture's. */
+/**
+ * The camera of the screens of a stage, which shows them another view than the picture's: the
+ * size of its picture in pixels. Whether it draws the performers side by side is not the video
+ * data's to say but its timeline's (`components/subCamera.ts`).
+ */
 export interface MvStageSubCamera {
-    /** Whether it draws each performer by itself, side by side, for a screen to show one of them over its own background. */
-    manyCharacters: boolean;
+    width: number;
+    height: number;
+}
+
+/** The size of the sub camera's picture unless the video's data gives one of its own (`subCameraResolution` 1, `Custom`). */
+const SUB_CAMERA_WIDTH = 256;
+const SUB_CAMERA_HEIGHT = 128;
+const SUB_CAMERA_CUSTOM = 1;
+
+/** The camera of the screens the video's data `camera` (`cameraInfo`) asks for; null for none. */
+export function mvSubCamera(camera: Readonly<Record<string, unknown>> | null | undefined): MvStageSubCamera | null {
+    if (!camera?.useSubCamera) return null;
+    const { subCameraCustomWidth: width, subCameraCustomHeight: height } = camera;
+    // A custom size that would have no pixels is taken for the default.
+    if (camera.subCameraResolution === SUB_CAMERA_CUSTOM && typeof width === "number" && typeof height === "number" && width >= 1 && height >= 1) {
+        return { width: Math.floor(width), height: Math.floor(height) };
+    }
+    return { width: SUB_CAMERA_WIDTH, height: SUB_CAMERA_HEIGHT };
 }
 
 /** One model of the stage. */
@@ -130,7 +150,7 @@ export function mvStagePlan(video: MvStageVideo, parent: MvStageVideo | null = n
     // The video's own decorations keep their textures; those it takes over with the stage are given the video's.
     decorate(own.stageDecorationInfos, false);
     if (inherited) decorate(inherited.stageDecorationInfos, retextured);
-    const camera = video.cameraInfo;
-    const subCamera = camera?.useSubCamera ? { manyCharacters: !!camera.isRenderManyCharacter } : null;
-    return { models, textures: models.some(model => model.retextured) ? textures : [], subCamera, planarReflection: !!own.enablePlanarReflection };
+    return {
+        models, textures: models.some(model => model.retextured) ? textures : [], subCamera: mvSubCamera(video.cameraInfo), planarReflection: !!own.enablePlanarReflection,
+    };
 }

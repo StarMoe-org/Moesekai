@@ -99,15 +99,22 @@ test("played on its own, such a video stands on its own stage", () => {
     assert.deepEqual(mvStagePlan(own, video(267, { id: 5, overrideTexture: 1 })), mvStagePlan(own));
 });
 
-test("the camera of the screens is the video's own, and may draw the performers one by one", () => {
+test("the camera of the screens is the video's own, with a picture of the size its data gives", () => {
     const own = video(74, { id: 2 });
     assert.equal(mvStagePlan({ ...own, cameraInfo: null }).subCamera, null);
-    assert.equal(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 0, isRenderManyCharacter: 1 } }).subCamera, null);
-    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, isRenderManyCharacter: 0 } }).subCamera, { manyCharacters: false });
-    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, isRenderManyCharacter: 1 } }).subCamera, { manyCharacters: true });
+    assert.equal(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 0, subCameraResolution: 1, subCameraCustomWidth: 1536, subCameraCustomHeight: 768 } }).subCamera, null);
+    // The default size, whatever else the data says: `Default` and `None` alike.
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1 } }).subCamera, { width: 256, height: 128 });
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, subCameraResolution: 0, subCameraCustomWidth: 768, subCameraCustomHeight: 768 } }).subCamera, { width: 256, height: 128 });
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, subCameraResolution: 2, subCameraCustomWidth: 768, subCameraCustomHeight: 768 } }).subCamera, { width: 256, height: 128 });
+    // A custom size, and one that would have no pixels.
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, subCameraResolution: 1, subCameraCustomWidth: 1536, subCameraCustomHeight: 768 } }).subCamera, { width: 1536, height: 768 });
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, subCameraResolution: 1, subCameraCustomWidth: 0, subCameraCustomHeight: 768 } }).subCamera, { width: 256, height: 128 });
+    // Drawing the performers one by one is not the data's to say.
+    assert.deepEqual(mvStagePlan({ ...own, cameraInfo: { useSubCamera: 1, isRenderManyCharacter: 1 } }).subCamera, { width: 256, height: 128 });
     // A video shown inside another takes that one's stage over, not its cameras.
     const inside = { ...video(102670, { id: 18, inheritStage: 1 }), cameraInfo: { useSubCamera: 1 } };
-    assert.deepEqual(mvStagePlan(inside, { ...video(267, { id: 5 }), cameraInfo: { useSubCamera: 0 } }).subCamera, { manyCharacters: false });
+    assert.deepEqual(mvStagePlan(inside, { ...video(267, { id: 5 }), cameraInfo: { useSubCamera: 0 } }).subCamera, { width: 256, height: 128 });
 });
 
 test("the stage has a mirror of its own where the video's data says so", () => {

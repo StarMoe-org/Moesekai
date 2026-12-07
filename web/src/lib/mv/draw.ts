@@ -123,6 +123,13 @@ export function drawn(draw: MvDraw, views = MV_VIEW_MAIN): boolean {
     return true;
 }
 
+/** Whether the mesh of `renderer` is drawn by any of the cameras `views`: as `drawn` is for one of its primitives. */
+export function rendererDrawn(renderer: MvDrawRenderer, views = MV_VIEW_MAIN): boolean {
+    if (!renderer.enabled || (renderer.cameras & views) === 0) return false;
+    for (let node: THREE.Object3D | null = renderer.meshes[0] ?? renderer.node; node; node = node.parent) if (!node.visible) return false;
+    return true;
+}
+
 /** Poses the primitives of one model, frame after frame. */
 export class MvPoser {
     /** The vertices the CPU posed in this `pose`, and whether they changed. */

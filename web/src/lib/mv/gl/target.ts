@@ -8,7 +8,8 @@
  *
  * A frame may show the picture of the frame before: a screen of a stage that shows what the
  * camera sees. The target then has two textures for the picture and draws to them in turns, so
- * that the one a frame reads is never the one it writes.
+ * that the one a frame reads is never the one it writes. So does a target another camera draws
+ * to for the picture to show, which ends its frames without showing them (`finish`).
  */
 import { mvShow, mvTexelSize } from "./surface.ts";
 
@@ -192,11 +193,25 @@ export class MvRenderTarget {
     /** Copies one of the colours to the canvas, and ends the frame: its picture is the last one from here on. */
     present(color = 0): void {
         mvShow(this.gl, this.framebuffer, Math.min(color, this.count - 1), this.currentWidth, this.currentHeight);
+        this.finish();
+    }
+
+    /** Ends the frame without showing it: its picture is the last one from here on. */
+    finish(): void {
         if (this.kept) {
             // The next frame is drawn to what held the picture before this one.
             [this.colors[0], this.kept] = [this.kept, this.colors[0]];
             this.turned = true;
         }
+    }
+
+    /** Copies the picture of the frame last ended (`last`) to the canvas, for a debugging view. */
+    showLast(): void {
+        const gl = this.gl;
+        const over = this.over ??= gl.createFramebuffer() as WebGLFramebuffer;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, over);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.overTexture = this.last, 0);
+        mvShow(gl, over, 0, this.currentWidth, this.currentHeight);
     }
 
     /** Releases the buffers. */

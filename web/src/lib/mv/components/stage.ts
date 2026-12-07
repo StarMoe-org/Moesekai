@@ -33,9 +33,9 @@ import { mvFlag, type MvComponent } from "../core/components.ts";
 import {
     MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS,
 } from "../core/scripts.ts";
-import { MV_NOTE_SCENERY, type MvStageSubCamera } from "../core/stagePlan.ts";
+import { MV_NOTE_SCENERY } from "../core/stagePlan.ts";
 import type { MvDrawRenderer } from "../draw.ts";
-import { MvMaterialOverrides, type MvTextureSource } from "../material.ts";
+import { MvMaterialOverrides, type MvMaterial, type MvTextureSource } from "../material.ts";
 import type { MvScenery } from "../scenery.ts";
 import type { MvStats } from "../stats.ts";
 
@@ -82,16 +82,28 @@ const SCREEN_INTENSITY = MV_LIVE_MONITOR.index("intensity");
 const SCREEN_BASE_COLOR = MV_LIVE_MONITOR.index("baseColor.r");
 const SCREEN_CHARACTER = MV_LIVE_MONITOR.index("characterIndex");
 
+/** The camera of the screens as they read it, frame after frame (`components/subCamera.ts`). */
+export interface MvScreensCamera {
+    /** Whether it draws the performers side by side, one for each screen: the player does not, and such a screen shows its own background. */
+    readonly manyCharacters: boolean;
+    /**
+     * What it drew, whenever it is asked, as `picture` is: while the picture of a frame is drawn,
+     * what it drew for the frame; while it draws, what it drew for the frame before.
+     */
+    picture: () => WebGLTexture;
+    /** The width of its picture over its height. */
+    readonly aspect: number;
+}
+
 /** What the screens of a stage show, from whoever draws the frames. */
 export interface MvStageScreens {
     /** The camera of the screens, where the video has one. */
-    subCamera: MvStageSubCamera | null;
+    subCamera: MvScreensCamera | null;
     /**
      * The picture of the frame before the one that is drawn, whenever it is asked: a screen is
-     * given the function, and reads what it returns as it is drawn. Its width over its height.
+     * given the function, and reads what it returns as it is drawn.
      */
     picture: () => WebGLTexture;
-    aspect(): number;
     /** Unity's white texture, and one with nothing on it. */
     white: WebGLTexture;
     clear: WebGLTexture;
@@ -119,6 +131,8 @@ interface Painter extends Script {
 /** A `LiveMonitor`, the renderer it makes a screen, and what it gives it. */
 interface Screen extends Script {
     renderer: MvDrawRenderer;
+    /** The material the game gives the screen's own keywords. */
+    material: MvMaterial;
     /** The strength the material has of its own. */
     intensity: number;
     tiles: Float32Array;
@@ -188,6 +202,8 @@ export class MvStageScripts {
     readonly attached: ReadonlyArray<{ path: string; component: MvComponent }>;
     /** The nodes whose scripts say which cameras draw them, in the order of the model: the tracks of the model find them by their number. */
     readonly cameraSelected: readonly THREE.Object3D[];
+    /** The screens in the scene that show what the camera of the screens sees, as of the last `update`: that camera draws while there is one. */
+    readonly watching: MvDrawRenderer[] = [];
     private readonly model: MvScenery;
     private readonly stats: MvStats;
     private readonly painters: Painter[] = [];
@@ -212,7 +228,6 @@ export class MvStageScripts {
         this.model = model;
         this.stats = stats;
         this.screens = screens;
-        let standIns = 0;
         const renderers = new Map(model.renderers.map(renderer => [renderer.node, renderer]));
         // By their places in the asset, which is how one script points to another.
         const scripts: Array<Script | null> = model.components.map((stored: Costume3dComponent): Script | null => {
@@ -248,11 +263,8 @@ export class MvStageScripts {
                 // The game hands the renderer a copy of its first material; the screens of the game's stages have one material each.
                 const renderer = renderers.get(script.node), material = renderer?.materials[0];
                 if (!screens || !renderer || !material) continue;
-                // With a camera of the screens, the material follows how that camera draws.
-                if (screens.subCamera) material.keyword(MANY_CHARACTERS, screens.subCamera.manyCharacters);
-                if (screens.subCamera && script.component.values[SCREEN_TYPE] === SCREEN_SUB_CAMERA) standIns++;
                 this.monitors.push({
-                    ...script, renderer, intensity: material.number("_Intensity"),
+                    ...script, renderer, material, intensity: material.number("_Intensity"),
                     tiles: new Float32Array(4), tiling: new Float32Array(4), ground: new Float32Array(4), baseColor: new Float32Array(4), fadeColor: new Float32Array(4),
                 });
             } else if (type === MV_CHARACTER_ADJUSTER) {
@@ -267,8 +279,6 @@ export class MvStageScripts {
                 cameraSelected.push(script.node);
             }
         }
-        // The player has no camera of the screens: they show the picture, or their background, in its place.
-        if (standIns > 0) stats.note(MV_NOTE_IGNORED, `${model.name}: the camera of ${standIns} screens`);
         this.turning.sort((a, b) => depth(a.node) - depth(b.node));
         this.attached = scripts.flatMap(script => (script ? [{ path: script.path, component: script.component }] : []));
         this.cameraSelected = cameraSelected;
@@ -285,10 +295,16 @@ export class MvStageScripts {
     /** What the screens show at `time`, in seconds from the start of the video. */
     private show(time: number): void {
         const screens = this.screens;
+        const watching = this.watching;
+        watching.length = 0;
         if (!screens) return;
         for (const screen of this.monitors) {
-            if (!screen.component.enabled || !present(screen.node)) continue;
             const values = screen.component.values, type = values[SCREEN_TYPE];
+            // The game has the camera of the screens draw while a screen that shows it is in the scene, whether or not it is enabled.
+            if (type === SCREEN_SUB_CAMERA && present(screen.node)) watching.push(screen.renderer);
+            if (!screen.component.enabled || !present(screen.node)) continue;
+            // With a camera of the screens, the material follows how that camera draws.
+            if (screens.subCamera) screen.material.keyword(MANY_CHARACTERS, screens.subCamera.manyCharacters);
             const { tiles, tiling } = screen;
             // What the material reads in place of its texture, null for its own; and whether the picture fills the screen.
             let texture: MvTextureSource | null = null, whole = true;
@@ -304,13 +320,13 @@ export class MvStageScripts {
                 // Without a camera of the screens the game has no texture for one, and the material reads Unity's white, laid out as it was.
                 if (!screens.subCamera) texture = screens.white;
                 else if (screens.subCamera.manyCharacters) texture = screens.clear;
-                else texture = screens.picture;
+                else texture = screens.subCamera.picture;
                 whole = !!screens.subCamera && screens.subCamera.manyCharacters;
             } else {
                 continue;
             }
-            // The picture is kept from the first time it is asked for, which is not to happen while a frame is drawn.
-            if (texture === screens.picture) screens.picture();
+            // A picture is kept from the first time it is asked for, which is not to happen while a frame is drawn.
+            if (typeof texture === "function") texture();
             const overrides = screen.renderer.overrides ??= new MvMaterialOverrides();
             if (type !== SCREEN_TILES) tiles.fill(1);
             overrides.setTexture("_MainTex", texture);
@@ -320,7 +336,7 @@ export class MvStageScripts {
                 overrides.set("_MainTex_ST", tiling);
             } else if (screens.subCamera) {
                 // What the camera of the screens draws is cut to the proportions of the game's screens, about its middle.
-                const ratio = SCREEN_ASPECT / screens.aspect();
+                const ratio = SCREEN_ASPECT / screens.subCamera.aspect;
                 const across = Math.min(ratio, 1), down = Math.min(1 / ratio, 1);
                 tiling.set([across, down, (1 - across) / 2, (1 - down) / 2]);
                 overrides.set("_MainTex_ST", tiling);

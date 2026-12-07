@@ -22,10 +22,13 @@
  *
  * The frame is drawn into a target of its own and copied to the canvas; where the game's
  * post-processing is asked for and can run, it works on the frame in between (`post/pipeline.ts`).
+ * Before it, the camera of the stage's screens may draw what it sees, in the same stages, into a
+ * target of its own (`MvOtherView`).
  */
+import type * as THREE from "three";
 import type { MvShaderStateValue } from "@/types/mv";
 import { MV_QUEUE_END, MV_QUEUE_OPAQUE_END, mvBoxInView, mvOpaqueOrder, mvTransparent, mvTransparentOrder, mvWorldBox } from "./core/sort.ts";
-import { MV_VIEW_MAIN } from "./core/view.ts";
+import { MV_VIEW_MAIN, MV_VIEW_SUB } from "./core/view.ts";
 import { drawn, type MvDraw, type MvDrawRenderer, type MvDrawable, type MvRendererView } from "./draw.ts";
 import { MvBindings } from "./gl/bindings.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
@@ -98,6 +101,24 @@ class DrawSource implements MvUniformSource {
     }
 }
 
+/**
+ * A camera drawn before the picture of a frame, for the picture to show what it draws: the
+ * camera of the stage's screens (`components/subCamera.ts`). It draws what is drawn for it
+ * (`core/view.ts`) into a target of its own, cleared to `background`, without post-processing;
+ * from then on that is its target's last picture (`MvRenderTarget.last`).
+ */
+export interface MvOtherView {
+    camera: THREE.PerspectiveCamera;
+    target: MvRenderTarget;
+    background: readonly [number, number, number];
+}
+
+/** The primitives one camera draws in a frame, in the order they are drawn in. */
+interface Listed {
+    opaque: MvDraw[];
+    transparent: MvDraw[];
+}
+
 /** One draw as it was made, for a debugging view. */
 export interface MvDrawRecord {
     stage: string;
@@ -156,9 +177,9 @@ export class MvRenderer {
     private readonly programs = new Map<string, MvProgram | null>();
     /** For each material and pass, the variant its keywords choose. */
     private readonly chosen = new WeakMap<MvMaterial, Map<MvPass, { revision: number; variant: MvVariant | null }>>();
-    /** The primitives of the frame being drawn, in the order they are drawn in. */
-    private readonly opaque: MvDraw[] = [];
-    private readonly transparent: MvDraw[] = [];
+    /** The primitives of the frame being drawn, in the order they are drawn in: of the picture, and of another camera's. */
+    private readonly listed: Listed = { opaque: [], transparent: [] };
+    private readonly otherListed: Listed = { opaque: [], transparent: [] };
     /** Counts the pictures drawn, one for each camera of a frame, so that a mesh is looked at once for each. */
     private frame = 0;
     private readonly box = new Float64Array(6);
@@ -265,21 +286,33 @@ export class MvRenderer {
     }
 
     /**
-     * Draws a frame of `drawables` and shows it. Their primitives must be posed, and the camera
-     * and the lights set on `globals`.
+     * Whether the camera set on `globals` may see any of the mesh of `renderer`. The world
+     * matrices of the scene must be current.
      */
-    render(drawables: Iterable<MvDrawable>): void {
+    sees(renderer: MvDrawRenderer): boolean {
+        if (!renderer.bounds || !this.culling) return true;
+        return mvBoxInView(this.globals.frustum, mvWorldBox(this.box, renderer.frame.matrixWorld.elements, renderer.bounds));
+    }
+
+    /**
+     * Draws a frame of `drawables` and shows it, after what `other` draws of them where it is
+     * given. Their primitives must be posed for every camera that draws, and the camera of the
+     * picture and the lights set on `globals`.
+     */
+    render(drawables: Iterable<MvDrawable>, other: MvOtherView | null = null): void {
         const gl = this.gl;
         // The meshes the GPU poses, for whatever was posed.
         this.skinning.flush();
-        this.culled = this.collect(drawables, MV_VIEW_MAIN);
+        this.culled = this.collect(drawables, MV_VIEW_MAIN, this.listed);
+        // The primitives of the picture are in order before the other camera puts its own: the places it gives them are not read again.
+        if (other) this.drawOther(drawables, other);
 
         // A frame that is post-processed is drawn with the colours that reads, kept the way the game keeps them.
         const post = this.post?.active ? this.post : null;
         this.target.configure(post ? POST_COLORS : this.colors, post !== null);
         this.state.reset();
         this.target.begin(this.background);
-        this.drawStages(STAGES, this.target);
+        this.drawStages(STAGES, this.target, this.listed);
         if (post && this.shownColor === 0) {
             post.render(this.target);
             gl.bindVertexArray(null);
@@ -290,13 +323,28 @@ export class MvRenderer {
         }
     }
 
+    /** Draws what `other` sees of `drawables` into its target; the camera of the picture is set on `globals` again after. */
+    private drawOther(drawables: Iterable<MvDrawable>, other: MvOtherView): void {
+        const globals = this.globals;
+        const { camera, width, height } = globals.view;
+        const target = other.target;
+        globals.setCamera(other.camera, target.width, target.height);
+        this.collect(drawables, MV_VIEW_SUB, this.otherListed);
+        this.state.reset();
+        target.begin(other.background);
+        this.drawStages(STAGES, target, this.otherListed);
+        this.gl.bindVertexArray(null);
+        target.finish();
+        if (camera) globals.setCamera(camera, width, height);
+    }
+
     /**
-     * Puts in order the primitives of `drawables` that one of the cameras `views` draws and the
-     * camera set on `globals` sees, for the stages to go over. Says how many it left out for
-     * being out of sight.
+     * Puts in order into `listed` the primitives of `drawables` that one of the cameras `views`
+     * draws and the camera set on `globals` sees, for the stages to go over. Says how many it
+     * left out for being out of sight.
      */
-    private collect(drawables: Iterable<MvDrawable>, views: number): number {
-        const { opaque, transparent } = this;
+    private collect(drawables: Iterable<MvDrawable>, views: number, listed: Listed): number {
+        const { opaque, transparent } = listed;
         opaque.length = transparent.length = 0;
         const stamp = ++this.frame;
         let culled = 0;
@@ -324,9 +372,9 @@ export class MvRenderer {
         return culled;
     }
 
-    /** Draws what `collect` put in order to `target`, begun, stage after stage. */
-    private drawStages(stages: readonly Stage[], target: MvRenderTarget): void {
-        const { opaque, transparent } = this;
+    /** Draws what `collect` put in order into `listed` to `target`, begun, stage after stage. */
+    private drawStages(stages: readonly Stage[], target: MvRenderTarget, listed: Listed): void {
+        const { opaque, transparent } = listed;
         // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
         this.bindings.forget();
         for (const stage of stages) {

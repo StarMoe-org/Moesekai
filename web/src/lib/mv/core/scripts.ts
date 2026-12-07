@@ -120,8 +120,17 @@ export const MV_AMBIENT_LIGHT = script(GAME, "Sekai.SekaiAmbientLight", {
 });
 /** The shadows characters cast on the stage. */
 export const MV_CHARACTER_SHADOW_LIGHT = script(GAME, "Sekai.Core.SekaiGlobalCharacterShadowLight", {}, true);
-/** The camera of the stage's screens. */
-export const MV_SUB_CAMERA = script(GAME, "Sekai.Core.SubCamera", {}, true);
+/**
+ * The script of the camera of the stage's screens (`components/subCamera.ts`): whether it turns
+ * to its target, whether it takes its field of view from `CamParam`, and whether it draws the
+ * performers side by side, one for each screen. A clip that points it to another target is not
+ * followed: its field is an object, which the player does not animate.
+ */
+export const MV_SUB_CAMERA = script(GAME, "Sekai.Core.SubCamera", {
+    activeTarget: 0,
+    useCameraParam: 0,
+    isRenderManyCharacter: 0,
+});
 /** The post-processing of a camera: a script a clip names no class for. */
 export const MV_POST_EFFECT = new MvComponentClass(MV_CLASS_SCRIPT, null, "PostEffectV2", {}, { ignored: true });
 

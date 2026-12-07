@@ -53,11 +53,11 @@ import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } 
 import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS, MV_STAGE_PART } from "./core/config.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
-import type { MvDrawRenderer, MvDrawable } from "./draw.ts";
+import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
 import { MV_TRACK_LUT, MvPostTrack, isPostTrack, readLutImage, type MvLutClip } from "./core/postTracks.ts";
 import { MV_TRACK_CHARACTER_SHADOW, readShadowClip, shadowPaths } from "./core/shadow.ts";
-import { MV_VIEW_MAIN } from "./core/view.ts";
+import { MV_VIEW_ALL, MV_VIEW_MAIN } from "./core/view.ts";
 import { MV_DECORATION_NAME, MV_NOTE_SCENERY, MV_STAGE_NAME, type MvStagePlan } from "./core/stagePlan.ts";
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
@@ -69,7 +69,9 @@ import type { MvLutTexture } from "./gl/texture.ts";
 import type { MvMaterial } from "./material.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
-import type { MvRenderer } from "./renderer.ts";
+import type { MvOtherView, MvRenderer } from "./renderer.ts";
+import { MvRenderTarget } from "./gl/target.ts";
+import { MV_SUB_CAMERA_BACKGROUND, MV_SUB_CAMERA_NAME, MvSubCameraRig } from "./components/subCamera.ts";
 import { loadStage, type MvScenery } from "./scenery.ts";
 import { MV_NOTE_SHADOW, MvCharacterShadows, loadCrossShadowMaterial, loadTimelineMaterial } from "./shadow.ts";
 import {
@@ -86,7 +88,8 @@ const ACTIVATION_TRACK = "ActivationTrack";
 
 /**
  * Tracks of objects the player does not put on the stage, by the start of their names: what a
- * performer holds, the camera of the stage's screens, and what is hung before the main camera.
+ * performer holds, the camera of the stage's screens where the video has none or no stage is
+ * shown, and what is hung before the main camera.
  */
 const UNSTAGED_OBJECTS = ["MusicItem", "SubCamera", "CameraDecoration"];
 /** The names the tracks of the models of a stage have. */
@@ -183,6 +186,8 @@ export class MvPlayer {
     /** Everything of the video that is in the scene. */
     readonly scene = new THREE.Group();
     readonly camera = new MvCameraRig();
+    /** The camera of the stage's screens and what it draws to, where the video has one and a stage is shown. */
+    readonly subCamera: { readonly rig: MvSubCameraRig; readonly view: MvOtherView } | null;
     /** The performers on the stage, in the order of their positions. */
     readonly characters: readonly MvCharacter[];
     /** The models of the stage: the stage itself and its decorations, in the order the game puts them up. */
@@ -211,6 +216,16 @@ export class MvPlayer {
     reflections = true;
     /** Whether the performers have their shadows on the floor; without, never (for comparing pictures). */
     shadows = true;
+    /**
+     * Whether the camera of the stage's screens draws: as the game has it, while a screen that
+     * shows it is in the scene, and here only while the picture sees one of those. Without, those
+     * screens show what it drew last.
+     */
+    drawsSubCamera = true;
+    /** Whether the camera of the stage's screens drew in the last frame drawn. */
+    subCameraDrew = false;
+    /** Whether the video has had the camera of the screens draw the performers side by side, which the player does not. */
+    private sideBySide = false;
     /** The time what swings has been stepped to; NaN before the first frame. */
     private stepped = NaN;
     private readonly staged: readonly Staged[];
@@ -268,6 +283,14 @@ export class MvPlayer {
         bind(this.directional.rig, this.directional.root);
         bind(this.settings.rig, this.settings.root);
         bind(this.ambient.rig, this.ambient.root);
+        // The camera of the screens is the game's where the video asks for one; the screens it draws for are on the stage.
+        const sub = stage?.subCamera && scenery.length > 0 ? stage.subCamera : null;
+        const subRig = sub && new MvSubCameraRig();
+        this.subCamera = sub && subRig && {
+            rig: subRig,
+            view: { camera: subRig.camera, target: new MvRenderTarget(renderer.gl, sub.width, sub.height), background: MV_SUB_CAMERA_BACKGROUND },
+        };
+        if (subRig) bind(subRig.rig, subRig.root);
         const shadowLight = shadowLightRig();
         bind(shadowLight, null);
         // Every position that has lights has them, whether a track animates them or not.
@@ -334,12 +357,19 @@ export class MvPlayer {
         for (const { performer, character } of this.staged) heelOffsets[performer.slot.formation] = character.heelOffset;
         const standIns = this.positions.standIns;
         this.camera.performers = { heights, heelOffsets, defaultHeelOffsets, standIn: position => standIns[position] ?? -1 };
+        if (this.subCamera) this.subCamera.rig.performers = this.camera.performers;
 
         // The screens of the stage show the picture of the frame before; it is only kept once one asks for it.
+        const subCamera = this.subCamera;
         const screens: MvStageScreens | null = scenery.length === 0 ? null : {
-            subCamera: stage?.subCamera ?? null,
+            subCamera: subCamera && {
+                get manyCharacters() {
+                    return subCamera.rig.manyCharacters;
+                },
+                picture: () => subCamera.view.target.last,
+                aspect: subCamera.view.target.width / subCamera.view.target.height,
+            },
             picture: () => renderer.picture,
-            aspect: () => renderer.width / renderer.height,
             white: renderer.textures.named("white"),
             clear: renderer.textures.named("clear"),
         };
@@ -765,6 +795,8 @@ export class MvPlayer {
         if (!this.scriptsFirst || this.time !== this.time) this.scripts(time);
 
         this.camera.lateUpdate(renderer.width / renderer.height);
+        const sub = this.subCamera;
+        if (sub) sub.rig.lateUpdate(sub.view.target.width / sub.view.target.height);
         renderer.globals.setCamera(this.camera.camera, renderer.width, renderer.height);
         // What of the stage follows the camera, now that it stands.
         for (const scripts of this.stageScripts) scripts.follow(renderer.globals.eye, this.find);
@@ -783,16 +815,38 @@ export class MvPlayer {
 
     /** Draws the stage as it was last evaluated. */
     render(): void {
-        for (const model of this.scenery) if (model.visible) model.pose();
-        for (const character of this.characters) if (character.visible) character.pose();
-        for (const { shadows } of this.staged) shadows?.pose(MV_VIEW_MAIN, this.shadows);
-        this.renderer.render(this.drawables);
+        const other = this.otherView();
+        this.subCameraDrew = other !== null;
+        const views = other ? MV_VIEW_ALL : MV_VIEW_MAIN;
+        for (const model of this.scenery) if (model.shownIn(views)) model.pose(views);
+        for (const character of this.characters) if (character.shownIn(views)) character.pose(views);
+        for (const { shadows } of this.staged) shadows?.pose(views, this.shadows);
+        this.renderer.render(this.drawables, other);
+    }
+
+    /**
+     * What the camera of the screens draws in the frame last evaluated; null where it does not.
+     * The game has it draw while a screen that shows it is in the scene; here such a screen must
+     * also be drawn in the picture, and in sight. The camera may draw the performers side by
+     * side, which the player does not: the screens then show their own background.
+     */
+    private otherView(): MvOtherView | null {
+        const sub = this.subCamera;
+        if (!sub || !this.drawsSubCamera) return null;
+        if (sub.rig.manyCharacters) {
+            if (!this.sideBySide) this.renderer.stats.note(MV_NOTE_IGNORED, `${MV_SUB_CAMERA_NAME}: the performers side by side`);
+            this.sideBySide = true;
+            return null;
+        }
+        const seen = this.stageScripts.some(scripts => scripts.watching.some(screen => rendererDrawn(screen, MV_VIEW_MAIN) && this.renderer.sees(screen)));
+        return seen ? sub.view : null;
     }
 
     /** Releases the performers and the stage. The renderer stays with its owner, its post-processing set as the game makes it. */
     dispose(): void {
         this.renderer.post?.effect.reset();
         for (const { shadows } of this.staged) shadows?.dispose();
+        this.subCamera?.view.target.dispose();
         for (const character of this.characters) character.dispose();
         for (const model of this.scenery) model.dispose();
         this.scene.clear();
