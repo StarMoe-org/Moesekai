@@ -138,6 +138,8 @@ export class MvCharacter implements MvDrawable {
     readonly physics: MvPhysics;
     /** The cameras that draw the character (`core/view.ts`): a video may keep one for one of them alone. */
     cameras = MV_VIEW_ALL;
+    /** Whether the character is left out of its mirror image on the floor; the materials are told when it changes. */
+    private hiddenReflection = false;
     private lightPlace: number;
     private stencilPlace: number;
     private readonly heightNode: THREE.Object3D | null;
@@ -208,6 +210,21 @@ export class MvCharacter implements MvDrawable {
      */
     show(visible: boolean): void {
         for (const renderer of this.renderers) renderer.enabled = visible;
+    }
+
+    /**
+     * Whether the character is left out of its mirror image on the floor, as a track of the video
+     * says: the game tells every material of the character, whose pass for the image then draws
+     * nothing.
+     */
+    get reflectionHidden(): boolean {
+        return this.hiddenReflection;
+    }
+
+    set reflectionHidden(hidden: boolean) {
+        if (hidden === this.hiddenReflection) return;
+        this.hiddenReflection = hidden;
+        for (const material of this.materials) material.set("_CharacterReflectionOff", hidden ? 1 : 0);
     }
 
     /** Whether anything of the character is in the picture: the main camera draws it (`shownIn`). */

@@ -60,7 +60,8 @@ import { MV_DECORATION_NAME, MV_NOTE_SCENERY, MV_STAGE_NAME, type MvStagePlan } 
 import { parseTimeline, timelineTick, type MvTimelineClip } from "./core/timeline.ts";
 import {
     MV_TRACK_ACCESSORY, MV_TRACK_CAMERA_SELECT, MV_TRACK_HEEL_OFF, MV_TRACK_HEIGHT, MV_TRACK_MESH_OFF, MV_TRACK_OVERRIDE, MV_TRACK_PARTS_AMBIENT,
-    MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, MV_TRACK_STAGE_CAMERA_SELECT, readOverride, type MvOverride,
+    MV_TRACK_REFLECTION_OFF, MV_TRACK_REFLECTION_OFF_ALL, MV_TRACK_SPRING_CONTROL, MV_TRACK_SPRING_SLOW, MV_TRACK_STAGE_CAMERA_SELECT, readOverride,
+    type MvOverride,
 } from "./core/tracks.ts";
 import type { MvLutTexture } from "./gl/texture.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
@@ -69,7 +70,8 @@ import type { MvRenderer } from "./renderer.ts";
 import { loadStage, type MvScenery } from "./scenery.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
-    MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvSpringControlHandler, MvSpringSlowHandler, MvStageCameraSelectHandler, type MvTrackHandler,
+    MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvSpringControlHandler, MvSpringSlowHandler,
+    MvStageCameraSelectHandler, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The kind of note a track leaves that nothing answers to, and a performer the video's timelines do not address. */
@@ -94,7 +96,7 @@ const STAGE_MODEL = new RegExp(`^(?:${MV_STAGE_NAME}|${MV_DECORATION_NAME}\\d+)$
  */
 const UNSTAGED_TRACKS: ReadonlySet<string> = new Set([
     "MeshFlareParaTrack",
-    "CharacterReflectionOffAllTrack", "CharacterReflectionOffTrack", "CharacterShadowTrack", "WaterEyeTrack",
+    "CharacterShadowTrack", "WaterEyeTrack",
     "CharacterWindVolumeTrack", "MusicItemUvScrollTrack",
     "HeightFogTrack", "TypeWriterTrack", "TextUpdateTrack", "StageSpecularActiveTrack", "ColorTrack", "IntensityTrack", "MetaColorTrack", "MetaIntensityTrack",
 ]);
@@ -199,6 +201,8 @@ export class MvPlayer {
      * performer no longer comes into sight swinging as it does in the game.
      */
     skipHidden = false;
+    /** Whether the performers have their mirror image on the floor where the game draws it; without, never (for comparing pictures). */
+    reflections = true;
     /** The time what swings has been stepped to; NaN before the first frame. */
     private stepped = NaN;
     private readonly staged: readonly Staged[];
@@ -224,6 +228,10 @@ export class MvPlayer {
     private readonly filling: MvOverrideHandler[] = [];
     private readonly ordered: MvTrackHandler[] = [];
     private readonly others: MvTrackHandler[] = [];
+    /** The tracks that leave out the mirror image of the performers altogether; also among `others`. */
+    private readonly reflectionOff: MvReflectionOffAllHandler[] = [];
+    /** Whether the stage has a mirror of its own, in place of the mirror image the performers otherwise have on the floor. */
+    private readonly planarReflection: boolean;
     /** The tracks that set the game's post-processing, in the order of the tracks, and the tracks of its colour look-ups. */
     private readonly post: MvPostTrackHandler[] = [];
     private readonly luts: MvLutHandler[] = [];
@@ -238,6 +246,7 @@ export class MvPlayer {
         this.renderer = renderer;
         this.characters = loaded.map(entry => entry.character);
         this.scenery = scenery;
+        this.planarReflection = stage?.planarReflection ?? false;
         this.drawables = [...scenery, ...this.characters];
         for (const model of scenery) this.scene.add(model.group);
         this.directors = parts.map(part => part.director);
@@ -288,7 +297,7 @@ export class MvPlayer {
             const staged: Staged = { performer, character, eye, rig };
             bind(rig, character.group, staged, tracks.motionMv);
             for (const name of [
-                tracks.meshOff, tracks.heelOffsetOff, tracks.heightOverride, tracks.drawCameraSelect, tracks.partsAmbientLight,
+                tracks.meshOff, tracks.reflectionOff, tracks.heelOffsetOff, tracks.heightOverride, tracks.drawCameraSelect, tracks.partsAmbientLight,
                 tracks.springBoneControl, tracks.springBoneSlow,
             ]) {
                 if (!this.named.has(name)) this.named.set(name, staged);
@@ -561,9 +570,17 @@ export class MvPlayer {
             if (!performer) stats.note(unbound, label);
             else if (type === ACTIVATION_TRACK) this.others.push(new MvActivationHandler(director, state, performer.character));
             else this.ordered.push(new MvAccessoryHandler(director, mixer.clips, performer.character));
-        } else if (type === MV_TRACK_MESH_OFF || type === MV_TRACK_HEEL_OFF || type === MV_TRACK_HEIGHT || type === MV_TRACK_CAMERA_SELECT || type === MV_TRACK_PARTS_AMBIENT) {
+        } else if (type === MV_TRACK_REFLECTION_OFF_ALL) {
+            const handler = new MvReflectionOffAllHandler(mixer);
+            this.others.push(handler);
+            this.reflectionOff.push(handler);
+        } else if (
+            type === MV_TRACK_MESH_OFF || type === MV_TRACK_HEEL_OFF || type === MV_TRACK_HEIGHT || type === MV_TRACK_CAMERA_SELECT || type === MV_TRACK_PARTS_AMBIENT
+            || type === MV_TRACK_REFLECTION_OFF
+        ) {
             if (!named) stats.note(unbound, label);
             else if (type === MV_TRACK_MESH_OFF) this.hiding.push(new MvMeshOffHandler(director, mixer, named));
+            else if (type === MV_TRACK_REFLECTION_OFF) this.others.push(new MvReflectionOffHandler(mixer, named));
             else if (type === MV_TRACK_HEEL_OFF) this.others.push(new MvHeelOffHandler(mixer, named));
             else if (type === MV_TRACK_CAMERA_SELECT) this.others.push(new MvCameraSelectHandler(mixer, named));
             else if (type === MV_TRACK_PARTS_AMBIENT) this.others.push(new MvPartsAmbientHandler(director, mixer, named));
@@ -602,6 +619,9 @@ export class MvPlayer {
         for (const track of this.filling) track.clear();
         for (const track of this.ordered) track.apply();
         for (const track of this.others) track.apply();
+        // The game leaves the mirror image of the performers out where no performer has one.
+        this.renderer.reflections = this.reflections && this.scenery.length > 0 && !this.planarReflection && !this.reflectionOff.some(track => track.hiding)
+            && !this.characters.every(character => character.reflectionHidden);
         // Post-processing is as the game makes it but for what the tracks say of this moment: first those without a clip, then those with one.
         const effect = this.renderer.post?.effect;
         if (effect) {

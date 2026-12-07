@@ -90,12 +90,15 @@ export function mvQueueOf(tags: Readonly<Record<string, string>>): number {
 
 /**
  * The stages a character is drawn in, as the `LIGHTMODE` tag of their passes in upper case: the
- * opaque picture, the outline around it, and what shows through the hair (eyes, brows, lashes).
- * A pass without the tag belongs to the first.
+ * opaque picture, the outline around it, its mirror image on the floor, and what shows through
+ * the hair (eyes, brows, lashes); and, after the transparent picture, the mirror image of what a
+ * performer holds. A pass without the tag belongs to the first.
  */
 export const MV_STAGE_BASE = "SRPDEFAULTUNLIT";
 export const MV_STAGE_OUTLINE = "SEKAIOUTLINE";
+export const MV_STAGE_REFLECTION = "SEKAIREFLECTION";
 export const MV_STAGE_EYELASH = "SEKAIEYELASH";
+export const MV_STAGE_TRANSPARENT_REFLECTION = "SEKAITRANSPARENTREFLECTION";
 
 /**
  * Passes the game's OpenGL ES build holds no program for, and the pass that is drawn in their

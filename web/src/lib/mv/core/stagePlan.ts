@@ -21,6 +21,7 @@ export interface MvStageInfo {
     stageDecorationInfos?: ReadonlyArray<{ id: number }> | null;
     inheritStage?: boolean | number;
     skipBaseStageLoad?: boolean | number;
+    enablePlanarReflection?: boolean | number;
 }
 
 /** A video as far as its stage goes. */
@@ -61,6 +62,11 @@ export interface MvStagePlan {
     textures: string[];
     /** The camera of the screens; null for a video without one. */
     subCamera: MvStageSubCamera | null;
+    /**
+     * Whether the stage has a mirror of its own (`enablePlanarReflection`): the floor then shows
+     * what is above it, and the performers have no mirror image of their own drawn below it.
+     */
+    planarReflection: boolean;
 }
 
 /**
@@ -126,5 +132,5 @@ export function mvStagePlan(video: MvStageVideo, parent: MvStageVideo | null = n
     if (inherited) decorate(inherited.stageDecorationInfos, retextured);
     const camera = video.cameraInfo;
     const subCamera = camera?.useSubCamera ? { manyCharacters: !!camera.isRenderManyCharacter } : null;
-    return { models, textures: models.some(model => model.retextured) ? textures : [], subCamera };
+    return { models, textures: models.some(model => model.retextured) ? textures : [], subCamera, planarReflection: !!own.enablePlanarReflection };
 }

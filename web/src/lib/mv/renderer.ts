@@ -7,13 +7,17 @@
  *
  * 1. the opaque picture;
  * 2. the outlines: the same vertices pushed outwards, with the faces towards the camera left out;
- * 3. eyes, brows and lashes again where the character's bit of the stencil still stands after
+ * 3. the mirror image of the performers on the floor, upside down below it, where the stage has
+ *    a floor that shows it (`reflections`);
+ * 4. eyes, brows and lashes again where the character's bit of the stencil still stands after
  *    its hair was drawn, so that they show through the hair. Only the materials whose queue lies
  *    between the face's and the hair's take part;
- * 4. the transparent picture: the materials whose queue lies past the opaque ones, from the
- *    farthest to the nearest.
+ * 5. the transparent picture: the materials whose queue lies past the opaque ones, from the
+ *    farthest to the nearest. The floor that shows the mirror image is among them, and covers
+ *    it partly;
+ * 6. the mirror image of what the performers hold, as for 3.
  *
- * The first three go over the opaque materials. What a stage goes over is in the order of
+ * All but the fifth go over the opaque materials. What a stage goes over is in the order of
  * `core/sort.ts`, and a mesh whose box the camera does not see is left out of all of them.
  *
  * The frame is drawn into a target of its own and copied to the canvas; where the game's
@@ -33,22 +37,32 @@ import { MvGlobals } from "./globals.ts";
 import type { MvMaterial } from "./material.ts";
 import { MvPostPipeline } from "./post/pipeline.ts";
 import type { MvPublication } from "./publication.ts";
-import { MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MvShaderLibrary, passOf, pickVariant, type MvPass, type MvVariant } from "./shaderProgram.ts";
+import {
+    MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MV_STAGE_REFLECTION, MV_STAGE_TRANSPARENT_REFLECTION, MvShaderLibrary, passOf, pickVariant,
+    type MvPass, type MvVariant,
+} from "./shaderProgram.ts";
 import { MvStats } from "./stats.ts";
 
-/** A stage of the frame: the passes it draws, the queues of the materials that take part, and whether those are the transparent ones. */
+/**
+ * A stage of the frame: the passes it draws, the queues of the materials that take part, whether
+ * those are the transparent ones, and whether it draws a mirror image (`MvRenderer.reflections`).
+ */
 interface Stage {
     tag: string;
     from: number;
     to: number;
     transparent: boolean;
+    reflection: boolean;
 }
 
 const STAGES: readonly Stage[] = [
-    { tag: MV_STAGE_BASE, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false },
-    { tag: MV_STAGE_OUTLINE, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false },
-    { tag: MV_STAGE_EYELASH, from: 2001, to: 2450, transparent: false },
-    { tag: MV_STAGE_BASE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true },
+    { tag: MV_STAGE_BASE, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: false },
+    { tag: MV_STAGE_OUTLINE, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: false },
+    { tag: MV_STAGE_REFLECTION, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: true },
+    { tag: MV_STAGE_EYELASH, from: 2001, to: 2450, transparent: false, reflection: false },
+    { tag: MV_STAGE_BASE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true, reflection: false },
+    // The game draws this one after the transparent picture, but of the opaque materials.
+    { tag: MV_STAGE_TRANSPARENT_REFLECTION, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: true },
 ];
 
 /** WebGL's `TEXTURE_2D`: the kind of texture a renderer may have of its own. */
@@ -125,6 +139,12 @@ export class MvRenderer {
     record: ((draw: MvDrawRecord) => void) | null = null;
     /** Whether a mesh the camera does not see is left out. The picture is the same without; it only takes longer. */
     culling = true;
+    /**
+     * Whether the frame has the mirror image of the performers on the floor: the game draws it
+     * where a stage is shown, as long as the stage has no mirror of its own and a track does not
+     * leave it out. Set for each frame.
+     */
+    reflections = false;
     /** How many primitives the last frame left out for being out of sight. */
     culled = 0;
     private readonly state: MvPassState;
@@ -308,6 +328,7 @@ export class MvRenderer {
         // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
         this.bindings.forget();
         for (const stage of stages) {
+            if (stage.reflection && !this.reflections) continue;
             for (const draw of stage.transparent ? transparent : opaque) {
                 const material = draw.material;
                 if (material.queue < stage.from || material.queue > stage.to) continue;

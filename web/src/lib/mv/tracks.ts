@@ -233,6 +233,36 @@ export class MvSpringSlowHandler implements MvTrackHandler {
     }
 }
 
+/** A track that leaves a performer out of the mirror image on the floor while a clip of it plays (`CharacterReflectionOffTrack`). */
+export class MvReflectionOffHandler implements MvTrackHandler {
+    private readonly mixer: MvMixer;
+    private readonly character: MvCharacter;
+
+    constructor(mixer: MvMixer, character: MvCharacter) {
+        this.mixer = mixer;
+        this.character = character;
+    }
+
+    apply(): void {
+        this.character.reflectionHidden = clipPlaying(this.mixer) !== null;
+    }
+}
+
+/** A track that leaves the mirror image on the floor out altogether while a clip of it plays (`CharacterReflectionOffAllTrack`). */
+export class MvReflectionOffAllHandler implements MvTrackHandler {
+    /** Whether the track hides the mirror image at the time it was last applied at. */
+    hiding = false;
+    private readonly mixer: MvMixer;
+
+    constructor(mixer: MvMixer) {
+        this.mixer = mixer;
+    }
+
+    apply(): void {
+        this.hiding = clipPlaying(this.mixer) !== null;
+    }
+}
+
 /** A track that says which cameras draw a performer (`CharacterDrawCameraSelectTrack`). */
 export class MvCameraSelectHandler implements MvTrackHandler {
     private readonly mixer: MvMixer;

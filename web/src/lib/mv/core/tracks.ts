@@ -9,6 +9,8 @@
  * - `AccessoryActiveTrack` shows what a performer wears on its head.
  * - `CharacterHeightOverrideTrack` gives a performer another height.
  * - `CharacterDrawCameraSelectTrack` says which of the cameras draw a performer.
+ * - `CharacterReflectionOffTrack` leaves a performer out of the mirror image on the floor, and
+ *   `CharacterReflectionOffAllTrack` leaves the mirror image out altogether.
  * - `CharacterPartsAmbientLightTrack` tints the materials of a performer, kind by kind.
  * - `SpringBoneControlTrack` makes what swings of a performer stiffer or looser, and
  *   `SpringBoneSlowTrack` has it swing at another pace.
@@ -33,6 +35,8 @@ export const MV_TRACK_HEEL_OFF = "CharacterHeelOffsetOffTrack";
 export const MV_TRACK_HEIGHT = "CharacterHeightOverrideTrack";
 export const MV_TRACK_CAMERA_SELECT = "CharacterDrawCameraSelectTrack";
 export const MV_TRACK_STAGE_CAMERA_SELECT = "StageObjDrawCameraSelectTrack";
+export const MV_TRACK_REFLECTION_OFF = "CharacterReflectionOffTrack";
+export const MV_TRACK_REFLECTION_OFF_ALL = "CharacterReflectionOffAllTrack";
 export const MV_TRACK_PARTS_AMBIENT = "CharacterPartsAmbientLightTrack";
 export const MV_TRACK_SPRING_CONTROL = "SpringBoneControlTrack";
 export const MV_TRACK_SPRING_SLOW = "SpringBoneSlowTrack";
