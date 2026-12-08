@@ -25,7 +25,19 @@
  * the instance's clips over the time of the trail before to find it again. The scripts of the instances are those of a stage
  * (`components/stage.ts`), and the effects' own: `BrightnessMaterial` gives the renderer of a
  * particle system its strength, `ParticleShaderSettings` changes nothing that is drawn, and
- * `EffectDrawCameraSelectController` is noted, the player not knowing the layers of nodes.
+ * `EffectDrawCameraSelectController` chooses the cameras that draw its node and all below it.
+ *
+ * The cameras: an instance starts on the layer of both the main camera and that of the screens.
+ * An `EffectDrawCameraSelectController` notes the value it stores as it starts, which is as the
+ * timeline is built, before any clip plays; then, where a clip changes the value to differ from
+ * the one it noted, it moves its node and all below it to the layer of the value and notes it
+ * (`MvLayerKindWatch`). The value is read from the clips themselves, the clip's own at the time
+ * since the clip started over its controller's at that of the video, on a grid of frames from the
+ * start of the clip, so that a seek finds what playing finds. Its node is taken to be there while
+ * the instance is shown, and the script to stay enabled, as every one the game has is on the root
+ * of its prefab and no clip switches it. An instance placed below a part of a stage whose cameras
+ * a stage track chooses is drawn by the cameras of that track (`player.ts`); the scripts here run
+ * after the tracks, which in the game run after them, but no video has both on one node.
  */
 import * as THREE from "three";
 import { clone as cloneSkeletal } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -34,11 +46,15 @@ import { MvRig, MV_NOTE_IGNORED } from "./binding.ts";
 import type { MvBindOptions, MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
 import type { MvDirector, MvOutputState } from "./core/director.ts";
-import { collectedNodes, findEffectParent, readEffectTemplate, type MvEffectTemplate } from "./core/effect.ts";
+import { MV_VALUE_INTEGER, MvClipSampler } from "./core/clipBinary.ts";
+import { MV_CLASS_SCRIPT, type MvComponent } from "./core/components.ts";
+import { collectedNodes, findEffectParent, MvLayerKindWatch, readEffectTemplate, type MvEffectTemplate } from "./core/effect.ts";
+import { crc32 } from "./core/hash.ts";
+import { MV_EFFECT_DRAW_CAMERA_SELECT } from "./core/scripts.ts";
 import { MV_SCENE_TREE, nameGameObject } from "./hierarchy.ts";
 import { MV_LOOP_USE_SOURCE } from "./core/timeline.ts";
-import { MV_VIEW_MAIN } from "./core/view.ts";
-import type { MvDrawable } from "./draw.ts";
+import { MV_VIEW_ALL, MV_VIEW_MAIN, mvViewsOf } from "./core/view.ts";
+import type { MvDrawable, MvDrawRenderer } from "./draw.ts";
 import { MvParticleSystems } from "./particles.ts";
 import { MvTrailRenderers } from "./trails.ts";
 import { MvStageScripts, type MvStageScreens } from "./components/stage.ts";
@@ -52,7 +68,14 @@ export const MV_NOTE_EFFECT = "effect";
 /** The class of the tracks of effects. */
 export const MV_TRACK_LIVE_EFFECT = "LiveEffectTrack";
 
-/** The classes of the components the effects' documents list that the player does not run yet. */
+/**
+ * The classes of the components the effects' documents list that the player does not run, noted:
+ * the sprites (two, in 0457, of an engine shader no shader program carries), the masks that the
+ * particles of some renderers are drawn inside or outside of (`m_MaskInteraction`; the particles
+ * are drawn as if there were none), and the colliders, which the triggers and the collisions with
+ * the world of some systems would need (`core/particles.ts`) and which are otherwise left over in
+ * the prefabs.
+ */
 const NOT_RUN = new Set(["SpriteRenderer", "SpriteMask", "BoxCollider", "MeshCollider"]);
 
 /** What a node of the effects' model file says of its animator (`extras`). */
@@ -69,6 +92,8 @@ const extrasOf = (object: THREE.Object3D): AnimatorExtras => object.userData as 
 /** One animator of an instance: what its controller plays, and over that the clip's own clip on the first. */
 interface Animator {
     readonly rig: MvRig;
+    /** The path of its node below the root of the instance's model. */
+    readonly base: string;
     /** The member that holds the clip of its controller, and that of the clip's own clip. */
     readonly controllerClip: string | null;
     readonly ownClip: string | null;
@@ -92,6 +117,8 @@ export class MvEffectInstance {
     /** The trails of its nodes (`TrailRenderer`). */
     readonly trails: MvTrailRenderers;
     scripts: MvStageScripts | null = null;
+    /** Its scripts that choose the cameras of their nodes, a node before what hangs from it; made as its clips are bound. */
+    cameras: CameraSelect[] = [];
     /** The time since the clip started, as the timeline was last evaluated. */
     time = 0;
 
@@ -229,6 +256,7 @@ export class MvEffects {
             }
         }
         await Promise.all(pending);
+        for (const instance of this.instances) instance.cameras = camerasOf(instance);
     }
 
     /**
@@ -254,6 +282,7 @@ export class MvEffects {
                     instance.trails.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
                 }
                 animateInstance(instance, time, videoTime);
+                for (const select of instance.cameras) select.apply(time, videoTime);
             }
         }
     }
@@ -398,6 +427,107 @@ function rigsOf(instance: MvEffectInstance, stats: MvStats): void {
             const below = path === base ? "" : relative(path);
             if (below !== null) rig.attach(below, component);
         }
-        instance.animators.push({ rig, controllerClip, ownClip, controller: null, own: null });
+        instance.animators.push({ rig, base, controllerClip, ownClip, controller: null, own: null });
     }
+}
+
+/** The name of the field of `EffectDrawCameraSelectController` the clips change, as they name it. */
+const LAYER_KIND = crc32("_displayCameraLayerKind");
+
+/** A curve of a clip bound on an animator of an instance that gives the value of one script's field. */
+interface FieldCurve {
+    readonly clip: MvBoundClip;
+    /** A sampler of its own, apart from the one that animates the instance. */
+    readonly sampler: MvClipSampler;
+    readonly curve: number;
+    readonly integer: boolean;
+}
+
+/** One `EffectDrawCameraSelectController` of an instance, and the renderers of its node and of all below it. */
+class CameraSelect {
+    private readonly watch: MvLayerKindWatch;
+    private readonly renderers: readonly MvDrawRenderer[];
+    /** The curves of the clip's own clip and of the controllers that give its value, the first that does winning. */
+    private readonly own: FieldCurve | null;
+    private readonly controller: FieldCurve | null;
+    /** Whether it has put its renderers on a layer of their own. */
+    private moved = false;
+    private time = 0;
+    private videoTime = 0;
+
+    constructor(stored: number, renderers: readonly MvDrawRenderer[], own: FieldCurve | null, controller: FieldCurve | null) {
+        this.watch = new MvLayerKindWatch(stored);
+        this.renderers = renderers;
+        this.own = own;
+        this.controller = controller;
+    }
+
+    /** Chooses the cameras of its renderers at `time` since the clip started, `videoTime` into the video. */
+    apply(time: number, videoTime: number): void {
+        this.time = time;
+        this.videoTime = videoTime;
+        const kind = this.watch.advance(time, this.value);
+        if (this.watch.chosen) {
+            const cameras = mvViewsOf(kind);
+            for (const renderer of this.renderers) renderer.cameras = cameras;
+            this.moved = true;
+        } else if (this.moved) {
+            // Gone back to before the value changed: the instance is on the layer of both again.
+            for (const renderer of this.renderers) renderer.cameras = MV_VIEW_ALL;
+            this.moved = false;
+        }
+    }
+
+    /** The value the clips give at `at` since the clip started. */
+    private readonly value = (at: number): number => {
+        if (this.own) return read(this.own, at);
+        if (this.controller) return read(this.controller, this.videoTime - (this.time - at));
+        return this.watch.stored;
+    };
+}
+
+function read(curve: FieldCurve, at: number): number {
+    curve.sampler.sample(curve.clip.clip.timeAt(at, curve.clip.loop));
+    return curve.integer ? curve.sampler.ints[curve.curve] : Math.trunc(curve.sampler.floats[curve.curve]);
+}
+
+/** The scripts of `instance` that choose the cameras of their nodes, with the curves of its bound clips that change their values. */
+function camerasOf(instance: MvEffectInstance): CameraSelect[] {
+    // One switched off does nothing; the game has none.
+    const scripts = (instance.scripts?.effectCameras ?? []).filter(script => script.component.enabled);
+    if (scripts.length === 0) return [];
+    const { model } = instance;
+    const all = [...model.renderers, ...instance.particles.renderers, ...instance.trails.renderers];
+    const pathOf = new Map<THREE.Object3D, string>([[model.root, ""]]);
+    for (const [path, node] of model.paths) if (!pathOf.has(node)) pathOf.set(node, path);
+    const made = scripts.map(({ path, node, component }) => {
+        const within = (object: THREE.Object3D): boolean => {
+            for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === node) return true;
+            return false;
+        };
+        let own: FieldCurve | null = null, controller: FieldCurve | null = null;
+        for (const animator of instance.animators) {
+            const below = animator.base === "" ? path : path === animator.base ? "" : path.startsWith(`${animator.base}/`) ? path.slice(animator.base.length + 1) : null;
+            if (below === null) continue;
+            own ??= fieldCurve(animator.own, below);
+            controller ??= fieldCurve(animator.controller, below);
+        }
+        return { depth: path === "" ? 0 : path.split("/").length, select: new CameraSelect(storedKind(component), all.filter(drawn => within(drawn.node)), own, controller) };
+    });
+    // A node's script before those below it, so that the deeper ones have the last word on their own nodes.
+    return made.sort((a, b) => a.depth - b.depth).map(entry => entry.select);
+}
+
+function storedKind(component: MvComponent): number {
+    return component.values[component.type.fields.indexOf("_displayCameraLayerKind")];
+}
+
+/** The curve of `clip` that gives `_displayCameraLayerKind` of the script at `path` below its animator's node; null where it has none. */
+function fieldCurve(clip: MvBoundClip | null, path: string): FieldCurve | null {
+    if (!clip) return null;
+    const hash = path === "" ? 0 : crc32(path);
+    const binding = clip.clip.bindings.find(binding => binding.classId === MV_CLASS_SCRIPT && binding.attribute === LAYER_KIND && binding.path === hash
+        && binding.script === MV_EFFECT_DRAW_CAMERA_SELECT.script);
+    if (!binding) return null;
+    return { clip, sampler: new MvClipSampler(clip.clip), curve: binding.curve, integer: binding.valueType === MV_VALUE_INTEGER };
 }

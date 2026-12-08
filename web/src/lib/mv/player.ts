@@ -258,8 +258,11 @@ export class MvPlayer {
     private readonly lights: MvCharacterLightRig[] = [];
     /** The scripts of the models of the stage, a model after another. */
     private readonly stageScripts: MvStageScripts[] = [];
-    /** The parts of the stage a track says the cameras of, by the name of that track: the renderers of each. */
-    private readonly cameraSelected = new Map<string, MvDrawRenderer[]>();
+    /**
+     * The parts of the stage a track says the cameras of, by the name of that track: the node of
+     * each, and the renderers of it and of all below it, with those of the effects placed there.
+     */
+    private readonly cameraSelected = new Map<string, { node: THREE.Object3D; renderers: MvDrawRenderer[] }>();
     /** The models of the stage that nothing animates: a track of their name moves nothing, in the game as here. */
     private readonly still = new Set<string>();
     /** What the animation tracks are bound to, and the tracks that are bound like them, by their names. */
@@ -418,11 +421,7 @@ export class MvPlayer {
             // The game counts these scripts anew in each decoration, so of two decorations with one the later has the track; the stage itself has none.
             if (model.name.startsWith(MV_DECORATION_NAME)) {
                 scripts.cameraSelected.forEach((node, i) => {
-                    const within = (object: THREE.Object3D): boolean => {
-                        for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === node) return true;
-                        return false;
-                    };
-                    this.cameraSelected.set(`${MV_TRACK_STAGE_CAMERA_SELECT}${i}`, model.renderers.filter(drawn => within(drawn.node)));
+                    this.cameraSelected.set(`${MV_TRACK_STAGE_CAMERA_SELECT}${i}`, { node, renderers: model.renderers.filter(drawn => within(drawn.node, node)) });
                 });
             }
             if (!model.animated) {
@@ -461,6 +460,13 @@ export class MvPlayer {
             for (const model of scenery) if (!bound.has(model.name)) bound.set(model.name, model.root);
             effects.place(this.scene, name => bound.get(name) ?? null, renderer.stats, screens);
             for (const instance of effects.instances) instance.scripts?.adjust(formation => heights[formation] ?? NaN);
+            // The track of a part of the stage sets the layer of all below it at every frame, so the effects placed there follow it (0680).
+            for (const { node, renderers } of this.cameraSelected.values()) {
+                for (const instance of effects.instances) {
+                    if (!within(instance.model.group, node)) continue;
+                    renderers.push(...instance.model.renderers, ...instance.particles.renderers, ...instance.trails.renderers);
+                }
+            }
         }
     }
 
@@ -788,9 +794,9 @@ export class MvPlayer {
             if (!water) stats.note(unbound, label);
             else this.others.push(new MvWaterSurfaceHandler(director, mixer.clips, water));
         } else if (type === MV_TRACK_STAGE_CAMERA_SELECT) {
-            const renderers = this.cameraSelected.get(state.name);
-            if (!renderers) stats.note(unbound, label);
-            else this.others.push(new MvStageCameraSelectHandler(mixer, renderers));
+            const selected = this.cameraSelected.get(state.name);
+            if (!selected) stats.note(unbound, label);
+            else this.others.push(new MvStageCameraSelectHandler(mixer, selected.renderers));
         } else if (isPostTrack(type) || type === MV_TRACK_LUT) {
             const effect = this.renderer.post?.effect;
             if (!effect) {
@@ -1012,4 +1018,10 @@ async function readEffects(publication: MvPublication, mvId: number, stats: MvRe
         stats.note(MV_NOTE_EFFECT, `timeline ${error.reason}`);
         return null;
     }
+}
+
+/** Whether `object` is `node` or hangs from it. */
+function within(object: THREE.Object3D, node: THREE.Object3D): boolean {
+    for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === node) return true;
+    return false;
 }

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 
 import { MvDirector } from "../src/lib/mv/core/director.ts";
-import { collectedNodes, findEffectParent, readEffectTemplate } from "../src/lib/mv/core/effect.ts";
+import { collectedNodes, findEffectParent, MvLayerKindWatch, readEffectTemplate } from "../src/lib/mv/core/effect.ts";
 import { parseTimeline } from "../src/lib/mv/core/timeline.ts";
 import { MV_SCENE_TREE, nameGameObject } from "../src/lib/mv/hierarchy.ts";
 import { TimelineBuilder } from "./mv-helpers.mjs";
@@ -130,4 +130,48 @@ test("the objects the player adds around the game objects are not game objects, 
     assert.deepEqual(MV_SCENE_TREE.children(stand).map(MV_SCENE_TREE.name), ["Camera"]);
     assert.equal(findEffectParent(camera, "Camera", MV_SCENE_TREE), node);
     assert.equal(findEffectParent(camera, "mainCam/Camera/CameraDecoration", MV_SCENE_TREE), decoration);
+});
+
+/** The value a clip gives over time: `steps` as [from, value], the first from 0. */
+const stepped = steps => at => {
+    let value = steps[0][1];
+    for (const [from, kind] of steps) if (at >= from) value = kind;
+    return value;
+};
+
+test("an effect that chooses its cameras stays drawn by both until a clip changes the value from the one it stores", () => {
+    const watch = new MvLayerKindWatch(0);
+    // The value it stores and the clip's are the same: nothing changes, whatever the value names.
+    assert.equal(watch.advance(5, stepped([[0, 0]])), 2);
+    assert.equal(watch.chosen, false);
+    // A clip that says both for a moment, then the main camera: the first is a change, the second another.
+    const blink = new MvLayerKindWatch(0);
+    assert.equal(blink.advance(0, stepped([[0, 2], [0.02, 0]])), 2);
+    assert.equal(blink.chosen, true);
+    assert.equal(blink.advance(1, stepped([[0, 2], [0.02, 0]])), 0);
+    // Stored both, a clip of the main camera alone.
+    assert.equal(new MvLayerKindWatch(2).advance(1, stepped([[0, 0]])), 0);
+    // The second camera, then back.
+    const back = new MvLayerKindWatch(0);
+    assert.equal(back.advance(1.5, stepped([[0, 0], [1, 1]])), 1);
+    assert.equal(back.advance(2.5, stepped([[0, 0], [1, 1], [2, 0]])), 0);
+});
+
+test("playing to a time and going there at once give the same cameras, and going back starts again", () => {
+    const value = stepped([[0, 0], [0.5, 1], [0.51, 0], [3, 2]]);
+    const played = new MvLayerKindWatch(0), sought = new MvLayerKindWatch(0);
+    const kinds = new Set();
+    // Frames of uneven lengths, the change to the second camera shorter than one.
+    for (let t = 0, n = 0; t <= 4; t += 0.013 + 0.02 * (n++ % 3)) {
+        const kind = played.advance(t, value);
+        kinds.add(kind);
+        assert.equal(kind, new MvLayerKindWatch(0).advance(t, value), `at ${t}`);
+    }
+    // The grid sees the value of a moment between two frames of the player (0.5 s is a point of it).
+    assert.ok(kinds.has(1));
+    assert.equal(played.advance(4, value), sought.advance(4, value));
+    assert.equal(sought.advance(4, value), 2);
+    // Back before the change: both again.
+    assert.equal(played.advance(0.2, value), 2);
+    assert.equal(played.chosen, false);
 });

@@ -380,9 +380,10 @@ test("a BrightnessMaterial gives the renderer of a particle system its strength 
     component.values[component.type.index("intensity")] = 1;
     scripts.update();
     assert.equal(particles.overrides.value("_Intensity"), 0.5);
-    // The other two are known: the one that changes nothing drawn is not noted.
-    assert.deepEqual(stats.list(MV_NOTE_IGNORED), ["effect: EffectDrawCameraSelectController"]);
+    // The other two are known and not noted; the one that chooses the cameras is kept for the effects to run.
+    assert.deepEqual(stats.list(MV_NOTE_IGNORED), []);
     assert.deepEqual(stats.list(MV_NOTE_SCENERY), []);
+    assert.deepEqual(scripts.effectCameras.map(({ path, node: at }) => [path, at]), [["Sparks", node]]);
 });
 
 test("the scripts of a model: what a clip may animate, what a track finds, and what is left out", () => {

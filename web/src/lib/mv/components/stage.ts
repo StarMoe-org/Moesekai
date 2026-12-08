@@ -18,6 +18,8 @@
  *   (`MvWaterSurfaceHandler`).
  * - `BrightnessMaterial`, on the particle systems of effects, gives the renderer of its node a
  *   strength and the tiling and offset of its texture.
+ * - `EffectDrawCameraSelectController`, on effects, chooses the cameras that draw its node and
+ *   all below it; it is kept here (`effectCameras`) for the effects to run (`effect.ts`).
  * - `LiveMonitor` makes the mesh of its node a screen: it shows the tiles of the texture of its
  *   material one after another, or what the main camera sees, which is the picture of the frame
  *   before. One that shows what the camera of the screens sees is given the picture as well, as
@@ -39,7 +41,7 @@ import type { Costume3dComponent } from "@/types/costume3d";
 import { MV_NOTE_IGNORED } from "../binding.ts";
 import { mvFillComponent, mvFlag, type MvComponent } from "../core/components.ts";
 import {
-    MV_BRIGHTNESS_MATERIAL, MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_PLANAR_REFLECTION,
+    MV_BRIGHTNESS_MATERIAL, MV_CHARACTER_ADJUSTER, MV_COPY_TRANSFORM, MV_DRAW_CAMERA_SELECT, MV_EFFECT_DRAW_CAMERA_SELECT, MV_LIVE_MONITOR, MV_LOOK_AT_AXIS, MV_PLANAR_REFLECTION,
     MV_SHADER_PROPERTY, MV_SHADER_PROPERTY_GROUP, MV_STAGE_SCRIPTS, MV_WATER_SURFACE,
 } from "../core/scripts.ts";
 import { MV_NOTE_SCENERY } from "../core/stagePlan.ts";
@@ -199,6 +201,8 @@ export class MvStageScripts {
     readonly attached: ReadonlyArray<{ path: string; component: MvComponent }>;
     /** The nodes whose scripts say which cameras draw them, in the order of the model: the tracks of the model find them by their number. */
     readonly cameraSelected: readonly THREE.Object3D[];
+    /** The scripts of an effect that choose the cameras of its node (`EffectDrawCameraSelectController`), in the order of the model: `effect.ts` runs them. */
+    readonly effectCameras: Array<{ path: string; node: THREE.Object3D; component: MvComponent }> = [];
     /** The mirrors of the model (`PlanarReflection`), in its order: the game uses the last that is in the scene. */
     readonly mirrors: MvPlanarMirror[] = [];
     /** The renderers of the water of the model (`WaterSurfaceController`), in its order, for the track of the water. */
@@ -286,6 +290,8 @@ export class MvStageScripts {
                 this.turning.push(script);
             } else if (type === MV_DRAW_CAMERA_SELECT) {
                 cameraSelected.push(script.node);
+            } else if (type === MV_EFFECT_DRAW_CAMERA_SELECT) {
+                this.effectCameras.push(script);
             } else if (type === MV_WATER_SURFACE) {
                 const renderer = renderers.get(script.node);
                 if (renderer) this.waters.push(renderer);

@@ -210,10 +210,10 @@ export const MV_BRIGHTNESS_MATERIAL = script(GAME, "Sekai.Core.Live.MaterialCont
 export const MV_PARTICLE_SHADER_SETTINGS = script(GAME, "Sekai.Core.Live.ParticleShaderSettings", { mode: mvInt(0) });
 /**
  * Moves its node, and what hangs from it, to the layer of the cameras `_displayCameraLayerKind`
- * names (0 the main camera alone, 1 the screens' camera alone, 2 both) when a clip changes it;
- * the player does not know the layers of nodes yet.
+ * names (0 the main camera alone, 1 the screens' camera alone, 2 both) when a clip changes it
+ * from the value it noted (`core/effect.ts` `MvLayerKindWatch`, `effect.ts`).
  */
-export const MV_EFFECT_DRAW_CAMERA_SELECT = script(GAME, "Sekai.Core.Live.EffectDrawCameraSelectController", { _displayCameraLayerKind: mvInt(2) }, true);
+export const MV_EFFECT_DRAW_CAMERA_SELECT = script(GAME, "Sekai.Core.Live.EffectDrawCameraSelectController", { _displayCameraLayerKind: mvInt(2) });
 /** A list of `ShaderProperty` that tracks of colour and of strength drive; the player does not play those tracks yet. */
 export const MV_SHADER_PROPERTY_CONTROL_GROUP = script(GAME, "Sekai.Core.ShaderPropertyControlGroup", {}, true);
 /**

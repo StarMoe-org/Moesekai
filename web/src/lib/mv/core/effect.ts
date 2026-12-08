@@ -95,3 +95,69 @@ export function collectedNodes<T>(root: T, tree: Pick<MvNodeTree<T>, "children">
     walk(root);
     return found;
 }
+
+/** The step at which the cameras an effect chooses are looked at (`MvLayerKindWatch`): a frame at 60 frames a second. */
+export const MV_LAYER_KIND_STEP = 1 / 60;
+/** What `MvLayerKindWatch` says of an instance before its value first changes: it stays on the layer of both cameras it was put on. */
+const BOTH = 2;
+
+/**
+ * What the game's `EffectDrawCameraSelectController` makes of `_displayCameraLayerKind`, which
+ * clips change: it notes the value as it starts, and at every frame where the value differs from
+ * the one it noted, it puts its node and all below it on the layer of the main camera (0), of the
+ * second camera (1) or of both (2), and notes the value. The instance it is part of starts on the
+ * layer of both, so a value that never changes from the one stored changes nothing, whatever it is.
+ *
+ * The frames are taken as the points of a grid of `MV_LAYER_KIND_STEP` from the start of the
+ * clip that shows the instance, up to the time; the player's own frames fall anywhere. So playing
+ * to a time and going there at once give the same cameras. A value held for less than a step may
+ * be missed or seen where the game, at its own frames, would do the other.
+ */
+export class MvLayerKindWatch {
+    /** The value the instance stores, which the script notes as it starts. */
+    readonly stored: number;
+    /** The value last noted, and the layer chosen: `BOTH` until the value first changes. */
+    private noted: number;
+    private layer = BOTH;
+    private changed = false;
+    /** The number of the next point of the grid to look at, and the time last looked to. */
+    private next = 0;
+    private last = -Infinity;
+
+    constructor(stored: number) {
+        this.stored = stored;
+        this.noted = stored;
+    }
+
+    /** Whether the value has changed from the one stored, so that the script has chosen a layer, as of the time last looked to. */
+    get chosen(): boolean {
+        return this.changed;
+    }
+
+    /**
+     * The layer chosen at `time`, in seconds since the clip started, where `value` gives the value
+     * the clips give at a time in the clip. A time before the last starts again from the start.
+     */
+    advance(time: number, value: (at: number) => number): number {
+        if (time < this.last) this.reset();
+        this.last = time;
+        const end = Math.floor(time / MV_LAYER_KIND_STEP + 1e-6);
+        for (; this.next <= end; this.next++) {
+            const kind = value(this.next * MV_LAYER_KIND_STEP);
+            if (kind === this.noted) continue;
+            this.noted = kind;
+            this.layer = kind;
+            this.changed = true;
+        }
+        return this.layer;
+    }
+
+    /** Forgets what was looked at: the script starts again, with the value stored. */
+    reset(): void {
+        this.noted = this.stored;
+        this.layer = BOTH;
+        this.changed = false;
+        this.next = 0;
+        this.last = -Infinity;
+    }
+}
