@@ -263,6 +263,8 @@ test("parse refuses what does not follow the format", () => {
     bad({ extraWords: [0] }, /sections do not hold the words/);
     bad({ mutateHeader: header => ({ ...header, dense: { ...header.dense, frames: 5 } }) }, /frames times curves/);
     bad({ mutateHeader: header => ({ ...header, streamed: { ...header.streamed, curves: 7 } }) }, /curves for bindings|wrong clip/);
+    // A count of curves far beyond what the bindings take is refused before anything is made for it.
+    bad({ mutateHeader: header => ({ ...header, streamed: { ...header.streamed, discrete_curves: 2 ** 31 } }) }, /curves for \d+ bindings/);
     bad({ mutateHeader: header => ({ ...header, bindings: { ...header.bindings, path: header.bindings.path.slice(1) } }) }, /column/);
     bad({ mutateHeader: header => ({ ...header, bindings: { ...header.bindings, value_type: header.bindings.value_type.map(() => 3) } }) }, /value type 3/);
     bad({ mutateHeader: header => ({ ...header, bindings: { ...header.bindings, script: header.bindings.script.map(() => 2) } }) }, /script that is not listed/);

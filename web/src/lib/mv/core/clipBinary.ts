@@ -28,6 +28,8 @@ export const MV_TRANSFORM_ROTATION = 2;
 export const MV_TRANSFORM_SCALE = 3;
 export const MV_TRANSFORM_EULER = 4;
 const TRANSFORM_CURVES = [0, 3, 4, 3, 3];
+/** The most curves one binding takes. */
+const MOST_CURVES = Math.max(...TRANSFORM_CURVES);
 
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
@@ -218,6 +220,8 @@ export class MvClip {
         const types = column(columns.value_type, bindingCount, name, "value_type");
         const streamedCurves = continuous + discrete;
         const curveCount = streamedCurves + denseCurves + constantCurves;
+        // The bindings take the curves, none more than a transform's: a count beyond what they can take is not allocated for.
+        if (curveCount > bindingCount * MOST_CURVES) fail(name, `${curveCount} curves for ${bindingCount} bindings`);
         const valueTypes = new Uint8Array(curveCount);
         const bindings: MvClipBinding[] = [];
         let curve = 0;
