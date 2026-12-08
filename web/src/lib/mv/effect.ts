@@ -50,6 +50,7 @@ import { MV_VALUE_INTEGER, MvClipSampler } from "./core/clipBinary.ts";
 import { MV_CLASS_SCRIPT, type MvComponent } from "./core/components.ts";
 import { collectedNodes, findEffectParent, MV_LAYER_KIND_STEP, MvLayerKindWatch, readEffectTemplate, type MvEffectTemplate } from "./core/effect.ts";
 import { crc32 } from "./core/hash.ts";
+import { mvSettle } from "./core/settle.ts";
 import { MV_EFFECT_DRAW_CAMERA_SELECT } from "./core/scripts.ts";
 import { MV_SCENE_TREE, mvWithin, nameGameObject } from "./hierarchy.ts";
 import { MV_LOOP_USE_SOURCE } from "./core/timeline.ts";
@@ -190,32 +191,30 @@ export class MvEffects {
         ]);
         signal?.throwIfAborted();
         const componentsOf = new Map(scenes.map((scene, i) => [scene, components[i]]));
-        const made: MvEffectInstance[] = [];
-        try {
-            const tracks = await Promise.all(states.map(async (state, t): Promise<Track> => ({
-                state,
-                instances: await Promise.all(templates[t].map(async (template, input): Promise<MvEffectInstance | null> => {
-                    if (!template) return null;
-                    const label = `${state.name} #${state.layers[0].clips[input].index}`;
-                    const source = file.gltf.scenes[template.scene];
-                    if (!source) {
-                        stats.note(MV_NOTE_EFFECT, `${label}: no scene ${template.scene}`);
-                        return null;
-                    }
-                    const instance = await instantiate(renderer, publication, file, source, label, componentsOf.get(template.scene) ?? [], template, signal);
-                    made.push(instance);
-                    return instance;
-                })),
-            })));
-            return new MvEffects(tracks, director);
-        } catch (error) {
-            for (const instance of made) {
+        // Every instance is waited for, so that where one fails those made beside it are released, and none is made after.
+        const { values, failure } = await mvSettle(templates.flatMap((track, t) => track.map(async (template, input): Promise<MvEffectInstance | null> => {
+            const state = states[t];
+            if (!template) return null;
+            const label = `${state.name} #${state.layers[0].clips[input].index}`;
+            const source = file.gltf.scenes[template.scene];
+            if (!source) {
+                stats.note(MV_NOTE_EFFECT, `${label}: no scene ${template.scene}`);
+                return null;
+            }
+            return instantiate(renderer, publication, file, source, label, componentsOf.get(template.scene) ?? [], template, signal);
+        })));
+        if (failure) {
+            for (const instance of values) {
+                if (!instance) continue;
                 instance.particles.dispose();
                 instance.trails.dispose();
                 instance.model.dispose();
             }
-            throw error;
+            throw failure.error;
         }
+        let next = 0;
+        const tracks = states.map((state, t): Track => ({ state, instances: templates[t].map(() => values[next++] ?? null) }));
+        return new MvEffects(tracks, director);
     }
 
     /**

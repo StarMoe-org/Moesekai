@@ -1,0 +1,40 @@
+/**
+ * How the player waits for the parts of a video that are read side by side. Each part holds
+ * objects of the context once it is read, so where one fails, every other is waited for to the
+ * end and handed back, to be released: one that finished after the failure is released too.
+ *
+ * A part the video can be shown without (the timelines of the stage, the penlights and the
+ * effects, and the models of the effects) is left out with a note where it cannot be read, for
+ * whatever reason; only a load that was given up on (its signal aborted) is not.
+ */
+import { MvFormatError } from "./config.ts";
+
+/** What each load gave, undefined for one that failed; and the first failure, null where none failed. */
+export interface MvSettled<T extends readonly unknown[]> {
+    values: { -readonly [K in keyof T]: T[K] | undefined };
+    failure: { error: unknown } | null;
+}
+
+/** Waits for every one of `loads`, failed or not. */
+export async function mvSettle<T extends readonly unknown[]>(loads: readonly [...{ [K in keyof T]: Promise<T[K]> }]): Promise<MvSettled<T>> {
+    const settled = await Promise.allSettled(loads);
+    const failed = settled.find(result => result.status === "rejected");
+    return {
+        values: settled.map(result => (result.status === "fulfilled" ? result.value : undefined)) as MvSettled<T>["values"],
+        failure: failed ? { error: (failed as PromiseRejectedResult).reason } : null,
+    };
+}
+
+/**
+ * Why a part the video can be shown without was not read, for its note: the `reason` the
+ * readers of the published output give, `format` for a document this player cannot read, and
+ * `not read` for a request that failed or anything else. A load whose `signal` was aborted is
+ * not left out: its error is thrown again.
+ */
+export function mvUnreadReason(error: unknown, signal?: AbortSignal): string {
+    if (signal?.aborted) throw error;
+    const reason = (error as { reason?: unknown } | null)?.reason;
+    if (typeof reason === "string") return reason;
+    if (error instanceof MvFormatError) return "format";
+    return "not read";
+}

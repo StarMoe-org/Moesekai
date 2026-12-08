@@ -59,6 +59,7 @@ import {
 import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS, MV_EFFECT_PART, MV_PENLIGHT_PART, MV_STAGE_PART } from "./core/config.ts";
+import { mvSettle } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
@@ -581,8 +582,12 @@ export class MvPlayer {
         let penlight: MvPenlight | null = null;
         let decoration: MvScenery | null = null;
         let effects: MvEffects | null = null;
+        let player: MvPlayer | null = null;
         try {
-            [scenery, penlight, decoration, effects] = await Promise.all([staging, lighting, hanging, placing]);
+            // Each is waited for, so that what was read is released where another was not.
+            const { values, failure } = await mvSettle([staging, lighting, hanging, placing]);
+            [scenery, penlight, decoration, effects] = [values[0] ?? [], values[1] ?? null, values[2] ?? null, values[3] ?? null];
+            if (failure) throw failure.error;
             if (failed) throw (failed as PromiseRejectedResult).reason;
             const staged = onStage.map((performer, i): Loaded => {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
@@ -590,16 +595,17 @@ export class MvPlayer {
             });
             // Without their model, the timeline of the penlights moves nothing; without their prefabs, that of the effects is played all the same.
             const played = [...(penlight ? parts : parts.filter(part => part.name !== MV_PENLIGHT_PART)), ...(effectPart ? [effectPart] : [])];
-            const player = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects);
+            const made = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects);
+            player = made;
             // What the stage's mirror shows is drawn with passes of the materials' shaders that are only read for it.
-            if (player.mirror) {
-                const shaders = new Set(player.drawables.flatMap(drawable => drawable.draws.flatMap(draw => (draw.material ? [draw.material.shader] : []))));
+            if (made.mirror) {
+                const shaders = new Set(made.drawables.flatMap(drawable => drawable.draws.flatMap(draw => (draw.material ? [draw.material.shader] : []))));
                 await Promise.all([...shaders].map(shader => renderer.shaders.complete(shader)));
-                player.mirrorStencil = await mirrorStencil;
+                made.mirrorStencil = await mirrorStencil;
             }
             // Every clip is asked for before the first arrives, so the total is known from the start.
             const motions: Motions = { done: 0, total: 0 };
-            const bound = played.map(part => player.bind(publication, part, options, motions));
+            const bound = played.map(part => made.bind(publication, part, options, motions));
             progress("motions", 0, motions.total);
             await Promise.all(bound);
             await post;
@@ -608,15 +614,20 @@ export class MvPlayer {
             progress("shaders", 0, 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            renderer.prepare(player.overlay ? [...player.drawables, ...player.overlay.drawables] : player.drawables, player.mirror !== null);
+            renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null);
             progress("shaders", 1, 1);
-            return player;
+            return made;
         } catch (error) {
-            for (const character of characters) character.dispose();
-            for (const model of scenery) model.dispose();
-            penlight?.dispose();
-            decoration?.dispose();
-            effects?.dispose();
+            // Once there is a player it holds all of these, and the target of its sub camera and the shadows besides.
+            if (player) {
+                player.dispose();
+            } else {
+                for (const character of characters) character.dispose();
+                for (const model of scenery) model.dispose();
+                penlight?.dispose();
+                decoration?.dispose();
+                effects?.dispose();
+            }
             throw error;
         }
     }
