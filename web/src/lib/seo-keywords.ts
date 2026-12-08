@@ -977,6 +977,27 @@ export const SEO_PAGE_METADATA = {
       "ja-JP": ["スタンプメーカー", "カスタムスタンプ", "エモート"],
     },
   ),
+  honor_maker: definePage(
+    "/honor-maker",
+    {
+      "zh-CN": "称号工坊",
+      "en-US": "Honor Maker",
+      "ja-JP": "称号スタジオ",
+      "ko-KR": "칭호 공방",
+    },
+    {
+      "zh-CN": "在线制作 Project SEKAI 羁绊称号与单人角色称号，支持专属边框混搭、CR180+ 推し勋章、官方称号魔改、三称号组合展示以及高清 PNG 导出。",
+      "en-US": "Create custom Project SEKAI bonds and character honors online with special frames, CR180+ oshi medals, official title remixing, 3-title deck previews, and high-res PNG exports.",
+      "ja-JP": "Project SEKAI のキズナ称号やキャラクター称号をブラウザ上で高精度に作成。専用フレーム、CR180+ 推しメダル、公式称号リミックス、3称号セットプレビュー、高解像度 PNG 書き出しに対応しています。",
+      "ko-KR": "Project SEKAI 인연 칭호와 캐릭터 칭호를 온라인으로 제작하고 전용 프레임, CR180+ 오시 메달, 공식 칭호 리믹스, 3칭호 조합 미리보기 및 고해상도 PNG 내보내기를 지원합니다.",
+    },
+    {
+      "zh-CN": ["称号工坊", "称号制作", "羁绊称号", "自定义称号", "单人称号", "推し勋章"],
+      "en-US": ["honor maker", "title maker", "bonds honor", "custom title", "pjsk honor"],
+      "ja-JP": ["称号メーカー", "キズナ称号", "推し称号", "カスタム称号", "プロセカ称号"],
+      "ko-KR": ["칭호 공방", "칭호 제작", "인연 칭호", "커스텀 칭호"],
+    },
+  ),
   player_frames: definePage(
     "/player-frames",
     { "zh-CN": "边框预览", "en-US": "Player Frame Preview", "ja-JP": "プレイヤーフレームプレビュー" },

@@ -1,6 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
 import { costume3dMessages } from "./costume3d";
+import { honorMakerMessages } from "./honorMaker";
 import { mysekaiWorkspaceMessages } from "./mysekai-workspace";
 import { storyMakerMessages } from "@moesekai/story-editor/messages/ja-JP";
 import type { MessageTree } from "../types";
@@ -924,6 +925,7 @@ export const jaJPMessages = {
         deckComparator: '編成比較',
         scoreControl: 'スコア調整',
         stickerMaker: 'スタンプメーカー',
+        honorMaker: '称号スタジオ',
         playerFrames: 'フレームプレビュー',
         goodsGacha: 'グッズガチャ',
         guessWho: 'キャラクター当て',
@@ -1006,6 +1008,7 @@ export const jaJPMessages = {
       deckComparator: 'Compare deck performance',
       scoreControl: 'Calculate scores for control planning',
       stickerMaker: 'Make custom stickers',
+      honorMaker: 'キズナ称号やキャラクター称号を高精度に作成・書き出し',
       playerFrames: 'プレイヤーフレームのゲーム内の見え方をプレビュー',
       goodsGacha: 'Simulate goods gacha odds',
       guessWho: 'Guess the character from a card',
@@ -1332,6 +1335,7 @@ export const jaJPMessages = {
     },
       mysekaiWorkspace: mysekaiWorkspaceMessages,
       costume3d: costume3dMessages,
+      honorMaker: honorMakerMessages,
       storyMaker: {
         ...storyMakerMessages,
         audioUpload: {
@@ -3478,6 +3482,7 @@ export const jaJPMessages = {
       },
       normalDetailTitle: 'Honor Details',
       bondsDetailTitle: 'Bonds Honor Details',
+      remixInMaker: '称号スタジオで編集',
       swapBondsCharacters: '左右を入れ替え',
       levelPreview: {
         label: '称号レベル',

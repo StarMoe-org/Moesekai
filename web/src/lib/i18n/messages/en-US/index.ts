@@ -1,6 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
 import { costume3dMessages } from "./costume3d";
+import { honorMakerMessages } from "./honorMaker";
 import { mysekaiWorkspaceMessages } from "./mysekai-workspace";
 import { storyMakerMessages } from "@moesekai/story-editor/messages/en-US";
 import type { MessageTree } from "../types";
@@ -925,6 +926,7 @@ export const enUSMessages = {
                 deckComparator: "Deck Comparator",
                 scoreControl: "Score Control",
                 stickerMaker: "Sticker Maker",
+                honorMaker: "Honor Maker",
                 playerFrames: "Frame Preview",
                 goodsGacha: "Goods Gacha",
                 guessWho: "Guess Who",
@@ -1007,6 +1009,7 @@ export const enUSMessages = {
             deckComparator: "Compare deck performance",
             scoreControl: "Calculate scores for control planning",
             stickerMaker: "Make custom stickers",
+            honorMaker: "Create custom bonds and character honors with high-res export",
             playerFrames: "Preview how player frames look in game",
             goodsGacha: "Simulate goods gacha odds",
             guessWho: "Guess the character from a card",
@@ -1333,6 +1336,7 @@ export const enUSMessages = {
         },
         mysekaiWorkspace: mysekaiWorkspaceMessages,
         costume3d: costume3dMessages,
+        honorMaker: honorMakerMessages,
         storyMaker: {
             ...storyMakerMessages,
             audioUpload: {
@@ -3455,6 +3459,7 @@ export const enUSMessages = {
             },
             normalDetailTitle: "Honor Details",
             bondsDetailTitle: "Bonds Honor Details",
+            remixInMaker: "Remix in Honor Maker",
             swapBondsCharacters: "Swap positions",
             levelPreview: {
                 label: "Honor level",

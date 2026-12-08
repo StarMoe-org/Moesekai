@@ -2,6 +2,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import Modal from "@/components/common/Modal";
 import { Button, SegmentedButton } from "@/components/md3";
+import { mdWandStars } from "@/components/md3/icons";
+import { getAssetRegion } from "@/lib/assets";
 import { IHonorInfo, IHonorGroup, IHonorMission } from "@/types/honor";
 import DegreeImage from "./DegreeImage";
 import HonorLevelPicker, { useHonorLevelPreview } from "./HonorLevelPicker";
@@ -128,6 +130,21 @@ export default function HonorDetailDialog({
         fileName: honor ? `${honor.name}_${honor.id}${styleSuffix}${isSub ? "_sub" : ""}` : "honor",
     });
 
+    const remixHref = (() => {
+        if (!honor) return undefined;
+        const params = new URLSearchParams();
+        params.set("remix", "normal");
+        params.set("id", String(honor.id));
+        params.set("region", getAssetRegion(source));
+        if (currentLevel > 0) params.set("level", String(currentLevel));
+        if (background) params.set("bgId", background.value);
+        if (word) params.set("wordId", word.value);
+        if (requirement !== undefined) params.set("fcap", String(requirement));
+        return `/honor-maker?${params.toString()}`;
+    })();
+
+    const showRemixAction = showPreviewActions && Boolean(remixHref);
+
     return (
         <Modal
             isOpen={open}
@@ -135,8 +152,13 @@ export default function HonorDetailDialog({
             title={honor?.name ?? t("page.honors.normalDetailTitle")}
             size="md"
             headerActions={showPreviewActions ? headerActions : null}
-            actions={doneLabel || (onBack && backLabel) ? (
+            actions={doneLabel || (onBack && backLabel) || showRemixAction ? (
                 <>
+                    {showRemixAction && remixHref && (
+                        <Button variant="tonal" icon={mdWandStars} href={remixHref}>
+                            {t("page.honors.remixInMaker")}
+                        </Button>
+                    )}
                     {onBack && backLabel && (
                         <Button variant="text" onClick={onBack}>{backLabel}</Button>
                     )}
