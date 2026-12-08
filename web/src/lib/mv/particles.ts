@@ -539,6 +539,8 @@ export class MvParticleSystems implements MvDrawable {
             const shown = (system.draw !== null || system.trailDraw !== null) && rendererDrawn(system.renderer, views);
             system.worked = shown || (system.links.some(link => link.child.worked) && nodeShown(system.node));
         }
+        // Where time went back, the events a child was told of are forgotten before its parents tell it of those of now.
+        for (const system of order) if (system.sources && time < system.time) system.sources.clear();
         for (const system of order) {
             const { draw, trailDraw } = system;
             const shown = (draw !== null || trailDraw !== null) && rendererDrawn(system.renderer, views);
@@ -573,7 +575,7 @@ export class MvParticleSystems implements MvDrawable {
                 const since = time - source.start;
                 const link = source.link, sub = link.spec;
                 // Done with: none of its particles can be alive.
-                if (since * sub.simulationSpeed > source.bounds.until + sub.maxLifetime + sub.linger + 1e-6) {
+                if (subDone(link, source.start, source.bounds.until, time)) {
                     system.sources.delete(key);
                     continue;
                 }
@@ -731,6 +733,8 @@ export class MvParticleSystems implements MvDrawable {
         const speed = spec.simulationSpeed > 0 ? spec.simulationSpeed : 1;
         const path = birth.path;
         for (const link of system.links) {
+            // A child not worked out this frame is told of the events still going on once it is again.
+            if (!link.child.worked) continue;
             const sources = link.child.sources!;
             const { type, probability } = link.emitter;
             if (type === MV_SUB_BIRTH) {
@@ -741,20 +745,21 @@ export class MvParticleSystems implements MvDrawable {
                     if (found.parentBirth === birth && found.generation === birth.generation) found.bounds.until = end / link.ratio;
                     continue;
                 }
-                if (!subEmits(link.child.seed, key, link.index, -1, probability)) continue;
+                // One done with is not made again for as long as its parent stays in the list.
+                if (subDone(link, start + particle.birth / speed, end / link.ratio, system.time) || !subEmits(link.child.seed, key, link.index, -1, probability)) continue;
                 sources.set(at, newSource(link, key, -1, start + particle.birth / speed, 0, particle, end, birth));
             } else if (type === MV_SUB_DEATH) {
                 if (!dead) continue;
                 const at = particleKey(link.index, key, -2);
-                if (sources.has(at) || !subEmits(link.child.seed, key, link.index, -2, probability)) continue;
+                if (sources.has(at) || subDone(link, start + (particle.birth + end) / speed, link.spec.duration, system.time) || !subEmits(link.child.seed, key, link.index, -2, probability)) continue;
                 const source = newSource(link, key, -2, start + (particle.birth + end) / speed, end, particle, end, null);
                 parentOf(spec, frame, state.position, state.velocity, state, source.parent);
                 sources.set(at, source);
             } else if (path) {
                 for (let c = 0; c < path.collisions; c++) {
                     const at = particleKey(link.index, key, c);
-                    if (sources.has(at) || !subEmits(link.child.seed, key, link.index, c, probability)) continue;
                     const age = path.collided[c * MV_COLLISION];
+                    if (sources.has(at) || subDone(link, start + (particle.birth + age) / speed, link.spec.duration, system.time) || !subEmits(link.child.seed, key, link.index, c, probability)) continue;
                     const source = newSource(link, key, c, start + (particle.birth + age) / speed, age, particle, end, null);
                     parentOf(spec, frame, path.collided.subarray(c * MV_COLLISION + 1, c * MV_COLLISION + 4), path.collided.subarray(c * MV_COLLISION + 4, c * MV_COLLISION + 7), state, source.parent);
                     sources.set(at, source);
@@ -1119,11 +1124,14 @@ function growRibbon(count: number): void {
     ribbonRandoms = randoms;
 }
 
-/** Forgets every particle of a system, for it to be worked out anew: time went back. */
+/**
+ * Forgets every particle of a system, for it to be worked out anew: time went back. The events of
+ * its parents it was told of are forgotten before (`MvParticleSystems.draw`), as its parents tell it
+ * of those of now before it is worked out.
+ */
 function forgetAll(system: System): void {
     system.alive.time = NaN;
     system.alive.count = 0;
-    system.sources?.clear();
     forget(system, NaN);
 }
 
@@ -1137,6 +1145,17 @@ function enlist(n: number, particle: MvParticle, seed: number, key: number, sour
     enlistedKeys[n] = key;
     enlistedSources[n] = source;
     return n + 1;
+}
+
+/**
+ * Whether none of the particles the sub emitter `link` emits from an event at the effect's time
+ * `start`, its emission bound by `until` (`MvSubEmission.until`), can be alive at the effect's time
+ * `time`: a particle lives no longer than its system's longest lifetime, its trail no longer than
+ * its linger.
+ */
+function subDone(link: SubLink, start: number, until: number, time: number): boolean {
+    const sub = link.spec;
+    return (time - start) * sub.simulationSpeed > until + sub.maxLifetime + sub.linger + 1e-6;
 }
 
 /**
@@ -1211,7 +1230,11 @@ function nodeShown(node: THREE.Object3D): boolean {
 /**
  * The planes of the collision module of `system` as they stand now, into `frame`
  * (`MvParticleFrame.planes`): each node's place and up, in Unity's world, taken into the space the
- * particles are simulated in. A plane not found keeps nothing out.
+ * particles are simulated in. A plane not found keeps nothing out. A particle stepped on during
+ * play meets the planes as they stood in each frame it was stepped in, and one stepped again from
+ * its birth after a seek meets them as they stand in the frame sought to all the way: played and
+ * sought, the particles collide alike only where the planes stand still in the space they are
+ * simulated in.
  */
 function planesOf(system: System, frame: Frame): void {
     const nodes = system.planes;
