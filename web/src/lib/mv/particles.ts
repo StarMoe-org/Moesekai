@@ -4,13 +4,14 @@
  *
  * Every frame the particles of each system alive at the time its effect has played are worked
  * out anew (those of a system that steps them, on from where they were: the steps they have come
- * are kept while they live, and taken anew from their birth where time goes back), and drawn as one primitive with the first material of the renderer (the second is
- * that of the trails), made here in Unity's space (`MvDraw.unitySpace`). The vertices carry the
- * streams Unity gives a particle by default: the place, the colour, and the texture's
- * coordinates; and the normal, for a mesh. A renderer that asks for streams of its own asks, in
- * the game's videos, for normals and for one more number after the texture's coordinates (the
- * frame of the sheet, or custom data): none of the shaders it draws with reads either, so the
- * default ones stand for them.
+ * are kept while they live, through frames their renderer is not drawn in too, and taken anew from
+ * their birth where time goes back), and drawn as one primitive with the first material of the
+ * renderer (the second is that of the trails), made here in Unity's space (`MvDraw.unitySpace`).
+ * The vertices carry the streams Unity gives a particle by default: the place, the colour, and
+ * the texture's coordinates; and the normal, for a mesh. A renderer that asks for streams of its
+ * own asks, in the game's videos, for normals and for one more number after the texture's
+ * coordinates (the frame of the sheet, or custom data): none of the shaders it draws with reads
+ * either, so the default ones stand for them.
  *
  * A particle drawn as a square faces the camera of the picture (`View`), lies along the axes of
  * the world or of the system (`World`, `Local`), faces the camera's place (`Facing`) or the way
@@ -394,9 +395,9 @@ export class MvParticleSystems implements MvDrawable {
         for (const system of this.systems) {
             const draw = system.draw;
             if (!draw) continue;
+            // One not drawn keeps its particles, and the way stepped ones have come, for when it is drawn again.
             if (!rendererDrawn(system.renderer, views)) {
                 draw.buffers.drawnTriangles = 0;
-                forgetAll(system);
                 continue;
             }
             this.write(system, time, eye);
@@ -718,7 +719,7 @@ const STRIDE = 23;
 const W_CENTER = 0, W_VELOCITY = 3, W_SIZE = 6, W_ROTATION = 9, W_COLOR = 12, W_UV = 16, W_FLIP_X = 20, W_FLIP_Y = 21, W_MESH = 22;
 let worked = new Float64Array(1024 * STRIDE);
 
-/** Forgets every particle of a system, for it to be worked out anew: it was not drawn, or time went back. */
+/** Forgets every particle of a system, for it to be worked out anew: time went back. */
 function forgetAll(system: System): void {
     system.alive.time = NaN;
     system.alive.count = 0;

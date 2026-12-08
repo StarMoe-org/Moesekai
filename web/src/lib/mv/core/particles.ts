@@ -25,9 +25,10 @@
  * Where a module acts on a particle by where it is and how fast it goes, from one frame to the
  * next (noise, the limit of its velocity and its drag), what it does cannot be added up from its
  * start alone: a particle of such a system is stepped instead, from its birth, by a fixed step of
- * a sixtieth of a second (`MvParticlePath`), and taken between the two steps it lies between. The
- * steps are counted from the particle's own birth, so a particle played to a time and one sought
- * to it are the same. What the other modules that act from frame to frame do (orbits, collisions,
+ * a sixtieth of a second (longer for one that lives long, `MV_PARTICLE_LIFE_STEPS`; and a few steps
+ * for the part of its life before a prewarmed system started, `MV_PARTICLE_PREWARM_STEPS`), and
+ * taken between the two steps it lies between (`MvParticlePath`). The steps are counted from the
+ * particle's own birth, so a particle played to a time and one sought to it are the same. What the other modules that act from frame to frame do (orbits, collisions,
  * the emitters below another) is not worked out: the system notes them.
  */
 import { documentNumber } from "./curve.ts";
@@ -120,7 +121,7 @@ export interface MvParticleLimit {
     readonly magnitude: MvMinMaxCurve;
     /** Whether a limit by axis is along the world's axes. */
     readonly worldSpace: boolean;
-    /** The part of what a particle goes over the limit by that it loses in a step (`MV_PARTICLE_STEP`). */
+    /** The part of what a particle goes over the limit by that it loses in a thirtieth of a second, as Unity has it. */
     readonly dampen: number;
     readonly drag: MvMinMaxCurve | null;
     readonly dragBySize: boolean;
@@ -341,18 +342,18 @@ function readNoise(module: unknown): MvParticleNoise | null {
     };
 }
 
-/** The limit of velocity of the stored fields; null where it is off. */
+/** The limit of velocity of the stored fields; null where it is off, or does nothing: with no dampen, a limit takes none of the excess off, and with no drag nothing else slows it. */
 function readLimit(module: unknown): MvParticleLimit | null {
     if (!on(module)) return null;
     const drag = readMinMaxCurve(module.drag);
     const dampen = Math.min(Math.max(number(module.dampen, 0), 0), 1);
+    if (dampen === 0 && isZeroMinMax(drag)) return null;
     return {
         separate: module.separateAxis === true,
         axes: byAxis(module, true, ["x", "y", "z"], 1),
         magnitude: readMinMaxCurve(module.magnitude, 1),
         worldSpace: module.inWorldSpace === true,
-        // Unity takes away the part `dampen` of the excess a thirtieth of a second; in a step, as much as makes that in a thirtieth.
-        dampen: 1 - (1 - dampen) ** (MV_PARTICLE_STEP * 30),
+        dampen,
         drag: isZeroMinMax(drag) ? null : drag,
         dragBySize: module.multiplyDragByParticleSize !== false,
         dragBySpeed: module.multiplyDragByParticleVelocity !== false,
@@ -672,12 +673,44 @@ function addModule(
 export const MV_PARTICLE_STEP = 1 / 60;
 
 /**
+ * The most steps a stepped particle takes over its life: one that lives longer than four seconds
+ * steps by a part of its lifetime instead, so that one sought to late in a long life is not
+ * stepped thousands of times. The steps of a particle still lie on a grid of its own, from its
+ * birth, so that played and sought it is the same.
+ */
+export const MV_PARTICLE_LIFE_STEPS = 240;
+
+/**
+ * The most steps a particle of a prewarmed system takes over the part of its life before the
+ * system started playing. Unity simulates a prewarmed system through a whole loop before its first
+ * frame; here the way a particle came to where it is at the system's start is taken in so many
+ * equal steps at the most, and on from there by its own step, so that the first frame of an effect
+ * whose particles are old already is not spent stepping each from its birth. Where it is at the
+ * start is the coarser for it; what it does after, as fine as ever.
+ */
+export const MV_PARTICLE_PREWARM_STEPS = 8;
+
+/** The step of the particle of `birth`, in seconds of its system. */
+function stepOf(birth: Float64Array): number {
+    return Math.max(MV_PARTICLE_STEP, birth[B_LIFETIME] / MV_PARTICLE_LIFE_STEPS);
+}
+
+/**
  * The way a stepped particle has come from its birth (`MvParticleSystem.stepped`), kept from one
  * time to the next: how it stood after each of its last two steps, and the places it was at.
  */
 export interface MvParticlePath {
     /** How many steps it has been taken; -1 for one not yet started. */
     steps: number;
+    /** Its age after the last step, and after the one before. */
+    age: number;
+    beforeAge: number;
+    /** Its own step (`MV_PARTICLE_STEP`, or longer for a long life), and the part the limit of velocity takes off the excess in one. */
+    step: number;
+    dampen: number;
+    /** The steps it took before its system started playing (`MV_PARTICLE_PREWARM_STEPS`), and the age it was then; 0 for one born since. */
+    prewarmSteps: number;
+    prewarmAge: number;
     /**
      * How it stands after the last step, and after the one before, `MV_PATH` numbers each: where it
      * is; its own velocity, that its start, the force and the gravity give it; the velocity it last
@@ -686,7 +719,13 @@ export interface MvParticlePath {
      */
     readonly now: Float64Array;
     readonly before: Float64Array;
-    /** The places it was at, one a step from its birth, three numbers each, round a ring of `MvParticleSystem.historyLength`. */
+    /**
+     * The places it was at, one a step from its birth, three numbers each, round a ring of
+     * `MvParticleSystem.historyLength`. They are in the space it is simulated in, and a step of its
+     * own apart (those before a prewarmed system started, further). A trail in the world's space of
+     * a system in its own will need the world's places, or how the system stood at each step: these
+     * do not keep that.
+     */
     readonly history: Float64Array;
     /** How many places the history holds, and where the next goes. */
     filled: number;
@@ -698,7 +737,10 @@ export const MV_PATH = 13;
 
 /** A path of no steps yet, for a particle of `system`. */
 export function particlePath(system: MvParticleSystem): MvParticlePath {
-    return { steps: -1, now: new Float64Array(MV_PATH), before: new Float64Array(MV_PATH), history: new Float64Array(system.historyLength * 3), filled: 0, head: 0 };
+    return {
+        steps: -1, age: 0, beforeAge: 0, step: MV_PARTICLE_STEP, dampen: 0, prewarmSteps: 0, prewarmAge: 0,
+        now: new Float64Array(MV_PATH), before: new Float64Array(MV_PATH), history: new Float64Array(system.historyLength * 3), filled: 0, head: 0,
+    };
 }
 
 /** The place a stepped particle was at `back` steps before its last (0 for the last), into `out`; false where it holds none so far back. */
@@ -732,9 +774,28 @@ function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParti
     now[P_SIZE] = 1;
     path.before.set(now);
     path.steps = 0;
+    path.age = 0;
+    path.beforeAge = 0;
+    path.step = stepOf(birth);
+    path.dampen = system.limit ? dampenOver(system.limit, path.step) : 0;
+    // A particle emitted before its prewarmed system started playing comes up to the start in a few steps.
+    const before = -birth[B_BIRTH];
+    path.prewarmSteps = before > 0 ? Math.min(Math.max(Math.ceil(before / path.step - 1e-9), 1), MV_PARTICLE_PREWARM_STEPS) : 0;
+    path.prewarmAge = path.prewarmSteps > 0 ? before : 0;
     path.filled = 0;
     path.head = 0;
     remember(path);
+}
+
+/** The part of the excess over a limit of velocity it takes off in `seconds`: Unity takes off its dampen of it a thirtieth of a second. */
+function dampenOver(limit: MvParticleLimit, seconds: number): number {
+    return limit.dampen === 0 || limit.dampen === 1 ? limit.dampen : 1 - (1 - limit.dampen) ** (seconds * 30);
+}
+
+/** The age of a particle on `path` after its `steps` steps: on a grid from its birth, not added up, so that it is the same however it got there. */
+function ageAfter(path: MvParticlePath, steps: number): number {
+    const prewarm = path.prewarmSteps;
+    return steps <= prewarm ? (prewarm > 0 ? path.prewarmAge * steps / prewarm : 0) : path.prewarmAge + (steps - prewarm) * path.step;
 }
 
 /** The value of a module of velocity or of force by axis at the time `u` of a particle's lifetime, in the space simulated in, times `factor`, added to `out`. */
@@ -788,18 +849,19 @@ function scrolled(noise: MvParticleNoise, t: number, duration: number): number {
 }
 
 /**
- * Takes the path of the particle of `birth` one step on (`MV_PARTICLE_STEP`). Over the step its own
+ * Takes the path of the particle of `birth` one step on (`MvParticlePath.step`). Over the step its own
  * velocity gains what the force and the gravity give it, and it moves at the middle of that, with
  * what the module of velocity and the noise add, as they are at the middle of the step and where it
  * is at its start; the limit of velocity and the drag take off what they take, of all of it, from
  * its own velocity.
  */
 function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
-    const h = MV_PARTICLE_STEP;
     const { now, before } = path;
     before.set(now);
+    const next = ageAfter(path, path.steps + 1);
+    const h = next - path.age;
     const lifetime = birth[B_LIFETIME];
-    const middle = (path.steps + 0.5) * h;
+    const middle = path.age + h / 2;
     const u = lifetime > 0 ? Math.min(middle / lifetime, 1) : 0;
     const world = system.worldSpace;
 
@@ -853,19 +915,20 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     const limit = system.limit;
     if (limit) {
         const r = birth[B_R_LIMIT];
+        const dampen = h === path.step ? path.dampen : dampenOver(limit, h);
         if (limit.separate) {
             // Along the axes of the space the limit is in.
             const turned = limit.worldSpace !== world;
             if (turned) turn(frame.rotation, total, world);
             for (let i = 0; i < 3; i++) {
                 const most = Math.abs(evaluateMinMax(limit.axes[i], u, r)), along = Math.abs(total[i]);
-                if (along > most) total[i] *= (along - (along - most) * limit.dampen) / along;
+                if (along > most) total[i] *= (along - (along - most) * dampen) / along;
             }
             if (turned) turn(frame.rotation, total, !world);
         } else {
             const most = Math.abs(evaluateMinMax(limit.magnitude, u, r)), speed = Math.sqrt(total[0] * total[0] + total[1] * total[1] + total[2] * total[2]);
             if (speed > most) {
-                const kept = (speed - (speed - most) * limit.dampen) / speed;
+                const kept = (speed - (speed - most) * dampen) / speed;
                 for (let i = 0; i < 3; i++) total[i] *= kept;
             }
         }
@@ -877,7 +940,8 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
                 drag *= largest * largest;
             }
             if (limit.dragBySpeed) drag *= Math.sqrt(total[0] * total[0] + total[1] * total[1] + total[2] * total[2]);
-            const kept = Math.max(1 - drag * h, 0);
+            // Over the step, as it would slow it bit by bit; a long step takes it no further than to a stop.
+            const kept = Math.exp(-drag * h);
             for (let i = 0; i < 3; i++) total[i] *= kept;
         }
     }
@@ -892,6 +956,8 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     now[P_SPIN + 2] += spinZ * h;
     now[P_SIZE] = size;
     path.steps++;
+    path.beforeAge = path.age;
+    path.age = next;
     remember(path);
 }
 
@@ -901,11 +967,10 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
  * the age lies, from 0 to 1.
  */
 export function stepParticlePath(system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, path: MvParticlePath): number {
-    const at = Math.max(age, 0) / MV_PARTICLE_STEP;
-    const needed = Math.floor(at) + 1;
-    if (path.steps < 0 || path.steps > needed) startPath(system, birth, frame, path);
-    while (path.steps < needed) step(system, birth, frame, path);
-    return at - (needed - 1);
+    age = Math.max(age, 0);
+    if (path.steps < 0 || path.beforeAge > age) startPath(system, birth, frame, path);
+    while (path.age <= age) step(system, birth, frame, path);
+    return (age - path.beforeAge) / (path.age - path.beforeAge);
 }
 
 /**

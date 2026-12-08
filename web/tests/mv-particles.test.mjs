@@ -13,7 +13,7 @@ import {
 } from "../src/lib/mv/core/minMax.ts";
 import { emitFromShape, particleMesh, readParticleShape, rotateByQuaternion, unityEuler } from "../src/lib/mv/core/particleShape.ts";
 import {
-    evaluateParticle, MV_PARTICLE_BIRTH, MV_PARTICLE_STEP, particleAt, particleBirth, particleList, particlePath, particlePathPlace, particleRandom, particlesAlive,
+    evaluateParticle, MV_PARTICLE_BIRTH, MV_PARTICLE_LIFE_STEPS, MV_PARTICLE_PREWARM_STEPS, MV_PARTICLE_STEP, particleAt, particleBirth, particleList, particlePath, particlePathPlace, particleRandom, particlesAlive,
     particleState, readParticleSystem,
 } from "../src/lib/mv/core/particles.ts";
 import { noise1, noise2, noise3, noise3Times3 } from "../src/lib/mv/core/noise.ts";
@@ -282,6 +282,9 @@ test("a system with noise or a limit of velocity steps its particles; one that d
     assert.equal(single({ NoiseModule: { ...NOISE, strength: constant(0) } }).stepped, false);
     assert.equal(single({}).stepped, false);
     assert.equal(single({ NoiseModule: { ...NOISE, enabled: false } }).stepped, false);
+    // A limit with no dampen takes none of the excess off, and with no drag nothing slows the particle.
+    assert.equal(single({ ClampVelocityModule: { ...LIMIT, dampen: 0 } }).stepped, false);
+    assert.equal(single({ ClampVelocityModule: { ...LIMIT, dampen: 0, drag: constant(0.5) } }).stepped, true);
 });
 
 test("a stepped particle with nothing to hold it back goes as one worked out from its start does", () => {
@@ -363,6 +366,59 @@ test("a stepped particle played frame by frame is where one sought to the time i
     // A frame between two steps lies between them.
     const [a, b, c] = stepThrough(spec, [1, 1 + MV_PARTICLE_STEP / 2, 1 + MV_PARTICLE_STEP]);
     b.position.forEach((value, i) => close(value, (a.position[i] + c.position[i]) / 2, 1e-12));
+});
+
+test("a long-lived stepped particle takes no more steps over its life than it may, and played is still where it is sought", () => {
+    const spec = single({ NoiseModule: NOISE, ClampVelocityModule: { ...LIMIT, magnitude: constant(0.8), dampen: 0.3 } }, { startSpeed: constant(3) }, 30);
+    const [end] = stepThrough(spec, [29.9]);
+    assert.ok(end.path.steps <= MV_PARTICLE_LIFE_STEPS + 1);
+    close(end.path.step, 30 / MV_PARTICLE_LIFE_STEPS, 1e-12);
+    const times = [];
+    for (let t = 0, i = 0; t < 12; i++) times.push(t += [1 / 60, 1 / 30, 0.2, 1 / 75][i % 4]);
+    const played = stepThrough(spec, times);
+    for (const at of [3, 40, times.length - 1]) {
+        const [sought] = stepThrough(spec, [times[at]]);
+        assert.deepEqual(sought.position, played[at].position);
+        assert.deepEqual(sought.velocity, played[at].velocity);
+    }
+    // One that lives a short while steps by a sixtieth.
+    assert.equal(stepThrough(single({ NoiseModule: NOISE }, {}, 2), [1])[0].path.step, MV_PARTICLE_STEP);
+});
+
+test("the particles of a prewarmed stepped system come up to its start in a few steps, and played are where they are sought", () => {
+    const spec = system({ prewarm: true, NoiseModule: NOISE, ClampVelocityModule: { ...LIMIT, magnitude: constant(0.8), dampen: 0.3, drag: constant(0.2) } },
+        { startLifetime: constant(4), startSpeed: constant(2) });
+    // Its first frame: the old particles each take their few steps, and one more.
+    const first = alive(spec, 0.001);
+    assert.ok(first.length >= 3 && first.some(p => p.birth < -2.5));
+    const paths = new Map(), births = new Map();
+    const at = (time) => {
+        const out = new Map();
+        for (const particle of alive(spec, time)) {
+            if (!paths.has(particle.key)) {
+                const birth = new Float64Array(MV_PARTICLE_BIRTH);
+                particleBirth(spec, 7, particle, IDENTITY, birth);
+                births.set(particle.key, birth);
+                paths.set(particle.key, particlePath(spec));
+            }
+            const state = particleState();
+            particleAt(spec, births.get(particle.key), particle.age, IDENTITY, state, paths.get(particle.key));
+            out.set(particle.key, { position: [...state.position], velocity: [...state.velocity], steps: paths.get(particle.key).steps });
+        }
+        return out;
+    };
+    for (const [, state] of at(0.001)) assert.ok(state.steps <= MV_PARTICLE_PREWARM_STEPS + 1);
+    // Played frame by frame to a time, each is where one sought to it is.
+    let played, time = 0;
+    for (let t = 0.001; t <= 6; t += 1 / 50) played = at(time = t);
+    for (const particle of alive(spec, time)) {
+        const birth = new Float64Array(MV_PARTICLE_BIRTH);
+        particleBirth(spec, 7, particle, IDENTITY, birth);
+        const state = particleState();
+        particleAt(spec, birth, particle.age, IDENTITY, state, particlePath(spec));
+        assert.deepEqual([...state.position], played.get(particle.key).position);
+        assert.deepEqual([...state.velocity], played.get(particle.key).velocity);
+    }
 });
 
 test("a stepped particle of a system with trails keeps the places it was at, a step apart, for its trail", () => {
