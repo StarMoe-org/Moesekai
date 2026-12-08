@@ -42,8 +42,9 @@
  * may live. The planes a system's particles collide with are its collision module's nodes as they
  * stand each frame (`planesOf`).
  *
- * The game's soft particles (`Soft-Transparent`, and the `SOFT` of `Uber-Transparent`) fade by
- * what their own vertices give them and read no depth of the picture, so they draw as they are.
+ * The game's soft particles (`Soft-Transparent`, and the `SOFT` of `Uber-Transparent`) read no
+ * depth of the picture: their programs fade them by the height of each point in the world, from
+ * `_Soft`'s last two numbers, so they draw as they are with no depth texture.
  *
  * The renderer is put in order with the others by the box of its particles and their trails, at the distance from
  * the camera its sorting fudge adds (`MvDrawRenderer.fudge`); its particles are drawn in the order
