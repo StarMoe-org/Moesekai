@@ -37,11 +37,13 @@ interface Playback {
     playing: boolean;
     duration: number;
     lost: boolean;
+    /** What stopped the video from being drawn; null while it is. */
+    failed: string | null;
     /** `MvStage.postProcessing`. */
     post: boolean | null;
 }
 
-const IDLE: Playback = { ready: false, playing: false, duration: 0, lost: false, post: null };
+const IDLE: Playback = { ready: false, playing: false, duration: 0, lost: false, failed: null, post: null };
 /** How far the arrow keys move the playback, in seconds. */
 const SEEK_STEP = 5;
 /** A video that is this many seconds in at most is at its start. */
@@ -118,7 +120,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
             setWebglUnavailable(!(error instanceof MvStageError) || error.reason === "webgl2");
             return;
         }
-        const unsubscribe = made.subscribe(() => setPlayback({ ready: made.ready, playing: made.playing, duration: made.duration, lost: made.contextIsLost, post: made.postProcessing }));
+        const unsubscribe = made.subscribe(() => setPlayback({ ready: made.ready, playing: made.playing, duration: made.duration, lost: made.contextIsLost, failed: made.failed, post: made.postProcessing }));
         setStage(made);
         setPlayback(IDLE);
         setCanFullscreen(document.fullscreenEnabled === true);
@@ -173,10 +175,14 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
     const current = load && loadState?.stage === stage && loadState.load === load && loadState.attempt === attempt ? loadState : null;
     const failure = current?.failure ?? null;
     const loading = load !== null && stage !== null && !playback.lost && !failure && !current?.shown;
-    const usable = playback.ready && !playback.lost && !loading && !failure;
+    // A video that was shown and then could not be drawn is said to have failed as one that could not be loaded.
+    const stopped = !loading && !failure && playback.failed !== null ? playback.failed : null;
+    const usable = playback.ready && !playback.lost && !loading && !failure && stopped === null;
 
     const notice: { title: string; detail?: string; retry?: () => void } | null = playback.lost
         ? { title: t("page.mv.status.contextLost"), retry: () => setGeneration(n => n + 1) }
+        : stopped !== null
+            ? { title: t("page.mv.status.loadFailed"), detail: stopped, retry: () => setAttempt(n => n + 1) }
         : failure?.kind === "loadFailed"
             ? { title: t("page.mv.status.loadFailed"), detail: failure.detail, retry: () => setAttempt(n => n + 1) }
             : failure ? { title: t(`page.mv.status.${failure.kind}`) } : null;

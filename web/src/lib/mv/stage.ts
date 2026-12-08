@@ -109,6 +109,8 @@ export class MvStage {
     private spentEvaluating = 0;
     private spentRendering = 0;
     private lost = false;
+    /** What stopped the video on the stage from being drawn, as the error said; null while it is drawn. */
+    private failure: string | null = null;
     private disposed = false;
     /** Whether the frames are post-processed, where they can be; kept for the renderers made later. */
     private postEnabled = true;
@@ -153,6 +155,15 @@ export class MvStage {
     /** Whether the browser took the WebGL context back: the stage is of no more use, and a new one has to be made. */
     get contextIsLost(): boolean {
         return this.lost;
+    }
+
+    /**
+     * What stopped the video on the stage from being drawn: the message of the error a frame met.
+     * The playback is paused, and stays so until a video is put on the stage again. Null while
+     * the video is drawn.
+     */
+    get failed(): string | null {
+        return this.failure;
     }
 
     /** Whether the video plays, or will once its sound is there. */
@@ -205,7 +216,7 @@ export class MvStage {
      * once it is there.
      */
     async play(): Promise<boolean> {
-        if (this.player === null || this.lost) return false;
+        if (this.player === null || this.lost || this.failure !== null) return false;
         if (!this.changes.pending) return this.clock.play();
         this.changes.play(true);
         this.changed();
@@ -277,6 +288,7 @@ export class MvStage {
         const had = this.player !== null;
         this.player = null;
         this.video = null;
+        this.failure = null;
         this.changes.reset();
         if (this.rendering) {
             // Nothing is left that draws with the textures of the video: those of a stage are too large to keep for a video that may never come back.
@@ -340,7 +352,8 @@ export class MvStage {
      */
     async show(load: MvStageLoad, options: MvStageShowOptions = {}): Promise<void> {
         if (this.lost) throw new MvStageError("lost");
-        if (this.player && this.video?.models === load.models && this.video.mvId === load.mvId) return this.revoice(this.player, load, options);
+        // A video that failed to be drawn is read anew.
+        if (this.player && this.failure === null && this.video?.models === load.models && this.video.mvId === load.mvId) return this.revoice(this.player, load, options);
         const { signal } = options;
         const progress = options.onProgress ?? (() => {});
         this.clear();
@@ -376,6 +389,7 @@ export class MvStage {
         }
         this.player?.dispose();
         this.player = player;
+        this.failure = null;
         this.video = { models: load.models, mvId: load.mvId };
         renderer.background = player.scenery.length > 0 ? STAGE_BACKGROUND : BACKGROUND;
         this.drawn = NaN;
@@ -384,25 +398,43 @@ export class MvStage {
 
     /** Draws the frame of `frameTime`, a time of the page in milliseconds, if the canvas does not show it yet. */
     private draw(frameTime: number): void {
-        if (this.disposed || this.lost) return;
+        if (this.disposed || this.lost || this.failure !== null) return;
         const player = this.player;
-        if (!player) {
-            // The empty stage is drawn once.
-            if (this.drawn === this.drawn) return;
-            this.rendering?.renderer.render([]);
-            this.drawn = 0;
-            return;
+        try {
+            if (!player) {
+                // The empty stage is drawn once.
+                if (this.drawn === this.drawn) return;
+                this.rendering?.renderer.render([]);
+                this.drawn = 0;
+                return;
+            }
+            // While the sound is changed the clock is not where the video is.
+            const time = this.changes.held ?? this.clock.time(frameTime);
+            if (time === this.drawn) return;
+            const started = performance.now();
+            player.evaluate(time);
+            const evaluated = performance.now();
+            player.render();
+            this.spentEvaluating = evaluated - started;
+            this.spentRendering = performance.now() - evaluated;
+            this.drawn = time;
+        } catch (error) {
+            this.fail(error);
         }
-        // While the sound is changed the clock is not where the video is.
-        const time = this.changes.held ?? this.clock.time(frameTime);
-        if (time === this.drawn) return;
-        const started = performance.now();
-        player.evaluate(time);
-        const evaluated = performance.now();
-        player.render();
-        this.spentEvaluating = evaluated - started;
-        this.spentRendering = performance.now() - evaluated;
-        this.drawn = time;
+    }
+
+    /**
+     * Stops the video where a frame of it could not be drawn: the picture would stand still while
+     * the sound went on, and every frame after would fail the same way. The page is told, and may
+     * put the video on the stage again.
+     */
+    private fail(error: unknown): void {
+        console.warn("[mv] a frame failed", error);
+        this.failure = error instanceof Error ? error.message : String(error);
+        this.pause();
+        cancelAnimationFrame(this.frameRequest);
+        this.frameRequest = 0;
+        this.changed();
     }
 
     private readonly frame = (frameTime: number): void => {
@@ -421,7 +453,7 @@ export class MvStage {
 
     /** Asks for a frame, unless one is asked for already or nobody would see it. */
     private schedule(): void {
-        if (this.frameRequest || this.disposed || this.lost || document.visibilityState === "hidden") return;
+        if (this.frameRequest || this.disposed || this.lost || this.failure !== null || document.visibilityState === "hidden") return;
         this.frameRequest = requestAnimationFrame(this.frame);
     }
 
