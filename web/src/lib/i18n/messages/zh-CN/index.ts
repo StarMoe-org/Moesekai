@@ -1,6 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
 import { costume3dMessages } from "./costume3d";
+import { honorMakerMessages } from "./honorMaker";
 import { mysekaiWorkspaceMessages } from "./mysekai-workspace";
 import { storyMakerMessages } from "@moesekai/story-editor/messages/zh-CN";
 import type { MessageTree } from "../types";
@@ -924,6 +925,7 @@ export const zhCNMessages = {
                 deckComparator: "组卡比较",
                 scoreControl: "控分计算",
                 stickerMaker: "表情包制作",
+                honorMaker: "称号工坊",
                 playerFrames: "边框预览",
                 goodsGacha: "谷子盲抽",
                 guessWho: "猜角色",
@@ -1006,6 +1008,7 @@ export const zhCNMessages = {
             deckComparator: "对比不同卡组的综合力",
             scoreControl: "计算控分所需的分数",
             stickerMaker: "自定义制作表情包",
+            honorMaker: "羁绊称号与单人角色称号高保真合成工坊",
             playerFrames: "预览玩家边框在游戏内的效果",
             goodsGacha: "模拟谷子盲抽概率",
             guessWho: "根据卡牌猜测角色",
@@ -1332,6 +1335,7 @@ export const zhCNMessages = {
         },
         mysekaiWorkspace: mysekaiWorkspaceMessages,
         costume3d: costume3dMessages,
+        honorMaker: honorMakerMessages,
         storyMaker: {
             ...storyMakerMessages,
             audioUpload: {
@@ -3454,6 +3458,7 @@ export const zhCNMessages = {
             },
             normalDetailTitle: "称号详情",
             bondsDetailTitle: "羁绊称号详情",
+            remixInMaker: "在称号工坊中魔改",
             swapBondsCharacters: "交换位置",
             levelPreview: {
                 label: "称号等级",

@@ -83,6 +83,7 @@ const allNavigationGroups: NavGroupData[] = [
             { href: "/asset-versions" },
             { href: "/gacha-simulator" },
             { href: "/sticker-maker" },
+            { href: "/honor-maker" },
             { href: "/player-frames" },
             { href: "/chart-preview" },
             { href: "/story-player" },
@@ -228,6 +229,8 @@ const allSearchableNavItems: SearchableNavItem[] = [
     { href: "/live2d", group: "tools", keywords: ["live2d", "live2d viewer", "model viewer", "model", "costume", "motion"] },
     { href: "/mysekai-preview/scene", group: "tools", keywords: ["mysekai preview", "scene preview", "mysekai", "3d", "obj", "scene"] },
     { href: "/sticker-maker", group: "tools", keywords: ["sticker maker", "meme"] },
+    // "\u79f0\u53f7\u5de5\u574a" / "\u79f0\u53f7" / "\u7f81\u7eca\u79f0\u53f7" / "\u79f0\u53f7\u5236\u4f5c" (escaped to keep UI source free of Han text).
+    { href: "/honor-maker", group: "tools", keywords: ["honor maker", "title maker", "bonds honor", "degree", "\u79f0\u53f7\u5de5\u574a", "\u79f0\u53f7", "\u7f81\u7eca\u79f0\u53f7", "\u79f0\u53f7\u5236\u4f5c"] },
     { href: "/player-frames", group: "tools", keywords: ["player frame", "frame preview", "profile frame"] },
 
     // "\u793e\u533a" / "\u5e7f\u573a" / "\u8ba8\u8bba": community, square, discussion (escaped to keep UI source free of Han text).
@@ -334,6 +337,7 @@ export const NAV_ITEM_LABEL_KEYS: Record<string, string> = {
     "/deck-comparator": "layout.nav.items.deckComparator",
     "/score-control": "layout.nav.items.scoreControl",
     "/sticker-maker": "layout.nav.items.stickerMaker",
+    "/honor-maker": "layout.nav.items.honorMaker",
     "/player-frames": "layout.nav.items.playerFrames",
     "/goods-gacha": "layout.nav.items.goodsGacha",
     "/guess-who": "layout.nav.items.guessWho",
@@ -392,6 +396,7 @@ export const NAV_ITEM_DESCRIPTION_KEYS: Record<string, string> = {
     "/deck-comparator": "layout.groupPages.deckComparator",
     "/score-control": "layout.groupPages.scoreControl",
     "/sticker-maker": "layout.groupPages.stickerMaker",
+    "/honor-maker": "layout.groupPages.honorMaker",
     "/player-frames": "layout.groupPages.playerFrames",
     "/goods-gacha": "layout.groupPages.goodsGacha",
     "/guess-who": "layout.groupPages.guessWho",

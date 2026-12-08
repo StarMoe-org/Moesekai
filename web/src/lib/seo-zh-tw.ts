@@ -199,6 +199,11 @@ export const ZH_TW_SEO_PAGE_METADATA = {
         "製作 Project SEKAI 風格的自訂貼圖、表情圖與角色圖片。",
         ["表情貼圖製作", "貼圖製作", "自訂貼圖"],
     ),
+    honor_maker: page(
+        "稱號工坊",
+        "線上製作 Project SEKAI 羈絆稱號與單人角色稱號，支援專屬邊框混搭、CR180+ 推し勳章、官方稱號魔改、三稱號組合預覽與高解析 PNG 匯出。",
+        ["稱號工坊", "稱號製作", "羈絆稱號", "自訂稱號"],
+    ),
     realtime_ranking: page(
         "即時排行榜",
         "檢視 Project SEKAI 即時排名，支援 CN／JP／TW／KR／EN 伺服器切換與分數變化提示。",

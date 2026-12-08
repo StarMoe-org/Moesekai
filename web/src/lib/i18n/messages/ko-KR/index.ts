@@ -1,6 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
 import { costume3dMessages } from "./costume3d";
+import { honorMakerMessages } from "./honorMaker";
 import { mysekaiWorkspaceMessages } from "./mysekai-workspace";
 import { storyMakerMessages } from "@moesekai/story-editor/messages/ko-KR";
 export const koKRMessages = {
@@ -922,6 +923,7 @@ export const koKRMessages = {
                 deckComparator: "덱 비교",
                 scoreControl: "점수 조절 계산",
                 stickerMaker: "스티커 메이커",
+                honorMaker: "칭호 공방",
                 playerFrames: "프레임 미리보기",
                 goodsGacha: "굿즈 랜덤 뽑기",
                 guessWho: "캐릭터 맞히기",
@@ -1004,6 +1006,7 @@ export const koKRMessages = {
             deckComparator: "덱별 종합력 비교",
             scoreControl: "점수 조절에 필요한 점수 계산",
             stickerMaker: "나만의 스티커 만들기",
+            honorMaker: "인연 칭호와 캐릭터 칭호를 고정밀로 제작 및 내보내기",
             playerFrames: "플레이어 프레임의 게임 내 모습 미리보기",
             goodsGacha: "굿즈 랜덤 뽑기 확률 시뮬레이션",
             guessWho: "카드를 보고 캐릭터 맞히기",
@@ -1330,6 +1333,7 @@ export const koKRMessages = {
         },
         mysekaiWorkspace: mysekaiWorkspaceMessages,
         costume3d: costume3dMessages,
+        honorMaker: honorMakerMessages,
         storyMaker: {
             ...storyMakerMessages,
             audioUpload: {
@@ -3476,6 +3480,7 @@ export const koKRMessages = {
             },
             normalDetailTitle: "칭호 상세",
             bondsDetailTitle: "인연 칭호 상세",
+            remixInMaker: "칭호 공방에서 편집",
             swapBondsCharacters: "위치 바꾸기",
             levelPreview: {
                 label: "칭호 레벨",

@@ -2116,6 +2116,7 @@ export const zhTWPagePrimary = {
 
             normalDetailTitle: "稱號詳細資訊",
             bondsDetailTitle: "羈絆稱號詳細資訊",
+            remixInMaker: "在稱號工坊中魔改",
             swapBondsCharacters: "交換位置",
             levelPreview: {
                 label: "稱號等級",
