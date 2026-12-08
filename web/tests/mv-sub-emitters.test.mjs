@@ -178,18 +178,31 @@ test("a sub emitter emits over its parent's life, no longer, and its particles m
     const count = particlesAlive(sub, 3, 0.8, list, 0, bounds);
     assert.ok(count >= 4 && count <= 5, `${count}`);
     assert.ok(list.all.slice(0, count).every(particle => particle.birth <= 0.5));
-    // Of a parent of 2 seconds, it takes the part of its parent's life left as it is born.
+    // Of a parent of 2 seconds, it lives its own lifetime times the part of its parent's life left as it is born.
     bounds.inheritLifetime = true;
     bounds.lifetime = 2;
     bounds.age = 0.5;
     const inherited = particleList();
     particlesAlive(sub, 3, 0.45, inherited, 0, bounds);
-    for (const particle of inherited.all.slice(0, inherited.count)) close(particle.lifetime, 2 - 0.5 - particle.birth, 1e-9);
+    assert.ok(inherited.count > 0);
+    for (const particle of inherited.all.slice(0, inherited.count)) close(particle.lifetime, (2 - 0.5 - particle.birth) / 2, 1e-9);
     // One of a death bursts alone, without its rate.
     const death = subSystem(system({ EmissionModule: { ...ONCE, rateOverTime: constant(10) } }), MV_SUB_DEATH);
     assert.equal(death.rate, null);
     assert.equal(particlesAlive(death, 3, 0.5, particleList(), 0, { ...subEmission(), until: death.duration }), 1);
     assert.equal(subSystem(system({ prewarm: true, startDelay: constant(2) }), MV_SUB_COLLISION).prewarm, false);
+});
+
+test("a parent that lives long gives its sub emitter's particles no longer lives than their own, played and sought alike", () => {
+    const sub = subSystem(system({ EmissionModule: { enabled: true, rateOverTime: constant(10), m_BurstCount: 0, m_Bursts: [] } }, { startLifetime: constant(1) }), MV_SUB_BIRTH);
+    const bounds = { ...subEmission(), until: 5, lifetime: 5, inheritLifetime: true };
+    const played = particleList();
+    for (let frame = 1; frame <= 180; frame++) particlesAlive(sub, 3, frame / 60, played, 0, bounds);
+    const sought = particleList();
+    const count = particlesAlive(sub, 3, 3, sought, 0, bounds);
+    assert.equal(count, played.count);
+    assert.deepEqual(sought.all.slice(0, count).map(particle => particle.key), played.all.slice(0, count).map(particle => particle.key));
+    for (const particle of sought.all.slice(0, count)) assert.ok(particle.lifetime <= 1 + 1e-9);
 });
 
 test("a sub emitter's particle starts about where its parent was, and takes on its colour, size and turn as it says", () => {

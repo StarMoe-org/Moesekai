@@ -239,7 +239,7 @@ export interface MvSubEmitter {
 /**
  * The collision module (`CollisionModule`) with planes (`type` 0): each plane, a node whose place
  * and up (its y) are those of the plane, keeps the particles on the side its up is on. A particle
- * that goes into one, as big as its size times `radiusScale` round its middle, is put back onto
+ * that goes into one, of a radius of half its size times `radiusScale` round its middle, is put back onto
  * it; of its velocity, that into the plane is turned back, times `bounce`, and all of it then loses
  * `dampen` of itself; it loses `lifetimeLoss` of its whole lifetime; and it dies where it is slower
  * than `minKillSpeed` or faster than `maxKillSpeed` after, or has no life left. The three are curves
@@ -676,7 +676,8 @@ const R_LIFETIME = MV_SHAPE_RANDOMS, R_SPEED = R_LIFETIME + 1, R_SIZE = R_SPEED 
     R_SIZE_OVER = R_COLOR_OVER + 1, R_SPIN = R_SIZE_OVER + 1, R_SHEET_START = R_SPIN + 3, R_SHEET = R_SHEET_START + 1, R_SHEET_ROW = R_SHEET + 1,
     R_FLIP_U = R_SHEET_ROW + 1, R_FLIP_V = R_FLIP_U + 1, R_NOISE = R_FLIP_V + 1, R_NOISE_AMOUNT = R_NOISE + 1, R_LIMIT = R_NOISE_AMOUNT + 1,
     R_DRAG = R_LIMIT + 1, R_ORBIT = R_DRAG + 1, R_RADIAL = R_ORBIT + 3, R_OFFSET = R_RADIAL + 1, R_INHERIT = R_OFFSET + 1, R_SPEED_SPIN = R_INHERIT + 1,
-    R_LIFETIME_SPEED = R_SPEED_SPIN + 3, R_TRAIL = R_LIFETIME_SPEED + 1, R_TRAIL_VALUES = R_TRAIL + 1;
+    R_LIFETIME_SPEED = R_SPEED_SPIN + 3, R_TRAIL = R_LIFETIME_SPEED + 1, R_TRAIL_VALUES = R_TRAIL + 1,
+    R_COLLISION = R_TRAIL_VALUES + 1;
 /** The random numbers of the system itself, and of a burst, by the key they have. */
 const R_DELAY = 0, R_PROBABILITY = 1, R_COUNT = 2, R_FIELD = 3;
 /** What a particle is emitted by, in its key. */
@@ -737,7 +738,8 @@ function lifetimeOf(system: MvParticleSystem, seed: number, key: number, loopTim
     const bySpeed = system.lifetimeBySpeed;
     let lifetime = evaluateMinMax(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
         * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, emitterSpeed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
-    if (emission?.inheritLifetime) lifetime *= Math.max(emission.lifetime - emission.age - birth * emission.ratio, 0);
+    // Unity: the closer the parent is to its death, the shorter the life; the part of its lifetime left, from 1 at its birth to 0 at its death.
+    if (emission?.inheritLifetime && emission.lifetime > 0) lifetime *= Math.min(Math.max((emission.lifetime - emission.age - birth * emission.ratio) / emission.lifetime, 0), 1);
     return lifetime;
 }
 
@@ -945,12 +947,12 @@ function turn(r: ArrayLike<number>, v: Float64Array, inverse: boolean, offset = 
  * record of `MV_PARTICLE_BIRTH` numbers. Where it starts and the way it goes are in the space it is
  * simulated in; the rest is its start values and the random numbers of the modules that act on it.
  */
-export const MV_PARTICLE_BIRTH = 56;
+export const MV_PARTICLE_BIRTH = 59;
 const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 8, B_SIZE = 9, B_ROTATION = 12, B_COLOR = 15, B_R_VELOCITY = 19,
     B_R_FORCE = 22, B_R_COLOR_OVER = 25, B_R_SIZE_OVER = 26, B_R_SHEET = 27, B_R_SPIN = 29, B_SHEET_START = 32, B_SHEET_ROW = 33, B_FLIP_U = 34,
     B_FLIP_V = 35, B_BIRTH = 36, B_FIELD = 37, B_R_NOISE = 38, B_R_NOISE_AMOUNT = 39, B_R_LIMIT = 40, B_R_DRAG = 41, B_R_ORBIT = 42, B_R_RADIAL = 45,
     B_R_OFFSET = 46, B_INHERIT = 47, B_R_INHERIT = 50, B_R_SPEED_SPIN = 51,
-    B_TRAIL = 54, B_R_TRAIL = 55;
+    B_TRAIL = 54, B_R_TRAIL = 55, B_R_COLLISION = 56;
 
 const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4);
 
@@ -1012,6 +1014,8 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     const trail = system.trail;
     out[B_TRAIL] = trail && (trail.ribbon || particleRandom(seed, key, R_TRAIL) < trail.ratio) ? 1 : 0;
     out[B_R_TRAIL] = particleRandom(seed, key, R_TRAIL_VALUES);
+    // Of its bounce, dampen and lifetime loss, each a random number of its own.
+    for (let i = 0; i < 3; i++) out[B_R_COLLISION + i] = particleRandom(seed, key, R_COLLISION + i);
     // The part of its emitter's velocity it takes on as it is emitted, in the world's space, the only one Unity gives it in.
     const inherit = system.inherit, emitter = frame.velocity;
     const part = inherit && !inherit.current && emitter ? evaluateMinMax(inherit.curve, 0, out[B_R_INHERIT]) : 0;
@@ -1128,7 +1132,9 @@ export function particlesByDistance(
     const rate = system.rateOverDistance;
     if (!rate) return 0;
     const until = Math.min(bounds.until, now);
-    const step = Number.isFinite(bounds.until) ? Math.max(MV_PARTICLE_STEP, bounds.until / MV_PARTICLE_LIFE_STEPS) : MV_PARTICLE_STEP;
+    // The grid is that of the parent's whole life, which stays as it is where a collision ends the life the sooner.
+    const span = bounds.lifetime > 0 ? bounds.lifetime / bounds.ratio : bounds.until;
+    const step = Number.isFinite(span) ? Math.max(MV_PARTICLE_STEP, span / MV_PARTICLE_LIFE_STEPS) : MV_PARTICLE_STEP;
     // Back in time, worked out anew.
     if (emission.steps >= 0 && emission.steps * step > Math.max(now, 0) + step) emission.steps = -1;
     if (emission.steps < 0) {
@@ -1622,6 +1628,7 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
  * the plane, is turned back times the bounce, and then loses the dampen of all it is; what the
  * module of velocity and noise add it keeps. Each collision takes the lifetime loss of its lifetime;
  * where it has none left, or goes slower or faster than the speeds it is killed at, it dies there.
+ * The bounce, the dampen and the lifetime loss each take a random number of their own, as Unity's.
  */
 function collide(system: MvParticleSystem, collision: MvParticleCollision, birth: Float64Array, planes: ArrayLike<number>, u: number, size: number, path: MvParticlePath): void {
     const now = path.now;
@@ -1634,8 +1641,7 @@ function collide(system: MvParticleSystem, collision: MvParticleCollision, birth
         if (!(into < 0)) continue;
         hit = true;
         for (let i = 0; i < 3; i++) now[P_POSITION + i] -= planes[p + i] * into;
-        const r = birth[B_R_LIMIT];
-        const bounce = evaluateMinMax(collision.bounce, u, r), kept = 1 - evaluateMinMax(collision.dampen, u, r);
+        const bounce = evaluateMinMax(collision.bounce, u, birth[B_R_COLLISION]), kept = 1 - evaluateMinMax(collision.dampen, u, birth[B_R_COLLISION + 1]);
         const along = now[P_VELOCITY] * nx + now[P_VELOCITY + 1] * ny + now[P_VELOCITY + 2] * nz;
         const added = (along < 0 ? -along * (1 + bounce) : 0);
         for (let i = 0; i < 3; i++) {
@@ -1648,7 +1654,7 @@ function collide(system: MvParticleSystem, collision: MvParticleCollision, birth
         if (path.lost > 0 && path.age >= lifetime - path.lost) path.end = path.age;
         return;
     }
-    path.lost += evaluateMinMax(collision.lifetimeLoss, u, birth[B_R_LIMIT]) * lifetime;
+    path.lost += evaluateMinMax(collision.lifetimeLoss, u, birth[B_R_COLLISION + 2]) * lifetime;
     const speed = Math.hypot(now[P_MOVED], now[P_MOVED + 1], now[P_MOVED + 2]);
     if (path.age >= lifetime - path.lost || speed < collision.minKillSpeed || speed > collision.maxKillSpeed) path.end = path.age;
     if (path.collisions < MV_MAX_COLLISIONS) {
