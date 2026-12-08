@@ -798,11 +798,11 @@ export const SEO_PAGE_METADATA = {
     "/mv",
     { "zh-CN": "3D MV（实验）", "en-US": "3D MV (Experimental)", "ja-JP": "3D MV（試験版）", "ko-KR": "3D MV (실험)", "zh-TW": "3D MV（實驗）" },
     {
-      "zh-CN": "在浏览器里播放 Project SEKAI 歌曲的 3D MV：原版阵容的角色、镜头与角色灯光随歌曲同步。实验性功能，暂无舞台与特效。",
-      "en-US": "Play the 3D music videos of Project Sekai songs in your browser: the original cast, camera work and character lighting in sync with the song. Experimental, without the stage and effects for now.",
-      "ja-JP": "Project SEKAI の楽曲の 3D MV をブラウザで再生。オリジナルメンバーのキャラクター、カメラワーク、キャラクターライトが楽曲に同期します。試験版のため、ステージとエフェクトはまだありません。",
-      "ko-KR": "Project SEKAI 악곡의 3D MV를 브라우저에서 재생합니다. 원래 멤버의 캐릭터, 카메라 워크, 캐릭터 조명이 악곡에 맞춰 움직입니다. 실험 버전이라 스테이지와 이펙트는 아직 없습니다.",
-      "zh-TW": "在瀏覽器裡播放 Project SEKAI 歌曲的 3D MV：原版陣容的角色、鏡頭與角色燈光隨歌曲同步。實驗性功能，暫無舞台與特效。",
+      "zh-CN": "在浏览器里播放 Project SEKAI 歌曲的 3D MV：原版阵容的角色、镜头、灯光、舞台与特效随歌曲同步。实验性功能。",
+      "en-US": "Play the 3D music videos of Project Sekai songs in your browser: the original cast, camera work, lighting, stage and effects in sync with the song. Experimental.",
+      "ja-JP": "Project SEKAI の楽曲の 3D MV をブラウザで再生。オリジナルメンバーのキャラクター、カメラワーク、ライト、ステージ、エフェクトが楽曲に同期します。試験版です。",
+      "ko-KR": "Project SEKAI 악곡의 3D MV를 브라우저에서 재생합니다. 원래 멤버의 캐릭터, 카메라 워크, 조명, 스테이지, 이펙트가 악곡에 맞춰 움직입니다. 실험 버전입니다.",
+      "zh-TW": "在瀏覽器裡播放 Project SEKAI 歌曲的 3D MV：原版陣容的角色、鏡頭、燈光、舞台與特效隨歌曲同步。實驗性功能。",
     },
     {
       "zh-CN": ["3D MV", "MV 播放", "3D 模型"],

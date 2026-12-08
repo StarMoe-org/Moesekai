@@ -1,8 +1,8 @@
 export const mvMessages = {
     "title": "3D MV",
     "subtitle": "在瀏覽器裡播放歌曲的 3D MV。",
-    "experimentalNotice": "實驗性功能：目前有角色、鏡頭、燈光和舞台，還沒有特效、螢光棒和後製處理，畫面與遊戲內不同。",
-    "experimentalNoticeWithPost": "實驗性功能：目前有角色、鏡頭、燈光、舞台和後製處理，還沒有特效和螢光棒，畫面與遊戲內不同。",
+    "experimentalNotice": "實驗性功能：目前有角色、鏡頭、燈光、舞台、螢光棒和特效，部分特效和細節還沒有做，畫面可能與遊戲內不同。",
+    "experimentalNoticeWithPost": "實驗性功能：目前有角色、鏡頭、燈光、舞台、螢光棒、特效和後製處理，部分特效和細節還沒有做，畫面可能與遊戲內不同。",
     "selectMusic": "選擇歌曲",
     "selectMusicHint": "選一首有 3D MV 的歌曲開始播放。",
     "vocal": "演唱版本",

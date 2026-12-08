@@ -1,8 +1,8 @@
 export const mvMessages = {
     "title": "3D MV",
     "subtitle": "Play a song's 3D music video in your browser.",
-    "experimentalNotice": "Experimental: the characters, the camera, the lights and the stage are shown for now. Effects, penlights and post-processing are still missing, so it looks different from the game.",
-    "experimentalNoticeWithPost": "Experimental: the characters, the camera, the lights, the stage and post-processing are shown for now. Effects and penlights are still missing, so it looks different from the game.",
+    "experimentalNotice": "Experimental: the characters, camera, lights, stage, penlights and effects are shown, but some effects and details are still missing, so it can look different from the game.",
+    "experimentalNoticeWithPost": "Experimental: the characters, camera, lights, stage, penlights, effects and post-processing are shown, but some effects and details are still missing, so it can look different from the game.",
     "selectMusic": "Choose a song",
     "selectMusicHint": "Choose a song that has a 3D MV to start.",
     "vocal": "Vocals",
