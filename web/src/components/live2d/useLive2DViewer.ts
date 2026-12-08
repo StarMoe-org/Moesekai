@@ -64,11 +64,47 @@ function pixelRatio(): number {
     return Math.min(window.devicePixelRatio || 1, 2);
 }
 
+/**
+ * Whether a new stage size is drawn by a new viewer rather than by resizing the one there. On
+ * Android (Chrome, Edge), the viewer's canvas stops showing frames once it is resized -- going
+ * full screen, or turning the phone -- and stays blank, with no error, until the page is
+ * reloaded. A viewer made on a new canvas at the new size draws again. There a stage changes size
+ * only then (its height is in `svh`), and the model's files come from the cache.
+ */
+function rebuildsOnResize(): boolean {
+    return /Android/i.test(navigator.userAgent);
+}
+
+/** What a rebuilt viewer takes over from the one it replaces. */
+interface Live2DViewerCarry {
+    key: string;
+    state: Live2DViewerState;
+}
+
+/** Gives `viewer` the motion, facial and switches `state` had (the view is applied by the hook). */
+async function carryOver(viewer: Live2DViewer, state: Live2DViewerState, loop: boolean): Promise<void> {
+    if (viewer.hasPhysics && viewer.physics !== state.physics) viewer.physics = state.physics;
+    if (viewer.breath !== state.breath) viewer.breath = state.breath;
+    const changes: Promise<unknown>[] = [];
+    // the default motion plays once by itself; anything else (or looping) is played again
+    if (state.motion && viewer.motions.includes(state.motion) && (state.motion !== viewer.defaultMotion || loop)) {
+        changes.push(viewer.playMotion(state.motion, { loop }));
+    }
+    if (state.facial && state.facial !== viewer.defaultFacial && viewer.facials.includes(state.facial)) {
+        changes.push(viewer.setFacial(state.facial));
+    }
+    // a clip that cannot be had leaves the default one playing
+    await Promise.allSettled(changes);
+    if (state.paused) viewer.pause();
+}
+
 interface UseLive2DViewerOptions {
     /** Where the model is read from. */
     sources: Live2DSources;
     /** The model shown; null for none. */
     model: Live2DModel | null;
+    /** Whether motions are played over and over (for a viewer rebuilt at a new size). */
+    loop?: boolean;
 }
 
 /**
@@ -77,10 +113,18 @@ interface UseLive2DViewerOptions {
  * the model changes or the page is left. The stage's size is followed, and the view (zoom and
  * pan) applied.
  */
-export function useLive2DViewer({ sources, model }: UseLive2DViewerOptions) {
+export function useLive2DViewer({ sources, model, loop = false }: UseLive2DViewerOptions) {
     const hostRef = useRef<HTMLDivElement | null>(null);
     const viewerRef = useRef<Live2DViewer | null>(null);
     const asset = model?.asset ?? null;
+    // A viewer rebuilt at a new size (see `rebuildsOnResize`) is the same viewer to the page: it
+    // keeps the key, so the view and what the panel shows stay, and takes over `carryRef`'s state.
+    const [build, setBuild] = useState(0);
+    const carryRef = useRef<Live2DViewerCarry | null>(null);
+    const loopRef = useRef(loop);
+    useEffect(() => {
+        loopRef.current = loop;
+    }, [loop]);
     // a model without a motion bundle is shown without motions or facials
     const motion = model?.motion ?? model?.motions[0] ?? null;
     const baseKey = asset
@@ -103,6 +147,8 @@ export function useLive2DViewer({ sources, model }: UseLive2DViewerOptions) {
     const view = key && viewOf?.key === key ? viewOf.view : IDENTITY_VIEW;
     /** A motion or facial whose clip could not be fetched (the viewer went on with what it played). */
     const clipError = key && clipErrorOf?.key === key ? clipErrorOf.url : null;
+    // the view a rebuilt viewer starts with
+    const viewRef = useRef(view);
 
     useEffect(() => {
         const host = hostRef.current;
@@ -132,8 +178,16 @@ export function useLive2DViewer({ sources, model }: UseLive2DViewerOptions) {
             const [width, height] = measure();
             if (`${width}x${height}` === applied) return;
             applied = `${width}x${height}`;
+            if (viewer && rebuildsOnResize()) {
+                carryRef.current = { key, state: read(viewer) };
+                setBuild(value => value + 1);
+                return;
+            }
             viewer?.resize(width, height);
         };
+        // what this viewer takes over, if it replaces one of the same key
+        const carry = carryRef.current?.key === key ? carryRef.current.state : null;
+        carryRef.current = null;
         const observer = new ResizeObserver(() => {
             window.clearTimeout(settling);
             settling = window.setTimeout(follow, RESIZE_SETTLE_MS);
@@ -180,6 +234,11 @@ export function useLive2DViewer({ sources, model }: UseLive2DViewerOptions) {
                 if (signal.aborted) return;
                 setPhase(failure(Object.assign(new Error((event as CustomEvent).detail?.message ?? "internal"), (event as CustomEvent).detail ?? {})));
             });
+            if (carry) {
+                created.setView(viewRef.current);
+                await carryOver(created, carry, loopRef.current);
+                if (signal.aborted) return;
+            }
             observer.observe(host);
             follow();
             refresh();
@@ -196,9 +255,10 @@ export function useLive2DViewer({ sources, model }: UseLive2DViewerOptions) {
             viewer?.destroy();
             host.replaceChildren();
         };
-    }, [key, sources, asset, motion, attempt]);
+    }, [key, sources, asset, motion, attempt, build]);
 
     useEffect(() => {
+        viewRef.current = view;
         viewerRef.current?.setView(view);
     }, [view, state]);
 
