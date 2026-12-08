@@ -185,8 +185,7 @@ export interface MvParticleBySpeed<T> {
  * The trails module (`TrailModule`). In its first mode each particle that the ratio picks leaves a
  * trail of the places it has been at over the last part of its lifetime (`lifetime`, a part of the
  * particle's lifetime by its age, times its size where `sizeAffectsLifetime`): a new place each
- * time it has gone `minVertexDistance` on from the last, the trail following the particle as its
- * system moves, or staying in the world (`worldSpace`), and dying with it or fading out after
+ * time it has gone `minVertexDistance` on from the last, and dying with it or fading out after
  * (`dieWithParticles`). In the second (`ribbon`) the particles alive are joined one to the next by
  * their age, in `ribbonCount` ribbons. Along its length, from the particle (0) to its end (1), a
  * trail is as wide as `widthOverTrail` times the particle's size where `sizeAffectsWidth`, of the
@@ -201,7 +200,6 @@ export interface MvParticleTrail {
     readonly ratio: number;
     readonly lifetime: MvMinMaxCurve;
     readonly minVertexDistance: number;
-    readonly worldSpace: boolean;
     readonly dieWithParticles: boolean;
     /** Unity's `ParticleSystemTrailTextureMode`: 0 stretched, 1 tiled, 2 spread over the places, 3 repeated at each. */
     readonly textureMode: number;
@@ -447,7 +445,7 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     // The emitter's speed may lengthen a life by as much as its curve goes.
     const maxLifetime = Math.max(maxOfMinMax(startLifetime) * (lifetimeBySpeed ? Math.max(maxOfMinMax(lifetimeBySpeed.value), 0) : 1), 0);
     // A trail is as long as a part of its particle's lifetime, times its size where the size says.
-    const trail = readTrail(fields.TrailModule, note);
+    const trail = readTrail(fields.TrailModule, worldSpace, note);
     const trailSeconds = trail && !trail.ribbon ? Math.max(maxOfMinMax(trail.lifetime), 0) * maxLifetime * (trail.sizeAffectsLifetime ? Math.max(maxOfMinMax(startSize), 1) : 1) : 0;
     return {
         duration: Math.max(number(fields.lengthInSec, 5), 0.05),
@@ -550,7 +548,7 @@ function readCollision(module: unknown, note: (what: string) => void): MvParticl
 }
 
 /** The trails module of the stored fields; null where it is off, or leaves no trail. */
-function readTrail(module: unknown, note: (what: string) => void): MvParticleTrail | null {
+function readTrail(module: unknown, worldSpace: boolean, note: (what: string) => void): MvParticleTrail | null {
     if (!on(module)) return null;
     const ribbon = module.mode === 1;
     const ratio = Math.min(Math.max(number(module.ratio, 1), 0), 1);
@@ -559,6 +557,10 @@ function readTrail(module: unknown, note: (what: string) => void): MvParticleTra
     if (ribbon && module.attachRibbonsToTransform === true) note("ribbons from the system's node");
     // Nor ribbons of a sub emitter's particles that join those of each parent apart: they join all its particles.
     if (ribbon && module.splitSubEmitterRibbons === true) note("ribbons split by their parents");
+    // In Unity the places of a trail may stay in the world (`worldSpace`) while its system moves
+    // its particles with its node; here the places follow the system as its particles do, kept in
+    // the system's space and placed with its pose of the time drawn.
+    if (!ribbon && module.worldSpace === true && !worldSpace) note("trails left in the world by a system of its own space");
     const scale = (module.textureScale ?? {}) as { x?: unknown; y?: unknown };
     return {
         ribbon,
@@ -566,7 +568,6 @@ function readTrail(module: unknown, note: (what: string) => void): MvParticleTra
         ratio,
         lifetime: readMinMaxCurve(module.lifetime, 1),
         minVertexDistance: Math.max(number(module.minVertexDistance, 0.2), 0),
-        worldSpace: module.worldSpace === true,
         dieWithParticles: module.dieWithParticles !== false,
         textureMode: (module.textureMode as number | undefined) ?? 0,
         textureScale: [number(scale.x, 1), number(scale.y, 1)],
