@@ -250,17 +250,21 @@ export class MvTrailHistory {
 /** The most places a trail of so many seconds is sought back over (`trailSeekTimes`). */
 export const MV_TRAIL_SEEK_STEPS = 60;
 
+/** The most frames of 60 a second between the times a trail is sought back over: fewer than `MV_TRAIL_GAP` makes. */
+export const MV_TRAIL_SEEK_EVERY = Math.ceil(MV_TRAIL_GAP * 60) - 1;
+
 /**
  * The times a trail of `seconds` that does not go on to `time` (`MvTrailHistory.stale`) is made
  * anew over, the oldest first: where the thing was as long ago as the trail lasts (but not before
  * `since`, when it started), and on a grid of the frames of a video at 60 a second, every frame for
  * a trail of up to a second and every so many for a longer one (as many as its seconds, rounded
- * up), so that it is sought back over no more than about `MV_TRAIL_SEEK_STEPS` places, up to
- * before `time`. The grids of trails of different lengths share their frames: each time is a whole
+ * up), so that it is sought back over no more than about `MV_TRAIL_SEEK_STEPS` places, but never
+ * more than `MV_TRAIL_SEEK_EVERY` frames apart, so that the last of them is near enough to `time`
+ * for the trail made anew not to be stale at once; up to before `time`. The grids of trails of different lengths share their frames: each time is a whole
  * number of sixtieths, worked out alike for all.
  */
 export function trailSeekTimes(time: number, seconds: number, since = 0): number[] {
-    const every = Math.max(1, Math.ceil(seconds * 60 / MV_TRAIL_SEEK_STEPS - 1e-9));
+    const every = Math.min(Math.max(1, Math.ceil(seconds * 60 / MV_TRAIL_SEEK_STEPS - 1e-9)), MV_TRAIL_SEEK_EVERY);
     const from = Math.max(time - seconds, since);
     const out: number[] = [];
     if (!(from < time)) return out;

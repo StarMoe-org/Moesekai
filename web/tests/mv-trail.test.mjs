@@ -299,6 +299,12 @@ test("a trail sought to is made from the times before on a grid, and goes on as 
     const frames = new Set(trailSeekTimes(20, 5).slice(1));
     for (const at of trailSeekTimes(20, 2.5).slice(1)) assert.ok(frames.has(at) || Math.round(at * 60) % 5 !== 0);
     for (const at of trailSeekTimes(20, 1).slice(1)) close(at * 60, Math.round(at * 60), 1e-9);
+    // However long the trail, the last time sought back over is near enough not to leave it stale.
+    for (const seconds of [4, 15, 16, 20, 60]) for (const time of [30.3, 61.01, 90]) {
+        const history = new MvTrailHistory(seconds, 0.001);
+        for (const at of trailSeekTimes(time, seconds)) history.record(at, at, 0, 0);
+        assert.equal(history.stale(time), false, `${seconds} s at ${time}`);
+    }
 
     // A node moving along x at a unit a second, sought at 5 then played on, against one played from the start.
     const sought = new MvTrailHistory(1, 0.001), played = new MvTrailHistory(1, 0.001);
