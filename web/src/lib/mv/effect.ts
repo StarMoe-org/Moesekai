@@ -20,7 +20,9 @@
  * the game building its timelines a moment before the video starts, which is taken as none.
  *
  * The particle systems the game collects play from the start of the clip, restarted each time it
- * starts (`particles.ts`). The scripts of the instances are those of a stage
+ * starts (`particles.ts`), with the trails their particles leave; the trail renderers of the
+ * nodes (`trails.ts`) keep where their nodes have been as the video plays, and after a seek play
+ * the instance's clips over the time of the trail before to find it again. The scripts of the instances are those of a stage
  * (`components/stage.ts`), and the effects' own: `BrightnessMaterial` gives the renderer of a
  * particle system its strength, `ParticleShaderSettings` changes nothing that is drawn, and
  * `EffectDrawCameraSelectController` is noted, the player not knowing the layers of nodes.
@@ -38,6 +40,7 @@ import { MV_LOOP_USE_SOURCE } from "./core/timeline.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import type { MvDrawable } from "./draw.ts";
 import { MvParticleSystems } from "./particles.ts";
+import { MvTrailRenderers } from "./trails.ts";
 import { MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
@@ -50,7 +53,7 @@ export const MV_NOTE_EFFECT = "effect";
 export const MV_TRACK_LIVE_EFFECT = "LiveEffectTrack";
 
 /** The classes of the components the effects' documents list that the player does not run yet. */
-const NOT_RUN = new Set(["TrailRenderer", "SpriteRenderer", "SpriteMask", "BoxCollider", "MeshCollider"]);
+const NOT_RUN = new Set(["SpriteRenderer", "SpriteMask", "BoxCollider", "MeshCollider"]);
 
 /** What a node of the effects' model file says of its animator (`extras`). */
 interface AnimatorExtras {
@@ -86,13 +89,15 @@ export class MvEffectInstance {
     readonly animators: Animator[] = [];
     /** The particle systems the game collects, which play from the start of the clip. */
     readonly particles: MvParticleSystems;
+    /** The trails of its nodes (`TrailRenderer`). */
+    readonly trails: MvTrailRenderers;
     scripts: MvStageScripts | null = null;
     /** The time since the clip started, as the timeline was last evaluated. */
     time = 0;
 
     constructor(
         label: string, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>,
-        particles: MvParticleSystems,
+        particles: MvParticleSystems, trails: MvTrailRenderers,
     ) {
         this.label = label;
         this.template = template;
@@ -100,6 +105,7 @@ export class MvEffectInstance {
         this.components = components;
         this.collected = collected;
         this.particles = particles;
+        this.trails = trails;
     }
 
     /** Whether the instance is shown: its clip plays. */
@@ -128,7 +134,7 @@ export class MvEffects {
         this.tracks = tracks;
         this.director = director;
         this.instances = tracks.flatMap(track => track.instances.filter((instance): instance is MvEffectInstance => instance !== null));
-        this.drawables = this.instances.flatMap(instance => [instance.model, instance.particles]);
+        this.drawables = this.instances.flatMap(instance => [instance.model, instance.particles, instance.trails]);
         nameGameObject(this.root, "Effect");
     }
 
@@ -178,6 +184,7 @@ export class MvEffects {
         } catch (error) {
             for (const instance of made) {
                 instance.particles.dispose();
+                instance.trails.dispose();
                 instance.model.dispose();
             }
             throw error;
@@ -242,19 +249,11 @@ export class MvEffects {
                 // The clip's own clip at the time since the clip started, the controllers' at that of the video.
                 const time = mixer.times[input];
                 instance.time = time;
-                for (const { rig, controller, own } of instance.animators) {
-                    if (!controller && !own) continue;
-                    const animator = rig.animator;
-                    animator.begin();
-                    for (const [clip, at] of [[controller, videoTime], [own, time]] as const) {
-                        if (!clip) continue;
-                        clip.sample(at);
-                        animator.add(clip, 1);
-                        animator.closeLayer(1);
-                        animator.closeOutput(1);
-                    }
-                    animator.write();
+                // Trails that do not go on from the last frame are made anew from the clips at the times before.
+                if (instance.trails.stale(time)) {
+                    instance.trails.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
                 }
+                animateInstance(instance, time, videoTime);
             }
         }
     }
@@ -274,21 +273,40 @@ export class MvEffects {
         for (const instance of this.instances) if (instance.shown) instance.model.group.updateMatrixWorld(true);
     }
 
-    /** Poses the instances that the cameras `views` draw, and works out their particles, facing `camera`. */
+    /** Poses the instances that the cameras `views` draw, and works out their particles and their trails, facing `camera`. */
     pose(camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
         for (const instance of this.instances) {
             if (!instance.model.shownIn(views)) continue;
             instance.model.pose(views);
             instance.particles.draw(instance.time, camera, views);
+            instance.trails.draw(instance.time, camera, views);
         }
     }
 
     dispose(): void {
         for (const instance of this.instances) {
             instance.particles.dispose();
+            instance.trails.dispose();
             instance.model.dispose();
         }
         this.root.removeFromParent();
+    }
+}
+
+/** Writes the animation of `instance`: its clip's own clip at `time` since the clip started, its controllers' at `videoTime`. */
+function animateInstance(instance: MvEffectInstance, time: number, videoTime: number): void {
+    for (const { rig, controller, own } of instance.animators) {
+        if (!controller && !own) continue;
+        const animator = rig.animator;
+        animator.begin();
+        for (const [clip, at] of [[controller, videoTime], [own, time]] as const) {
+            if (!clip) continue;
+            clip.sample(at);
+            animator.add(clip, 1);
+            animator.closeLayer(1);
+            animator.closeOutput(1);
+        }
+        animator.write();
     }
 }
 
@@ -322,10 +340,13 @@ async function instantiate(
     root.visible = true;
     const collected = new Set(collectedNodes(root, MV_SCENE_TREE, node => extrasOf(node).active !== false));
     for (const drawn of model.renderers) if (collected.has(drawn.node)) drawn.enabled = true;
+    let particles: MvParticleSystems | null = null;
     try {
-        const particles = await MvParticleSystems.build(renderer, file, model, components, collected, label);
-        return new MvEffectInstance(label, template, model, components, collected, particles);
+        particles = await MvParticleSystems.build(renderer, file, model, components, collected, label);
+        const trails = await MvTrailRenderers.build(renderer, model, components);
+        return new MvEffectInstance(label, template, model, components, collected, particles, trails);
     } catch (error) {
+        particles?.dispose();
         model.dispose();
         throw error;
     }
@@ -368,12 +389,12 @@ function rigsOf(instance: MvEffectInstance, stats: MvStats): void {
             rig.shapes(below, drawn.meshes);
             rig.renderer(below, drawn);
         }
-        for (const drawn of instance.particles.renderers) {
+        for (const drawn of [...instance.particles.renderers, ...instance.trails.renderers]) {
             const path = pathOf.get(drawn.node);
             const below = path === undefined ? null : path === base ? "" : relative(path);
             if (below !== null) rig.renderer(below, drawn);
         }
-        for (const { path, component } of instance.scripts?.attached ?? []) {
+        for (const { path, component } of [...(instance.scripts?.attached ?? []), ...instance.trails.attached]) {
             const below = path === base ? "" : relative(path);
             if (below !== null) rig.attach(below, component);
         }

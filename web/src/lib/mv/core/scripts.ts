@@ -27,6 +27,14 @@ export const MV_CAMERA = new MvComponentClass(20, null, "Camera", {
 }, { unused: ["m_FocalLength", "m_FocusDistance", "m_BarrelClipping"] });
 
 /**
+ * Unity's `TrailRenderer` (`trails.ts`), as far as the game's clips animate it: the multiplier of
+ * its width.
+ */
+export const MV_TRAIL_RENDERER = new MvComponentClass(96, null, "TrailRenderer", {
+    "m_Parameters.widthMultiplier": 1,
+});
+
+/**
  * Lifts the camera for the performer it follows: `target` and `secondTarget` are positions of the
  * video, -1 for none, and `targetLerp` goes from the first to the second.
  */
