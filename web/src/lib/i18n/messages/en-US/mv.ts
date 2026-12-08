@@ -32,6 +32,7 @@ export const mvMessages = {
         "contextLost": "The browser took back its graphics resources. The MV has to be loaded again.",
         "retry": "Retry",
         "regionUnavailable": "No 3D MV data for this server yet.",
+        "regionUnavailableMessage": "You can watch it with a server that has it. Your site's server setting stays as it is.",
         "useRegion": "View {region}",
     },
     "notes": {

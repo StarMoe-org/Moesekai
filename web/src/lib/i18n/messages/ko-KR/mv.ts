@@ -32,6 +32,7 @@ export const mvMessages = {
         "contextLost": "브라우저가 그래픽 리소스를 회수했습니다. 다시 불러와야 합니다.",
         "retry": "다시 시도",
         "regionUnavailable": "이 서버의 3D MV 데이터가 아직 없습니다.",
+        "regionUnavailableMessage": "데이터가 있는 서버로 바꿔서 볼 수 있습니다. 사이트의 서버 설정은 바뀌지 않습니다.",
         "useRegion": "{region} 서버로 보기",
     },
     "notes": {

@@ -25,6 +25,15 @@ export const MV_FORMS: Readonly<Record<string, number>> = {
     texture: 3,
 };
 
+/**
+ * The game servers whose published output the player plays, in the order of the site's list of
+ * servers. tw, cn and kr are published as well, but their shader programs do not convert (their
+ * bundles are built for iOS/Metal) and their asset names have the directory twice
+ * (`live_pv/mv_data/0001/mv_data/0001/data`), so the page says it has nothing for them yet and
+ * offers these instead. A server is added here once its output plays.
+ */
+export const MV_REGIONS: readonly string[] = ["jp", "en"];
+
 /** The version of the component documents of the effects: those of a model file of several scenes (`component-documents.md`). */
 export const MV_SCENE_COMPONENTS_VERSION = 2;
 

@@ -32,6 +32,7 @@ export const mvMessages = {
         "contextLost": "瀏覽器收回了圖形資源，需要重新載入。",
         "retry": "重試",
         "regionUnavailable": "這個伺服器暫無 3D MV 資料。",
+        "regionUnavailableMessage": "可以改看已有資料的伺服器，網站的伺服器設定不會改變。",
         "useRegion": "查看 {region} 伺服器",
     },
     "notes": {

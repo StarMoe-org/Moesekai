@@ -12,11 +12,12 @@ import { useI18n } from "@/contexts/I18nContext";
 import { replaceAssetSourceRegion, useTheme, type ServerSourceType } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { getCharacterIconUrl, getMusicVocalAudioUrl } from "@/lib/assets";
-import { costume3dRegions, type Costume3dRegion } from "@/lib/costume3d/config";
+import { COSTUME3D_REGIONS, costume3dRegions, type Costume3dRegion } from "@/lib/costume3d/config";
 import { Costume3dUnavailableError, openClientOutput, openOutput, type Costume3dPublication } from "@/lib/costume3d/publication";
 import { fetchMasterData } from "@/lib/fetch";
 import { getCharacterName } from "@/lib/i18n";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
+import { MV_REGIONS } from "@/lib/mv/core/config";
 import type { MvStageLoad, MvStageNotes } from "@/lib/mv/stage";
 import { normalizeMusicsData, type IMusicCategoryInfo, type IMusicInfo, type IMusicVocalInfo, type IOutsideCharacter } from "@/types/music";
 import type { IGameChara } from "@/types/types";
@@ -91,7 +92,8 @@ function MvContent() {
     const params = useSearchParams();
     const { serverSource, assetSource, hasHydratedThemeSettings } = useTheme();
     const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
-    const regions = useMemo(() => costume3dRegions(), []);
+    // The servers with a published output the player plays.
+    const regions = useMemo(() => costume3dRegions().filter(region => MV_REGIONS.includes(region)), []);
 
     // What the reader asked for: the address first, then their choices on the page.
     const [initial] = useState(() => ({ musicId: params.get("musicId") ?? "", vocalId: Number(params.get("vocalId")) || null, server: params.get("server") }));
@@ -104,11 +106,13 @@ function MvContent() {
     // How the frames go is asked for only while the panel that shows it is open.
     const [timed, setTimed] = useState(false);
     const [frameTimes, setFrameTimes] = useState<string | null>(null);
-    const addressRegion = regions.find(region => region === initial.server) ?? null;
-    const siteRegion = hydrated && hasHydratedThemeSettings ? serverSource : null;
-    const region: Costume3dRegion | null = chosenRegion ?? addressRegion
-        ?? (siteRegion && regions.includes(siteRegion as Costume3dRegion) ? siteRegion as Costume3dRegion : null);
-    const regionMissing = !region && siteRegion !== null;
+    // The server asked for: chosen on the page, named by the address, or the site's. One the player
+    // does not play is not swapped for another; the page says so and offers those it plays.
+    const addressRegion = COSTUME3D_REGIONS.find(region => region === initial.server) ?? null;
+    const siteRegion = hydrated && hasHydratedThemeSettings ? serverSource as Costume3dRegion : null;
+    const askedRegion = chosenRegion ?? addressRegion ?? siteRegion;
+    const region: Costume3dRegion | null = askedRegion && regions.includes(askedRegion) ? askedRegion : null;
+    const regionMissing = !region && askedRegion !== null;
 
     const output = useLoaded<Costume3dPublication>(region, () => openOutput(region as string));
     const game = useLoaded<GameData>(region, () => loadGameData(region as ServerSourceType));
@@ -174,10 +178,11 @@ function MvContent() {
                 <EmptyState
                     icon={mdSmartDisplay}
                     title={t(`page.mv.status.${status}`)}
+                    description={reason === "region" ? t("page.mv.status.regionUnavailableMessage") : undefined}
                     action={reason === "region" ? (
                         <div className="flex flex-wrap justify-center gap-2">
-                            {regions.filter(entry => entry !== region).map(entry => (
-                                <Button key={entry} variant="tonal" onClick={() => setChosenRegion(entry)}>
+                            {regions.map((entry, index) => (
+                                <Button key={entry} variant={index === 0 ? "filled" : "tonal"} onClick={() => setChosenRegion(entry)}>
                                     {t("page.mv.status.useRegion", { region: entry.toUpperCase() })}
                                 </Button>
                             ))}

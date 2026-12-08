@@ -32,6 +32,7 @@ export const mvMessages = {
         "contextLost": "ブラウザがグラフィックリソースを解放しました。再読み込みが必要です。",
         "retry": "再試行",
         "regionUnavailable": "このサーバーの 3D MV データはまだありません。",
+        "regionUnavailableMessage": "データのあるサーバーに切り替えて視聴できます。サイトのサーバー設定は変わりません。",
         "useRegion": "{region} サーバーで見る",
     },
     "notes": {
