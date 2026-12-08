@@ -501,8 +501,8 @@ export class MvRenderer {
         this.target.begin(this.background);
         this.drawStages(STAGES, this.target, this.listed);
         if (drawFront && (!processed || overlay?.beforePost)) drawFront();
-        // The depth and stencil of the frame are done with, but where post-processing draws what hangs before the camera over its picture.
-        if (!(drawFront && processed && !overlay?.beforePost)) this.target.invalidateDepth();
+        // The depth and stencil of the frame are done with; where what hangs before the camera is drawn, once it is (`drawOverlay`).
+        if (!drawFront) this.target.invalidateDepth();
         if (post && processed) {
             post.render(this.target, overlay?.beforePost ? null : drawFront);
             gl.bindVertexArray(null);
@@ -623,6 +623,8 @@ export class MvRenderer {
         this.state.reset();
         this.target.clearDepth();
         this.drawStages(OVERLAY_STAGES, this.target, listed, true);
+        // It is the last to use the depth and stencil of the frame, before post-processing or after it.
+        this.target.invalidateDepth();
     }
 
     /**
