@@ -299,18 +299,20 @@ export interface MvParticleSystem {
     readonly rate: MvMinMaxIntegral | null;
     readonly bursts: readonly Burst[];
     readonly shape: MvParticleShape | null;
-    /** Velocity over lifetime, by axis, and whether in the world's space; the speed modifier multiplies it, the start speed, and the orbit and its push (`MvParticleOrbit`). */
+    /** Velocity over lifetime, by axis, and whether in the world's space; the speed modifier multiplies it, as it does all the particle moves at (`speedModifier`). */
     readonly velocity: { readonly axes: readonly [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral]; readonly worldSpace: boolean } | null;
-    readonly speedModifier: number;
     /**
-     * The speed modifier where it is a curve or random (`speedModifier` is then 1): it is read at
-     * the particle's age in each step, and multiplies the whole of the particle's speed as it moves
-     * over the step, its own velocity with what gravity and force gave it as well as the velocity
-     * module, the orbit and its push. Unity's manual has it multiply the speed of the particles
-     * "along/around their current direction of travel"; that it takes in what gravity gave, which
-     * the fixed modifier here does not (it multiplies the start speed), is an assumption. Null
-     * where it is fixed.
+     * The speed modifier where it is fixed, 1 where it is a curve or random (`speedModifierCurve`).
+     * Either way it multiplies the whole of the particle's speed as it moves: its own velocity,
+     * which is its start speed, the emitter's velocity it took as it was born, and what gravity and
+     * force gave it since, and the velocity module, the orbit and its push. The noise and the
+     * emitter's velocity it takes as it goes it does not. Unity's manual has it multiply the speed
+     * of the particles "along/around their current direction of travel"; that it takes in what
+     * gravity and force gave is an assumption, as is that the limit of velocity and its drag act on
+     * the speed it moves at, the modifier's with the rest.
      */
+    readonly speedModifier: number;
+    /** The speed modifier where it is a curve or random: it is read at the particle's age in each step. Null where it is fixed. */
     readonly speedModifierCurve: MvMinMaxCurve | null;
     /** Force over lifetime, by axis, and whether in the world's space. */
     readonly force: { readonly axes: readonly [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral]; readonly worldSpace: boolean } | null;
@@ -1000,7 +1002,7 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     }
     out.set(emittedAt, B_POSITION);
     out.set(emittedTo, B_DIRECTION);
-    out[B_SPEED] = evaluateMinMax(system.startSpeed, loopTime, particleRandom(seed, key, R_SPEED)) * system.speedModifier;
+    out[B_SPEED] = evaluateMinMax(system.startSpeed, loopTime, particleRandom(seed, key, R_SPEED));
     out[B_LIFETIME] = particle.lifetime;
     out[B_GRAVITY] = evaluateMinMax(system.gravityModifier, loopTime, particleRandom(seed, key, R_GRAVITY)) * MV_GRAVITY;
     for (let i = 0; i < 3; i++) out[B_SIZE + i] = evaluateMinMax(system.startSize[i], loopTime, particleRandom(seed, key, R_SIZE + (system.size3D ? i : 0)));
@@ -1347,11 +1349,14 @@ function remember(path: MvParticlePath): void {
     path.filled = Math.min(path.filled + 1, length);
 }
 
-/** What the speed modifier of `system` multiplies the whole speed of the particle of `birth` by at `u` of its lifetime: 1 where it is fixed (`speedModifierCurve`). */
+/** What the speed modifier of `system` multiplies the whole speed of the particle of `birth` by at `u` of its lifetime (`MvParticleSystem.speedModifier`). */
 function speedModifierAt(system: MvParticleSystem, birth: Float64Array, u: number): number {
     const curve = system.speedModifierCurve;
-    return curve ? evaluateMinMax(curve, u, birth[B_R_SPEED_MODIFIER]) : 1;
+    return curve ? evaluateMinMax(curve, u, birth[B_R_SPEED_MODIFIER]) : system.speedModifier;
 }
+
+/** The modifier below which a particle moves too little by its own velocity for the limit of velocity to be taken off it. */
+const MV_LEAST_MODIFIER = 1e-6;
 
 /** Starts the path of the particle of `birth` where it is emitted, moving at its start velocity. */
 function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
@@ -1363,7 +1368,7 @@ function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParti
     }
     animated.fill(0);
     const modifier = speedModifierAt(system, birth, 0);
-    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, 0, system.worldSpace, frame, system.speedModifier * modifier, animated);
+    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, 0, system.worldSpace, frame, modifier, animated);
     for (let i = 0; i < 3; i++) now[P_MOVED + i] = now[P_VELOCITY + i] * modifier + animated[i];
     now[P_SIZE] = 1;
     path.before.set(now);
@@ -1516,8 +1521,8 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
  * Takes the path of the particle of `birth` one step on (`MvParticlePath.step`). Over the step its own
  * velocity gains what the force and the gravity give it, and it moves at the middle of that, with
  * what the module of velocity, its orbit, the emitter's velocity and the noise add, as they are at
- * the middle of the step and where it is at its start; the limit of velocity and the drag take off what they take, of all of it, from
- * its own velocity.
+ * the middle of the step and where it is at its start, its own velocity times the speed modifier; the limit of velocity and the drag
+ * take off what they take, of all it moves at, from its own velocity.
  */
 function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
     const { now, before } = path;
@@ -1550,8 +1555,8 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     // What moves it besides: the module of velocity, and the noise where it is.
     animated.fill(0);
     const modifier = speedModifierAt(system, birth, u);
-    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, system.speedModifier * modifier, animated);
-    if (system.orbit) addOrbit(system.orbit, birth, u, h, system.speedModifier * modifier, world, frame, now, animated);
+    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, modifier, animated);
+    if (system.orbit) addOrbit(system.orbit, birth, u, h, modifier, world, frame, now, animated);
     // The emitter's velocity as it goes now, of a system in the world's space.
     const inherit = system.inherit, emitter = frame.velocity;
     if (inherit?.current && emitter) {
@@ -1591,7 +1596,8 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
         }
     }
 
-    for (let i = 0; i < 3; i++) total[i] = now[P_VELOCITY + i] + accelerated[i] * h + animated[i];
+    // What it moves at: its own velocity times the modifier, and what moves it besides.
+    for (let i = 0; i < 3; i++) total[i] = (now[P_VELOCITY + i] + accelerated[i] * h) * modifier + animated[i];
     const limit = system.limit;
     if (limit) {
         const r = birth[B_R_LIMIT];
@@ -1625,8 +1631,10 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
             for (let i = 0; i < 3; i++) total[i] *= kept;
         }
     }
+    // Its own velocity is what is left once what moves it besides is taken off; one that hardly moves by it keeps it as it was.
+    const limited = limit !== null && Math.abs(modifier) > MV_LEAST_MODIFIER;
     for (let i = 0; i < 3; i++) {
-        const own = total[i] - animated[i];
+        const own = limited ? (total[i] - animated[i]) / modifier : now[P_VELOCITY + i] + accelerated[i] * h;
         now[P_POSITION + i] += ((now[P_VELOCITY + i] + own) / 2 * modifier + animated[i]) * h;
         now[P_VELOCITY + i] = own;
         now[P_MOVED + i] = own * modifier + animated[i];
@@ -1740,16 +1748,17 @@ function moveAt(system: MvParticleSystem, birth: Float64Array, age: number, fram
     const lifetime = birth[B_LIFETIME];
     const u = lifetime > 0 ? age / lifetime : 0;
     const world = system.worldSpace;
-    const speed = birth[B_SPEED];
+    // The fixed speed modifier multiplies all it moves at.
+    const speed = birth[B_SPEED], modifier = system.speedModifier;
     for (let i = 0; i < 3; i++) {
         const direction = birth[B_DIRECTION + i];
-        const start = direction * speed + birth[B_INHERIT + i];
+        const start = (direction * speed + birth[B_INHERIT + i]) * modifier;
         position[i] = birth[B_POSITION + i] + start * age;
         velocity[i] = start;
     }
-    if (system.velocity) addModule(system.velocity, birth, B_R_VELOCITY, u, lifetime, world, frame, false, system.speedModifier, out);
-    if (system.force) addModule(system.force, birth, B_R_FORCE, u, lifetime, world, frame, true, 1, out);
-    const gravity = birth[B_GRAVITY];
+    if (system.velocity) addModule(system.velocity, birth, B_R_VELOCITY, u, lifetime, world, frame, false, modifier, out);
+    if (system.force) addModule(system.force, birth, B_R_FORCE, u, lifetime, world, frame, true, modifier, out);
+    const gravity = birth[B_GRAVITY] * modifier;
     if (gravity !== 0) {
         moved[0] = 0;
         moved[1] = gravity;

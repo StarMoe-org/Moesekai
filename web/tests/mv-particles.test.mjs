@@ -766,3 +766,25 @@ test("a speed modifier over its lifetime steps a particle, slowing the whole of 
     const played = stepThrough(spec, times);
     assert.deepEqual(stepThrough(spec, [times[40]])[0].position, played[40].position);
 });
+
+test("a speed modifier moves a particle alike, fixed or random between two of the same, gravity and all, and the limit holds what it moves at", () => {
+    const velocity = modifier => ({ enabled: true, x: constant(0), y: constant(1), z: constant(0), speedModifier: modifier, inWorldSpace: false });
+    const initial = { startSpeed: constant(2), gravityModifier: constant(0.5) };
+    const fixed = single({ VelocityModule: velocity(constant(2)) }, initial), random = single({ VelocityModule: velocity(between(2, 2)) }, initial);
+    assert.equal(fixed.stepped, false);
+    assert.equal(random.stepped, true);
+    const [a] = stepThrough(fixed, [1.5]), [b] = stepThrough(random, [1.5]);
+    // All of it twice: its start speed, the velocity module and what gravity gave it.
+    const g = -9.81 * 0.5;
+    close(a.position[2], 2 * 2 * 1.5, 1e-9);
+    close(a.position[1], 2 * (1 * 1.5 + g * 1.5 * 1.5 / 2), 1e-9);
+    for (let i = 0; i < 3; i++) {
+        close(b.position[i], a.position[i], 0.01);
+        close(b.velocity[i], a.velocity[i], 0.01);
+    }
+    // A limit of 1 holds it to 1, however the modifier would speed it up.
+    for (const modifier of [constant(3), between(3, 3)]) {
+        const [held] = stepThrough(single({ VelocityModule: velocity(modifier), ClampVelocityModule: LIMIT }, { startSpeed: constant(2) }), [2]);
+        close(Math.hypot(...held.velocity), 1, 1e-6);
+    }
+});
