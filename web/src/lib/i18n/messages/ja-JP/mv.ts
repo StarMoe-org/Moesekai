@@ -7,6 +7,7 @@ export const mvMessages = {
     "selectMusicHint": "3D MV のある楽曲を選ぶと再生できます。",
     "vocal": "ボーカル",
     "stageLabel": "「{title}」の 3D MV",
+    "stageShortcuts": "クリックか Space・K キーで再生と一時停止、左右の矢印キーで 5 秒戻る・進む、Home キーで最初に戻り、F キーかダブルクリックで全画面表示になります。",
     "controls": {
         "play": "再生",
         "pause": "一時停止",

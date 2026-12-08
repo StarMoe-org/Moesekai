@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, EmptyState, Icon, IconButton, LinearProgress, Slider, cn } from "@/components/md3";
 import { mdFullscreen, mdFullscreenExit, mdPauseFill, mdPlayArrowFill, mdSmartDisplay, mdWandShine } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
@@ -198,6 +198,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
         else void root.requestFullscreen().catch(() => {});
     }, []);
 
+    const shortcutsId = useId();
     const onKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
         if (!stage || !usable || event.target !== event.currentTarget) return;
         const actions: Record<string, () => void> = {
@@ -224,10 +225,13 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
 
     return (
         <div ref={rootRef} className={cn("relative aspect-video overflow-hidden rounded-md3-lg [&:fullscreen]:rounded-none", notice ? "bg-surface-container" : "bg-scrim", className)}>
+            {/* The stage is operated by clicks and keys, which its description names. */}
             <div
                 ref={hostRef}
-                role="img"
+                role="group"
                 aria-label={label}
+                aria-describedby={shortcutsId}
+                aria-keyshortcuts="Space K ArrowLeft ArrowRight Home F"
                 tabIndex={0}
                 onKeyDown={onKeyDown}
                 onClick={usable ? togglePlay : undefined}
@@ -235,6 +239,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
                 // Under a notice the dark picture would show through at the rounded corners.
                 className={cn("focus-ring absolute inset-0", notice && "invisible")}
             />
+            <span id={shortcutsId} className="sr-only">{t("page.mv.stageShortcuts")}</span>
 
             {loading && (
                 <>

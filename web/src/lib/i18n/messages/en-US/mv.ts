@@ -7,6 +7,7 @@ export const mvMessages = {
     "selectMusicHint": "Choose a song that has a 3D MV to start.",
     "vocal": "Vocals",
     "stageLabel": "3D MV of {title}",
+    "stageShortcuts": "Click or press Space or K to play and pause, the left and right arrow keys to go back and forward 5 seconds, Home to go to the start, and F or a double click for full screen.",
     "controls": {
         "play": "Play",
         "pause": "Pause",

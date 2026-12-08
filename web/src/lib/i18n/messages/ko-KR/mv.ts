@@ -7,6 +7,7 @@ export const mvMessages = {
     "selectMusicHint": "3D MV가 있는 악곡을 선택하면 재생할 수 있습니다.",
     "vocal": "보컬",
     "stageLabel": "「{title}」의 3D MV",
+    "stageShortcuts": "클릭하거나 Space 또는 K 키로 재생과 일시정지, 왼쪽·오른쪽 화살표 키로 5초 뒤로·앞으로, Home 키로 처음으로, F 키나 더블 클릭으로 전체 화면이 됩니다.",
     "controls": {
         "play": "재생",
         "pause": "일시정지",

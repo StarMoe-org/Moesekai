@@ -7,6 +7,7 @@ export const mvMessages = {
     "selectMusicHint": "选一首带 3D MV 的歌曲开始播放。",
     "vocal": "演唱版本",
     "stageLabel": "《{title}》的 3D MV",
+    "stageShortcuts": "单击或按 Space、K 键播放和暂停，按左右方向键后退、前进 5 秒，按 Home 键回到开头，按 F 键或双击切换全屏。",
     "controls": {
         "play": "播放",
         "pause": "暂停",
