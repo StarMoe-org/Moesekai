@@ -118,7 +118,7 @@ export interface MvParticleSheet {
  *   strength, added up;
  * - its quality: in one dimension (each axis's noise along that axis), two (each along the other
  *   two, so that it turns the particles about the axis) or three;
- * - the speed it scrolls at over the system's time, which moves the field along its last axis;
+ * - the speed it scrolls at over the system's time, which moves the whole field (`noiseAt`);
  * - a curve that remaps its noise, from -1 to 1 over a time from 0 to 1;
  * - how much of it moves the particles, turns them (degrees a second) and sizes them (a part of
  *   their size, as much bigger or smaller).
@@ -1369,23 +1369,28 @@ const animated = new Float64Array(3), accelerated = new Float64Array(3), total =
  * The noise of `noise` at `x`, `y`, `z` of its field (already at its frequency), remapped, into
  * `out`: of the three channels from `group` on, 0 for the axes of its velocity, 1 for those of its
  * turn, 2 for its size (the first of them). Each group lies elsewhere in the noise; in two
- * dimensions, each axis's noise is along the other two, and in one along its own.
+ * dimensions, each axis's noise is along the other two, and in one along its own. `scroll` is how
+ * far the field has scrolled (`scrolled`): Unity's manual has the scroll speed move the whole field
+ * over time, so the noise of every channel moves with it, along z in three dimensions; in fewer,
+ * a channel whose noise is not along z has the scroll added to one of the axes it is along (an
+ * assumption: how Unity lays out the field in fewer dimensions is not known).
  */
-function noiseAt(noise: MvParticleNoise, field: number, x: number, y: number, z: number, group: number, random: number, out: Float64Array): void {
+function noiseAt(noise: MvParticleNoise, field: number, x: number, y: number, z: number, scroll: number, group: number, random: number, out: Float64Array): void {
     const offset = field + group * 111.37;
     out.fill(0);
     let amplitude = 1, scale = 1;
     for (let octave = 0; octave < noise.octaves; octave++) {
-        const a = x * scale + offset, b = y * scale + offset * 0.61, c = z * scale + offset * 1.37;
+        const s = scroll * scale;
+        const a = x * scale + offset, b = y * scale + offset * 0.61, c = z * scale + s + offset * 1.37;
         if (noise.quality >= 2) {
             noise3Times3(a, b, c, amplitude, out);
         } else if (noise.quality === 1) {
             out[0] += amplitude * noise2(b, c);
             out[1] += amplitude * noise2(c + 17.1, a);
-            out[2] += amplitude * noise2(a, b + 31.7);
+            out[2] += amplitude * noise2(a, b + s + 31.7);
         } else {
-            out[0] += amplitude * noise1(a);
-            out[1] += amplitude * noise1(b + 17.1);
+            out[0] += amplitude * noise1(a + s);
+            out[1] += amplitude * noise1(b + s + 17.1);
             out[2] += amplitude * noise1(c + 31.7);
         }
         amplitude *= noise.octaveMultiplier;
@@ -1393,6 +1398,20 @@ function noiseAt(noise: MvParticleNoise, field: number, x: number, y: number, z:
     }
     const remap = noise.remap;
     if (remap) for (let i = 0; i < 3; i++) out[i] = evaluateMinMax(remap[i], (out[i] + 1) / 2, random);
+}
+
+/**
+ * The largest of the sizes by axis of the particle of `birth` at the time `u` of its lifetime, of its
+ * start and its size over its lifetime (each axis's own curve where they are by axis), without noise.
+ */
+function largestSize(system: MvParticleSystem, birth: Float64Array, u: number): number {
+    const sizeOver = system.sizeOverLifetime;
+    let over = 1, largest = 0;
+    for (let i = 0; i < 3; i++) {
+        if (sizeOver && (i === 0 || sizeOver[i] !== sizeOver[i - 1])) over = evaluateMinMax(sizeOver[i], u, birth[B_R_SIZE_OVER]);
+        largest = Math.max(largest, Math.abs(birth[B_SIZE + i] * over));
+    }
+    return largest;
 }
 
 /** How far the noise's field has scrolled at the time `t` of the system, its speed being a curve over its duration `duration`. */
@@ -1501,20 +1520,21 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     if (noise) {
         const r = birth[B_R_NOISE], field = birth[B_FIELD];
         const f = noise.frequency;
-        const x = now[P_POSITION] * f, y = now[P_POSITION + 1] * f, z = now[P_POSITION + 2] * f + scrolled(noise, birth[B_BIRTH] + middle, system.duration);
+        const x = now[P_POSITION] * f, y = now[P_POSITION + 1] * f, z = now[P_POSITION + 2] * f;
+        const scroll = scrolled(noise, birth[B_BIRTH] + middle, system.duration);
         // One curve for all three axes is evaluated once.
         strength[0] = evaluateMinMax(noise.strength[0], u, r) / (noise.damping ? f : 1);
         strength[1] = noise.strength[1] === noise.strength[0] ? strength[0] : evaluateMinMax(noise.strength[1], u, r) / (noise.damping ? f : 1);
         strength[2] = noise.strength[2] === noise.strength[0] ? strength[0] : evaluateMinMax(noise.strength[2], u, r) / (noise.damping ? f : 1);
         const position = evaluateMinMax(noise.positionAmount, u, birth[B_R_NOISE_AMOUNT]);
         if (position !== 0) {
-            noiseAt(noise, field, x, y, z, 0, r, noised);
+            noiseAt(noise, field, x, y, z, scroll, 0, r, noised);
             for (let i = 0; i < 3; i++) animated[i] += noised[i] * strength[i] * position;
         }
         // Degrees a second.
         const turning = evaluateMinMax(noise.rotationAmount, u, birth[B_R_NOISE_AMOUNT]) * Math.PI / 180;
         if (turning !== 0) {
-            noiseAt(noise, field, x, y, z, 1, r, noised);
+            noiseAt(noise, field, x, y, z, scroll, 1, r, noised);
             if (system.rotation3D) {
                 spinX = noised[0] * strength[0] * turning;
                 spinY = noised[1] * strength[1] * turning;
@@ -1523,7 +1543,7 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
         }
         const sizing = evaluateMinMax(noise.sizeAmount, u, birth[B_R_NOISE_AMOUNT]);
         if (sizing !== 0) {
-            noiseAt(noise, field, x, y, z, 2, r, noised);
+            noiseAt(noise, field, x, y, z, scroll, 2, r, noised);
             size = Math.max(1 + noised[0] * strength[0] * sizing, 0);
         }
     }
@@ -1553,8 +1573,7 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
         if (limit.drag) {
             let drag = evaluateMinMax(limit.drag, u, birth[B_R_DRAG]);
             if (limit.dragBySize) {
-                const over = system.sizeOverLifetime ? evaluateMinMax(system.sizeOverLifetime[0], u, birth[B_R_SIZE_OVER]) : 1;
-                const largest = Math.max(Math.abs(birth[B_SIZE]), Math.abs(birth[B_SIZE + 1]), Math.abs(birth[B_SIZE + 2])) * over * size;
+                const largest = largestSize(system, birth, u) * size;
                 drag *= largest * largest;
             }
             if (limit.dragBySpeed) drag *= Math.sqrt(total[0] * total[0] + total[1] * total[1] + total[2] * total[2]);
@@ -1605,8 +1624,7 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
  */
 function collide(system: MvParticleSystem, collision: MvParticleCollision, birth: Float64Array, planes: ArrayLike<number>, u: number, size: number, path: MvParticlePath): void {
     const now = path.now;
-    const over = system.sizeOverLifetime ? evaluateMinMax(system.sizeOverLifetime[0], u, birth[B_R_SIZE_OVER]) : 1;
-    const radius = Math.max(Math.abs(birth[B_SIZE]), Math.abs(birth[B_SIZE + 1]), Math.abs(birth[B_SIZE + 2])) * Math.abs(over) * size * collision.radiusScale / 2;
+    const radius = largestSize(system, birth, u) * size * collision.radiusScale / 2;
     const lifetime = birth[B_LIFETIME];
     let hit = false;
     for (let p = 0; p + 3 < planes.length; p += 4) {

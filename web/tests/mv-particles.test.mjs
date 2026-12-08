@@ -342,6 +342,32 @@ test("noise moves, turns and sizes a particle smoothly, stronger at a strength o
     damped[0].velocity.forEach((value, i) => close(value, plain[0].velocity[i] / 2, 1e-12));
 });
 
+test("the scroll moves the noise of every channel in one and two dimensions, so a particle at rest turns and sizes unevenly", () => {
+    // At rest, only turned and sized: with no scroll its noise stays the same, so it turns at a steady rate and keeps its size.
+    const still = { startSpeed: constant(0) };
+    const times = Array.from({ length: 31 }, (_, i) => 0.5 + i / 10);
+    for (const quality of [0, 1]) {
+        const noise = { ...NOISE, quality, positionAmount: constant(0) };
+        const rates = scroll => {
+            const states = stepThrough(single({ NoiseModule: { ...noise, scrollSpeed: constant(scroll) } }, still), times);
+            return { turns: states.slice(1).map((state, i) => state.rotation[2] - states[i].rotation[2]), sizes: states.map(state => state.size[0]) };
+        };
+        const steady = rates(0), scrolling = rates(0.5);
+        for (const turn of steady.turns) close(turn, steady.turns[0], 1e-9, `quality ${quality}:`);
+        for (const size of steady.sizes) close(size, steady.sizes[0], 1e-12, `quality ${quality}:`);
+        assert.ok(Math.max(...scrolling.turns) - Math.min(...scrolling.turns) > 1e-3, `quality ${quality} turns unevenly`);
+        assert.ok(Math.max(...scrolling.sizes) - Math.min(...scrolling.sizes) > 1e-3, `quality ${quality} sizes unevenly`);
+    }
+});
+
+test("drag by the size takes the largest of its sizes by axis over its lifetime, each axis by its own curve", () => {
+    const fast = { startSpeed: constant(5), startSize: constant(0.5) };
+    const drag = { ...LIMIT, magnitude: constant(100), drag: constant(4), multiplyDragByParticleSize: true, multiplyDragByParticleVelocity: false };
+    // Its x shrinks to nothing, its y stays: the drag is that of a size of a half, as with no size over its lifetime.
+    const [byAxis] = stepThrough(single({ ClampVelocityModule: drag, SizeModule: { enabled: true, separateAxes: true, curve: constant(0), y: constant(1), z: constant(0) } }, fast), [1]);
+    close(Math.hypot(...byAxis.velocity), 5 * Math.exp(-1), 0.02);
+});
+
 test("a stepped particle played frame by frame is where one sought to the time is, and sought back it is worked out again", () => {
     const spec = single({ NoiseModule: { ...NOISE, quality: 1 }, ClampVelocityModule: { ...LIMIT, magnitude: constant(0.8), dampen: 0.3, drag: constant(0.5) } }, { startSpeed: constant(3), gravityModifier: constant(0.1) }, 6);
     // Frames of uneven length.
