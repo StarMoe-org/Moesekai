@@ -902,7 +902,7 @@ export function particlesAlive(
                 const burstKey = particleKey(BY_BURST, b, loop, cycle);
                 if (loopStart + at < from - 1e-9 || loopStart + at <= after || particleRandom(seed, burstKey, R_PROBABILITY) >= burst.probability) continue;
                 const n = Math.max(Math.floor(evaluateMinMax(burst.count, at / duration, particleRandom(seed, burstKey, R_COUNT))), 0);
-                for (let i = 0; i < n; i++) consider(particleKey(BY_BURST, b, loop, cycle, i), loopStart + at, at / duration, n > 1 ? i / n : 0);
+                for (let i = 0; i < n && count < MAX_WORKED; i++) consider(particleKey(BY_BURST, b, loop, cycle, i), loopStart + at, at / duration, n > 1 ? i / n : 0);
             }
         }
     });

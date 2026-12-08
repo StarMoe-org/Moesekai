@@ -130,6 +130,10 @@ test("a system bursts in cycles with their probability, after its delay, and as 
     assert.equal(alive(system(emission([burst({ probability: 0 })]), long), 1).length, 0);
     // Each loop bursts again.
     assert.equal(alive(system(emission([burst({ cycleCount: 1 })]), long), 5.6).length, 6);
+    // A burst of more particles than are ever worked out stops at that many, however many it names.
+    const started = performance.now();
+    assert.ok(alive(system(emission([burst({ countCurve: constant(1e9), cycleCount: 1 })]), long), 0.6).length > 0);
+    assert.ok(performance.now() - started < 1000, "the burst is not gone through to its end");
     // An interval at Unity's smallest, as stored in single precision, still has its first cycle.
     assert.equal(alive(system(emission([burst({ repeatInterval: Math.fround(1e-4) })]), long), 0.6).length, 3);
     // After the delay.
