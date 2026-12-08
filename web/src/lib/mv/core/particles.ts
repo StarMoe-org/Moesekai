@@ -40,6 +40,13 @@
  * lifetime may follow the speed of its emitter as it is emitted, and in the world's space it may
  * take on a part of the emitter's velocity (`MvParticleFrame.velocity`).
  *
+ * A particle may leave a trail (`MvParticleTrail`, `particleTrail`): where it has been over the
+ * last part of its lifetime, sought again each frame from its path (on a grid from its birth for
+ * one worked out from its start, the places of its steps for one stepped), so that a trail played
+ * and sought is the same; one that does not die with its particle keeps the particle in the list
+ * for as long as it outlasts it. Or its system's particles alive are joined into ribbons by their
+ * age (`particleRibbons`).
+ *
  * The other modules a system may have do nothing that is drawn in the game's videos: no shader of
  * their particles reads the custom data (`CustomDataModule`), and nothing of the game's effects or
  * stages is a wind zone or a force field, which the external forces (`ExternalForcesModule`) are
@@ -51,6 +58,7 @@ import {
     readMinMaxGradient, type MvMinMaxCurve, type MvMinMaxGradient,
 } from "./minMax.ts";
 import { noise1, noise2, noise3Times3 } from "./noise.ts";
+import { MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_WIDTH, trailAlong } from "./trail.ts";
 import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
 
 /** Unity's simulation spaces (`moveWithTransform`): the system's own, or the world's. */
@@ -165,6 +173,39 @@ export interface MvParticleBySpeed<T> {
     readonly high: number;
 }
 
+/**
+ * The trails module (`TrailModule`). In its first mode each particle that the ratio picks leaves a
+ * trail of the places it has been at over the last part of its lifetime (`lifetime`, a part of the
+ * particle's lifetime by its age, times its size where `sizeAffectsLifetime`): a new place each
+ * time it has gone `minVertexDistance` on from the last, the trail following the particle as its
+ * system moves, or staying in the world (`worldSpace`), and dying with it or fading out after
+ * (`dieWithParticles`). In the second (`ribbon`) the particles alive are joined one to the next by
+ * their age, in `ribbonCount` ribbons. Along its length, from the particle (0) to its end (1), a
+ * trail is as wide as `widthOverTrail` times the particle's size where `sizeAffectsWidth`, of the
+ * colour of `colorOverTrail` times `colorOverLifetime` at the particle's age, times the particle's
+ * own where `inheritParticleColor`; its texture is stretched along it once, tiled by the length,
+ * spread over its places evenly or repeated at each (`textureMode`), as many times as the scale
+ * says. It is drawn with the second material of the renderer, facing the camera.
+ */
+export interface MvParticleTrail {
+    readonly ribbon: boolean;
+    readonly ribbonCount: number;
+    readonly ratio: number;
+    readonly lifetime: MvMinMaxCurve;
+    readonly minVertexDistance: number;
+    readonly worldSpace: boolean;
+    readonly dieWithParticles: boolean;
+    /** Unity's `ParticleSystemTrailTextureMode`: 0 stretched, 1 tiled, 2 spread over the places, 3 repeated at each. */
+    readonly textureMode: number;
+    readonly textureScale: readonly [number, number];
+    readonly sizeAffectsWidth: boolean;
+    readonly sizeAffectsLifetime: boolean;
+    readonly inheritParticleColor: boolean;
+    readonly colorOverLifetime: MvMinMaxGradient;
+    readonly widthOverTrail: MvMinMaxCurve;
+    readonly colorOverTrail: MvMinMaxGradient;
+}
+
 /** What a particle system does, as far as the player works it out. */
 export interface MvParticleSystem {
     readonly duration: number;
@@ -227,6 +268,13 @@ export interface MvParticleSystem {
     readonly lifetimeBySpeed: MvParticleBySpeed<MvMinMaxCurve> | null;
     /** Whether its particles are stepped from their birth (`MvParticlePath`), rather than worked out from it. */
     readonly stepped: boolean;
+    /** The trails its particles leave, or the ribbons that join them (`MvParticleTrail`); null for none. */
+    readonly trail: MvParticleTrail | null;
+    /**
+     * How long a particle stays in its list after it dies (`particlesAlive`): the longest its trail
+     * outlasts it, where the trail does not die with it; 0 otherwise.
+     */
+    readonly linger: number;
     /** How many of the places a stepped particle was at, one a step, it keeps: those of its trail. */
     readonly historyLength: number;
     /** The longest a particle may live. */
@@ -235,7 +283,7 @@ export interface MvParticleSystem {
 
 /** The modules a component document may store that the player does not work out, by what the notes call them. */
 const UNWORKED: ReadonlyArray<readonly [string, string]> = [
-    ["TrailModule", "trails"], ["SubModule", "sub emitters"], ["CollisionModule", "collision"], ["LightsModule", "lights"],
+    ["SubModule", "sub emitters"], ["CollisionModule", "collision"], ["LightsModule", "lights"],
 ];
 
 type Fields = Record<string, unknown>;
@@ -340,8 +388,9 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     const startRotation = readMinMaxCurve(initial.startRotation);
     // The emitter's speed may lengthen a life by as much as its curve goes.
     const maxLifetime = Math.max(maxOfMinMax(startLifetime) * (lifetimeBySpeed ? Math.max(maxOfMinMax(lifetimeBySpeed.value), 0) : 1), 0);
-    // A trail is as long as a part of its particle's lifetime.
-    const trail = stepped && on(fields.TrailModule) ? maxOfMinMax(readMinMaxCurve(fields.TrailModule.lifetime, 1)) * maxLifetime : 0;
+    // A trail is as long as a part of its particle's lifetime, times its size where the size says.
+    const trail = readTrail(fields.TrailModule, note);
+    const trailSeconds = trail && !trail.ribbon ? Math.max(maxOfMinMax(trail.lifetime), 0) * maxLifetime * (trail.sizeAffectsLifetime ? Math.max(maxOfMinMax(startSize), 1) : 1) : 0;
     return {
         duration: Math.max(number(fields.lengthInSec, 5), 0.05),
         looping,
@@ -380,13 +429,43 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         rotationBySpeed,
         lifetimeBySpeed,
         stepped,
-        historyLength: trail > 0 ? Math.min(Math.ceil(trail / MV_PARTICLE_STEP) + 2, MAX_HISTORY) : 0,
+        trail,
+        linger: trail && !trail.ribbon && !trail.dieWithParticles ? trailSeconds : 0,
+        historyLength: stepped && trailSeconds > 0 ? Math.min(Math.ceil(trailSeconds / MV_PARTICLE_STEP) + 2, MAX_HISTORY) : 0,
         maxLifetime,
     };
 }
 
 /** The most places a stepped particle keeps for its trail: ten seconds of steps. */
 const MAX_HISTORY = 600;
+
+/** The trails module of the stored fields; null where it is off, or leaves no trail. */
+function readTrail(module: unknown, note: (what: string) => void): MvParticleTrail | null {
+    if (!on(module)) return null;
+    const ribbon = module.mode === 1;
+    const ratio = Math.min(Math.max(number(module.ratio, 1), 0), 1);
+    if (!ribbon && ratio === 0) return null;
+    // Ribbons that hang from the system's node (`attachRibbonsToTransform`) are not worked out.
+    if (ribbon && module.attachRibbonsToTransform === true) note("ribbons from the system's node");
+    const scale = (module.textureScale ?? {}) as { x?: unknown; y?: unknown };
+    return {
+        ribbon,
+        ribbonCount: Math.max((module.ribbonCount as number | undefined) ?? 1, 1),
+        ratio,
+        lifetime: readMinMaxCurve(module.lifetime, 1),
+        minVertexDistance: Math.max(number(module.minVertexDistance, 0.2), 0),
+        worldSpace: module.worldSpace === true,
+        dieWithParticles: module.dieWithParticles !== false,
+        textureMode: (module.textureMode as number | undefined) ?? 0,
+        textureScale: [number(scale.x, 1), number(scale.y, 1)],
+        sizeAffectsWidth: module.sizeAffectsWidth !== false,
+        sizeAffectsLifetime: module.sizeAffectsLifetime === true,
+        inheritParticleColor: module.inheritParticleColor !== false,
+        colorOverLifetime: readMinMaxGradient(module.colorOverLifetime),
+        widthOverTrail: readMinMaxCurve(module.widthOverTrail, 1),
+        colorOverTrail: readMinMaxGradient(module.colorOverTrail),
+    };
+}
 
 /** Three values by axis, all the first where the module does not give them by axis. */
 function byAxis(module: Fields, separate: boolean, names: readonly [string, string, string], fallback: number): [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] {
@@ -484,7 +563,7 @@ const R_LIFETIME = MV_SHAPE_RANDOMS, R_SPEED = R_LIFETIME + 1, R_SIZE = R_SPEED 
     R_SIZE_OVER = R_COLOR_OVER + 1, R_SPIN = R_SIZE_OVER + 1, R_SHEET_START = R_SPIN + 3, R_SHEET = R_SHEET_START + 1, R_SHEET_ROW = R_SHEET + 1,
     R_FLIP_U = R_SHEET_ROW + 1, R_FLIP_V = R_FLIP_U + 1, R_NOISE = R_FLIP_V + 1, R_NOISE_AMOUNT = R_NOISE + 1, R_LIMIT = R_NOISE_AMOUNT + 1,
     R_DRAG = R_LIMIT + 1, R_ORBIT = R_DRAG + 1, R_RADIAL = R_ORBIT + 3, R_OFFSET = R_RADIAL + 1, R_INHERIT = R_OFFSET + 1, R_SPEED_SPIN = R_INHERIT + 1,
-    R_LIFETIME_SPEED = R_SPEED_SPIN + 3;
+    R_LIFETIME_SPEED = R_SPEED_SPIN + 3, R_TRAIL = R_LIFETIME_SPEED + 1, R_TRAIL_VALUES = R_TRAIL + 1;
 /** The random numbers of the system itself, and of a burst, by the key they have. */
 const R_DELAY = 0, R_PROBABILITY = 1, R_COUNT = 2, R_FIELD = 3;
 /** What a particle is emitted by, in its key. */
@@ -546,7 +625,9 @@ const MAX_WORKED = 20000;
  * it holds fewer, the latest emitted are left out, as it would not have emitted them. A list of
  * an earlier time keeps those still alive and adds those emitted since; one of a later time is
  * worked out anew. `emitterSpeed` is how fast the system's node goes, for a lifetime by it: those
- * added are given the lifetime of that speed, those kept keep theirs.
+ * added are given the lifetime of that speed, those kept keep theirs. A system whose trails outlast
+ * their particles (`MvParticleSystem.linger`) keeps the dead in the list as long as a trail may,
+ * and says how many the list holds; of those alive among them the system shows as many as it holds.
  */
 export function particlesAlive(system: MvParticleSystem, seed: number, time: number, list: MvParticleList, emitterSpeed = 0): number {
     const now = particleSystemTime(system, seed, time);
@@ -560,14 +641,16 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
     const start = system.prewarm ? -duration : 0;
     // Those emitted after `after` (all since `from` where nothing is kept) are added; the earlier ones kept that still live.
     const kept = list.time <= now;
-    const from = Math.max(start, now - system.maxLifetime);
+    // A particle whose trail outlasts it stays in the list as long as the trail may.
+    const linger = system.linger;
+    const from = Math.max(start, now - system.maxLifetime - linger);
     const after = kept ? list.time : -Infinity;
     let count = 0;
     if (kept) {
         for (let i = 0; i < list.count; i++) {
             const particle = all[i];
             particle.age = now - particle.birth;
-            if (!(particle.age < particle.lifetime)) continue;
+            if (!(particle.age < particle.lifetime + linger)) continue;
             // Moved down over the dead, swapping so that each object stays in the list once.
             if (i !== count) [all[count], all[i]] = [all[i], all[count]];
             count++;
@@ -581,7 +664,7 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
         const lifetime = evaluateMinMax(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
             * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, emitterSpeed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
         const age = now - birth;
-        if (!(age < lifetime)) return;
+        if (!(age < lifetime + linger)) return;
         const particle = slot(all, count++);
         particle.key = key;
         particle.birth = birth;
@@ -645,7 +728,8 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
     }
     list.time = now;
     list.count = count;
-    return Math.min(count, system.maxParticles);
+    // Where dead particles stay for their trails, the system holds as many alive as it may among them (`particleShown`).
+    return linger > 0 ? count : Math.min(count, system.maxParticles);
 }
 
 /** A particle as it is drawn, in the space of its system: where it is, how big along each axis, how turned, of which colour, and which frame of its texture. */
@@ -696,11 +780,12 @@ function turn(r: ArrayLike<number>, v: Float64Array, inverse: boolean, offset = 
  * record of `MV_PARTICLE_BIRTH` numbers. Where it starts and the way it goes are in the space it is
  * simulated in; the rest is its start values and the random numbers of the modules that act on it.
  */
-export const MV_PARTICLE_BIRTH = 54;
+export const MV_PARTICLE_BIRTH = 56;
 const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 8, B_SIZE = 9, B_ROTATION = 12, B_COLOR = 15, B_R_VELOCITY = 19,
     B_R_FORCE = 22, B_R_COLOR_OVER = 25, B_R_SIZE_OVER = 26, B_R_SHEET = 27, B_R_SPIN = 29, B_SHEET_START = 32, B_SHEET_ROW = 33, B_FLIP_U = 34,
     B_FLIP_V = 35, B_BIRTH = 36, B_FIELD = 37, B_R_NOISE = 38, B_R_NOISE_AMOUNT = 39, B_R_LIMIT = 40, B_R_DRAG = 41, B_R_ORBIT = 42, B_R_RADIAL = 45,
-    B_R_OFFSET = 46, B_INHERIT = 47, B_R_INHERIT = 50, B_R_SPEED_SPIN = 51;
+    B_R_OFFSET = 46, B_INHERIT = 47, B_R_INHERIT = 50, B_R_SPEED_SPIN = 51,
+    B_TRAIL = 54, B_R_TRAIL = 55;
 
 const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4);
 
@@ -758,6 +843,10 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     out[B_R_RADIAL] = particleRandom(seed, key, R_RADIAL);
     out[B_R_OFFSET] = particleRandom(seed, key, R_OFFSET);
     out[B_R_INHERIT] = particleRandom(seed, key, R_INHERIT);
+    // Whether the ratio of the trails module gives it a trail, and the random number of its trail's values.
+    const trail = system.trail;
+    out[B_TRAIL] = trail && (trail.ribbon || particleRandom(seed, key, R_TRAIL) < trail.ratio) ? 1 : 0;
+    out[B_R_TRAIL] = particleRandom(seed, key, R_TRAIL_VALUES);
     // The part of its emitter's velocity it takes on as it is emitted, in the world's space, the only one Unity gives it in.
     const inherit = system.inherit, emitter = frame.velocity;
     const part = inherit && !inherit.current && emitter ? evaluateMinMax(inherit.curve, 0, out[B_R_INHERIT]) : 0;
@@ -1159,6 +1248,34 @@ export function stepParticlePath(system: MvParticleSystem, birth: Float64Array, 
     return (age - path.beforeAge) / (path.age - path.beforeAge);
 }
 
+/** Where a particle that is not stepped is at the age `age`, and how fast it goes, into `out`: from its start, with what its modules add up to. */
+function moveAt(system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, out: MvParticleState): void {
+    const { position, velocity } = out;
+    const lifetime = birth[B_LIFETIME];
+    const u = lifetime > 0 ? age / lifetime : 0;
+    const world = system.worldSpace;
+    const speed = birth[B_SPEED];
+    for (let i = 0; i < 3; i++) {
+        const direction = birth[B_DIRECTION + i];
+        const start = direction * speed + birth[B_INHERIT + i];
+        position[i] = birth[B_POSITION + i] + start * age;
+        velocity[i] = start;
+    }
+    if (system.velocity) addModule(system.velocity, birth, B_R_VELOCITY, u, lifetime, world, frame, false, system.speedModifier, out);
+    if (system.force) addModule(system.force, birth, B_R_FORCE, u, lifetime, world, frame, true, 1, out);
+    const gravity = birth[B_GRAVITY];
+    if (gravity !== 0) {
+        moved[0] = 0;
+        moved[1] = gravity;
+        moved[2] = 0;
+        if (!world) turn(frame.rotation, moved, true);
+        for (let i = 0; i < 3; i++) {
+            position[i] += moved[i] * age * age / 2;
+            velocity[i] += moved[i] * age;
+        }
+    }
+}
+
 /**
  * Works out the particle of `birth` (`particleBirth`) at the age `age` into `out`, in the space
  * it is simulated in: the system's own, or the world's (`MvParticleSystem.worldSpace`). `frame` is
@@ -1170,7 +1287,6 @@ export function particleAt(
 ): void {
     const lifetime = birth[B_LIFETIME];
     const u = lifetime > 0 ? age / lifetime : 0;
-    const world = system.worldSpace;
     const { position, velocity, size, rotation, color, uv } = out;
     let sized = 1;
     if (system.stepped && path) {
@@ -1183,27 +1299,8 @@ export function particleAt(
         }
         sized = before[P_SIZE] + (now[P_SIZE] - before[P_SIZE]) * between;
     } else {
-        const speed = birth[B_SPEED];
-        for (let i = 0; i < 3; i++) {
-            const direction = birth[B_DIRECTION + i];
-            const start = direction * speed + birth[B_INHERIT + i];
-            position[i] = birth[B_POSITION + i] + start * age;
-            velocity[i] = start;
-            rotation[i] = 0;
-        }
-        if (system.velocity) addModule(system.velocity, birth, B_R_VELOCITY, u, lifetime, world, frame, false, system.speedModifier, out);
-        if (system.force) addModule(system.force, birth, B_R_FORCE, u, lifetime, world, frame, true, 1, out);
-        const gravity = birth[B_GRAVITY];
-        if (gravity !== 0) {
-            moved[0] = 0;
-            moved[1] = gravity;
-            moved[2] = 0;
-            if (!world) turn(frame.rotation, moved, true);
-            for (let i = 0; i < 3; i++) {
-                position[i] += moved[i] * age * age / 2;
-                velocity[i] += moved[i] * age;
-            }
-        }
+        moveAt(system, birth, age, frame, out);
+        rotation.fill(0);
     }
 
     const sizeOver = system.sizeOverLifetime;
@@ -1266,6 +1363,246 @@ export function particleAt(
         uv[flipV ? 3 : 1] = 1 - (row + 1) / sheet.tilesY;
         uv[flipV ? 1 : 3] = 1 - row / sheet.tilesY;
     }
+}
+
+/** Whether the particle of `birth` leaves a trail, or is joined into a ribbon: the ratio of the trails module picks it. */
+export function particleHasTrail(birth: Float64Array): boolean {
+    return birth[B_TRAIL] !== 0;
+}
+
+/**
+ * The most places the trail of a particle that is not stepped is sought at: one whose trail lasts
+ * longer than so many sixtieths of a second takes its places that much further apart.
+ */
+export const MV_TRAIL_SAMPLES = 48;
+
+const trailState = particleState();
+/** The places of a trail as they are sought, the youngest first: where, in the space simulated in, and how old the particle was there. */
+let sought = new Float64Array(256 * 4);
+/** Which of the places sought a trail keeps. */
+let keptScratch = new Int32Array(256);
+/** How far along its trail each place lies (`trailAlong`). */
+let alongScratch = new Float64Array(1024);
+
+/** Room in `sought` for `count` places. */
+function seek(count: number): void {
+    if (sought.length < count * 4) {
+        const next = new Float64Array(count * 8);
+        next.set(sought);
+        sought = next;
+    }
+}
+
+/**
+ * Writes the trail the particle of `birth` leaves (`MvParticleTrail`, not a ribbon) at the age
+ * `age` into `out` from `start`, `MV_TRAIL_POINT` numbers a place, in Unity's world: from the
+ * particle, drawn as `state` (`particleAt`, in the space simulated in, at its age, or as it died
+ * where `age` is past its lifetime), back to where it was as long ago as the trail lasts. `size` is
+ * how big it is drawn, for the width of its trail. `frame` is how the system stands now; `path`,
+ * where the system steps its particles, the way the particle has come. Says how many places it
+ * wrote: none where it has no trail at that age, otherwise two or more. `out` must have room for
+ * `particleTrailRoom` places. `cache`, for a particle that is not stepped, keeps the places of the
+ * grid it has worked out from one frame to the next (`particleTrailCache`), so that a frame played
+ * works out the few new ones alone.
+ *
+ * Where the particle has been is sought again rather than kept: a particle worked out from its
+ * start is worked out at its ages on a grid from its birth, a sixtieth of a second apart (further
+ * for a long trail, `MV_TRAIL_SAMPLES`), and a stepped one is taken at the steps its path keeps
+ * (`MvParticlePath.history`); so a trail is the same played and sought. The places then go, oldest
+ * first, as Unity adds them, each where the particle has gone `minVertexDistance` on from the last
+ * one, the oldest always and the particle itself. Unity keeps the places of a trail where they
+ * were in the space of its system, or in the world (`worldSpace`); both are taken to the world here
+ * by how the system stands now, so that a trail in the world of a system that moves follows it.
+ */
+export function particleTrail(
+    system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, path: MvParticlePath | null, state: MvParticleState, size: number,
+    out: Float64Array, start: number, cache: MvTrailCache | null = null,
+): number {
+    const trail = system.trail;
+    if (!trail || trail.ribbon || birth[B_TRAIL] === 0) return 0;
+    const lifetime = birth[B_LIFETIME];
+    const head = Math.min(age, lifetime);
+    const u = lifetime > 0 ? head / lifetime : 0;
+    const random = birth[B_R_TRAIL];
+    const seconds = evaluateMinMax(trail.lifetime, u, random) * lifetime * (trail.sizeAffectsLifetime ? Math.abs(state.size[0]) : 1);
+    // The places of a trail last as long as it does, the particle's among them where it is dead.
+    const oldest = age - seconds;
+    if (!(seconds > 0) || oldest >= head) return 0;
+    let n = 0;
+    const put = (x: number, y: number, z: number, at: number): void => {
+        seek(n + 1);
+        sought[n * 4] = x;
+        sought[n * 4 + 1] = y;
+        sought[n * 4 + 2] = z;
+        sought[n * 4 + 3] = at;
+        n++;
+    };
+    put(state.position[0], state.position[1], state.position[2], head);
+    const tail = Math.max(oldest, 0);
+    if (path && system.stepped && path.steps >= 0) {
+        // The steps the path keeps, the one past the particle's age left out.
+        const length = path.history.length / 3;
+        for (let back = 0; back < path.filled; back++) {
+            const at = ageAfter(path, path.steps - back);
+            if (at >= head) continue;
+            const ring = ((path.head - 1 - back) % length + length) % length * 3;
+            const x = path.history[ring], y = path.history[ring + 1], z = path.history[ring + 2];
+            if (at <= tail) {
+                const p = (n - 1) * 4, younger = sought[p + 3];
+                const s = younger > at ? (tail - at) / (younger - at) : 0;
+                put(x + (sought[p] - x) * s, y + (sought[p + 1] - y) * s, z + (sought[p + 2] - z) * s, tail);
+                break;
+            }
+            put(x, y, z, at);
+        }
+    } else {
+        const step = Math.max(MV_PARTICLE_STEP, Math.max(maxOfMinMax(trail.lifetime), 0) * lifetime / MV_TRAIL_SAMPLES);
+        const top = Math.ceil(head / step) - 1, bottom = Math.max(Math.floor(tail / step) + 1, 0);
+        // The places worked out for the frames before are taken again where the cache holds them: those of the grid do not change.
+        const places = cache?.places, room = places ? places.length / 3 : 0;
+        if (cache && (top < cache.high || bottom > cache.high)) cache.low = cache.high = -1;
+        // What the ring holds that the places added now do not take the room of; those above it are added.
+        const low = cache ? Math.max(cache.low, top - room + 1) : 0, high = cache ? cache.high : -1;
+        let added = top + 1;
+        for (let k = top; k >= bottom; k--) {
+            const slot = room > 0 ? (k % room) * 3 : 0;
+            if (high >= 0 && k >= low && k <= high) {
+                put(places![slot], places![slot + 1], places![slot + 2], k * step);
+                continue;
+            }
+            moveAt(system, birth, k * step, frame, trailState);
+            const position = trailState.position;
+            put(position[0], position[1], position[2], k * step);
+            if (cache && k > high && top - k < room) {
+                places![slot] = position[0];
+                places![slot + 1] = position[1];
+                places![slot + 2] = position[2];
+                added = k;
+            }
+        }
+        if (cache && added <= top) {
+            cache.low = high >= 0 ? low : added;
+            cache.high = top;
+        }
+        if (tail < head) {
+            moveAt(system, birth, tail, frame, trailState);
+            put(trailState.position[0], trailState.position[1], trailState.position[2], tail);
+        }
+    }
+    if (n < 2) return 0;
+    if (!system.worldSpace) {
+        const m = frame.matrix;
+        for (let i = 0; i < n; i++) {
+            const x = sought[i * 4], y = sought[i * 4 + 1], z = sought[i * 4 + 2];
+            for (let row = 0; row < 3; row++) sought[i * 4 + row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row];
+        }
+    }
+    // The oldest first, each far enough on from the last kept; the particle itself always.
+    const least = trail.minVertexDistance;
+    if (keptScratch.length < n) keptScratch = new Int32Array(n * 2);
+    let kept = 0, lx = 0, ly = 0, lz = 0;
+    for (let i = n - 1; i >= 0; i--) {
+        const x = sought[i * 4], y = sought[i * 4 + 1], z = sought[i * 4 + 2];
+        if (i !== n - 1 && i !== 0 && Math.hypot(x - lx, y - ly, z - lz) < least) continue;
+        keptScratch[kept++] = i;
+        lx = x;
+        ly = y;
+        lz = z;
+    }
+    if (kept < 2) return 0;
+    // Written from the particle back.
+    for (let i = 0; i < kept; i++) {
+        const from = keptScratch[kept - 1 - i] * 4, at = (start + i) * MV_TRAIL_POINT;
+        out[at] = sought[from];
+        out[at + 1] = sought[from + 1];
+        out[at + 2] = sought[from + 2];
+        out[at + MV_TRAIL_WIDTH] = trail.sizeAffectsWidth ? size : 1;
+        for (let c = 0; c < 4; c++) out[at + MV_TRAIL_COLOR + c] = trail.inheritParticleColor ? state.color[c] : 1;
+    }
+    evaluateMinMaxGradient(trail.colorOverLifetime, u, random, scratch);
+    for (let i = 0; i < kept; i++) for (let c = 0; c < 4; c++) out[(start + i) * MV_TRAIL_POINT + MV_TRAIL_COLOR + c] *= scratch[c];
+    finishTrail(trail, out, start, kept, random);
+    return kept;
+}
+
+/**
+ * The places of the grid of a trail (`particleTrail`) worked out so far, round a ring: those from
+ * the step `low` to the step `high`, -1 for none. They are those of the particle's own path, the
+ * same whenever worked out, but for a system whose modules in another space take how it stands
+ * now: those keep how it stood when they were worked out.
+ */
+export interface MvTrailCache {
+    readonly places: Float64Array;
+    low: number;
+    high: number;
+}
+
+/** A cache of no places, for a trail of a particle of `system` that is not stepped. */
+export function particleTrailCache(): MvTrailCache {
+    return { places: new Float64Array(MV_TRAIL_SAMPLES * 2 * 3), low: -1, high: -1 };
+}
+
+/** The most places `particleTrail` writes for a particle of `system`. */
+export function particleTrailRoom(system: MvParticleSystem): number {
+    return Math.max(system.historyLength, Math.ceil(MV_TRAIL_SAMPLES * 1.5)) + 4;
+}
+
+/**
+ * Finishes the trail of `count` places in `data` from `start`, each with its own width and colour
+ * so far: lays its texture along it, and makes each as wide as the trails module's width over the
+ * trail and of its colour over the trail say there, at the random number `random`.
+ */
+export function finishTrail(trail: MvParticleTrail, data: Float64Array, start: number, count: number, random: number): void {
+    if (alongScratch.length < count) alongScratch = new Float64Array(count * 2);
+    trailAlong(data, start, count, trail.textureMode, trail.textureScale[0], alongScratch);
+    for (let i = 0; i < count; i++) {
+        const at = (start + i) * MV_TRAIL_POINT, f = alongScratch[i];
+        data[at + MV_TRAIL_WIDTH] *= evaluateMinMax(trail.widthOverTrail, f, random);
+        evaluateMinMaxGradient(trail.colorOverTrail, f, random, scratch);
+        for (let c = 0; c < 4; c++) data[at + MV_TRAIL_COLOR + c] *= scratch[c];
+    }
+}
+
+/**
+ * The ribbons of the particles of a system whose trails join them (`MvParticleTrail.ribbon`):
+ * writes, into `data` from `start`, the places of the particles that `places` holds
+ * (`MV_TRAIL_POINT` numbers each, in Unity's world, with each particle's size as the width and its
+ * colour, the oldest first), as `ribbonCount` ribbons, each from its youngest particle to its
+ * oldest; `lifetimes` gives each particle's part of its lifetime gone, and `randoms` its random
+ * number. Says where each ribbon starts and how many places it has, into `ribbons`, two numbers a
+ * ribbon; returns how many places it wrote.
+ */
+export function particleRibbons(
+    trail: MvParticleTrail, places: Float64Array, count: number, lifetimes: Float64Array, randoms: Float64Array, data: Float64Array, start: number, ribbons: number[],
+): number {
+    ribbons.length = 0;
+    let written = 0;
+    for (let r = 0; r < trail.ribbonCount; r++) {
+        const first = start + written;
+        let n = 0, youngest = 0;
+        // The youngest of the ribbon first.
+        for (let i = count - 1; i >= 0; i--) {
+            if (i % trail.ribbonCount !== r) continue;
+            if (n === 0) youngest = i;
+            const from = i * MV_TRAIL_POINT, at = (first + n) * MV_TRAIL_POINT;
+            for (let k = 0; k < MV_TRAIL_POINT; k++) data[at + k] = places[from + k];
+            if (!trail.sizeAffectsWidth) data[at + MV_TRAIL_WIDTH] = 1;
+            if (!trail.inheritParticleColor) for (let c = 0; c < 4; c++) data[at + MV_TRAIL_COLOR + c] = 1;
+            evaluateMinMaxGradient(trail.colorOverLifetime, lifetimes[i], randoms[i], scratch);
+            for (let c = 0; c < 4; c++) data[at + MV_TRAIL_COLOR + c] *= scratch[c];
+            n++;
+        }
+        if (n < 2) continue;
+        finishTrail(trail, data, first, n, randoms[youngest]);
+        ribbons.push(first, n);
+        written += n;
+    }
+    return written;
+}
+
+/** The random number of the trail of the particle of `birth`. */
+export function particleTrailRandom(birth: Float64Array): number {
+    return birth[B_R_TRAIL];
 }
 
 const onceBirth = new Float64Array(MV_PARTICLE_BIRTH);

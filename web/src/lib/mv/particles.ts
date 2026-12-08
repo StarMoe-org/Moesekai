@@ -27,7 +27,13 @@
  * along the axes its alignment says; a renderer of several meshes gives each particle one of
  * them. The screens' camera sees the particles as they face the picture's.
  *
- * The renderer is put in order with the others by the box of its particles, at the distance from
+ * The trails of the particles (`core/particles.ts`, `core/trail.ts`) are drawn after them with the
+ * renderer's second material, as bands that face the camera, in one primitive of their own; a
+ * renderer that draws no particles (`None`) may draw trails all the same. The places of the trail
+ * of a particle worked out from its start are kept from frame to frame (`MvTrailCache`), so that a
+ * frame played works out the few new ones alone.
+ *
+ * The renderer is put in order with the others by the box of its particles and their trails, at the distance from
  * the camera its sorting fudge adds (`MvDrawRenderer.fudge`); its particles are drawn in the order
  * its sort mode says, the earliest emitted first where it says none.
  */
@@ -36,9 +42,11 @@ import type { Costume3dComponent } from "@/types/costume3d";
 import { crc32 } from "./core/hash.ts";
 import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
 import {
-    MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, particleAt, particleBirth, particleKey, particleList, particlePath, particleRandom,
-    particleRotation, particlesAlive, particleState, readParticleSystem, type MvParticleList, type MvParticlePath, type MvParticleSystem,
+    MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, particleAt, particleBirth, particleHasTrail, particleKey, particleList, particlePath, particleRandom,
+    particleRibbons, particleRotation, particlesAlive, particleState, particleTrail, particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem,
+    type MvParticleList, type MvTrailCache, type MvParticlePath, type MvParticleSystem,
 } from "./core/particles.ts";
+import { MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailStrip, type MvTrailMesh } from "./core/trail.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
@@ -106,6 +114,8 @@ interface StoredRenderer {
 interface Birth {
     readonly record: Float64Array;
     readonly path: MvParticlePath | null;
+    /** The places of its trail worked out so far, for one that is not stepped (`MvTrailCache`); null until it has a trail. */
+    trail: MvTrailCache | null;
     stamp: number;
 }
 
@@ -129,6 +139,12 @@ interface System {
     readonly meshWeights: number[];
     readonly renderer: MvDrawRenderer;
     draw: MvDraw | null;
+    /** What draws the trails of the particles, with the renderer's second material, and their vertices; null for a system without trails. */
+    trailDraw: MvDraw | null;
+    readonly trailMesh: MvTrailMesh;
+    /** How many vertices and indices the trails' buffers hold room for. */
+    trailRoom: number;
+    trailIndexRoom: number;
     /** The particles alive as they were last worked out. */
     readonly alive: MvParticleList;
     /** What each particle alive was given as it was emitted (`particleBirth`), and the way it has come where the system steps it, by its key; the frame it was last drawn in. */
@@ -298,7 +314,7 @@ export class MvParticleSystems implements MvDrawable {
                 velocityScale: stored.m_VelocityScale ?? 0,
                 freeform: stored.m_FreeformStretching === true,
                 meshes: [], meshWeights: [],
-                renderer: drawn, draw: null, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, place: new Float64Array(3), velocity: new Float64Array(3), vertexRoom: 0, indexRoom: 0,
+                renderer: drawn, draw: null, trailDraw: null, trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, place: new Float64Array(3), velocity: new Float64Array(3), vertexRoom: 0, indexRoom: 0,
                 positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
             };
             systems.push(system);
@@ -308,6 +324,19 @@ export class MvParticleSystems implements MvDrawable {
                 pending.push(meshOf(shape.meshRef).then(found => {
                     shape.mesh = found;
                     if (!found) note("a shape of a mesh not read");
+                }));
+            }
+            // The trails draw with the second material, whatever the particles draw as, after them.
+            const trailMaterial = spec.trail ? stored.m_Materials?.[1]?.$ref?.material : undefined;
+            if (spec.trail && trailMaterial === undefined) note("trails of no material");
+            if (trailMaterial !== undefined) {
+                pending.push(model.material(trailMaterial).then(found => {
+                    if (!found) return;
+                    drawn.materials.push(found);
+                    system.trailDraw = {
+                        mesh: anchor as THREE.Mesh, renderer: drawn, material: found, skin: null, buffers: null as unknown as MvMeshBuffers, gpu: null,
+                        objectToWorld: MV_IDENTITY, worldToObject: MV_IDENTITY, mirrored: false, unitySpace: true, place: drawPlace(),
+                    };
                 }));
             }
             // A renderer that draws in no way the player knows is there all the same, for clips to animate.
@@ -335,9 +364,11 @@ export class MvParticleSystems implements MvDrawable {
         await Promise.all(pending);
         const made = new MvParticleSystems(renderer.gl, model.group, systems);
         for (const system of systems) {
-            if (!system.draw) continue;
-            if (system.mode === MODE_MESH) made.growMeshes(system, 256, 384);
-            else made.growQuads(system, 64);
+            if (system.draw) {
+                if (system.mode === MODE_MESH) made.growMeshes(system, 256, 384);
+                else made.growQuads(system, 64);
+            }
+            if (system.trailDraw) made.growTrails(system, 1024, 1536);
         }
         return made;
     }
@@ -371,6 +402,28 @@ export class MvParticleSystems implements MvDrawable {
         if (!old) this.draws.push(draw);
     }
 
+    /** Gives the buffers of the trails of a system room for `vertices` vertices and `indices` indices. */
+    private growTrails(system: System, vertices: number, indices: number): void {
+        const draw = system.trailDraw!;
+        const old = draw.buffers as MvMeshBuffers | null;
+        old?.dispose();
+        system.trailRoom = vertices;
+        system.trailIndexRoom = indices;
+        const mesh = system.trailMesh;
+        const room = trailMesh(vertices, indices);
+        mesh.positions = room.positions;
+        mesh.colors = room.colors;
+        mesh.uvs = room.uvs;
+        mesh.indices = room.indices;
+        draw.buffers = new MvMeshBuffers(this.gl, [
+            { name: "in_POSITION0", data: mesh.positions, size: 3, changes: true },
+            { name: "in_COLOR0", data: mesh.colors, size: 4, changes: true },
+            { name: "in_TEXCOORD0", data: mesh.uvs, size: 2, changes: true },
+        ], mesh.indices, true);
+        draw.buffers.drawnTriangles = 0;
+        if (!old) this.draws.push(draw);
+    }
+
     /** Gives the buffers of a system of meshes room for `vertices` vertices and `indices` indices. */
     private growMeshes(system: System, vertices: number, indices: number): void {
         const draw = system.draw!;
@@ -400,11 +453,12 @@ export class MvParticleSystems implements MvDrawable {
     draw(time: number, camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
         const eye = eyeOf(camera);
         for (const system of this.systems) {
-            const draw = system.draw;
-            if (!draw) continue;
+            const { draw, trailDraw } = system;
+            if (!draw && !trailDraw) continue;
             // One not drawn keeps its particles, and the way stepped ones have come, for when it is drawn again.
             if (!rendererDrawn(system.renderer, views)) {
-                draw.buffers.drawnTriangles = 0;
+                if (draw) draw.buffers.drawnTriangles = 0;
+                if (trailDraw) trailDraw.buffers.drawnTriangles = 0;
                 continue;
             }
             this.write(system, time, eye);
@@ -412,44 +466,70 @@ export class MvParticleSystems implements MvDrawable {
     }
 
     private write(system: System, time: number, eye: Eye): void {
-        const { spec, seed } = system;
-        const draw = system.draw!;
+        const { spec, seed, draw, trailDraw } = system;
         // What the particles were given as they were emitted is kept while they live, and forgotten where time goes back.
         if (time < system.time) forgetAll(system);
         const frame = frameOf(system.node, spec.scalingMode);
         emitterVelocity(system, time, frame);
         system.time = time;
         const v = system.velocity;
-        const count = Math.min(particlesAlive(spec, seed, time, system.alive, Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])), MAX_DRAWN);
+        // Those listed may include the dead whose trails outlast them; of the living the system shows as many as it holds.
+        const listed = particlesAlive(spec, seed, time, system.alive, Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
         const particles = system.alive.all;
         const stamp = ++system.stamp;
-        if (count === 0) {
-            draw.buffers.drawnTriangles = 0;
-            forget(system, stamp);
-            return;
-        }
+        const trail = trailDraw ? spec.trail : null;
+        const ribbon = trail?.ribbon === true;
+        const room = trail && !ribbon ? particleTrailRoom(spec) : 0;
+        const most = Math.min(spec.maxParticles, MAX_DRAWN);
+        if (worked.length < Math.min(listed, most) * STRIDE) worked = new Float64Array(Math.min(listed, most) * STRIDE * 2);
+        trailStrips.length = 0;
+        let count = 0, living = 0, points = 0, ribbonCount = 0;
 
         // Each particle as it is now, in Unity's world.
-        if (worked.length < count * STRIDE) worked = new Float64Array(count * STRIDE * 2);
         const state = this.state;
         const weights = system.meshWeights;
-        for (let n = 0; n < count; n++) {
+        for (let n = 0; n < listed; n++) {
             const particle = particles[n];
+            const dead = !(particle.age < particle.lifetime);
+            if (dead ? !trail || ribbon : living++ >= most) continue;
             let birth = system.births.get(particle.key);
             if (!birth) {
-                birth = system.free.pop() ?? { record: new Float64Array(MV_PARTICLE_BIRTH), path: spec.stepped ? particlePath(spec) : null, stamp };
+                birth = system.free.pop() ?? { record: new Float64Array(MV_PARTICLE_BIRTH), path: spec.stepped ? particlePath(spec) : null, trail: null, stamp };
                 particleBirth(spec, seed, particle, frame, birth.record);
-                // A path kept for another particle starts again.
+                // A path, and the places of a trail, kept for another particle start again.
                 if (birth.path) birth.path.steps = -1;
+                if (birth.trail) birth.trail.low = birth.trail.high = -1;
                 system.births.set(particle.key, birth);
             }
             birth.stamp = stamp;
-            particleAt(spec, birth.record, particle.age, frame, state, birth.path);
-            const at = n * STRIDE;
+            // One dead is where it died, for its trail.
+            particleAt(spec, birth.record, dead ? particle.lifetime : particle.age, frame, state, birth.path);
+            const size = Math.abs(state.size[0] * frame.scale[0]);
+            if (trail && !ribbon && particleHasTrail(birth.record)) {
+                growPoints(points + room);
+                if (!spec.stepped) birth.trail ??= particleTrailCache();
+                const made = particleTrail(spec, birth.record, particle.age, frame, birth.path, state, size, trailPoints, points, birth.trail);
+                if (made > 0) {
+                    trailStrips.push(points, made);
+                    points += made;
+                }
+            }
+            if (dead) continue;
+            const at = count * STRIDE;
             if (!spec.worldSpace) {
                 transform(frame.matrix, state.position, true);
                 transform(frame.matrix, state.velocity, false);
             }
+            if (ribbon && particleHasTrail(birth.record)) {
+                growRibbon(ribbonCount + 1);
+                const r = ribbonCount * MV_TRAIL_POINT;
+                ribbonPlaces.set(state.position, r);
+                ribbonPlaces[r + MV_TRAIL_WIDTH] = size;
+                ribbonPlaces.set(state.color, r + MV_TRAIL_COLOR);
+                ribbonAges[ribbonCount] = particle.lifetime > 0 ? particle.age / particle.lifetime : 0;
+                ribbonRandoms[ribbonCount++] = particleTrailRandom(birth.record);
+            }
+            if (!draw) continue;
             worked.set(state.position, at + W_CENTER);
             worked.set(state.velocity, at + W_VELOCITY);
             for (let i = 0; i < 3; i++) worked[at + W_SIZE + i] = state.size[i] * frame.scale[i];
@@ -464,19 +544,62 @@ export class MvParticleSystems implements MvDrawable {
                 while (mesh < weights.length - 1 && weights[mesh] <= pick) mesh++;
             }
             worked[at + W_MESH] = mesh;
+            count++;
         }
         forget(system, stamp);
-        const order = orderOf(system.sortMode, count, eye);
         bounds.low.fill(Infinity);
         bounds.high.fill(-Infinity);
-        if (system.mode === MODE_MESH) this.writeMeshes(system, count, order, eye, frame);
-        else this.writeQuads(system, count, order, eye, frame);
-        // The box of the particles in Unity's world, in the scene's.
+        if (draw) {
+            if (count === 0) {
+                draw.buffers.drawnTriangles = 0;
+            } else {
+                const order = orderOf(system.sortMode, count, eye);
+                if (system.mode === MODE_MESH) this.writeMeshes(system, count, order, eye, frame);
+                else this.writeQuads(system, count, order, eye, frame);
+            }
+        }
+        if (trail) {
+            if (ribbon && ribbonCount > 1) {
+                growPoints(ribbonCount);
+                points = particleRibbons(trail, ribbonPlaces, ribbonCount, ribbonAges, ribbonRandoms, trailPoints, 0, trailStrips);
+            }
+            this.writeTrails(system, eye, trail.textureScale[1]);
+        }
+        // The box of the particles and their trails in Unity's world, in the scene's.
         const { low, high } = bounds;
+        if (!(low[0] <= high[0])) return;
         system.renderer.bounds = {
             center: [-(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2],
             extent: [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2],
         };
+    }
+
+    /** Writes the bands of the trails whose places `trailPoints` holds, as `trailStrips` says, facing the camera. */
+    private writeTrails(system: System, eye: Eye, scaleV: number): void {
+        const mesh = system.trailMesh;
+        mesh.vertices = 0;
+        mesh.indexCount = 0;
+        for (let i = 0; i < trailStrips.length; i += 2) trailStrip(trailPoints, trailStrips[i], trailStrips[i + 1], MV_TRAIL_VIEW, eye.place, scaleV, mesh, widen);
+        // The mesh grows as it is written; the buffers then grow with it.
+        if (mesh.vertices > system.trailRoom || mesh.indexCount > system.trailIndexRoom || mesh.positions.length > system.trailRoom * 3) {
+            const { positions, colors, uvs, indices, vertices, indexCount } = mesh;
+            this.growTrails(system, Math.max(positions.length / 3, vertices), Math.max(indices.length, indexCount));
+            mesh.positions.set(positions.subarray(0, vertices * 3));
+            mesh.colors.set(colors.subarray(0, vertices * 4));
+            mesh.uvs.set(uvs.subarray(0, vertices * 2));
+            mesh.indices.set(indices.subarray(0, indexCount));
+            mesh.vertices = vertices;
+            mesh.indexCount = indexCount;
+        }
+        const buffers = system.trailDraw!.buffers;
+        if (mesh.indexCount === 0) {
+            buffers.drawnTriangles = 0;
+            return;
+        }
+        buffers.update("in_POSITION0", mesh.positions, mesh.vertices * 3);
+        buffers.update("in_COLOR0", mesh.colors, mesh.vertices * 4);
+        buffers.update("in_TEXCOORD0", mesh.uvs, mesh.vertices * 2);
+        buffers.updateIndex(mesh.indices, mesh.indexCount);
     }
 
     /** Writes the squares of `count` particles worked out, in the order `order`. */
@@ -727,6 +850,30 @@ function rotateQuaternion(q: readonly number[], v: Float64Array): void {
 const STRIDE = 23;
 const W_CENTER = 0, W_VELOCITY = 3, W_SIZE = 6, W_ROTATION = 9, W_COLOR = 12, W_UV = 16, W_FLIP_X = 20, W_FLIP_Y = 21, W_MESH = 22;
 let worked = new Float64Array(1024 * STRIDE);
+
+/** The places of the trails of a system as they are written (`MV_TRAIL_POINT` numbers each), and where each trail starts and how many places it has. */
+let trailPoints = new Float64Array(4096 * MV_TRAIL_POINT);
+const trailStrips: number[] = [];
+/** The particles a ribbon joins, as places of a trail, with each one's part of its lifetime gone and its random number. */
+let ribbonPlaces = new Float64Array(256 * MV_TRAIL_POINT), ribbonAges = new Float64Array(256), ribbonRandoms = new Float64Array(256);
+
+function growPoints(count: number): void {
+    if (trailPoints.length >= count * MV_TRAIL_POINT) return;
+    const next = new Float64Array(count * MV_TRAIL_POINT * 2);
+    next.set(trailPoints);
+    trailPoints = next;
+}
+
+function growRibbon(count: number): void {
+    if (ribbonAges.length >= count) return;
+    const places = new Float64Array(count * MV_TRAIL_POINT * 2), ages = new Float64Array(count * 2), randoms = new Float64Array(count * 2);
+    places.set(ribbonPlaces);
+    ages.set(ribbonAges);
+    randoms.set(ribbonRandoms);
+    ribbonPlaces = places;
+    ribbonAges = ages;
+    ribbonRandoms = randoms;
+}
 
 /** Forgets every particle of a system, for it to be worked out anew: time went back. */
 function forgetAll(system: System): void {
