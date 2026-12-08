@@ -130,6 +130,8 @@ test("a system bursts in cycles with their probability, after its delay, and as 
     assert.equal(alive(system(emission([burst({ probability: 0 })]), long), 1).length, 0);
     // Each loop bursts again.
     assert.equal(alive(system(emission([burst({ cycleCount: 1 })]), long), 5.6).length, 6);
+    // An interval at Unity's smallest, as stored in single precision, still has its first cycle.
+    assert.equal(alive(system(emission([burst({ repeatInterval: Math.fround(1e-4) })]), long), 0.6).length, 3);
     // After the delay.
     assert.equal(alive(system({ ...emission([burst()]), startDelay: constant(1) }, long), 1).length, 0);
     assert.equal(alive(system({ ...emission([burst()]), startDelay: constant(1) }, long), 1.5).length, 3);

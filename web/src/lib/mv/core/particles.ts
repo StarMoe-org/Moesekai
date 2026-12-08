@@ -896,7 +896,8 @@ export function particlesAlive(
         for (let loop = firstLoop; loop <= lastLoop; loop++) {
             const loopStart = start + loop * duration;
             for (let cycle = 0; cycle < cycles; cycle++) {
-                const at = burst.time + cycle * interval;
+                // The first cycle is at the burst's time, however short the interval: an interval too short to repeat has just that one.
+                const at = cycle === 0 ? burst.time : burst.time + cycle * interval;
                 if (!(at <= duration) || loopStart + at > now || loopStart + at > until) break;
                 const burstKey = particleKey(BY_BURST, b, loop, cycle);
                 if (loopStart + at < from - 1e-9 || loopStart + at <= after || particleRandom(seed, burstKey, R_PROBABILITY) >= burst.probability) continue;
