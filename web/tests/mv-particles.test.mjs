@@ -439,6 +439,122 @@ test("what a system does that is not worked out is noted", () => {
     const notes = [];
     system({ CollisionModule: { enabled: true }, TrailModule: { enabled: true }, SubModule: { enabled: false } }, {}, notes);
     assert.deepEqual(notes, ["trails", "collision"]);
+    // Custom data no shader reads, and external forces with nothing to give them, do nothing drawn.
+    notes.length = 0;
+    system({ CustomDataModule: { enabled: true, mode0: 1 }, ExternalForcesModule: { enabled: true, multiplierCurve: constant(1) } }, {}, notes);
+    assert.deepEqual(notes, []);
+});
+
+const ZERO3 = { x: constant(0), y: constant(0), z: constant(0) };
+/** A velocity module of an orbit about each axis (radians a second), a push from the centre and the centre's offset. */
+const orbiting = ([ox, oy, oz] = [0, 0, 0], radial = 0, [cx, cy, cz] = [0, 0, 0]) => ({
+    VelocityModule: {
+        enabled: true, ...ZERO3, speedModifier: constant(1), inWorldSpace: false, orbitalX: constant(ox), orbitalY: constant(oy), orbitalZ: constant(oz),
+        radial: constant(radial), orbitalOffsetX: constant(cx), orbitalOffsetY: constant(cy), orbitalOffsetZ: constant(cz),
+    },
+});
+
+test("an orbit or a push from the centre steps a particle; a velocity module of neither does not", () => {
+    assert.equal(single(orbiting([0, 1, 0])).stepped, true);
+    assert.equal(single(orbiting([0, 0, 0], 1)).stepped, true);
+    assert.equal(single(orbiting()).stepped, false);
+    assert.equal(single(orbiting()).orbit, null);
+});
+
+test("an orbit turns a particle about the centre its offset gives, and the push takes it away from that centre", () => {
+    // Emitted at the system's place, a unit from a centre a unit along -x, it goes round it a radian a second about y, +x towards -z.
+    const spec = single(orbiting([0, 1, 0], 0, [-1, 0, 0]));
+    for (const time of [0.5, 1, 2.5]) {
+        const [state] = stepThrough(spec, [time]);
+        close(state.position[0], -1 + Math.cos(time), 2e-4, `at ${time}, x:`);
+        close(state.position[1], 0, 1e-9);
+        close(state.position[2], -Math.sin(time), 2e-4, `at ${time}, z:`);
+        // It moves along its circle, at a unit a second, though its own velocity is none.
+        close(Math.hypot(...state.velocity), 1, 1e-3);
+    }
+    // A push of 2 a second from a centre a unit behind it.
+    const [pushed] = stepThrough(single(orbiting([0, 0, 0], 2, [0, 0, -1])), [1.5]);
+    pushed.position.forEach((value, i) => close(value, [0, 0, 3][i], 1e-9));
+    // In the world's space, the centre is where the offset is of the system as it stands; the orbit about its own axes.
+    const world = single({ ...orbiting([0, 1, 0], 0, [-1, 0, 0]), moveWithTransform: 1 });
+    const [turned] = stepThrough(world, [1], TURNED);
+    // Its own -x is +z of the world, and its own y the world's: the centre is at (3, 0, 1), the particle starting at (3, 0, 0).
+    const own = [-1 + Math.cos(1), 0, -Math.sin(1)];
+    [3 + own[2], own[1], -own[0]].forEach((value, i) => close(turned.position[i], value, 2e-4, `${i}:`));
+});
+
+test("an orbiting particle played frame by frame is where one sought to the time is", () => {
+    const spec = single({ ...orbiting([0.7, 1.3, -0.4], 0.6, [0.2, 0, -1]), RotationBySpeedModule: { enabled: true, separateAxes: false, curve: curved(2, RISING), x: constant(0), y: constant(0), range: { x: 0, y: 3 } } }, { startSpeed: constant(1.5), gravityModifier: constant(0.2) }, 5);
+    const times = [];
+    for (let t = 0, i = 0; t < 4.5; i++) times.push(t += [1 / 60, 1 / 30, 1 / 144, 0.05, 1 / 75][i % 5]);
+    const played = stepThrough(spec, times);
+    for (const at of [3, 40, times.length - 1]) {
+        const [sought] = stepThrough(spec, [times[at]]);
+        assert.deepEqual(sought.position, played[at].position);
+        assert.deepEqual(sought.velocity, played[at].velocity);
+        assert.deepEqual(sought.rotation, played[at].rotation);
+    }
+});
+
+test("a particle of a system in the world's space takes on a part of its emitter's velocity, once or as it goes; one in its own takes none", () => {
+    const moving = { ...IDENTITY, velocity: [3, 0, 0] };
+    const inherit = (mode, part) => ({ moveWithTransform: 1, InheritVelocityModule: { enabled: true, m_Mode: mode, m_Curve: constant(part) } });
+    let state = stateAt(inherit(0, 0.5), { startSpeed: constant(1) }, 2, moving);
+    close(state.velocity[0], 1.5);
+    close(state.position[0], 3);
+    close(state.position[2], 2);
+    assert.equal(single(inherit(0, 0.5)).stepped, false);
+    // In the system's own space, Unity leaves the module out.
+    assert.equal(single({ ...inherit(0, 0.5), moveWithTransform: 0 }).inherit, null);
+    state = stateAt({ ...inherit(0, 0.5), moveWithTransform: 0 }, { startSpeed: constant(1) }, 2, moving);
+    close(state.velocity[0], 0);
+    // As the emitter goes: at every step, as it goes then.
+    const current = single(inherit(1, 0.5));
+    assert.equal(current.stepped, true);
+    const [first] = stepThrough(current, [1], moving);
+    close(first.position[0], 1.5, 1e-9);
+    close(first.velocity[0], 1.5, 1e-9);
+});
+
+test("a particle's colour, size and turn follow its speed over the range of their modules", () => {
+    const key = (r, g, b, a) => ({ r, g, b, a });
+    const greying = { minMaxState: 1, maxGradient: { key0: key(0, 0, 0, 1), key1: key(1, 1, 1, 1), ctime0: 0, ctime1: 65535, atime0: 0, atime1: 65535, m_Mode: 0, m_NumColorKeys: 2, m_NumAlphaKeys: 2 } };
+    // Moving at 2 a second, half way through a range from 0 to 4.
+    let state = stateAt({ ColorBySpeedModule: { enabled: true, gradient: greying, range: { x: 0, y: 4 } } }, { startSpeed: constant(2) }, 1);
+    [0.5, 0.5, 0.5, 1].forEach((value, i) => close(state.color[i], value, 1e-3));
+    state = stateAt({ SizeBySpeedModule: { enabled: true, separateAxes: false, curve: curved(1, RISING), y: constant(1), z: constant(1), range: { x: 1, y: 5 } } }, { startSpeed: constant(2), startSize: constant(2) }, 1);
+    close(state.size[0], 0.5);
+    close(state.size[2], 0.5);
+    // Faster than the range, the end of it.
+    state = stateAt({ SizeBySpeedModule: { enabled: true, separateAxes: false, curve: curved(1, RISING), y: constant(1), z: constant(1), range: { x: 0, y: 1 } } }, { startSpeed: constant(3) }, 1);
+    close(state.size[0], 1);
+    // A fixed speed of turning adds up over its age, and is not stepped; one by a curve of its speed is.
+    const fixed = { RotationBySpeedModule: { enabled: true, separateAxes: false, curve: constant(0.5), x: constant(0), y: constant(0), range: { x: 0, y: 1 } } };
+    assert.equal(single(fixed).stepped, false);
+    state = stateAt(fixed, { startRotation: constant(0.25) }, 2);
+    close(state.rotation[2], 1.25);
+    const curvedSpin = { RotationBySpeedModule: { enabled: true, separateAxes: false, curve: curved(2, RISING), x: constant(0), y: constant(0), range: { x: 0, y: 4 } } };
+    const spec = single(curvedSpin, { startSpeed: constant(2) });
+    assert.equal(spec.stepped, true);
+    // At half its range, a radian a second.
+    const [spun] = stepThrough(spec, [2]);
+    close(spun.rotation[2], 2, 1e-9);
+});
+
+test("a particle lives the longer or the shorter for the speed of its emitter as it is emitted", () => {
+    const spec = single({ LifetimeByEmitterSpeedModule: { enabled: true, m_Curve: curved(2, RISING), m_Range: { x: 0, y: 10 } } }, {}, 1);
+    // Up to twice its start lifetime.
+    assert.equal(spec.maxLifetime, 2);
+    const list = particleList();
+    particlesAlive(spec, 7, 0.001, list, 5);
+    close(list.all[0].lifetime, 1);
+    const fast = particleList();
+    particlesAlive(spec, 7, 0.001, fast, 10);
+    close(fast.all[0].lifetime, 2);
+    // It keeps the lifetime it was given as the emitter changes speed.
+    particlesAlive(spec, 7, 1.5, fast, 0);
+    assert.equal(fast.count, 1);
+    close(fast.all[0].lifetime, 2);
 });
 
 /** Where `count` particles of `shape` start, and the directions they start in. */

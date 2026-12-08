@@ -23,18 +23,32 @@
  * and the gravity the modules give it over its lifetime added up (`MvMinMaxIntegral`).
  *
  * Where a module acts on a particle by where it is and how fast it goes, from one frame to the
- * next (noise, the limit of its velocity and its drag), what it does cannot be added up from its
+ * next (noise, the limit of its velocity and its drag, the orbit and the push away from the centre
+ * of the velocity module, the turn a curve by its speed gives it, and the velocity it takes from a
+ * moving emitter frame after frame), what it does cannot be added up from its
  * start alone: a particle of such a system is stepped instead, from its birth, by a fixed step of
  * a sixtieth of a second (longer for one that lives long, `MV_PARTICLE_LIFE_STEPS`; and a few steps
  * for the part of its life before a prewarmed system started, `MV_PARTICLE_PREWARM_STEPS`), and
  * taken between the two steps it lies between (`MvParticlePath`). The steps are counted from the
- * particle's own birth, so a particle played to a time and one sought to it are the same. What the other modules that act from frame to frame do (orbits, collisions,
- * the emitters below another) is not worked out: the system notes them.
+ * particle's own birth, so a particle played to a time and one sought to it are the same. What the
+ * other modules that act from frame to frame do (collisions, the emitters below another) is not
+ * worked out: the system notes them.
+ *
+ * A particle's colour, size and turn may also follow its speed (`MvParticleBySpeed`): the colour and
+ * the size by how fast it goes as it is drawn, the turn by a speed of turning that is either fixed,
+ * which adds up as the turn over its lifetime does, or a curve of its speed, which is stepped. Its
+ * lifetime may follow the speed of its emitter as it is emitted, and in the world's space it may
+ * take on a part of the emitter's velocity (`MvParticleFrame.velocity`).
+ *
+ * The other modules a system may have do nothing that is drawn in the game's videos: no shader of
+ * their particles reads the custom data (`CustomDataModule`), and nothing of the game's effects or
+ * stages is a wind zone or a force field, which the external forces (`ExternalForcesModule`) are
+ * those of.
  */
 import { documentNumber } from "./curve.ts";
 import {
-    constantMinMax, evaluateMinMax, evaluateMinMaxGradient, isZeroMinMax, maxOfMinMax, MvMinMaxIntegral, readMinMaxCurve, readMinMaxGradient,
-    type MvMinMaxCurve, type MvMinMaxGradient,
+    constantMinMax, evaluateMinMax, evaluateMinMaxGradient, isZeroMinMax, maxOfMinMax, MV_MIN_MAX_CURVE, MV_MIN_MAX_TWO_CURVES, MvMinMaxIntegral, readMinMaxCurve,
+    readMinMaxGradient, type MvMinMaxCurve, type MvMinMaxGradient,
 } from "./minMax.ts";
 import { noise1, noise2, noise3Times3 } from "./noise.ts";
 import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
@@ -128,6 +142,29 @@ export interface MvParticleLimit {
     readonly dragBySpeed: boolean;
 }
 
+/**
+ * The orbit of the velocity module, and its push from the centre (`VelocityModule.orbital…`,
+ * `radial`): each step turns a particle about the axes of the system's own space, through the
+ * centre the offset gives in that space, by its orbit (radians a second, as Unity turns by Euler
+ * angles, about z, then x, then y), and pushes it away from that centre at the radial speed (units
+ * a second). Both move it as the velocity over its lifetime does, without speeding it up: they are
+ * not kept in its own velocity.
+ */
+export interface MvParticleOrbit {
+    /** About x, y and z; null where it does not turn. */
+    readonly axes: readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] | null;
+    /** The centre's offset by axis; null where the centre is the system's place. */
+    readonly offset: readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] | null;
+    readonly radial: MvMinMaxCurve | null;
+}
+
+/** What follows the speed of a particle, or of its emitter: a curve over a speed from `low` to `high`, from 0 to 1. */
+export interface MvParticleBySpeed<T> {
+    readonly value: T;
+    readonly low: number;
+    readonly high: number;
+}
+
 /** What a particle system does, as far as the player works it out. */
 export interface MvParticleSystem {
     readonly duration: number;
@@ -170,6 +207,24 @@ export interface MvParticleSystem {
     readonly sheet: MvParticleSheet | null;
     readonly noise: MvParticleNoise | null;
     readonly limit: MvParticleLimit | null;
+    readonly orbit: MvParticleOrbit | null;
+    /**
+     * The part of the emitter's velocity its particles take on (`InheritVelocityModule`): once, as
+     * each is emitted (`current` false), or at every step while it lives, as the emitter goes. Unity
+     * gives it to the particles of a system in the world's space alone; null in its own.
+     */
+    readonly inherit: { readonly current: boolean; readonly curve: MvMinMaxCurve } | null;
+    /** The colour of a particle by its speed (`ColorBySpeedModule`), which multiplies the rest. */
+    readonly colorBySpeed: MvParticleBySpeed<MvMinMaxGradient> | null;
+    /** Its size by its speed, by axis (`SizeBySpeedModule`); all three the first where it is not given by axis. */
+    readonly sizeBySpeed: MvParticleBySpeed<readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve]> | null;
+    /**
+     * Its speed of turning by its speed (`RotationBySpeedModule`), radians a second, by axis as the
+     * rotation over its lifetime is; `curved` where any of them is a curve of the speed, and so stepped.
+     */
+    readonly rotationBySpeed: (MvParticleBySpeed<readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve]> & { readonly curved: boolean }) | null;
+    /** What its start lifetime is multiplied by for the speed of its emitter as it is emitted (`LifetimeByEmitterSpeedModule`). */
+    readonly lifetimeBySpeed: MvParticleBySpeed<MvMinMaxCurve> | null;
     /** Whether its particles are stepped from their birth (`MvParticlePath`), rather than worked out from it. */
     readonly stepped: boolean;
     /** How many of the places a stepped particle was at, one a step, it keeps: those of its trail. */
@@ -180,10 +235,7 @@ export interface MvParticleSystem {
 
 /** The modules a component document may store that the player does not work out, by what the notes call them. */
 const UNWORKED: ReadonlyArray<readonly [string, string]> = [
-    ["TrailModule", "trails"], ["SubModule", "sub emitters"],
-    ["CollisionModule", "collision"], ["InheritVelocityModule", "inherit velocity"], ["CustomDataModule", "custom data"],
-    ["ExternalForcesModule", "external forces"], ["LifetimeByEmitterSpeedModule", "lifetime by emitter speed"], ["ColorBySpeedModule", "colour by speed"],
-    ["SizeBySpeedModule", "size by speed"], ["RotationBySpeedModule", "rotation by speed"], ["LightsModule", "lights"],
+    ["TrailModule", "trails"], ["SubModule", "sub emitters"], ["CollisionModule", "collision"], ["LightsModule", "lights"],
 ];
 
 type Fields = Record<string, unknown>;
@@ -221,10 +273,7 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     }));
 
     const velocityModule = on(fields.VelocityModule) ? fields.VelocityModule : null;
-    if (velocityModule) {
-        if (["orbitalX", "orbitalY", "orbitalZ"].some(name => !isZeroMinMax(readMinMaxCurve(velocityModule[name])))) note("orbital velocity");
-        if (!isZeroMinMax(readMinMaxCurve(velocityModule.radial))) note("radial velocity");
-    }
+    const orbit = velocityModule ? readOrbit(velocityModule) : null;
     const speedModifier = velocityModule ? readMinMaxCurve(velocityModule.speedModifier, 1) : constantMinMax(1);
     if (speedModifier.mode !== 0) note("speed modifier over lifetime");
     const forceModule = on(fields.ForceModule) ? fields.ForceModule : null;
@@ -264,14 +313,33 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
 
     const noise = readNoise(fields.NoiseModule);
     const limit = readLimit(fields.ClampVelocityModule);
-    const stepped = noise !== null || limit !== null;
+    const worldSpace = fields.moveWithTransform === SPACE_WORLD;
+    const inheritModule = worldSpace && on(fields.InheritVelocityModule) ? fields.InheritVelocityModule : null;
+    const inheritCurve = inheritModule ? readMinMaxCurve(inheritModule.m_Curve) : null;
+    const inherit = inheritModule && inheritCurve && !isZeroMinMax(inheritCurve) ? { current: inheritModule.m_Mode === 1, curve: inheritCurve } : null;
+    const colorBySpeed = on(fields.ColorBySpeedModule) ? bySpeed(fields.ColorBySpeedModule, "range", readMinMaxGradient(fields.ColorBySpeedModule.gradient)) : null;
+    const sizeBySpeedModule = on(fields.SizeBySpeedModule) ? fields.SizeBySpeedModule : null;
+    const sizeBySpeed = sizeBySpeedModule
+        ? bySpeed(sizeBySpeedModule, "range", byAxis(sizeBySpeedModule, sizeBySpeedModule.separateAxes === true, ["curve", "y", "z"], 1))
+        : null;
+    const spinModule = on(fields.RotationBySpeedModule) ? fields.RotationBySpeedModule : null;
+    const spinAxes = spinModule
+        ? (spinModule.separateAxes ? [readMinMaxCurve(spinModule.x), readMinMaxCurve(spinModule.y), readMinMaxCurve(spinModule.curve)] as const : [constantMinMax(0), constantMinMax(0), readMinMaxCurve(spinModule.curve)] as const)
+        : null;
+    const rotationBySpeed = spinModule && spinAxes && !spinAxes.every(isZeroMinMax)
+        ? { ...bySpeed(spinModule, "range", spinAxes), curved: spinAxes.some(axis => axis.mode === MV_MIN_MAX_CURVE || axis.mode === MV_MIN_MAX_TWO_CURVES) }
+        : null;
+    const lifetimeModule = on(fields.LifetimeByEmitterSpeedModule) ? fields.LifetimeByEmitterSpeedModule : null;
+    const lifetimeBySpeed = lifetimeModule ? bySpeed(lifetimeModule, "m_Range", readMinMaxCurve(lifetimeModule.m_Curve, 1)) : null;
+    const stepped = noise !== null || limit !== null || orbit !== null || inherit?.current === true || rotationBySpeed?.curved === true;
 
     const looping = fields.looping !== false;
     const startLifetime = readMinMaxCurve(initial.startLifetime, 5);
     const size3D = initial.size3D === true, rotation3D = initial.rotation3D === true;
     const startSize = readMinMaxCurve(initial.startSize, 1);
     const startRotation = readMinMaxCurve(initial.startRotation);
-    const maxLifetime = Math.max(maxOfMinMax(startLifetime), 0);
+    // The emitter's speed may lengthen a life by as much as its curve goes.
+    const maxLifetime = Math.max(maxOfMinMax(startLifetime) * (lifetimeBySpeed ? Math.max(maxOfMinMax(lifetimeBySpeed.value), 0) : 1), 0);
     // A trail is as long as a part of its particle's lifetime.
     const trail = stepped && on(fields.TrailModule) ? maxOfMinMax(readMinMaxCurve(fields.TrailModule.lifetime, 1)) * maxLifetime : 0;
     return {
@@ -280,7 +348,7 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         prewarm: looping && fields.prewarm === true,
         startDelay: readMinMaxCurve(fields.startDelay),
         simulationSpeed: number(fields.simulationSpeed, 1),
-        worldSpace: fields.moveWithTransform === SPACE_WORLD,
+        worldSpace,
         scalingMode: (fields.scalingMode as number | undefined) ?? MV_SCALING_LOCAL,
         seed: fields.autoRandomSeed === false ? ((fields.randomSeed as number | undefined) ?? 0) >>> 0 : null,
         maxParticles: Math.max((initial.maxNumParticles as number | undefined) ?? 1000, 0),
@@ -305,6 +373,12 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         sheet,
         noise,
         limit,
+        orbit,
+        inherit,
+        colorBySpeed,
+        sizeBySpeed,
+        rotationBySpeed,
+        lifetimeBySpeed,
         stepped,
         historyLength: trail > 0 ? Math.min(Math.ceil(trail / MV_PARTICLE_STEP) + 2, MAX_HISTORY) : 0,
         maxLifetime,
@@ -318,6 +392,28 @@ const MAX_HISTORY = 600;
 function byAxis(module: Fields, separate: boolean, names: readonly [string, string, string], fallback: number): [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] {
     const first = readMinMaxCurve(module[names[0]], fallback);
     return separate ? [first, readMinMaxCurve(module[names[1]], fallback), readMinMaxCurve(module[names[2]], fallback)] : [first, first, first];
+}
+
+/** What follows a speed in `module`: `value`, over the speeds of its range (`name`). */
+function bySpeed<T>(module: Fields, name: string, value: T): MvParticleBySpeed<T> {
+    const range = (module[name] ?? {}) as { x?: unknown; y?: unknown };
+    return { value, low: number(range.x, 0), high: number(range.y, 1) };
+}
+
+/** Where `speed` lies in the range of `by`, from 0 to 1. */
+function speedIn(by: MvParticleBySpeed<unknown>, speed: number): number {
+    const span = by.high - by.low;
+    return span === 0 ? (speed >= by.high ? 1 : 0) : Math.min(Math.max((speed - by.low) / span, 0), 1);
+}
+
+/** The orbit and the push from the centre of the velocity module of the stored fields; null where it has neither. */
+function readOrbit(module: Fields): MvParticleOrbit | null {
+    const axes = byAxis(module, true, ["orbitalX", "orbitalY", "orbitalZ"], 0);
+    const radial = readMinMaxCurve(module.radial);
+    const turns = !axes.every(isZeroMinMax), pushes = !isZeroMinMax(radial);
+    if (!turns && !pushes) return null;
+    const offset = byAxis(module, true, ["orbitalOffsetX", "orbitalOffsetY", "orbitalOffsetZ"], 0);
+    return { axes: turns ? axes : null, offset: offset.every(isZeroMinMax) ? null : offset, radial: pushes ? radial : null };
 }
 
 /** The noise module of the stored fields; null where it is off, or does nothing. */
@@ -387,7 +483,8 @@ const R_LIFETIME = MV_SHAPE_RANDOMS, R_SPEED = R_LIFETIME + 1, R_SIZE = R_SPEED 
     R_COLOR = R_FLIP_ROTATION + 1, R_GRAVITY = R_COLOR + 1, R_VELOCITY = R_GRAVITY + 1, R_FORCE = R_VELOCITY + 3, R_COLOR_OVER = R_FORCE + 3,
     R_SIZE_OVER = R_COLOR_OVER + 1, R_SPIN = R_SIZE_OVER + 1, R_SHEET_START = R_SPIN + 3, R_SHEET = R_SHEET_START + 1, R_SHEET_ROW = R_SHEET + 1,
     R_FLIP_U = R_SHEET_ROW + 1, R_FLIP_V = R_FLIP_U + 1, R_NOISE = R_FLIP_V + 1, R_NOISE_AMOUNT = R_NOISE + 1, R_LIMIT = R_NOISE_AMOUNT + 1,
-    R_DRAG = R_LIMIT + 1;
+    R_DRAG = R_LIMIT + 1, R_ORBIT = R_DRAG + 1, R_RADIAL = R_ORBIT + 3, R_OFFSET = R_RADIAL + 1, R_INHERIT = R_OFFSET + 1, R_SPEED_SPIN = R_INHERIT + 1,
+    R_LIFETIME_SPEED = R_SPEED_SPIN + 3;
 /** The random numbers of the system itself, and of a burst, by the key they have. */
 const R_DELAY = 0, R_PROBABILITY = 1, R_COUNT = 2, R_FIELD = 3;
 /** What a particle is emitted by, in its key. */
@@ -448,9 +545,10 @@ const MAX_WORKED = 20000;
  * started playing, the earliest emitted first, and says how many of them the system shows: where
  * it holds fewer, the latest emitted are left out, as it would not have emitted them. A list of
  * an earlier time keeps those still alive and adds those emitted since; one of a later time is
- * worked out anew.
+ * worked out anew. `emitterSpeed` is how fast the system's node goes, for a lifetime by it: those
+ * added are given the lifetime of that speed, those kept keep theirs.
  */
-export function particlesAlive(system: MvParticleSystem, seed: number, time: number, list: MvParticleList): number {
+export function particlesAlive(system: MvParticleSystem, seed: number, time: number, list: MvParticleList, emitterSpeed = 0): number {
     const now = particleSystemTime(system, seed, time);
     const all = list.all;
     if (now < 0) {
@@ -479,7 +577,9 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
     // A particle emitted at the rate is new by its number, however its time is reckoned; one of a burst by its time.
     const consider = (key: number, birth: number, loopTime: number, spread: number, counted = false): void => {
         if (birth < from || (!counted && birth <= after) || birth > now || count >= MAX_WORKED) return;
-        const lifetime = evaluateMinMax(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME));
+        const bySpeed = system.lifetimeBySpeed;
+        const lifetime = evaluateMinMax(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
+            * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, emitterSpeed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
         const age = now - birth;
         if (!(age < lifetime)) return;
         const particle = slot(all, count++);
@@ -573,6 +673,11 @@ export interface MvParticleFrame {
     readonly rotation: ArrayLike<number>;
     /** What takes a place of the system's own space to the world (Unity's), 16 numbers, a column after another: for a system whose particles stay in the world. */
     readonly matrix: ArrayLike<number>;
+    /**
+     * How fast the system's node goes in the world, and which way, in units a second of the system:
+     * what a particle takes a part of where it inherits its emitter's velocity. Absent for one at rest.
+     */
+    readonly velocity?: ArrayLike<number>;
 }
 
 const scratch = new Float64Array(4);
@@ -591,10 +696,11 @@ function turn(r: ArrayLike<number>, v: Float64Array, inverse: boolean, offset = 
  * record of `MV_PARTICLE_BIRTH` numbers. Where it starts and the way it goes are in the space it is
  * simulated in; the rest is its start values and the random numbers of the modules that act on it.
  */
-export const MV_PARTICLE_BIRTH = 42;
+export const MV_PARTICLE_BIRTH = 54;
 const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 8, B_SIZE = 9, B_ROTATION = 12, B_COLOR = 15, B_R_VELOCITY = 19,
     B_R_FORCE = 22, B_R_COLOR_OVER = 25, B_R_SIZE_OVER = 26, B_R_SHEET = 27, B_R_SPIN = 29, B_SHEET_START = 32, B_SHEET_ROW = 33, B_FLIP_U = 34,
-    B_FLIP_V = 35, B_BIRTH = 36, B_FIELD = 37, B_R_NOISE = 38, B_R_NOISE_AMOUNT = 39, B_R_LIMIT = 40, B_R_DRAG = 41;
+    B_FLIP_V = 35, B_BIRTH = 36, B_FIELD = 37, B_R_NOISE = 38, B_R_NOISE_AMOUNT = 39, B_R_LIMIT = 40, B_R_DRAG = 41, B_R_ORBIT = 42, B_R_RADIAL = 45,
+    B_R_OFFSET = 46, B_INHERIT = 47, B_R_INHERIT = 50, B_R_SPEED_SPIN = 51;
 
 const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4);
 
@@ -645,6 +751,17 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     out[B_R_NOISE_AMOUNT] = particleRandom(seed, key, R_NOISE_AMOUNT);
     out[B_R_LIMIT] = particleRandom(seed, key, R_LIMIT);
     out[B_R_DRAG] = particleRandom(seed, key, R_DRAG);
+    for (let i = 0; i < 3; i++) {
+        out[B_R_ORBIT + i] = particleRandom(seed, key, R_ORBIT + i);
+        out[B_R_SPEED_SPIN + i] = particleRandom(seed, key, R_SPEED_SPIN + i) * flip;
+    }
+    out[B_R_RADIAL] = particleRandom(seed, key, R_RADIAL);
+    out[B_R_OFFSET] = particleRandom(seed, key, R_OFFSET);
+    out[B_R_INHERIT] = particleRandom(seed, key, R_INHERIT);
+    // The part of its emitter's velocity it takes on as it is emitted, in the world's space, the only one Unity gives it in.
+    const inherit = system.inherit, emitter = frame.velocity;
+    const part = inherit && !inherit.current && emitter ? evaluateMinMax(inherit.curve, 0, out[B_R_INHERIT]) : 0;
+    for (let i = 0; i < 3; i++) out[B_INHERIT + i] = part === 0 ? 0 : emitter![i] * part;
 }
 
 /** Adds what a module of velocity or of force by axis moves a particle by at the time `u` of its lifetime, into `out`. */
@@ -766,7 +883,7 @@ function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParti
     now.fill(0);
     for (let i = 0; i < 3; i++) {
         now[P_POSITION + i] = birth[B_POSITION + i];
-        now[P_VELOCITY + i] = birth[B_DIRECTION + i] * birth[B_SPEED];
+        now[P_VELOCITY + i] = birth[B_DIRECTION + i] * birth[B_SPEED] + birth[B_INHERIT + i];
     }
     animated.fill(0);
     if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, 0, system.worldSpace, frame, system.speedModifier, animated);
@@ -848,11 +965,56 @@ function scrolled(noise: MvParticleNoise, t: number, duration: number): number {
     return (loops * scroll.total + scroll.first(t / duration - loops, 0.5)) * duration;
 }
 
+const centre = new Float64Array(3), around = new Float64Array(3), orbited = new Float64Array(3);
+
+/**
+ * Adds the velocity the orbit and the push from the centre (`MvParticleOrbit`) give the particle of
+ * `birth` over a step of `h` seconds from where it is (`now`), at the time `u` of its lifetime, into
+ * `out`, in the space simulated in: what takes it to where the orbit turns it in the step, and the
+ * push along the way from the centre. The orbit turns about the axes of the system's own space, through
+ * the centre its offset gives there, whichever space the particle is in.
+ */
+function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: number, world: boolean, frame: MvParticleFrame, now: Float64Array, out: Float64Array): void {
+    const offset = orbit.offset;
+    for (let i = 0; i < 3; i++) centre[i] = offset ? evaluateMinMax(offset[i], u, birth[B_R_OFFSET]) : 0;
+    if (world) {
+        const m = frame.matrix;
+        const [x, y, z] = centre;
+        for (let row = 0; row < 3; row++) around[row] = now[P_POSITION + row] - (m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]);
+        turn(frame.rotation, around, true);
+    } else {
+        for (let i = 0; i < 3; i++) around[i] = now[P_POSITION + i] - centre[i];
+    }
+    orbited.fill(0);
+    const axes = orbit.axes;
+    if (axes) {
+        // Unity's Euler angles of the turn in the step, about z, then x, then y, as a quaternion.
+        const hx = evaluateMinMax(axes[0], u, birth[B_R_ORBIT]) * h / 2, hy = evaluateMinMax(axes[1], u, birth[B_R_ORBIT + 1]) * h / 2;
+        const hz = evaluateMinMax(axes[2], u, birth[B_R_ORBIT + 2]) * h / 2;
+        const sx = Math.sin(hx), cx = Math.cos(hx), sy = Math.sin(hy), cy = Math.cos(hy), sz = Math.sin(hz), cz = Math.cos(hz);
+        const qx = cy * sx * cz + sy * cx * sz, qy = sy * cx * cz - cy * sx * sz, qz = cy * cx * sz - sy * sx * cz, qw = cy * cx * cz + sy * sx * sz;
+        const [x, y, z] = around;
+        const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+        orbited[0] = (qw * tx + (qy * tz - qz * ty)) / h;
+        orbited[1] = (qw * ty + (qz * tx - qx * tz)) / h;
+        orbited[2] = (qw * tz + (qx * ty - qy * tx)) / h;
+    }
+    if (orbit.radial) {
+        const length = Math.sqrt(around[0] * around[0] + around[1] * around[1] + around[2] * around[2]);
+        if (length > 0) {
+            const push = evaluateMinMax(orbit.radial, u, birth[B_R_RADIAL]) / length;
+            for (let i = 0; i < 3; i++) orbited[i] += around[i] * push;
+        }
+    }
+    if (world) turn(frame.rotation, orbited, false);
+    for (let i = 0; i < 3; i++) out[i] += orbited[i];
+}
+
 /**
  * Takes the path of the particle of `birth` one step on (`MvParticlePath.step`). Over the step its own
  * velocity gains what the force and the gravity give it, and it moves at the middle of that, with
- * what the module of velocity and the noise add, as they are at the middle of the step and where it
- * is at its start; the limit of velocity and the drag take off what they take, of all of it, from
+ * what the module of velocity, its orbit, the emitter's velocity and the noise add, as they are at
+ * the middle of the step and where it is at its start; the limit of velocity and the drag take off what they take, of all of it, from
  * its own velocity.
  */
 function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
@@ -879,6 +1041,13 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     // What moves it besides: the module of velocity, and the noise where it is.
     animated.fill(0);
     if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, system.speedModifier, animated);
+    if (system.orbit) addOrbit(system.orbit, birth, u, h, world, frame, now, animated);
+    // The emitter's velocity as it goes now, of a system in the world's space.
+    const inherit = system.inherit, emitter = frame.velocity;
+    if (inherit?.current && emitter) {
+        const part = evaluateMinMax(inherit.curve, u, birth[B_R_INHERIT]);
+        for (let i = 0; i < 3; i++) animated[i] += emitter[i] * part;
+    }
     const noise = system.noise;
     let size = 1, spinX = 0, spinY = 0, spinZ = 0;
     if (noise) {
@@ -951,6 +1120,20 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
         now[P_VELOCITY + i] = own;
         now[P_MOVED + i] = total[i];
     }
+    // The turn a curve of its speed gives it, at the speed it moved at over the step; a fixed one adds up as the turn over its lifetime does (`particleAt`).
+    const bySpeed = system.rotationBySpeed;
+    if (bySpeed?.curved) {
+        const at = speedIn(bySpeed, Math.sqrt(total[0] * total[0] + total[1] * total[1] + total[2] * total[2]));
+        for (let i = 0; i < 3; i++) {
+            const axis = bySpeed.value[i];
+            if (axis.mode !== MV_MIN_MAX_CURVE && axis.mode !== MV_MIN_MAX_TWO_CURVES) continue;
+            const r = birth[B_R_SPEED_SPIN + i];
+            const turning = (r < 0 || Object.is(r, -0) ? -1 : 1) * evaluateMinMax(axis, at, Math.abs(r));
+            if (i === 0) spinX += turning;
+            else if (i === 1) spinY += turning;
+            else spinZ += turning;
+        }
+    }
     now[P_SPIN] += spinX * h;
     now[P_SPIN + 1] += spinY * h;
     now[P_SPIN + 2] += spinZ * h;
@@ -1000,8 +1183,9 @@ export function particleAt(
         const speed = birth[B_SPEED];
         for (let i = 0; i < 3; i++) {
             const direction = birth[B_DIRECTION + i];
-            position[i] = birth[B_POSITION + i] + direction * speed * age;
-            velocity[i] = direction * speed;
+            const start = direction * speed + birth[B_INHERIT + i];
+            position[i] = birth[B_POSITION + i] + start * age;
+            velocity[i] = start;
             rotation[i] = 0;
         }
         if (system.velocity) addModule(system.velocity, birth, B_R_VELOCITY, u, lifetime, world, frame, false, system.speedModifier, out);
@@ -1020,11 +1204,14 @@ export function particleAt(
     }
 
     const sizeOver = system.sizeOverLifetime;
+    const { colorBySpeed, sizeBySpeed, rotationBySpeed } = system;
+    const speed = colorBySpeed || sizeBySpeed || rotationBySpeed ? Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]) : 0;
     // One curve for all three axes is evaluated once.
-    let over = 1;
+    let over = 1, bySpeed = 1;
     for (let i = 0; i < 3; i++) {
         if (sizeOver && (i === 0 || sizeOver[i] !== sizeOver[i - 1])) over = evaluateMinMax(sizeOver[i], u, birth[B_R_SIZE_OVER]);
-        size[i] = birth[B_SIZE + i] * over * sized;
+        if (sizeBySpeed && (i === 0 || sizeBySpeed.value[i] !== sizeBySpeed.value[i - 1])) bySpeed = evaluateMinMax(sizeBySpeed.value[i], speedIn(sizeBySpeed, speed), birth[B_R_SIZE_OVER]);
+        size[i] = birth[B_SIZE + i] * over * bySpeed * sized;
     }
     const spin = system.rotationOverLifetime;
     for (let i = 0; i < 3; i++) {
@@ -1032,9 +1219,22 @@ export function particleAt(
         // The sign of the random number says which way the particle turns; what noise turns it by is in already.
         rotation[i] += birth[B_ROTATION + i] + (spin ? (r < 0 || Object.is(r, -0) ? -1 : 1) * spin[i].first(u, Math.abs(r)) * lifetime : 0);
     }
+    if (rotationBySpeed) {
+        // A fixed speed of turning, whatever the particle's speed, adds up over its age; one by a curve of its speed is stepped.
+        for (let i = 0; i < 3; i++) {
+            const axis = rotationBySpeed.value[i];
+            if (axis.mode === MV_MIN_MAX_CURVE || axis.mode === MV_MIN_MAX_TWO_CURVES) continue;
+            const r = birth[B_R_SPEED_SPIN + i];
+            rotation[i] += (r < 0 || Object.is(r, -0) ? -1 : 1) * evaluateMinMax(axis, 0, Math.abs(r)) * age;
+        }
+    }
     for (let i = 0; i < 4; i++) color[i] = birth[B_COLOR + i];
     if (system.colorOverLifetime) {
         evaluateMinMaxGradient(system.colorOverLifetime, u, birth[B_R_COLOR_OVER], scratch);
+        for (let i = 0; i < 4; i++) color[i] *= scratch[i];
+    }
+    if (colorBySpeed) {
+        evaluateMinMaxGradient(colorBySpeed.value, speedIn(colorBySpeed, speed), birth[B_R_COLOR_OVER], scratch);
         for (let i = 0; i < 4; i++) color[i] *= scratch[i];
     }
 

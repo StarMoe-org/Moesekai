@@ -9,9 +9,13 @@
  * renderer (the second is that of the trails), made here in Unity's space (`MvDraw.unitySpace`).
  * The vertices carry the streams Unity gives a particle by default: the place, the colour, and
  * the texture's coordinates; and the normal, for a mesh. A renderer that asks for streams of its
- * own asks, in the game's videos, for normals and for one more number after the texture's
- * coordinates (the frame of the sheet, or custom data): none of the shaders it draws with reads
- * either, so the default ones stand for them.
+ * own asks, in the game's videos, for normals and for more numbers after the texture's
+ * coordinates (the frame of the sheet, or three of custom data): the shaders it draws with read
+ * two of the texture's coordinates alone, but for the smoke's (`ColorMap-Smoke`), which takes those
+ * of its colour map from the next set, where the third number of the custom data would go; the
+ * game's custom data has one number, the others 0, as the default stream has them. So the default
+ * streams stand for them all. How fast the system's node goes, which its particles may take a part
+ * of, is told by where it was the last frame it was drawn (`emitterVelocity`).
  *
  * A particle drawn as a square faces the camera of the picture (`View`), lies along the axes of
  * the world or of the system (`World`, `Local`), faces the camera's place (`Facing`) or the way
@@ -134,6 +138,9 @@ interface System {
     stamp: number;
     /** The time the particles were last worked out at. */
     time: number;
+    /** Where the system's node was in Unity's world when they were, and how fast it went, in units a second of the system (`MvParticleFrame.velocity`). */
+    readonly place: Float64Array;
+    readonly velocity: Float64Array;
     /** How many vertices and indices the buffers hold room for. */
     vertexRoom: number;
     indexRoom: number;
@@ -291,7 +298,7 @@ export class MvParticleSystems implements MvDrawable {
                 velocityScale: stored.m_VelocityScale ?? 0,
                 freeform: stored.m_FreeformStretching === true,
                 meshes: [], meshWeights: [],
-                renderer: drawn, draw: null, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, vertexRoom: 0, indexRoom: 0,
+                renderer: drawn, draw: null, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, place: new Float64Array(3), velocity: new Float64Array(3), vertexRoom: 0, indexRoom: 0,
                 positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
             };
             systems.push(system);
@@ -409,8 +416,11 @@ export class MvParticleSystems implements MvDrawable {
         const draw = system.draw!;
         // What the particles were given as they were emitted is kept while they live, and forgotten where time goes back.
         if (time < system.time) forgetAll(system);
+        const frame = frameOf(system.node, spec.scalingMode);
+        emitterVelocity(system, time, frame);
         system.time = time;
-        const count = Math.min(particlesAlive(spec, seed, time, system.alive), MAX_DRAWN);
+        const v = system.velocity;
+        const count = Math.min(particlesAlive(spec, seed, time, system.alive, Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])), MAX_DRAWN);
         const particles = system.alive.all;
         const stamp = ++system.stamp;
         if (count === 0) {
@@ -418,7 +428,6 @@ export class MvParticleSystems implements MvDrawable {
             forget(system, stamp);
             return;
         }
-        const frame = frameOf(system.node, spec.scalingMode);
 
         // Each particle as it is now, in Unity's world.
         if (worked.length < count * STRIDE) worked = new Float64Array(count * STRIDE * 2);
@@ -735,14 +744,39 @@ function forget(system: System, stamp: number): void {
     }
 }
 
-/** How a system stands in Unity's world as its scaling mode has it: the matrix of its space, its rotation, and the scale of its particles' sizes. */
+/** How a system stands in Unity's world as its scaling mode has it: the matrix of its space, its rotation, the scale of its particles' sizes, and how fast its node goes. */
 interface Frame {
     matrix: Float64Array;
     rotation: Float64Array;
     scale: Float64Array;
+    velocity: Float64Array;
 }
 
-const frameScratch: Frame = { matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3) };
+const frameScratch: Frame = { matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), velocity: new Float64Array(3) };
+
+/** The longest time between two frames a system is drawn in over which how fast its node went is told by where it was in each. */
+const EMITTER_GAP = 0.25;
+
+/**
+ * Works out how fast the node of `system` goes, now at `time`, standing as `frame` says, into the
+ * system and the frame: from where it was the last time the system was drawn, where that was a
+ * moment before. After a seek, the first frame, and a frame long after the last, the node is taken
+ * to stand still until the next frame tells; the game knows its emitter's velocity from frame to
+ * frame, as this does in play.
+ */
+function emitterVelocity(system: System, time: number, frame: Frame): void {
+    const { place, velocity } = system;
+    const m = frame.matrix;
+    const gap = time - system.time;
+    const seconds = gap * system.spec.simulationSpeed;
+    if (gap > 0 && gap <= EMITTER_GAP && seconds > 0 && !Number.isNaN(system.alive.time)) {
+        for (let i = 0; i < 3; i++) velocity[i] = (m[12 + i] - place[i]) / seconds;
+    } else if (gap !== 0) {
+        velocity.fill(0);
+    }
+    for (let i = 0; i < 3; i++) place[i] = m[12 + i];
+    frame.velocity.set(velocity);
+}
 
 /** `v` (3 numbers) taken by the matrix `m` (16 numbers), in place: a place, or a direction, which does not move. */
 function transform(m: Float64Array, v: Float64Array, place: boolean): void {
