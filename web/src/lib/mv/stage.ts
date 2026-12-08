@@ -67,6 +67,12 @@ const STAGE_BACKGROUND: [number, number, number] = [0, 0, 0];
 /** The picture has at most this many pixels for each of the page's, and at most this many in all. */
 const MAX_PIXEL_RATIO = 2;
 const MAX_PIXELS = 3840 * 2160;
+/**
+ * The longest side of a texture on a device whose main pointer is a finger, which is taken for a
+ * phone or a tablet: its GPU memory is small, and a stage's textures are many. Other devices
+ * keep every texture at its size.
+ */
+const TOUCH_TEXTURE_SIZE = 2048;
 /** The kind of note the stage leaves for what of a video's data it could not follow. */
 export const MV_NOTE_CAST = "cast";
 /** Two frames further apart than this many milliseconds do not follow each other: the playback stood still between them. */
@@ -257,6 +263,7 @@ export class MvStage {
             // With the game's post-processing, as far as its shaders are published in the client view.
             const renderer = new MvRenderer(this.gl, publication, this.canvas.width, this.canvas.height, { post: true });
             if (renderer.post) renderer.post.enabled = this.postEnabled;
+            if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) renderer.textures.maxSize = TOUCH_TEXTURE_SIZE;
             renderer.background = BACKGROUND;
             this.rendering = { models, publication, renderer };
         }
