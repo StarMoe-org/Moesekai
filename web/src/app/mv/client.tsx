@@ -114,8 +114,11 @@ function MvContent() {
     const region: Costume3dRegion | null = askedRegion && regions.includes(askedRegion) ? askedRegion : null;
     const regionMissing = !region && askedRegion !== null;
 
-    const output = useLoaded<Costume3dPublication>(region, () => openOutput(region as string));
-    const game = useLoaded<GameData>(region, () => loadGameData(region as ServerSourceType));
+    // A listing or game data that failed to load is asked for again on each try.
+    const [attempt, setAttempt] = useState(0);
+    const loadKey = region ? `${region} ${attempt}` : null;
+    const output = useLoaded<Costume3dPublication>(loadKey, () => openOutput(region as string));
+    const game = useLoaded<GameData>(loadKey, () => loadGameData(region as ServerSourceType));
 
     const music = game.value?.musics.get(Number(musicId)) ?? null;
     const vocals = useMemo(
@@ -187,6 +190,8 @@ function MvContent() {
                                 </Button>
                             ))}
                         </div>
+                    ) : status === "loadFailed" ? (
+                        <Button variant="tonal" onClick={() => setAttempt(n => n + 1)}>{t("page.mv.status.retry")}</Button>
                     ) : undefined}
                 />
             </PageContainer>
