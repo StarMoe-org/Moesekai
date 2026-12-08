@@ -40,7 +40,7 @@ export class MvMeshBuffers {
     private readonly channels = new Map<string, Channel>();
     private readonly index: WebGLBuffer;
     private readonly indexType: number;
-    private readonly indexCount: number;
+    private indexCount: number;
     /** How many of the indices are drawn: all of them unless fewer are asked for. */
     private drawnCount: number;
     private readonly bindings = new Map<MvProgram, Binding>();
@@ -120,6 +120,8 @@ export class MvMeshBuffers {
 
     /** Draws the primitive with `program`, which must be in use with its uniforms set. */
     draw(program: MvProgram): void {
+        // Nothing to draw, or released: no vertex array is made for it.
+        if (this.drawnCount === 0) return;
         const gl = this.gl;
         let binding = this.bindings.get(program);
         if (!binding) {
@@ -153,5 +155,7 @@ export class MvMeshBuffers {
         for (const { array } of this.bindings.values()) gl.deleteVertexArray(array);
         this.channels.clear();
         this.bindings.clear();
+        // A draw that is still kept somewhere draws nothing from here on.
+        this.indexCount = this.drawnCount = 0;
     }
 }

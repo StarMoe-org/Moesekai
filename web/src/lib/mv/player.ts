@@ -990,6 +990,8 @@ export class MvPlayer {
     /** Releases the performers and the stage. The renderer stays with its owner, its post-processing set as the game makes it. */
     dispose(): void {
         this.renderer.post?.effect.reset();
+        // The stage's mirror is drawn from the draws of the stage, which go with it.
+        this.renderer.mirror(null, null);
         for (const { shadows } of this.staged) shadows?.dispose();
         this.subCamera?.view.target.dispose();
         for (const character of this.characters) character.dispose();
