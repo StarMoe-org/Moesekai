@@ -17,9 +17,16 @@ import type { MvStats } from "./stats.ts";
 /**
  * The asset of a shader whose name does not give it (`mvShaderAssets`): of the shaders the
  * materials of the published models name and of those their passes stand for, the ones the game
- * keeps apart from the rest; and the shaders of post-processing, which no material names. Those
+ * keeps apart from the rest, and those outside its live shows that some effects use (`Sekai/Particles/…`,
+ * `Sekai/Unlit/TextureColor`); and the shaders of post-processing, which no material names. Those
  * come with the game itself and not in a bundle it downloads, and their assets are named after
  * the paths the game loads them by.
+ *
+ * The particle shaders also have a pass of the stage `SekaiBlend`, which the player does not draw:
+ * what the game draws in it is not known. The shaders of the engine and of Unity's pipeline that
+ * the effects' bundle carries compiled (`Universal Render Pipeline/Particles/Unlit`,
+ * `Universal Render Pipeline/Lit`, `Particles/Standard Unlit`, …) have no asset, and what they
+ * draw is left out.
  */
 export const MV_SHADER_ASSETS: Readonly<Record<string, string>> = {
     "Hidden/Sekai/V2/UberPost": "player/shaders/sekaiuberpostv2",
@@ -43,6 +50,10 @@ export const MV_SHADER_ASSETS: Readonly<Record<string, string>> = {
     "Sekai/Live/Stage/LightMap-Emission": "shader/extend_live/stage-lightmap-emission",
     "Sekai/Live/Stage/LightMap-Transparent": "shader/extend_live/stage-lightmap-transparent",
     "Sandbox/Standard": "shader/sandbox/standard",
+    "Sekai/Particles/Additive": "shader/particles/particle add",
+    "Sekai/Particles/AlphaBlended": "shader/particles/particle alpha blend",
+    "Sekai/Particles/Additive+AlphaBlend": "shader/particles/particle add + alpha blend",
+    "Sekai/Unlit/TextureColor": "shader/unlit/texturecolorshader",
 };
 
 /** Where the game keeps the shaders of its live shows, the older and the newer. */

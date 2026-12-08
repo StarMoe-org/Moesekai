@@ -71,6 +71,10 @@ test("the name of a shader gives the assets it may be", () => {
     // One whose file is named otherwise than the shader: the cast shadows of the performers.
     assert.deepEqual(mvShaderAssets("Sekai/Live/Character/Shadow-Directional"), ["shader/live/character-directionalshadow"]);
     assert.deepEqual(mvShaderAssets("Sandbox/Standard"), ["shader/sandbox/standard"]);
+    assert.deepEqual(mvShaderAssets("Sekai/Particles/Additive+AlphaBlend"), ["shader/particles/particle add + alpha blend"]);
+    // The shaders of the engine and of Unity's pipeline that the effects' bundle carries compiled have none.
+    assert.deepEqual(mvShaderAssets("Particles/Standard Unlit"), []);
+    assert.deepEqual(mvShaderAssets("Universal Render Pipeline/Particles/Unlit"), []);
     // The shaders of post-processing come with the game itself, under the paths it loads them by.
     assert.deepEqual(mvShaderAssets("Hidden/Sekai/V2/UberPost"), ["player/shaders/sekaiuberpostv2"]);
     assert.deepEqual(mvShaderAssets("Hidden/Sekai/PostEffect/Copy"), ["player/shaders/posteffect/hidden/copy"]);
@@ -271,3 +275,4 @@ test("state that is not applied is noted once for a pass", async () => {
     await shaders.load(HIDDEN_V3);
     assert.deepEqual(stats.all(), { "pass state": { [`${HIDDEN_V3}/Base: depth clamp`]: 1 } });
 });
+
