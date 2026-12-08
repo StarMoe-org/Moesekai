@@ -44,7 +44,7 @@ const TRAIL = (fields = {}) => ({
 });
 
 /** The trail of the first particle of `spec` at `age`, along `path` where it is given: its places as arrays. */
-function trailOf(spec, age, { path = null, birth = null, cache = null } = {}) {
+function trailOf(spec, age, { path = null, birth = null, cache = null, frame = IDENTITY } = {}) {
     if (!birth) {
         const list = particleList();
         particlesAlive(spec, 7, 0.001, list);
@@ -52,9 +52,11 @@ function trailOf(spec, age, { path = null, birth = null, cache = null } = {}) {
         particleBirth(spec, 7, list.all[0], IDENTITY, birth);
     }
     const state = particleState();
-    particleAt(spec, birth, Math.min(age, birth[7]), IDENTITY, state, path);
+    particleAt(spec, birth, Math.min(age, birth[7]), frame, state, path);
     const out = new Float64Array(particleTrailRoom(spec) * MV_TRAIL_POINT);
-    const count = particleTrail(spec, birth, age, IDENTITY, path, state, Math.abs(state.size[0]), out, 0, cache);
+    const count = particleTrail(spec, birth, age, frame, path, state, Math.abs(state.size[0]), out, 0, cache);
+    // It writes no more places than it promises room for.
+    assert.ok(count <= particleTrailRoom(spec));
     return Array.from({ length: count }, (_, i) => [...out.subarray(i * MV_TRAIL_POINT, (i + 1) * MV_TRAIL_POINT)]);
 }
 
@@ -92,6 +94,43 @@ test("the places of a trail kept from frame to frame are those worked out anew, 
     }
     assert.ok(cache.high > 0);
     assert.deepEqual(trailOf(spec, 0.4, { birth, cache }), trailOf(spec, 0.4, { birth }));
+});
+
+test("a trail the particle's size makes longer is sought on a grid as much coarser, within the room promised", () => {
+    const spec = single({ TrailModule: TRAIL({ lifetime: constant(0.1), sizeAffectsLifetime: true, minVertexDistance: 0 }) },
+        { lifetime: 10, speed: 20, initial: { startSize: constant(5) } });
+    const places = trailOf(spec, 6);
+    // Five seconds back, from the particle at 6 seconds' going.
+    close(places[0][2], 120, 1e-9);
+    close(places.at(-1)[2], 20, 1e-9);
+    assert.ok(places.length <= particleTrailRoom(spec));
+    for (const place of places) for (const value of place) assert.ok(Number.isFinite(value));
+    // Five times the grid of one its size does not lengthen.
+    close(places[1][2] - places[2][2], 20 * 5 * 0.1 * 10 / MV_TRAIL_SAMPLES, 1e-9);
+});
+
+test("the places of a trail kept for a particle whose way turns with its system are worked out anew as the system turns", () => {
+    const spec = single({ TrailModule: TRAIL({ lifetime: constant(0.5) }) }, { lifetime: 4, initial: { gravityModifier: constant(1) } });
+    const list = particleList();
+    particlesAlive(spec, 7, 0.001, list);
+    const birth = new Float64Array(MV_PARTICLE_BIRTH);
+    particleBirth(spec, 7, list.all[0], IDENTITY, birth);
+    const cache = particleTrailCache();
+    const turned = angle => {
+        const c = Math.cos(angle), s = Math.sin(angle);
+        return { rotation: [c, s, 0, -s, c, 0, 0, 0, 1], matrix: [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] };
+    };
+    for (let k = 1; k <= 120; k++) {
+        const frame = turned(0.02 * k);
+        if (k % 20 === 0 || k === 120) assert.deepEqual(trailOf(spec, k / 60, { birth, cache, frame }), trailOf(spec, k / 60, { birth, frame }), `frame ${k}`);
+        else trailOf(spec, k / 60, { birth, cache, frame });
+    }
+    // Standing still, the system's grid is kept.
+    const still = turned(1);
+    trailOf(spec, 2.5, { birth, cache, frame: still });
+    const high = cache.high;
+    assert.deepEqual(trailOf(spec, 2.51, { birth, cache, frame: still }), trailOf(spec, 2.51, { birth, frame: still }));
+    assert.ok(high > 0 && cache.low <= high);
 });
 
 test("a trail keeps a place where the particle has gone the least distance on from the last, the oldest and the particle always", () => {
@@ -255,6 +294,11 @@ test("a trail sought to is made from the times before on a grid, and goes on as 
     assert.equal(trailSeekTimes(0, 1).length, 0);
     assert.ok(trailSeekTimes(20, 10).length <= 61);
     for (const at of trailSeekTimes(20, 10)) close(at * 6, Math.round(at * 6), 1e-9);
+    // Each time a whole number of sixtieths, alike for trails of every length, so that those of a short trail are among a longer one's frames.
+    assert.ok(trailSeekTimes(20, 1.5).length <= 61);
+    const frames = new Set(trailSeekTimes(20, 5).slice(1));
+    for (const at of trailSeekTimes(20, 2.5).slice(1)) assert.ok(frames.has(at) || Math.round(at * 60) % 5 !== 0);
+    for (const at of trailSeekTimes(20, 1).slice(1)) close(at * 60, Math.round(at * 60), 1e-9);
 
     // A node moving along x at a unit a second, sought at 5 then played on, against one played from the start.
     const sought = new MvTrailHistory(1, 0.001), played = new MvTrailHistory(1, 0.001);

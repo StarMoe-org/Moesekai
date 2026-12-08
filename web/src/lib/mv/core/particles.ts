@@ -728,7 +728,7 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
     }
     list.time = now;
     list.count = count;
-    // Where dead particles stay for their trails, the system holds as many alive as it may among them (`particleShown`).
+    // Where dead particles stay for their trails, the system holds as many alive as it may among them (`MvParticleSystems.write`).
     return linger > 0 ? count : Math.min(count, system.maxParticles);
 }
 
@@ -1384,13 +1384,34 @@ let keptScratch = new Int32Array(256);
 /** How far along its trail each place lies (`trailAlong`). */
 let alongScratch = new Float64Array(1024);
 
-/** Room in `sought` for `count` places. */
-function seek(count: number): void {
-    if (sought.length < count * 4) {
-        const next = new Float64Array(count * 8);
+/** How many places `sought` holds for the trail being sought. */
+let soughtCount = 0;
+
+/** Adds a place to `sought`, at the age `at`, making room for it. */
+function put(x: number, y: number, z: number, at: number): void {
+    const p = soughtCount * 4;
+    if (sought.length < p + 4) {
+        const next = new Float64Array(p * 2 + 4);
         next.set(sought);
         sought = next;
     }
+    sought[p] = x;
+    sought[p + 1] = y;
+    sought[p + 2] = z;
+    sought[p + 3] = at;
+    soughtCount++;
+}
+
+/**
+ * Whether where a particle of `system` (given `birth`) has gone depends on how the system stands
+ * now, not on its path alone: one in the system's own space that gravity pulls, the world's down
+ * turned into it, or one a velocity or force module in the other space moves.
+ */
+function trailTurns(system: MvParticleSystem, birth: Float64Array): boolean {
+    const world = system.worldSpace;
+    return (!world && birth[B_GRAVITY] !== 0)
+        || (system.velocity !== null && system.velocity.worldSpace !== world)
+        || (system.force !== null && system.force.worldSpace !== world);
 }
 
 /**
@@ -1428,15 +1449,7 @@ export function particleTrail(
     // The places of a trail last as long as it does, the particle's among them where it is dead.
     const oldest = age - seconds;
     if (!(seconds > 0) || oldest >= head) return 0;
-    let n = 0;
-    const put = (x: number, y: number, z: number, at: number): void => {
-        seek(n + 1);
-        sought[n * 4] = x;
-        sought[n * 4 + 1] = y;
-        sought[n * 4 + 2] = z;
-        sought[n * 4 + 3] = at;
-        n++;
-    };
+    soughtCount = 0;
     put(state.position[0], state.position[1], state.position[2], head);
     const tail = Math.max(oldest, 0);
     if (path && system.stepped && path.steps >= 0) {
@@ -1448,7 +1461,7 @@ export function particleTrail(
             const ring = ((path.head - 1 - back) % length + length) % length * 3;
             const x = path.history[ring], y = path.history[ring + 1], z = path.history[ring + 2];
             if (at <= tail) {
-                const p = (n - 1) * 4, younger = sought[p + 3];
+                const p = (soughtCount - 1) * 4, younger = sought[p + 3];
                 const s = younger > at ? (tail - at) / (younger - at) : 0;
                 put(x + (sought[p] - x) * s, y + (sought[p + 1] - y) * s, z + (sought[p + 2] - z) * s, tail);
                 break;
@@ -1456,11 +1469,25 @@ export function particleTrail(
             put(x, y, z, at);
         }
     } else {
-        const step = Math.max(MV_PARTICLE_STEP, Math.max(maxOfMinMax(trail.lifetime), 0) * lifetime / MV_TRAIL_SAMPLES);
+        // A trail its particle's size makes longer is sought on a grid as many times further apart as
+        // the size is, rounded up, so that it is never sought at more than about `MV_TRAIL_SAMPLES` places.
+        const grown = trail.sizeAffectsLifetime ? Math.max(1, Math.ceil(Math.abs(state.size[0]))) : 1;
+        const step = grown * Math.max(MV_PARTICLE_STEP, Math.max(maxOfMinMax(trail.lifetime), 0) * lifetime / MV_TRAIL_SAMPLES);
         const top = Math.ceil(head / step) - 1, bottom = Math.max(Math.floor(tail / step) + 1, 0);
-        // The places worked out for the frames before are taken again where the cache holds them: those of the grid do not change.
+        // The places worked out for the frames before are taken again where the cache holds them: those of the grid do not change,
+        // but for a particle whose way depends on how the system stands, whose places are worked out anew where it has turned.
         const places = cache?.places, room = places ? places.length / 3 : 0;
-        if (cache && (top < cache.high || bottom > cache.high)) cache.low = cache.high = -1;
+        if (cache && (top < cache.high || bottom > cache.high || step !== cache.step)) cache.low = cache.high = -1;
+        if (cache && trailTurns(system, birth)) {
+            const r = frame.rotation, kept = cache.turn;
+            let same = true;
+            for (let i = 0; i < 9; i++) if (kept[i] !== r[i]) same = false;
+            if (!same) {
+                cache.low = cache.high = -1;
+                for (let i = 0; i < 9; i++) kept[i] = r[i];
+            }
+        }
+        if (cache) cache.step = step;
         // What the ring holds that the places added now do not take the room of; those above it are added.
         const low = cache ? Math.max(cache.low, top - room + 1) : 0, high = cache ? cache.high : -1;
         let added = top + 1;
@@ -1489,6 +1516,7 @@ export function particleTrail(
             put(trailState.position[0], trailState.position[1], trailState.position[2], tail);
         }
     }
+    const n = soughtCount;
     if (n < 2) return 0;
     if (!system.worldSpace) {
         const m = frame.matrix;
@@ -1527,22 +1555,25 @@ export function particleTrail(
 
 /**
  * The places of the grid of a trail (`particleTrail`) worked out so far, round a ring: those from
- * the step `low` to the step `high`, -1 for none. They are those of the particle's own path, the
- * same whenever worked out, but for a system whose modules in another space take how it stands
- * now: those keep how it stood when they were worked out.
+ * the step `low` to the step `high`, -1 for none, the grid `step` seconds apart. They are those of
+ * the particle's own path, the same whenever worked out, but for a particle whose way depends on how
+ * the system stands now (gravity in the system's own space, a module in the other space): those
+ * hold for the rotation `turn` (9 numbers) alone, and are worked out anew where the system turns.
  */
 export interface MvTrailCache {
     readonly places: Float64Array;
     low: number;
     high: number;
+    step: number;
+    readonly turn: Float64Array;
 }
 
 /** A cache of no places, for a trail of a particle of `system` that is not stepped. */
 export function particleTrailCache(): MvTrailCache {
-    return { places: new Float64Array(MV_TRAIL_SAMPLES * 2 * 3), low: -1, high: -1 };
+    return { places: new Float64Array(MV_TRAIL_SAMPLES * 2 * 3), low: -1, high: -1, step: 0, turn: new Float64Array(9) };
 }
 
-/** The most places `particleTrail` writes for a particle of `system`. */
+/** The most places `particleTrail` writes for a particle of `system`: a grid scaled by the particle's size is scaled as far apart. */
 export function particleTrailRoom(system: MvParticleSystem): number {
     return Math.max(system.historyLength, Math.ceil(MV_TRAIL_SAMPLES * 1.5)) + 4;
 }

@@ -185,19 +185,34 @@ export class MvTrailRenderers implements MvDrawable {
 
     /**
      * Makes the history of the trails anew for `time`: `poseAt` poses the instance at each earlier
-     * time of its clip (`trailSeekTimes`), from which each node's place is taken; the caller poses it
-     * at `time` again after. The world matrices above the instance are taken as they stand.
+     * time of its clip, from which each node's place is taken; the caller poses it at `time` again
+     * after. Each trail is sought on the grid of its own length (`trailSeekTimes`), so that a short
+     * one beside a long one comes back as fine as it is played; the instance is posed once at each
+     * time any of them takes. The world matrices above the instance are taken as they stand.
      */
     seek(time: number, poseAt: (time: number) => void): void {
         for (const trail of this.trails) trail.history.clear();
         if (this.trails.length === 0) return;
-        // A trail shorter than the longest keeps of these what it lasts (`MvTrailHistory.record`).
-        for (const at of trailSeekTimes(time, this.seconds)) {
+        const grids = new Map<number, number[]>();
+        for (const trail of this.trails) {
+            const seconds = trail.history.seconds;
+            if (!grids.has(seconds)) grids.set(seconds, trailSeekTimes(time, seconds));
+        }
+        const all = [...new Set([...grids.values()].flat())].sort((a, b) => a - b);
+        const next = new Map<number, number>();
+        for (const seconds of grids.keys()) next.set(seconds, 0);
+        for (const at of all) {
             poseAt(at);
-            for (const trail of this.trails) {
-                trail.node.updateWorldMatrix(true, false);
-                const p = placeOf(trail.node, placeScratch);
-                trail.history.record(at, p[0], p[1], p[2]);
+            for (const seconds of grids.keys()) {
+                const grid = grids.get(seconds)!, k = next.get(seconds)!;
+                if (grid[k] !== at) continue;
+                next.set(seconds, k + 1);
+                for (const trail of this.trails) {
+                    if (trail.history.seconds !== seconds) continue;
+                    trail.node.updateWorldMatrix(true, false);
+                    const p = placeOf(trail.node, placeScratch);
+                    trail.history.record(at, p[0], p[1], p[2]);
+                }
             }
         }
     }

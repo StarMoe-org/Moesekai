@@ -224,15 +224,8 @@ export class MvTrailHistory {
     points(time: number, x: number, y: number, z: number, data: Float64Array, start: number, ages: Float64Array): number {
         const { times, places } = this;
         const oldest = time - this.seconds;
-        let n = 0;
-        const put = (px: number, py: number, pz: number, age: number): void => {
-            const at = (start + n) * MV_TRAIL_POINT;
-            data[at] = px;
-            data[at + 1] = py;
-            data[at + 2] = pz;
-            ages[n++] = age;
-        };
-        put(x, y, z, 0);
+        writeTrailPlace(data, start, ages, 0, x, y, z, 0);
+        let n = 1;
         let youngerTime = time, yx = x, yy = y, yz = z;
         for (let i = times.length - 1; i >= 0; i--) {
             const t = times[i];
@@ -241,10 +234,10 @@ export class MvTrailHistory {
             if (t <= oldest) {
                 // The tail, between this place and the younger one.
                 const s = youngerTime > t ? (oldest - t) / (youngerTime - t) : 0;
-                put(px + (yx - px) * s, py + (yy - py) * s, pz + (yz - pz) * s, this.seconds);
+                writeTrailPlace(data, start, ages, n++, px + (yx - px) * s, py + (yy - py) * s, pz + (yz - pz) * s, this.seconds);
                 break;
             }
-            put(px, py, pz, time - t);
+            writeTrailPlace(data, start, ages, n++, px, py, pz, time - t);
             youngerTime = t;
             yx = px;
             yy = py;
@@ -260,16 +253,27 @@ export const MV_TRAIL_SEEK_STEPS = 60;
 /**
  * The times a trail of `seconds` that does not go on to `time` (`MvTrailHistory.stale`) is made
  * anew over, the oldest first: where the thing was as long ago as the trail lasts (but not before
- * `since`, when it started), and on a grid of a sixtieth of a second (or of a part of the trail's
- * time, `MV_TRAIL_SEEK_STEPS`), up to before `time`.
+ * `since`, when it started), and on a grid of the frames of a video at 60 a second, every frame for
+ * a trail of up to a second and every so many for a longer one (as many as its seconds, rounded
+ * up), so that it is sought back over no more than about `MV_TRAIL_SEEK_STEPS` places, up to
+ * before `time`. The grids of trails of different lengths share their frames: each time is a whole
+ * number of sixtieths, worked out alike for all.
  */
 export function trailSeekTimes(time: number, seconds: number, since = 0): number[] {
-    // So many a second, each time a whole number of them, as the frames of a video at 60 a second are.
-    const rate = Math.min(60, MV_TRAIL_SEEK_STEPS / seconds);
+    const every = Math.max(1, Math.ceil(seconds * 60 / MV_TRAIL_SEEK_STEPS - 1e-9));
     const from = Math.max(time - seconds, since);
     const out: number[] = [];
     if (!(from < time)) return out;
     out.push(from);
-    for (let k = Math.floor(from * rate) + 1; k / rate < time; k++) if (k / rate > from) out.push(k / rate);
+    for (let k = Math.floor(from * 60 / every) + 1; k * every / 60 < time; k++) if (k * every / 60 > from) out.push(k * every / 60);
     return out;
+}
+
+/** Writes the place `n` of a trail (`MvTrailHistory.points`) into `data` from `start`, and how long ago it was into `ages`. */
+function writeTrailPlace(data: Float64Array, start: number, ages: Float64Array, n: number, x: number, y: number, z: number, age: number): void {
+    const at = (start + n) * MV_TRAIL_POINT;
+    data[at] = x;
+    data[at + 1] = y;
+    data[at + 2] = z;
+    ages[n] = age;
 }
