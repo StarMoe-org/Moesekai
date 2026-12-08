@@ -83,6 +83,7 @@ import { MV_SUB_CAMERA_BACKGROUND, MV_SUB_CAMERA_NAME, MvSubCameraRig } from "./
 import { loadCameraDecoration, loadPenlight, loadStage, type MvScenery } from "./scenery.ts";
 import { MV_NOTE_SHADOW, MvCharacterShadows, loadCrossShadowMaterial, loadTimelineMaterial } from "./shadow.ts";
 import { MV_NOTE_EFFECT, MV_TRACK_LIVE_EFFECT, MvEffects } from "./effect.ts";
+import { mvWithin } from "./hierarchy.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
     MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
@@ -421,7 +422,7 @@ export class MvPlayer {
             // The game counts these scripts anew in each decoration, so of two decorations with one the later has the track; the stage itself has none.
             if (model.name.startsWith(MV_DECORATION_NAME)) {
                 scripts.cameraSelected.forEach((node, i) => {
-                    this.cameraSelected.set(`${MV_TRACK_STAGE_CAMERA_SELECT}${i}`, { node, renderers: model.renderers.filter(drawn => within(drawn.node, node)) });
+                    this.cameraSelected.set(`${MV_TRACK_STAGE_CAMERA_SELECT}${i}`, { node, renderers: model.renderers.filter(drawn => mvWithin(drawn.node, node)) });
                 });
             }
             if (!model.animated) {
@@ -463,7 +464,7 @@ export class MvPlayer {
             // The track of a part of the stage sets the layer of all below it at every frame, so the effects placed there follow it (0680).
             for (const { node, renderers } of this.cameraSelected.values()) {
                 for (const instance of effects.instances) {
-                    if (!within(instance.model.group, node)) continue;
+                    if (!mvWithin(instance.model.group, node)) continue;
                     renderers.push(...instance.model.renderers, ...instance.particles.renderers, ...instance.trails.renderers);
                 }
             }
@@ -1018,10 +1019,4 @@ async function readEffects(publication: MvPublication, mvId: number, stats: MvRe
         stats.note(MV_NOTE_EFFECT, `timeline ${error.reason}`);
         return null;
     }
-}
-
-/** Whether `object` is `node` or hangs from it. */
-function within(object: THREE.Object3D, node: THREE.Object3D): boolean {
-    for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === node) return true;
-    return false;
 }

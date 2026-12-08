@@ -51,7 +51,7 @@ import { MV_CLASS_SCRIPT, type MvComponent } from "./core/components.ts";
 import { collectedNodes, findEffectParent, MvLayerKindWatch, readEffectTemplate, type MvEffectTemplate } from "./core/effect.ts";
 import { crc32 } from "./core/hash.ts";
 import { MV_EFFECT_DRAW_CAMERA_SELECT } from "./core/scripts.ts";
-import { MV_SCENE_TREE, nameGameObject } from "./hierarchy.ts";
+import { MV_SCENE_TREE, mvWithin, nameGameObject } from "./hierarchy.ts";
 import { MV_LOOP_USE_SOURCE } from "./core/timeline.ts";
 import { MV_VIEW_ALL, MV_VIEW_MAIN, mvViewsOf } from "./core/view.ts";
 import type { MvDrawable, MvDrawRenderer } from "./draw.ts";
@@ -498,13 +498,7 @@ function camerasOf(instance: MvEffectInstance): CameraSelect[] {
     if (scripts.length === 0) return [];
     const { model } = instance;
     const all = [...model.renderers, ...instance.particles.renderers, ...instance.trails.renderers];
-    const pathOf = new Map<THREE.Object3D, string>([[model.root, ""]]);
-    for (const [path, node] of model.paths) if (!pathOf.has(node)) pathOf.set(node, path);
     const made = scripts.map(({ path, node, component }) => {
-        const within = (object: THREE.Object3D): boolean => {
-            for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === node) return true;
-            return false;
-        };
         let own: FieldCurve | null = null, controller: FieldCurve | null = null;
         for (const animator of instance.animators) {
             const below = animator.base === "" ? path : path === animator.base ? "" : path.startsWith(`${animator.base}/`) ? path.slice(animator.base.length + 1) : null;
@@ -512,7 +506,7 @@ function camerasOf(instance: MvEffectInstance): CameraSelect[] {
             own ??= fieldCurve(animator.own, below);
             controller ??= fieldCurve(animator.controller, below);
         }
-        return { depth: path === "" ? 0 : path.split("/").length, select: new CameraSelect(storedKind(component), all.filter(drawn => within(drawn.node)), own, controller) };
+        return { depth: path === "" ? 0 : path.split("/").length, select: new CameraSelect(storedKind(component), all.filter(drawn => mvWithin(drawn.node, node)), own, controller) };
     });
     // A node's script before those below it, so that the deeper ones have the last word on their own nodes.
     return made.sort((a, b) => a.depth - b.depth).map(entry => entry.select);

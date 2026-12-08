@@ -29,3 +29,9 @@ export const MV_SCENE_TREE: MvNodeTree<THREE.Object3D> = {
 export function nameGameObject(object: THREE.Object3D, name: string): void {
     (object.userData as { name?: string }).name = name;
 }
+
+/** Whether `object` is `node` or hangs from it. */
+export function mvWithin(object: THREE.Object3D, node: THREE.Object3D): boolean {
+    for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === node) return true;
+    return false;
+}
