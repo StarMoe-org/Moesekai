@@ -437,8 +437,8 @@ test("a stepped particle of a system with trails keeps the places it was at, a s
 
 test("what a system does that is not worked out is noted", () => {
     const notes = [];
-    system({ CollisionModule: { enabled: true }, TrailModule: { enabled: true }, SubModule: { enabled: false } }, {}, notes);
-    assert.deepEqual(notes, ["collision"]);
+    system({ CollisionModule: { enabled: true, type: 1 }, TrailModule: { enabled: true }, SubModule: { enabled: false }, LightsModule: { enabled: true } }, {}, notes);
+    assert.deepEqual(notes, ["lights", "collision with the world"]);
     // Custom data no shader reads, and external forces with nothing to give them, do nothing drawn.
     notes.length = 0;
     system({ CustomDataModule: { enabled: true, mode0: 1 }, ExternalForcesModule: { enabled: true, multiplierCurve: constant(1) } }, {}, notes);

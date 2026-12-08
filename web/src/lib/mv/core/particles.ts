@@ -30,9 +30,17 @@
  * a sixtieth of a second (longer for one that lives long, `MV_PARTICLE_LIFE_STEPS`; and a few steps
  * for the part of its life before a prewarmed system started, `MV_PARTICLE_PREWARM_STEPS`), and
  * taken between the two steps it lies between (`MvParticlePath`). The steps are counted from the
- * particle's own birth, so a particle played to a time and one sought to it are the same. What the
- * other modules that act from frame to frame do (collisions, the emitters below another) is not
- * worked out: the system notes them.
+ * particle's own birth, so a particle played to a time and one sought to it are the same. So is a
+ * particle that collides with the planes of the collision module (`MvParticleCollision`): each step
+ * it is pushed back out of a plane it went into, bounces off it, and may lose its life there.
+ *
+ * A system may emit the particles of others, its sub emitters (`MvSubEmitter`): as each of its own
+ * is born, over that one's life, from where it is; as it dies, where it died; and as it collides,
+ * where it did. Such a system does not emit on its own. Where and when the particles of a sub
+ * emitter are born follows from its parent's path, so they are worked out as the others are: each
+ * parent's emission (`subEmission`, `MvDistanceEmission`) is a system of its own that started at
+ * the event, of random numbers of its own (`subSeed`), and its particles take on what the sub
+ * emitter says of their parent's colour, size, turn, lifetime and time (`subParticleBirth`).
  *
  * A particle's colour, size and turn may also follow its speed (`MvParticleBySpeed`): the colour and
  * the size by how fast it goes as it is drawn, the turn by a speed of turning that is either fixed,
@@ -206,6 +214,49 @@ export interface MvParticleTrail {
     readonly colorOverTrail: MvMinMaxGradient;
 }
 
+/** Unity's events a sub emitter emits on (`ParticleSystemSubEmitterType`): a parent's birth, its collision, its death. */
+export const MV_SUB_BIRTH = 0;
+export const MV_SUB_COLLISION = 1;
+export const MV_SUB_DEATH = 2;
+/** What a sub emitter's particles take on of their parent (`ParticleSystemSubEmitterProperties`), as bits. */
+export const MV_INHERIT_COLOR = 1;
+export const MV_INHERIT_SIZE = 2;
+export const MV_INHERIT_ROTATION = 4;
+export const MV_INHERIT_LIFETIME = 8;
+export const MV_INHERIT_DURATION = 16;
+
+/**
+ * One sub emitter of the sub emitters module (`SubModule`): the system it emits the particles of,
+ * by its place among the components of the document; the event it emits on; what its particles
+ * take on of their parent; and the part of the events it emits on (`emitProbability`), by the
+ * parent's random number.
+ */
+export interface MvSubEmitter {
+    readonly component: number;
+    readonly type: number;
+    readonly inherit: number;
+    readonly probability: number;
+}
+
+/**
+ * The collision module (`CollisionModule`) with planes (`type` 0): each plane, a node whose place
+ * and up (its y) are those of the plane, keeps the particles on the side its up is on. A particle
+ * that goes into one, as big as its size times `radiusScale` round its middle, is put back onto
+ * it; of its velocity, that into the plane is turned back, times `bounce`, and all of it then loses
+ * `dampen` of itself; it loses `lifetimeLoss` of its whole lifetime; and it dies where it is slower
+ * than `minKillSpeed` or faster than `maxKillSpeed` after, or has no life left. The three are curves
+ * over its lifetime. `planes` are the nodes, by their paths in the scene; null for none.
+ */
+export interface MvParticleCollision {
+    readonly planes: readonly (string | null)[];
+    readonly dampen: MvMinMaxCurve;
+    readonly bounce: MvMinMaxCurve;
+    readonly lifetimeLoss: MvMinMaxCurve;
+    readonly minKillSpeed: number;
+    readonly maxKillSpeed: number;
+    readonly radiusScale: number;
+}
+
 /** What a particle system does, as far as the player works it out. */
 export interface MvParticleSystem {
     readonly duration: number;
@@ -275,6 +326,12 @@ export interface MvParticleSystem {
      * outlasts it, where the trail does not die with it; 0 otherwise.
      */
     readonly linger: number;
+    /** The sub emitters of its sub emitters module, those that name a system; none where it is off. */
+    readonly subEmitters: readonly MvSubEmitter[];
+    /** The collision module with planes; null where it is off, or collides with the world, which the player has nothing of. */
+    readonly collision: MvParticleCollision | null;
+    /** How many particles it emits for each unit its emitter goes, over the system's time (`EmissionModule.rateOverDistance`); null for none. */
+    readonly rateOverDistance: MvMinMaxCurve | null;
     /** How many of the places a stepped particle was at, one a step, it keeps: those of its trail. */
     readonly historyLength: number;
     /** The longest a particle may live. */
@@ -282,9 +339,7 @@ export interface MvParticleSystem {
 }
 
 /** The modules a component document may store that the player does not work out, by what the notes call them. */
-const UNWORKED: ReadonlyArray<readonly [string, string]> = [
-    ["SubModule", "sub emitters"], ["CollisionModule", "collision"], ["LightsModule", "lights"],
-];
+const UNWORKED: ReadonlyArray<readonly [string, string]> = [["LightsModule", "lights"]];
 
 type Fields = Record<string, unknown>;
 
@@ -311,7 +366,8 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
 
     const emission = on(fields.EmissionModule) ? fields.EmissionModule : null;
     const rateCurve = emission ? readMinMaxCurve(emission.rateOverTime) : constantMinMax(0);
-    if (emission && !isZeroMinMax(readMinMaxCurve(emission.rateOverDistance))) note("rate over distance");
+    // A rate over distance is worked out for the particles of a sub emitter alone, along their parent's way (`MvDistanceEmission`).
+    const rateOverDistance = emission ? readMinMaxCurve(emission.rateOverDistance) : constantMinMax(0);
     const bursts = ((emission?.m_Bursts ?? []) as Fields[]).slice(0, (emission?.m_BurstCount as number | undefined) ?? Infinity).map(burst => ({
         time: number(burst.time, 0),
         count: readMinMaxCurve(burst.countCurve),
@@ -379,7 +435,9 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         : null;
     const lifetimeModule = on(fields.LifetimeByEmitterSpeedModule) ? fields.LifetimeByEmitterSpeedModule : null;
     const lifetimeBySpeed = lifetimeModule ? bySpeed(lifetimeModule, "m_Range", readMinMaxCurve(lifetimeModule.m_Curve, 1)) : null;
-    const stepped = noise !== null || limit !== null || orbit !== null || inherit?.current === true || rotationBySpeed?.curved === true;
+    const collision = readCollision(fields.CollisionModule, note);
+    const subEmitters = readSubEmitters(fields.SubModule, note);
+    const stepped = noise !== null || limit !== null || orbit !== null || inherit?.current === true || rotationBySpeed?.curved === true || collision !== null;
 
     const looping = fields.looping !== false;
     const startLifetime = readMinMaxCurve(initial.startLifetime, 5);
@@ -430,6 +488,9 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         lifetimeBySpeed,
         stepped,
         trail,
+        subEmitters,
+        collision,
+        rateOverDistance: isZeroMinMax(rateOverDistance) ? null : rateOverDistance,
         linger: trail && !trail.ribbon && !trail.dieWithParticles ? trailSeconds : 0,
         historyLength: stepped && trailSeconds > 0 ? Math.min(Math.ceil(trailSeconds / MV_PARTICLE_STEP) + 2, MAX_HISTORY) : 0,
         maxLifetime,
@@ -439,6 +500,55 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
 /** The most places a stepped particle keeps for its trail: ten seconds of steps. */
 const MAX_HISTORY = 600;
 
+/** The sub emitters of the stored module that name a system; none where it is off. Those on a trigger or by hand (`type` 3, 4) are not worked out. */
+function readSubEmitters(module: unknown, note: (what: string) => void): MvSubEmitter[] {
+    if (!on(module)) return [];
+    const found: MvSubEmitter[] = [];
+    for (const entry of (module.subEmitters ?? []) as Fields[]) {
+        const ref = (entry.emitter as { $ref?: { component?: unknown } } | null)?.$ref;
+        if (typeof ref?.component !== "number") continue;
+        const type = (entry.type as number | undefined) ?? MV_SUB_BIRTH;
+        if (type !== MV_SUB_BIRTH && type !== MV_SUB_COLLISION && type !== MV_SUB_DEATH) {
+            note("sub emitters on a trigger or by hand");
+            continue;
+        }
+        // Unity's "everything" is all the bits.
+        const inherit = (entry.properties as number | undefined) ?? 0;
+        found.push({ component: ref.component, type, inherit: inherit < 0 ? 31 : inherit, probability: Math.min(Math.max(number(entry.emitProbability, 1), 0), 1) });
+    }
+    return found;
+}
+
+/** The collision module of the stored fields, with planes; null where it is off, has no plane, or collides with the world, which is noted. */
+function readCollision(module: unknown, note: (what: string) => void): MvParticleCollision | null {
+    if (!on(module)) return null;
+    if ((module.type ?? 0) !== 0) {
+        // The game's scenes have no colliders for particles to collide with.
+        note("collision with the world");
+        return null;
+    }
+    const planes = ((module.m_Planes ?? []) as Array<{ $ref?: { node?: unknown; scene?: unknown } } | null>).map(plane => {
+        const ref = plane?.$ref;
+        if (!ref || typeof ref.node !== "string") return null;
+        // A plane of another scene than the system's is not looked for.
+        if (ref.scene !== undefined) {
+            note("collision planes of another scene");
+            return null;
+        }
+        return ref.node;
+    });
+    if (planes.every(plane => plane === null)) return null;
+    return {
+        planes,
+        dampen: readMinMaxCurve(module.m_Dampen),
+        bounce: readMinMaxCurve(module.m_Bounce, 1),
+        lifetimeLoss: readMinMaxCurve(module.m_EnergyLossOnCollision),
+        minKillSpeed: number(module.minKillSpeed, 0),
+        maxKillSpeed: number(module.maxKillSpeed, 10000),
+        radiusScale: number(module.radiusScale, 1),
+    };
+}
+
 /** The trails module of the stored fields; null where it is off, or leaves no trail. */
 function readTrail(module: unknown, note: (what: string) => void): MvParticleTrail | null {
     if (!on(module)) return null;
@@ -447,6 +557,8 @@ function readTrail(module: unknown, note: (what: string) => void): MvParticleTra
     if (!ribbon && ratio === 0) return null;
     // Ribbons that hang from the system's node (`attachRibbonsToTransform`) are not worked out.
     if (ribbon && module.attachRibbonsToTransform === true) note("ribbons from the system's node");
+    // Nor ribbons of a sub emitter's particles that join those of each parent apart: they join all its particles.
+    if (ribbon && module.splitSubEmitterRibbons === true) note("ribbons split by their parents");
     const scale = (module.textureScale ?? {}) as { x?: unknown; y?: unknown };
     return {
         ribbon,
@@ -567,7 +679,7 @@ const R_LIFETIME = MV_SHAPE_RANDOMS, R_SPEED = R_LIFETIME + 1, R_SIZE = R_SPEED 
 /** The random numbers of the system itself, and of a burst, by the key they have. */
 const R_DELAY = 0, R_PROBABILITY = 1, R_COUNT = 2, R_FIELD = 3;
 /** What a particle is emitted by, in its key. */
-const BY_RATE = 0, BY_BURST = 1;
+const BY_RATE = 0, BY_BURST = 1, BY_DISTANCE = 2;
 /** The key of the system's own random numbers. */
 const SYSTEM_KEY = particleKey(-1);
 
@@ -583,6 +695,49 @@ export interface MvParticle {
     spread: number;
     age: number;
     lifetime: number;
+}
+
+/**
+ * What bounds the emission of a sub emitter from one event of its parent (`particlesAlive`): it
+ * emits nothing after `until`, in seconds of its own system since the event (the parent's death,
+ * for one that emits over the parent's life; 0 for one of its death or a collision, which emits its
+ * bursts alone). A second of its own is `ratio` seconds of the parent's, and the parent was `age`
+ * old at the event, of a lifetime of `lifetime`: a particle that takes on its parent's lifetime
+ * lives as long as it would times the part of its parent's lifetime left as it is born. One that
+ * takes on its parent's time takes its system's curves at the time through its parent's loop
+ * instead, the parent having been `loopAt` through its loop of `loopLength` seconds at the event,
+ * or never looping where `loopLength` is 0.
+ */
+export interface MvSubEmission {
+    until: number;
+    ratio: number;
+    age: number;
+    lifetime: number;
+    inheritLifetime: boolean;
+    inheritDuration: boolean;
+    loopAt: number;
+    loopLength: number;
+}
+
+/** A sub emission bound by nothing but the parent's life, for `particlesAlive`. */
+export function subEmission(): MvSubEmission {
+    return { until: Infinity, ratio: 1, age: 0, lifetime: 0, inheritLifetime: false, inheritDuration: false, loopAt: 0, loopLength: 0 };
+}
+
+/** The time through its loop, from 0 to 1, of a particle born `birth` seconds after the event of `emission`, by its parent's loop. */
+function parentLoopTime(emission: MvSubEmission, birth: number): number {
+    if (!(emission.loopLength > 0)) return 0;
+    const at = (emission.loopAt + birth * emission.ratio) / emission.loopLength;
+    return at - Math.floor(at);
+}
+
+/** The lifetime the particle of `key`, born `birth` seconds into the system's time at `loopTime` through its loop, is given; `emitterSpeed` is how fast its emitter went. */
+function lifetimeOf(system: MvParticleSystem, seed: number, key: number, loopTime: number, birth: number, emitterSpeed: number, emission: MvSubEmission | null): number {
+    const bySpeed = system.lifetimeBySpeed;
+    let lifetime = evaluateMinMax(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
+        * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, emitterSpeed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
+    if (emission?.inheritLifetime) lifetime *= Math.max(emission.lifetime - emission.age - birth * emission.ratio, 0);
+    return lifetime;
 }
 
 /** The time of the system `time` seconds after it started playing: after its delay, at its speed; below 0 before it starts. */
@@ -628,8 +783,11 @@ const MAX_WORKED = 20000;
  * added are given the lifetime of that speed, those kept keep theirs. A system whose trails outlast
  * their particles (`MvParticleSystem.linger`) keeps the dead in the list as long as a trail may,
  * and says how many the list holds; of those alive among them the system shows as many as it holds.
+ * `emission` bounds the emission of a sub emitter from one event of its parent (`MvSubEmission`).
  */
-export function particlesAlive(system: MvParticleSystem, seed: number, time: number, list: MvParticleList, emitterSpeed = 0): number {
+export function particlesAlive(
+    system: MvParticleSystem, seed: number, time: number, list: MvParticleList, emitterSpeed = 0, emission: MvSubEmission | null = null,
+): number {
     const now = particleSystemTime(system, seed, time);
     const all = list.all;
     if (now < 0) {
@@ -658,11 +816,11 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
     }
     const firstNew = count;
     // A particle emitted at the rate is new by its number, however its time is reckoned; one of a burst by its time.
+    const until = emission ? emission.until : Infinity;
     const consider = (key: number, birth: number, loopTime: number, spread: number, counted = false): void => {
-        if (birth < from || (!counted && birth <= after) || birth > now || count >= MAX_WORKED) return;
-        const bySpeed = system.lifetimeBySpeed;
-        const lifetime = evaluateMinMax(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
-            * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, emitterSpeed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
+        if (birth < from || (!counted && birth <= after) || birth > now || birth > until || count >= MAX_WORKED) return;
+        if (emission?.inheritDuration) loopTime = parentLoopTime(emission, birth);
+        const lifetime = lifetimeOf(system, seed, key, loopTime, birth, emitterSpeed, emission);
         const age = now - birth;
         if (!(age < lifetime + linger)) return;
         const particle = slot(all, count++);
@@ -690,7 +848,7 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
         };
         if (perLoop > 0) {
             const first = kept && after >= from ? Math.floor(emitted(after) + 1e-9) + 1 : Math.floor(emitted(from)) + 1;
-            const last = Math.floor(emitted(now) + 1e-9);
+            const last = Math.floor(emitted(Math.min(now, until)) + 1e-9);
             for (let n = Math.max(first, last - MAX_WORKED * 4); n <= last && count < MAX_WORKED; n++) {
                 const loop = system.looping ? Math.max(Math.ceil(n / perLoop) - 1, 0) : 0;
                 const loopTime = rate.reach((n - loop * perLoop) / duration);
@@ -706,7 +864,7 @@ export function particlesAlive(system: MvParticleSystem, seed: number, time: num
             const loopStart = start + loop * duration;
             for (let cycle = 0; cycle < cycles; cycle++) {
                 const at = burst.time + cycle * interval;
-                if (!(at <= duration) || loopStart + at > now) break;
+                if (!(at <= duration) || loopStart + at > now || loopStart + at > until) break;
                 const burstKey = particleKey(BY_BURST, b, loop, cycle);
                 if (loopStart + at < from - 1e-9 || loopStart + at <= after || particleRandom(seed, burstKey, R_PROBABILITY) >= burst.probability) continue;
                 const n = Math.max(Math.floor(evaluateMinMax(burst.count, at / duration, particleRandom(seed, burstKey, R_COUNT))), 0);
@@ -762,6 +920,12 @@ export interface MvParticleFrame {
      * what a particle takes a part of where it inherits its emitter's velocity. Absent for one at rest.
      */
     readonly velocity?: ArrayLike<number>;
+    /**
+     * The planes of the system's collision module as they stand now, in the space its particles
+     * are simulated in, four numbers each: the way their up points, of length 1, and how far along
+     * it from the space's origin they lie. Absent for none.
+     */
+    readonly planes?: ArrayLike<number>;
 }
 
 const scratch = new Float64Array(4);
@@ -853,6 +1017,169 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     for (let i = 0; i < 3; i++) out[B_INHERIT + i] = part === 0 ? 0 : emitter![i] * part;
 }
 
+/** A parent particle as a sub emitter takes it at an event: where it is and how fast it goes in Unity's world, its colour, its size and its turn. */
+export interface MvSubParent {
+    readonly place: Float64Array;
+    readonly velocity: Float64Array;
+    readonly color: Float64Array;
+    readonly size: Float64Array;
+    readonly rotation: Float64Array;
+}
+
+export function subParent(): MvSubParent {
+    return { place: new Float64Array(3), velocity: new Float64Array(3), color: new Float64Array(4).fill(1), size: new Float64Array(3).fill(1), rotation: new Float64Array(3) };
+}
+
+const subFrame: { rotation: ArrayLike<number>; matrix: ArrayLike<number>; velocity: ArrayLike<number> } = { rotation: [], matrix: [], velocity: [] };
+
+/**
+ * What the particle `particle` of the system `system` of a sub emitter is given as it is emitted
+ * (`particleBirth`), into `out`: `seed` is that of its parent's event (`subSeed`), `frame` how the
+ * sub emitter's system stands now, and `parent` its parent as it was as it emitted it. It starts
+ * where its shape has it about where its parent was, the shape turned as the system is; it takes
+ * its parent's velocity for its emitter's (`InheritVelocityModule`); and it takes on, as `inherit`
+ * says (`MV_INHERIT_COLOR`, …), its parent's colour and size, multiplying its own, and its turn,
+ * added to its own. Its lifetime and its time are those `particlesAlive` gave it.
+ */
+export function subParticleBirth(
+    system: MvParticleSystem, seed: number, particle: MvParticle, frame: MvParticleFrame, parent: MvSubParent, inherit: number, out: Float64Array,
+): void {
+    subFrame.rotation = frame.rotation;
+    subFrame.matrix = frame.matrix;
+    subFrame.velocity = parent.velocity;
+    particleBirth(system, seed, particle, subFrame, out);
+    const m = frame.matrix;
+    const dx = parent.place[0] - m[12], dy = parent.place[1] - m[13], dz = parent.place[2] - m[14];
+    if (system.worldSpace) {
+        out[B_POSITION] += dx;
+        out[B_POSITION + 1] += dy;
+        out[B_POSITION + 2] += dz;
+    } else {
+        // Into the system's own space: the inverse of its matrix's turn and scale.
+        const a = m[0], b = m[4], c = m[8], d = m[1], e = m[5], f = m[9], g = m[2], h = m[6], k = m[10];
+        const det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
+        if (Math.abs(det) > 1e-12) {
+            out[B_POSITION] += ((e * k - f * h) * dx - (b * k - c * h) * dy + (b * f - c * e) * dz) / det;
+            out[B_POSITION + 1] += (-(d * k - f * g) * dx + (a * k - c * g) * dy - (a * f - c * d) * dz) / det;
+            out[B_POSITION + 2] += ((d * h - e * g) * dx - (a * h - b * g) * dy + (a * e - b * d) * dz) / det;
+        }
+    }
+    if (inherit & MV_INHERIT_COLOR) for (let i = 0; i < 4; i++) out[B_COLOR + i] *= parent.color[i];
+    if (inherit & MV_INHERIT_SIZE) for (let i = 0; i < 3; i++) out[B_SIZE + i] *= parent.size[i];
+    if (inherit & MV_INHERIT_ROTATION) for (let i = 0; i < 3; i++) out[B_ROTATION + i] += parent.rotation[i];
+}
+
+/** The seed of the random numbers of the particles a sub emitter `entry` of a system emits at the event `event` of its parent of key `parent`, the sub emitter's system being of seed `seed`. */
+export function subSeed(seed: number, parent: number, entry: number, event: number): number {
+    return particleKey(seed, parent, entry, event);
+}
+
+/** Whether the sub emitter `entry` emits at the event `event` of the parent of key `parent`: as often as its probability says. */
+export function subEmits(seed: number, parent: number, entry: number, event: number, probability: number): boolean {
+    return probability >= 1 || particleRandom(subSeed(seed, parent, entry, event), SYSTEM_KEY, R_PROBABILITY) < probability;
+}
+
+/**
+ * The system a sub emitter emits the particles of `system` as, for an event of the type `type`
+ * (`MV_SUB_BIRTH`, …): one that starts at the event, with no delay and not prewarmed. One of a death
+ * or a collision emits its bursts alone, at their times after the event; Unity emits no particles at
+ * the rate of such a one.
+ */
+export function subSystem(system: MvParticleSystem, type: number): MvParticleSystem {
+    const started = { ...system, prewarm: false, startDelay: constantMinMax(0) };
+    return type === MV_SUB_BIRTH ? started : { ...started, rate: null, rateOverDistance: null };
+}
+
+/**
+ * The particles a sub emitter emits at its rate over distance along the way its parent goes
+ * (`particlesByDistance`), kept from one time to the next: the steps it has come along the way,
+ * where the parent was at the last, what the distance has emitted so far, a part of a particle
+ * carrying over, and the particles alive.
+ */
+export interface MvDistanceEmission {
+    steps: number;
+    readonly place: Float64Array;
+    emitted: number;
+    readonly all: MvParticle[];
+    count: number;
+}
+
+export function distanceEmission(): MvDistanceEmission {
+    return { steps: -1, place: new Float64Array(3), emitted: 0, all: [], count: 0 };
+}
+
+const distancePlace = new Float64Array(3);
+
+/**
+ * Brings `emission` to the particles that the system `system` of a sub emitter, of the seed
+ * `seed` of its parent's event, emits at its rate over distance alive `time` seconds after the
+ * event, and says how many it holds, the earliest emitted first. The parent's way is taken on a grid
+ * of steps from the event (`MV_PARTICLE_STEP`, longer for a long life, as a stepped particle's), up
+ * to the end of its emission (`MvSubEmission.until`); `placeAt` tells where the parent was a time of
+ * the sub emitter's system after the event, into its second argument. A particle is emitted where
+ * the count of what the distance has emitted reaches a whole one, at the time within the step it
+ * does. So played and sought the particles are the same, born on the grid of their parent.
+ */
+export function particlesByDistance(
+    system: MvParticleSystem, seed: number, time: number, emission: MvDistanceEmission, bounds: MvSubEmission, placeAt: (time: number, out: Float64Array) => void,
+): number {
+    const now = time * system.simulationSpeed;
+    const rate = system.rateOverDistance;
+    if (!rate) return 0;
+    const until = Math.min(bounds.until, now);
+    const step = Number.isFinite(bounds.until) ? Math.max(MV_PARTICLE_STEP, bounds.until / MV_PARTICLE_LIFE_STEPS) : MV_PARTICLE_STEP;
+    // Back in time, worked out anew.
+    if (emission.steps >= 0 && emission.steps * step > Math.max(now, 0) + step) emission.steps = -1;
+    if (emission.steps < 0) {
+        if (now < 0) return 0;
+        placeAt(0, emission.place);
+        emission.steps = 0;
+        emission.emitted = 0;
+        emission.count = 0;
+    }
+    const all = emission.all;
+    const duration = system.duration, linger = system.linger;
+    // Those still alive.
+    let count = 0;
+    for (let i = 0; i < emission.count; i++) {
+        const particle = all[i];
+        particle.age = now - particle.birth;
+        if (!(particle.age < particle.lifetime + linger)) continue;
+        if (i !== count) [all[count], all[i]] = [all[i], all[count]];
+        count++;
+    }
+    for (let k = emission.steps + 1; k * step <= until + 1e-9 && count < MAX_WORKED; k++) {
+        const t = k * step;
+        placeAt(t, distancePlace);
+        const p = emission.place;
+        const travelled = Math.hypot(distancePlace[0] - p[0], distancePlace[1] - p[1], distancePlace[2] - p[2]);
+        p.set(distancePlace);
+        const middle = (t - step / 2) / duration;
+        const loop = system.looping ? middle - Math.floor(middle) : Math.min(middle, 1);
+        const added = travelled * Math.max(evaluateMinMax(rate, loop, 0.5), 0);
+        const before = emission.emitted;
+        emission.emitted += added;
+        for (let n = Math.floor(before) + 1; n <= emission.emitted && count < MAX_WORKED; n++) {
+            const birth = t - step + (n - before) / added * step;
+            const key = particleKey(BY_DISTANCE, n);
+            const at = birth / duration;
+            const loopTime = bounds.inheritDuration ? parentLoopTime(bounds, birth) : system.looping ? at - Math.floor(at) : Math.min(at, 1);
+            const lifetime = lifetimeOf(system, seed, key, loopTime, birth, 0, bounds);
+            if (!(now - birth < lifetime + linger)) continue;
+            const particle = slot(all, count++);
+            particle.key = key;
+            particle.birth = birth;
+            particle.loopTime = loopTime;
+            particle.spread = 0;
+            particle.age = now - birth;
+            particle.lifetime = lifetime;
+        }
+        emission.steps = k;
+    }
+    emission.count = count;
+    return count;
+}
+
 /** Adds what a module of velocity or of force by axis moves a particle by at the time `u` of its lifetime, into `out`. */
 function addModule(
     module: { readonly axes: readonly MvMinMaxIntegral[]; readonly worldSpace: boolean }, birth: Float64Array, randoms: number, u: number, lifetime: number,
@@ -936,7 +1263,25 @@ export interface MvParticlePath {
     /** How many places the history holds, and where the next goes. */
     filled: number;
     head: number;
+    /**
+     * The age it dies at where a collision ends its life before its lifetime does, at the end of
+     * the step it did; Infinity until then. It stays where it died after.
+     */
+    end: number;
+    /** How much of its lifetime its collisions have taken. */
+    lost: number;
+    /**
+     * Its collisions, `MV_COLLISION` numbers each, the first `collisions`: the age it collided at,
+     * where it was put back onto the plane, and its velocity after, in the space it is simulated in.
+     * No more than `MV_MAX_COLLISIONS` are kept, for the sub emitters of a collision.
+     */
+    readonly collided: Float64Array;
+    collisions: number;
 }
+
+/** What is kept of a collision of a stepped particle (`MvParticlePath.collided`), and of how many. */
+export const MV_COLLISION = 7;
+export const MV_MAX_COLLISIONS = 8;
 
 const P_POSITION = 0, P_VELOCITY = 3, P_MOVED = 6, P_SPIN = 9, P_SIZE = 12;
 export const MV_PATH = 13;
@@ -946,6 +1291,7 @@ export function particlePath(system: MvParticleSystem): MvParticlePath {
     return {
         steps: -1, age: 0, beforeAge: 0, step: MV_PARTICLE_STEP, dampen: 0, prewarmSteps: 0, prewarmAge: 0,
         now: new Float64Array(MV_PATH), before: new Float64Array(MV_PATH), history: new Float64Array(system.historyLength * 3), filled: 0, head: 0,
+        end: Infinity, lost: 0, collided: new Float64Array(system.collision ? MV_COLLISION * MV_MAX_COLLISIONS : 0), collisions: 0,
     };
 }
 
@@ -990,6 +1336,9 @@ function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParti
     path.prewarmAge = path.prewarmSteps > 0 ? before : 0;
     path.filled = 0;
     path.head = 0;
+    path.end = Infinity;
+    path.lost = 0;
+    path.collisions = 0;
     remember(path);
 }
 
@@ -1113,6 +1462,13 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     const { now, before } = path;
     before.set(now);
     const next = ageAfter(path, path.steps + 1);
+    // One that a collision has killed stays where it died.
+    if (path.age >= path.end) {
+        path.steps++;
+        path.beforeAge = path.age;
+        path.age = next;
+        return;
+    }
     const h = next - path.age;
     const lifetime = birth[B_LIFETIME];
     const middle = path.age + h / 2;
@@ -1176,7 +1532,8 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     const limit = system.limit;
     if (limit) {
         const r = birth[B_R_LIMIT];
-        const dampen = h === path.step ? path.dampen : dampenOver(limit, h);
+        // The ages of the steps are reckoned from their count, so a step of the particle's own length may differ from it in its last bits.
+        const dampen = Math.abs(h - path.step) < 1e-12 ? path.dampen : dampenOver(limit, h);
         if (limit.separate) {
             // Along the axes of the space the limit is in.
             const turned = limit.worldSpace !== world;
@@ -1233,7 +1590,56 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     path.steps++;
     path.beforeAge = path.age;
     path.age = next;
+    if (system.collision && frame.planes) collide(system, system.collision, birth, frame.planes, u, size, path);
     remember(path);
+}
+
+/**
+ * Puts a particle that has gone into a plane of the collision module (`MvParticleCollision`) back
+ * onto it, at the end of a step to the age `path.age`, at the time `u` of its lifetime, its size
+ * that of its start times `size` (what noise makes of it) and its size over its lifetime: Unity's
+ * collision sphere, of half the largest of its sizes times the radius scale. Its own velocity, into
+ * the plane, is turned back times the bounce, and then loses the dampen of all it is; what the
+ * module of velocity and noise add it keeps. Each collision takes the lifetime loss of its lifetime;
+ * where it has none left, or goes slower or faster than the speeds it is killed at, it dies there.
+ */
+function collide(system: MvParticleSystem, collision: MvParticleCollision, birth: Float64Array, planes: ArrayLike<number>, u: number, size: number, path: MvParticlePath): void {
+    const now = path.now;
+    const over = system.sizeOverLifetime ? evaluateMinMax(system.sizeOverLifetime[0], u, birth[B_R_SIZE_OVER]) : 1;
+    const radius = Math.max(Math.abs(birth[B_SIZE]), Math.abs(birth[B_SIZE + 1]), Math.abs(birth[B_SIZE + 2])) * Math.abs(over) * size * collision.radiusScale / 2;
+    const lifetime = birth[B_LIFETIME];
+    let hit = false;
+    for (let p = 0; p + 3 < planes.length; p += 4) {
+        const nx = planes[p], ny = planes[p + 1], nz = planes[p + 2];
+        const into = now[P_POSITION] * nx + now[P_POSITION + 1] * ny + now[P_POSITION + 2] * nz - planes[p + 3] - radius;
+        if (!(into < 0)) continue;
+        hit = true;
+        for (let i = 0; i < 3; i++) now[P_POSITION + i] -= planes[p + i] * into;
+        const r = birth[B_R_LIMIT];
+        const bounce = evaluateMinMax(collision.bounce, u, r), kept = 1 - evaluateMinMax(collision.dampen, u, r);
+        const along = now[P_VELOCITY] * nx + now[P_VELOCITY + 1] * ny + now[P_VELOCITY + 2] * nz;
+        const added = (along < 0 ? -along * (1 + bounce) : 0);
+        for (let i = 0; i < 3; i++) {
+            const animatedPart = now[P_MOVED + i] - now[P_VELOCITY + i];
+            now[P_VELOCITY + i] = (now[P_VELOCITY + i] + planes[p + i] * added) * kept;
+            now[P_MOVED + i] = now[P_VELOCITY + i] + animatedPart;
+        }
+    }
+    if (!hit) {
+        if (path.lost > 0 && path.age >= lifetime - path.lost) path.end = path.age;
+        return;
+    }
+    path.lost += evaluateMinMax(collision.lifetimeLoss, u, birth[B_R_LIMIT]) * lifetime;
+    const speed = Math.hypot(now[P_MOVED], now[P_MOVED + 1], now[P_MOVED + 2]);
+    if (path.age >= lifetime - path.lost || speed < collision.minKillSpeed || speed > collision.maxKillSpeed) path.end = path.age;
+    if (path.collisions < MV_MAX_COLLISIONS) {
+        const at = path.collisions++ * MV_COLLISION;
+        path.collided[at] = path.age;
+        for (let i = 0; i < 3; i++) {
+            path.collided[at + 1 + i] = now[P_POSITION + i];
+            path.collided[at + 4 + i] = now[P_MOVED + i];
+        }
+    }
 }
 
 /**
@@ -1243,9 +1649,27 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
  */
 export function stepParticlePath(system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, path: MvParticlePath): number {
     age = Math.max(age, 0);
-    if (path.steps < 0 || path.beforeAge > age) startPath(system, birth, frame, path);
-    while (path.age <= age) step(system, birth, frame, path);
-    return (age - path.beforeAge) / (path.age - path.beforeAge);
+    // One that died of a collision is where it died at any age after.
+    if (path.steps < 0 || (path.beforeAge > age && !(age >= path.end))) startPath(system, birth, frame, path);
+    while (path.age <= age && path.age < path.end) step(system, birth, frame, path);
+    return Math.min((age - path.beforeAge) / (path.age - path.beforeAge), 1);
+}
+
+/**
+ * Where the particle of `birth` is at the age `age` and how fast it goes, into `out`, as
+ * `particleAt` has them, without the rest: along its path `path` for a stepped one.
+ */
+export function particlePlace(system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, out: MvParticleState, path: MvParticlePath | null): void {
+    if (system.stepped && path) {
+        const between = stepParticlePath(system, birth, age, frame, path);
+        const { now, before } = path;
+        for (let i = 0; i < 3; i++) {
+            out.position[i] = before[P_POSITION + i] + (now[P_POSITION + i] - before[P_POSITION + i]) * between;
+            out.velocity[i] = before[P_MOVED + i] + (now[P_MOVED + i] - before[P_MOVED + i]) * between;
+        }
+    } else {
+        moveAt(system, birth, age, frame, out);
+    }
 }
 
 /** Where a particle that is not stepped is at the age `age`, and how fast it goes, into `out`: from its start, with what its modules add up to. */
@@ -1286,11 +1710,12 @@ export function particleAt(
     system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, out: MvParticleState, path: MvParticlePath | null = null,
 ): void {
     const lifetime = birth[B_LIFETIME];
-    const u = lifetime > 0 ? age / lifetime : 0;
     const { position, velocity, size, rotation, color, uv } = out;
     let sized = 1;
     if (system.stepped && path) {
         const between = stepParticlePath(system, birth, age, frame, path);
+        // One a collision killed looks as it did as it died.
+        if (age > path.end) age = path.end;
         const { now, before } = path;
         for (let i = 0; i < 3; i++) {
             position[i] = before[P_POSITION + i] + (now[P_POSITION + i] - before[P_POSITION + i]) * between;
@@ -1302,6 +1727,7 @@ export function particleAt(
         moveAt(system, birth, age, frame, out);
         rotation.fill(0);
     }
+    const u = lifetime > 0 ? age / lifetime : 0;
 
     const sizeOver = system.sizeOverLifetime;
     const { colorBySpeed, sizeBySpeed, rotationBySpeed } = system;
@@ -1442,7 +1868,8 @@ export function particleTrail(
     const trail = system.trail;
     if (!trail || trail.ribbon || birth[B_TRAIL] === 0) return 0;
     const lifetime = birth[B_LIFETIME];
-    const head = Math.min(age, lifetime);
+    // One a collision killed died then.
+    const head = Math.min(age, lifetime, path && system.stepped ? path.end : Infinity);
     const u = lifetime > 0 ? head / lifetime : 0;
     const random = birth[B_R_TRAIL];
     const seconds = evaluateMinMax(trail.lifetime, u, random) * lifetime * (trail.sizeAffectsLifetime ? Math.abs(state.size[0]) : 1);

@@ -33,6 +33,18 @@
  * of a particle worked out from its start are kept from frame to frame (`MvTrailCache`), so that a
  * frame played works out the few new ones alone.
  *
+ * A system that is a sub emitter of another (`SubLink`) emits nothing on its own: for each event of
+ * a particle of its parent (its birth, its death, a collision) it keeps the particles that event
+ * emits (`SubSource`), worked out as those of a system that started at the event, from where the
+ * parent was, the parent's own way being worked out again for one that emits over its life. The
+ * systems are worked out parents first, and a parent that draws nothing itself is worked out for
+ * its children's sake; its particles stay in its list after they die as long as what they emitted
+ * may live. The planes a system's particles collide with are its collision module's nodes as they
+ * stand each frame (`planesOf`).
+ *
+ * The game's soft particles (`Soft-Transparent`, and the `SOFT` of `Uber-Transparent`) fade by
+ * what their own vertices give them and read no depth of the picture, so they draw as they are.
+ *
  * The renderer is put in order with the others by the box of its particles and their trails, at the distance from
  * the camera its sorting fudge adds (`MvDrawRenderer.fudge`); its particles are drawn in the order
  * its sort mode says, the earliest emitted first where it says none.
@@ -42,9 +54,12 @@ import type { Costume3dComponent } from "@/types/costume3d";
 import { crc32 } from "./core/hash.ts";
 import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
 import {
-    MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, particleAt, particleBirth, particleHasTrail, particleKey, particleList, particlePath, particleRandom,
-    particleRibbons, particleRotation, particlesAlive, particleState, particleTrail, particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem,
-    type MvParticleList, type MvTrailCache, type MvParticlePath, type MvParticleSystem,
+    distanceEmission, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
+    particleAt, particleBirth, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons, particleRotation, particlesAlive,
+    particlesByDistance, particlePlace, particleState, particleSystemTime, particleTrail, particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, subEmission,
+    subEmits, subParent, subParticleBirth, subSeed, subSystem,
+    type MvDistanceEmission, type MvParticle, type MvParticleList, type MvParticleState, type MvParticlePath, type MvParticleSystem, type MvSubEmission,
+    type MvSubEmitter, type MvSubParent, type MvTrailCache,
 } from "./core/particles.ts";
 import { MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailStrip, type MvTrailMesh } from "./core/trail.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
@@ -117,12 +132,52 @@ interface Birth {
     /** The places of its trail worked out so far, for one that is not stepped (`MvTrailCache`); null until it has a trail. */
     trail: MvTrailCache | null;
     stamp: number;
+    /** How many times the record has been taken for another particle: what refers to the particle it was of sees it gone. */
+    generation: number;
+    /**
+     * For a stepped particle whose sub emitters emit over its life: paths of its own to the ages its
+     * particles are born at, and to those its way is taken at for their emission over distance,
+     * each going on from where it was, apart from the path it is drawn by.
+     */
+    emitPath: MvParticlePath | null;
+    distancePath: MvParticlePath | null;
+}
+
+/** A sub emitter of one system (`MvSubEmitter`), from the parent to the system of the particles it emits. */
+interface SubLink {
+    readonly parent: System;
+    readonly child: System;
+    /** Its place among the parent's sub emitters. */
+    readonly index: number;
+    readonly emitter: MvSubEmitter;
+    /** The child's system as the event starts it (`subSystem`). */
+    spec: MvParticleSystem;
+    /** The seconds of the parent's system in one of the child's. */
+    ratio: number;
+}
+
+/** The particles a sub emitter emits at one event of one parent particle, kept from one frame to the next. */
+interface SubSource {
+    readonly link: SubLink;
+    readonly seed: number;
+    /** The effect's time of the event. */
+    readonly start: number;
+    readonly bounds: MvSubEmission;
+    readonly list: MvParticleList;
+    readonly distance: MvDistanceEmission | null;
+    /** The parent as it was at the event; for a birth, as it was as the particle being given its record was born. */
+    readonly parent: MvSubParent;
+    /** For a birth, the parent's record while it is the parent's (`Birth.generation`); null for an event, which keeps the parent as it was. */
+    readonly parentBirth: Birth | null;
+    readonly generation: number;
+    placeAt: ((time: number, out: Float64Array) => void) | null;
 }
 
 /** One system that draws, and what it draws with. */
 interface System {
     readonly node: THREE.Object3D;
-    readonly spec: MvParticleSystem;
+    /** What it does; where it emits the particles of sub emitters, its particles stay in its list as long as those may live (`MvParticleSystem.linger`). */
+    spec: MvParticleSystem;
     readonly seed: number;
     readonly mode: number;
     readonly alignment: number;
@@ -157,6 +212,16 @@ interface System {
     /** Where the system's node was in Unity's world when they were, and how fast it went, in units a second of the system (`MvParticleFrame.velocity`). */
     readonly place: Float64Array;
     readonly velocity: Float64Array;
+    /** How the system stood as its particles were last worked out. */
+    readonly frame: Frame;
+    /** The planes of its collision module, the nodes found, null for one not found. */
+    readonly planes: (THREE.Object3D | null)[];
+    /** The sub emitters of its particles, to the systems of those they emit. */
+    readonly links: SubLink[];
+    /** Where it is a sub emitter's system, the particles it emits for each event of a parent, by their key; null for one that emits on its own. */
+    sources: Map<number, SubSource> | null;
+    /** Whether its particles are worked out this frame: it draws, or emits the particles of one that does. */
+    worked: boolean;
     /** How many vertices and indices the buffers hold room for. */
     vertexRoom: number;
     indexRoom: number;
@@ -252,6 +317,8 @@ export class MvParticleSystems implements MvDrawable {
     /** The renderers of the systems, each of its node, for clips to animate. */
     readonly renderers: readonly MvDrawRenderer[];
     private readonly systems: System[];
+    /** The systems in the order they are worked out: each after those that emit its particles. */
+    private readonly order: System[];
     private readonly group: THREE.Object3D;
     private readonly gl: WebGL2RenderingContext;
     private readonly state = particleState();
@@ -260,6 +327,7 @@ export class MvParticleSystems implements MvDrawable {
         this.gl = gl;
         this.group = group;
         this.systems = systems;
+        this.order = workOrder(systems);
         this.renderers = systems.map(system => system.renderer);
     }
 
@@ -281,6 +349,8 @@ export class MvParticleSystems implements MvDrawable {
         const renderers = new Map<string, StoredRenderer>();
         for (const component of components) if (component.class === "ParticleSystemRenderer") renderers.set(component.node, component.fields as StoredRenderer);
         const systems: System[] = [];
+        /** The systems by the place of their component, for the sub emitters that name them. */
+        const byComponent = new Map<number, System>();
         const pending: Array<Promise<void>> = [];
         components.forEach((component, index) => {
             if (component.class !== "ParticleSystem") return;
@@ -316,8 +386,16 @@ export class MvParticleSystems implements MvDrawable {
                 meshes: [], meshWeights: [],
                 renderer: drawn, draw: null, trailDraw: null, trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, place: new Float64Array(3), velocity: new Float64Array(3), vertexRoom: 0, indexRoom: 0,
                 positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
+                frame: { matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), velocity: new Float64Array(3), planes: undefined },
+                planes: (spec.collision?.planes ?? []).map(path => {
+                    const found = path === null ? null : nodeAt(path) ?? null;
+                    if (path !== null && !found) note("collision planes not found");
+                    return found;
+                }),
+                links: [], sources: null, worked: false,
             };
             systems.push(system);
+            byComponent.set(index, system);
             // A shape of a mesh starts its particles on it once it is read.
             const shape = spec.shape;
             if (shape?.meshRef) {
@@ -362,6 +440,7 @@ export class MvParticleSystems implements MvDrawable {
             }));
         });
         await Promise.all(pending);
+        linkSubEmitters(systems, byComponent, note);
         const made = new MvParticleSystems(renderer.gl, model.group, systems);
         for (const system of systems) {
             if (system.draw) {
@@ -452,34 +531,73 @@ export class MvParticleSystems implements MvDrawable {
      */
     draw(time: number, camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
         const eye = eyeOf(camera);
-        for (const system of this.systems) {
+        // Those that draw, and those that emit the particles of one that does, from the last emitted up.
+        const order = this.order;
+        for (let i = order.length - 1; i >= 0; i--) {
+            const system = order[i];
+            const shown = (system.draw !== null || system.trailDraw !== null) && rendererDrawn(system.renderer, views);
+            system.worked = shown || (system.links.some(link => link.child.worked) && nodeShown(system.node));
+        }
+        for (const system of order) {
             const { draw, trailDraw } = system;
-            if (!draw && !trailDraw) continue;
+            const shown = (draw !== null || trailDraw !== null) && rendererDrawn(system.renderer, views);
             // One not drawn keeps its particles, and the way stepped ones have come, for when it is drawn again.
-            if (!rendererDrawn(system.renderer, views)) {
+            if (!shown) {
                 if (draw) draw.buffers.drawnTriangles = 0;
                 if (trailDraw) trailDraw.buffers.drawnTriangles = 0;
-                continue;
             }
-            this.write(system, time, eye);
+            if (system.worked) this.write(system, time, eye, shown);
         }
     }
 
-    private write(system: System, time: number, eye: Eye): void {
-        const { spec, seed, draw, trailDraw } = system;
+    /**
+     * Works out the particles of `system` at `time`, and writes them, where it is `shown`. Those of
+     * a sub emitter's system are those of each event of its parents (`SubSource`); a parent's tell
+     * its children of their events as they are worked out (`feed`).
+     */
+    private write(system: System, time: number, eye: Eye, shown: boolean): void {
+        const { spec, draw: drawn, trailDraw: trailDrawn } = system;
+        const draw = shown ? drawn : null, trailDraw = shown ? trailDrawn : null;
         // What the particles were given as they were emitted is kept while they live, and forgotten where time goes back.
         if (time < system.time) forgetAll(system);
-        const frame = frameOf(system.node, spec.scalingMode);
+        const frame = frameOf(system.node, spec.scalingMode, system.frame);
+        planesOf(system, frame);
         emitterVelocity(system, time, frame);
         system.time = time;
         const v = system.velocity;
-        // Those listed may include the dead whose trails outlast them; of the living the system shows as many as it holds.
-        const listed = particlesAlive(spec, seed, time, system.alive, Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
-        const particles = system.alive.all;
+        // The particles to work out, each with the seed of its random numbers, its key among the system's, and the effect's time its system's time starts at.
+        let listed = 0;
+        if (system.sources) {
+            for (const [key, source] of system.sources) {
+                const since = time - source.start;
+                const link = source.link, sub = link.spec;
+                // Done with: none of its particles can be alive.
+                if (since * sub.simulationSpeed > source.bounds.until + sub.maxLifetime + sub.linger + 1e-6) {
+                    system.sources.delete(key);
+                    continue;
+                }
+                const count = particlesAlive(sub, source.seed, since, source.list, 0, source.bounds);
+                for (let i = 0; i < count; i++) listed = enlist(listed, source.list.all[i], source.seed, particleKey(key, source.list.all[i].key), source);
+                if (source.distance && source.placeAt) {
+                    const byDistance = particlesByDistance(sub, source.seed, since, source.distance, source.bounds, source.placeAt);
+                    for (let i = 0; i < byDistance; i++) listed = enlist(listed, source.distance.all[i], source.seed, particleKey(key, ~source.distance.all[i].key), source);
+                }
+            }
+        } else {
+            const count = particlesAlive(spec, system.seed, time, system.alive, Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+            for (let i = 0; i < count; i++) listed = enlist(listed, system.alive.all[i], system.seed, system.alive.all[i].key, null);
+        }
+        // The effect's time of the start of the system's own time, for the events of its particles.
+        const speed = spec.simulationSpeed > 0 ? spec.simulationSpeed : 1;
+        const ownStart = -particleSystemTime(spec, system.seed, 0) / speed;
         const stamp = ++system.stamp;
         const trail = trailDraw ? spec.trail : null;
         const ribbon = trail?.ribbon === true;
+        const outlasts = trail !== null && !ribbon && !trail.dieWithParticles;
         const room = trail && !ribbon ? particleTrailRoom(spec) : 0;
+        const parents = system.links.length > 0;
+        // Whether a dead particle is done with but for what it emitted over its life: no trail outlasts it, nothing emits at its death, no collision ended it sooner.
+        const settled = !outlasts && !spec.collision && !system.links.some(link => link.emitter.type === MV_SUB_DEATH);
         const most = Math.min(spec.maxParticles, MAX_DRAWN);
         if (worked.length < Math.min(listed, most) * STRIDE) worked = new Float64Array(Math.min(listed, most) * STRIDE * 2);
         trailStrips.length = 0;
@@ -489,23 +607,44 @@ export class MvParticleSystems implements MvDrawable {
         const state = this.state;
         const weights = system.meshWeights;
         for (let n = 0; n < listed; n++) {
-            const particle = particles[n];
-            const dead = !(particle.age < particle.lifetime);
-            if (dead ? !trail || ribbon : living++ >= most) continue;
-            let birth = system.births.get(particle.key);
+            const particle = enlisted[n], seed = enlistedSeeds[n], key = enlistedKeys[n], source = enlistedSources[n];
+            const over = !(particle.age < particle.lifetime);
+            // The dead are worked out for the trails that outlast them, and for the sub emitters of their death.
+            if (over ? !outlasts && !parents : living++ >= most) continue;
+            let birth = system.births.get(key);
             if (!birth) {
-                birth = system.free.pop() ?? { record: new Float64Array(MV_PARTICLE_BIRTH), path: spec.stepped ? particlePath(spec) : null, trail: null, stamp };
-                particleBirth(spec, seed, particle, frame, birth.record);
+                birth = system.free.pop() ?? { record: new Float64Array(MV_PARTICLE_BIRTH), path: spec.stepped ? particlePath(spec) : null, trail: null, stamp, generation: 0, emitPath: null, distancePath: null };
+                if (source) {
+                    // Gone with its parent: what it emitted no longer is.
+                    if (!sourceParent(source, particle.birth)) {
+                        system.free.push(birth);
+                        continue;
+                    }
+                    subParticleBirth(source.link.spec, seed, particle, frame, source.parent, source.link.emitter.inherit, birth.record);
+                } else {
+                    particleBirth(spec, seed, particle, frame, birth.record);
+                }
+                birth.generation++;
                 // A path, and the places of a trail, kept for another particle start again.
                 if (birth.path) birth.path.steps = -1;
+                if (birth.emitPath) birth.emitPath.steps = -1;
+                if (birth.distancePath) birth.distancePath.steps = -1;
                 if (birth.trail) birth.trail.low = birth.trail.high = -1;
-                system.births.set(particle.key, birth);
+                system.births.set(key, birth);
             }
             birth.stamp = stamp;
-            // One dead is where it died, for its trail.
-            particleAt(spec, birth.record, dead ? particle.lifetime : particle.age, frame, state, birth.path);
+            // One dead whose trail is gone, and whose death nothing emits at nor a collision may have come before, is kept for what it emitted alone.
+            if (over && settled) {
+                if (parents) this.feed(system, particle, key, birth, particle.lifetime, true, state, source ? source.start : ownStart);
+                continue;
+            }
+            // One dead is where it died, for its trail; one a collision killed died then.
+            particleAt(spec, birth.record, over ? particle.lifetime : particle.age, frame, state, birth.path);
+            const end = birth.path ? Math.min(birth.path.end, particle.lifetime) : particle.lifetime;
+            const dead = !(particle.age < end);
+            if (parents) this.feed(system, particle, key, birth, end, dead, state, source ? source.start : ownStart);
             const size = Math.abs(state.size[0] * frame.scale[0]);
-            if (trail && !ribbon && particleHasTrail(birth.record)) {
+            if (trail && !ribbon && (!dead || outlasts) && particleHasTrail(birth.record)) {
                 growPoints(points + room);
                 if (!spec.stepped) birth.trail ??= particleTrailCache();
                 const made = particleTrail(spec, birth.record, particle.age, frame, birth.path, state, size, trailPoints, points, birth.trail);
@@ -546,7 +685,11 @@ export class MvParticleSystems implements MvDrawable {
             worked[at + W_MESH] = mesh;
             count++;
         }
+        // The lists of particles hold on to nothing they no longer list.
+        enlisted.fill(null as unknown as MvParticle, 0, listed);
+        enlistedSources.fill(null, 0, listed);
         forget(system, stamp);
+        if (!shown) return;
         bounds.low.fill(Infinity);
         bounds.high.fill(-Infinity);
         if (draw) {
@@ -572,6 +715,51 @@ export class MvParticleSystems implements MvDrawable {
             center: [-(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2],
             extent: [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2],
         };
+    }
+
+    /**
+     * Tells the systems the sub emitters of `system` emit the particles of of the events of its
+     * particle `particle` (of key `key` among the system's, given `birth`, alive until the age
+     * `end`, and `dead` or not; drawn as `state`, in the space it is simulated in): its birth, its
+     * death and each of its collisions, as they come, each emitting where the sub emitter's
+     * probability says, from the effect's time it was at. `start` is the effect's time its system's
+     * time starts at.
+     */
+    private feed(system: System, particle: MvParticle, key: number, birth: Birth, end: number, dead: boolean, state: MvParticleState, start: number): void {
+        const spec = system.spec, frame = system.frame;
+        const speed = spec.simulationSpeed > 0 ? spec.simulationSpeed : 1;
+        const path = birth.path;
+        for (const link of system.links) {
+            const sources = link.child.sources!;
+            const { type, probability } = link.emitter;
+            if (type === MV_SUB_BIRTH) {
+                const at = particleKey(link.index, key, -1);
+                const found = sources.get(at);
+                // Its emission ends with the parent, which a collision may end the sooner.
+                if (found) {
+                    if (found.parentBirth === birth && found.generation === birth.generation) found.bounds.until = end / link.ratio;
+                    continue;
+                }
+                if (!subEmits(link.child.seed, key, link.index, -1, probability)) continue;
+                sources.set(at, newSource(link, key, -1, start + particle.birth / speed, 0, particle, end, birth));
+            } else if (type === MV_SUB_DEATH) {
+                if (!dead) continue;
+                const at = particleKey(link.index, key, -2);
+                if (sources.has(at) || !subEmits(link.child.seed, key, link.index, -2, probability)) continue;
+                const source = newSource(link, key, -2, start + (particle.birth + end) / speed, end, particle, end, null);
+                parentOf(spec, frame, state.position, state.velocity, state, source.parent);
+                sources.set(at, source);
+            } else if (path) {
+                for (let c = 0; c < path.collisions; c++) {
+                    const at = particleKey(link.index, key, c);
+                    if (sources.has(at) || !subEmits(link.child.seed, key, link.index, c, probability)) continue;
+                    const age = path.collided[c * MV_COLLISION];
+                    const source = newSource(link, key, c, start + (particle.birth + age) / speed, age, particle, end, null);
+                    parentOf(spec, frame, path.collided.subarray(c * MV_COLLISION + 1, c * MV_COLLISION + 4), path.collided.subarray(c * MV_COLLISION + 4, c * MV_COLLISION + 7), state, source.parent);
+                    sources.set(at, source);
+                }
+            }
+        }
     }
 
     /** Writes the bands of the trails whose places `trailPoints` holds, as `trailStrips` says, facing the camera. */
@@ -784,6 +972,61 @@ export class MvParticleSystems implements MvDrawable {
     }
 }
 
+/**
+ * Joins each of `systems` to the systems its sub emitters name (`SubLink`), by the place of their
+ * components (`byComponent`): those emit no particles on their own, as Unity has a sub emitter, but
+ * those of the events of their parents' particles. A sub emitter that would make a loop is left out.
+ * A parent's particles stay in its list after they die as long as what they emitted may live, so
+ * that a frame sought to finds them (`MvParticleSystem.linger`).
+ */
+function linkSubEmitters(systems: readonly System[], byComponent: ReadonlyMap<number, System>, note: (what: string) => void): void {
+    for (const parent of systems) {
+        parent.spec.subEmitters.forEach((emitter, index) => {
+            const child = byComponent.get(emitter.component);
+            if (!child) {
+                note("sub emitters of a system not drawn");
+                return;
+            }
+            // Not into a loop: the child may not emit, below it, the parent.
+            const below = (system: System): boolean => system === parent || system.links.some(link => below(link.child));
+            if (below(child)) return;
+            child.sources ??= new Map();
+            parent.links.push({ parent, child, index, emitter, spec: child.spec, ratio: 1 });
+        });
+    }
+    for (const system of systems) if (system.sources === null && system.spec.rateOverDistance) note("rate over distance");
+    // From those emitted last: each parent lingers as long as its children may.
+    const order = workOrder(systems);
+    for (let i = order.length - 1; i >= 0; i--) {
+        const parent = order[i];
+        let linger = parent.spec.linger;
+        for (const link of parent.links) {
+            const child = link.child.spec;
+            link.ratio = child.simulationSpeed > 0 ? parent.spec.simulationSpeed / child.simulationSpeed : 1;
+            link.spec = subSystem(child, link.emitter.type);
+            // One of a death or a collision bursts over its duration after the event.
+            const after = (link.emitter.type === MV_SUB_BIRTH ? 0 : child.duration) + child.maxLifetime + child.linger;
+            linger = Math.max(linger, after * link.ratio);
+        }
+        if (linger !== parent.spec.linger) parent.spec = { ...parent.spec, linger };
+    }
+}
+
+/** `systems` in the order they are worked out: each after those that emit its particles, otherwise as they are. */
+function workOrder(systems: readonly System[]): System[] {
+    const parents = new Map<System, number>();
+    for (const system of systems) for (const link of system.links) parents.set(link.child, (parents.get(link.child) ?? 0) + 1);
+    const order = systems.filter(system => !parents.has(system));
+    for (let i = 0; i < order.length; i++) {
+        for (const link of order[i].links) {
+            const left = parents.get(link.child)! - 1;
+            parents.set(link.child, left);
+            if (left === 0) order.push(link.child);
+        }
+    }
+    return order;
+}
+
 /** The meshes a renderer draws its particles as, of those it refers to that are read, and their weights added up; and whether it names any. */
 async function meshesOf(
     stored: StoredRenderer, meshOf: (stored: unknown) => Promise<MvParticleMesh | null>,
@@ -879,7 +1122,124 @@ function growRibbon(count: number): void {
 function forgetAll(system: System): void {
     system.alive.time = NaN;
     system.alive.count = 0;
+    system.sources?.clear();
     forget(system, NaN);
+}
+
+/** The particles a system works out in a frame (`MvParticleSystems.write`), with the seed of each one's random numbers, its key among the system's, and the event of a parent it was emitted at. */
+const enlisted: MvParticle[] = [], enlistedSeeds: number[] = [], enlistedKeys: number[] = [], enlistedSources: (SubSource | null)[] = [];
+
+/** Adds a particle to those of the frame, the `n`th; says how many there are then. */
+function enlist(n: number, particle: MvParticle, seed: number, key: number, source: SubSource | null): number {
+    enlisted[n] = particle;
+    enlistedSeeds[n] = seed;
+    enlistedKeys[n] = key;
+    enlistedSources[n] = source;
+    return n + 1;
+}
+
+/**
+ * The particles the sub emitter `link` emits at the event `event` (-1 a birth, -2 a death, a
+ * collision by its number) of the parent `particle` of key `parent`, at the effect's time `start`,
+ * the parent `age` old then and alive until the age `end`; `birth` is the parent's record, for
+ * one that emits over its life.
+ */
+function newSource(link: SubLink, parent: number, event: number, start: number, age: number, particle: MvParticle, end: number, birth: Birth | null): SubSource {
+    const sub = link.spec, inherit = link.emitter.inherit;
+    const over = link.emitter.type === MV_SUB_BIRTH;
+    const bounds = subEmission();
+    bounds.until = over ? end / link.ratio : sub.duration;
+    bounds.ratio = link.ratio;
+    bounds.age = age;
+    bounds.lifetime = particle.lifetime;
+    bounds.inheritLifetime = (inherit & MV_INHERIT_LIFETIME) !== 0;
+    bounds.inheritDuration = (inherit & MV_INHERIT_DURATION) !== 0;
+    bounds.loopAt = particle.loopTime * link.parent.spec.duration + age;
+    bounds.loopLength = link.parent.spec.duration;
+    const source: SubSource = {
+        link, seed: subSeed(link.child.seed, parent, link.index, event), start, bounds, list: particleList(),
+        distance: over && sub.rateOverDistance ? distanceEmission() : null, parent: subParent(), parentBirth: birth, generation: birth?.generation ?? 0, placeAt: null,
+    };
+    if (source.distance) source.placeAt = (time, out) => { if (sourceParent(source, time, true)) out.set(source.parent.place); };
+    return source;
+}
+
+const parentState = particleState();
+
+/**
+ * Brings the parent of `source` to how it was `time` seconds of the sub emitter's system after the
+ * event (`MvSubSource.parent`): for one that emits over its parent's life, the parent worked out
+ * at that age, a stepped one along a path of its own (`Birth.emitPath`, or `distancePath` for the
+ * way it goes); for the others it stays as it was at the event. False where the parent is gone.
+ */
+function sourceParent(source: SubSource, time: number, distance = false): boolean {
+    const birth = source.parentBirth;
+    if (!birth) return true;
+    if (birth.generation !== source.generation) return false;
+    const parent = source.link.parent, spec = parent.spec;
+    const path = spec.stepped ? (distance ? (birth.distancePath ??= particlePath(spec)) : (birth.emitPath ??= particlePath(spec))) : null;
+    // Its colour, size and turn are worked out where its particles take them on; its place and velocity alone otherwise.
+    const whole = !distance && (source.link.emitter.inherit & (MV_INHERIT_COLOR | MV_INHERIT_SIZE | MV_INHERIT_ROTATION)) !== 0;
+    if (whole) particleAt(spec, birth.record, time * source.link.ratio, parent.frame, parentState, path);
+    else particlePlace(spec, birth.record, time * source.link.ratio, parent.frame, parentState, path);
+    parentOf(spec, parent.frame, parentState.position, parentState.velocity, parentState, source.parent);
+    return true;
+}
+
+/** A parent particle of `spec`, standing as `frame` says, at `position` going at `velocity` in the space it is simulated in, and otherwise as `state`, into `out`, in Unity's world. */
+function parentOf(spec: MvParticleSystem, frame: Frame, position: ArrayLike<number>, velocity: ArrayLike<number>, state: MvParticleState, out: MvSubParent): void {
+    for (let i = 0; i < 3; i++) {
+        out.place[i] = position[i];
+        out.velocity[i] = velocity[i];
+    }
+    if (!spec.worldSpace) {
+        transform(frame.matrix, out.place, true);
+        transform(frame.matrix, out.velocity, false);
+    }
+    out.color.set(state.color);
+    out.size.set(state.size);
+    out.rotation.set(state.rotation);
+}
+
+/** Whether `node` and all above it are shown. */
+function nodeShown(node: THREE.Object3D): boolean {
+    for (let at: THREE.Object3D | null = node; at; at = at.parent) if (!at.visible) return false;
+    return true;
+}
+
+/**
+ * The planes of the collision module of `system` as they stand now, into `frame`
+ * (`MvParticleFrame.planes`): each node's place and up, in Unity's world, taken into the space the
+ * particles are simulated in. A plane not found keeps nothing out.
+ */
+function planesOf(system: System, frame: Frame): void {
+    const nodes = system.planes;
+    if (nodes.length === 0) return;
+    if (!frame.planes) frame.planes = new Float64Array(nodes.length * 4);
+    const planes = frame.planes, m = frame.matrix;
+    nodes.forEach((node, i) => {
+        const at = i * 4;
+        if (!node) {
+            planes.set([0, 0, 0, -Infinity], at);
+            return;
+        }
+        const e = node.matrixWorld.elements;
+        // In Unity's world: x turned around.
+        const px = -e[12], py = e[13], pz = e[14], ux = -e[4], uy = e[5], uz = e[6];
+        let nx = ux, ny = uy, nz = uz, d = ux * px + uy * py + uz * pz;
+        if (!system.spec.worldSpace) {
+            // The normal into the system's space is the transpose of its matrix's, and the distance is from its origin.
+            nx = m[0] * ux + m[1] * uy + m[2] * uz;
+            ny = m[4] * ux + m[5] * uy + m[6] * uz;
+            nz = m[8] * ux + m[9] * uy + m[10] * uz;
+            d = ux * (px - m[12]) + uy * (py - m[13]) + uz * (pz - m[14]);
+        }
+        const length = Math.hypot(nx, ny, nz) || 1;
+        planes[at] = nx / length;
+        planes[at + 1] = ny / length;
+        planes[at + 2] = nz / length;
+        planes[at + 3] = d / length;
+    });
 }
 
 /** Forgets what the particles a system no longer has were given, keeping the records for those it emits next. */
@@ -897,9 +1257,9 @@ interface Frame {
     rotation: Float64Array;
     scale: Float64Array;
     velocity: Float64Array;
+    /** The planes of its collision module (`MvParticleFrame.planes`); undefined for none. */
+    planes: Float64Array | undefined;
 }
-
-const frameScratch: Frame = { matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), velocity: new Float64Array(3) };
 
 /** The longest time between two frames a system is drawn in over which how fast its node went is told by where it was in each. */
 const EMITTER_GAP = 0.25;
@@ -941,8 +1301,8 @@ function transform(m: Float64Array, v: Float64Array, place: boolean): void {
  * node's; by its own scale alone, that of its node with no scale but its own; by its shape alone,
  * that of its node unscaled.
  */
-function frameOf(node: THREE.Object3D, scalingMode: number): Frame {
-    const { matrix, rotation, scale } = frameScratch;
+function frameOf(node: THREE.Object3D, scalingMode: number, out: Frame): Frame {
+    const { matrix, rotation, scale } = out;
     const e = node.matrixWorld.elements;
     // The scene's matrix in Unity's world: x turned around on both sides.
     for (let i = 0; i < 16; i++) matrix[i] = e[i];
@@ -957,7 +1317,7 @@ function frameOf(node: THREE.Object3D, scalingMode: number): Frame {
         scale[column] = own;
         for (let row = 0; row < 3; row++) matrix[column * 4 + row] = rotation[column * 3 + row] * own;
     }
-    return frameScratch;
+    return out;
 }
 
 /** The camera in Unity's world. */
