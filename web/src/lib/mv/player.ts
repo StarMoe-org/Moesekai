@@ -59,7 +59,7 @@ import {
 import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS, MV_EFFECT_PART, MV_PENLIGHT_PART, MV_STAGE_PART } from "./core/config.ts";
-import { mvSettle } from "./core/settle.ts";
+import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
@@ -76,7 +76,7 @@ import {
 import type { MvLutTexture } from "./gl/texture.ts";
 import type { MvMaterial } from "./material.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
-import { MvDocumentError, type MvPublication } from "./publication.ts";
+import type { MvPublication } from "./publication.ts";
 import type { MvOtherView, MvOverlay, MvPlanarMirror, MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
 import { MvRenderTarget } from "./gl/target.ts";
@@ -504,9 +504,9 @@ export class MvPlayer {
                 const asset = name === MV_PENLIGHT_PART && !(await penlightKnown) ? null : await publication.timelineAsset(mvId, name);
                 part = asset && { name, asset, director: new MvDirector(parseTimeline(await publication.timeline(asset, { signal }))) };
             } catch (error) {
-                // A stage or penlights whose timeline this player cannot read stand as their models were made, with a note; any other timeline is needed.
-                if ((name !== MV_STAGE_PART && name !== MV_PENLIGHT_PART) || !(error instanceof MvDocumentError)) throw error;
-                stats.note(MV_NOTE_SCENERY, `${name} timeline ${error.reason}`);
+                // A stage or penlights whose timeline cannot be read, for whatever reason, stand as their models were made, with a note; any other timeline is needed.
+                if (name !== MV_STAGE_PART && name !== MV_PENLIGHT_PART) throw error;
+                stats.note(MV_NOTE_SCENERY, `${name} timeline ${mvUnreadReason(error, signal)}`);
             }
             progress("timelines", ++timelines, driven.length);
             return part;
@@ -552,8 +552,7 @@ export class MvPlayer {
         hanging.catch(() => {});
         // And the effects.
         const placing = (effectPart ? MvEffects.load(renderer, publication, effectPart.asset, effectPart.director, signal).catch(error => {
-            if (!(error instanceof MvDocumentError)) throw error;
-            stats.note(MV_NOTE_EFFECT, `models ${error.reason}`);
+            stats.note(MV_NOTE_EFFECT, `models ${mvUnreadReason(error, signal)}`);
             return null;
         }) : Promise.resolve(null)).then(effects => {
             if (effectPart) progress("models", ++modelled, modelCount);
@@ -1016,8 +1015,8 @@ export class MvPlayer {
 
 /**
  * The timeline of the effects of video `mvId`, as a part of the video; null where the video has
- * none, or where it is not published. One this player cannot read is noted, and the video is
- * played without its effects.
+ * none, or where it is not published. One that cannot be read, for whatever reason, is noted,
+ * and the video is played without its effects.
  */
 async function readEffects(publication: MvPublication, mvId: number, stats: MvRenderer["stats"], signal?: AbortSignal): Promise<Part | null> {
     try {
@@ -1028,8 +1027,7 @@ async function readEffects(publication: MvPublication, mvId: number, stats: MvRe
         }
         return { name: MV_EFFECT_PART, asset, director: new MvDirector(parseTimeline(await publication.effectTimeline(asset, { signal }))) };
     } catch (error) {
-        if (!(error instanceof MvDocumentError)) throw error;
-        stats.note(MV_NOTE_EFFECT, `timeline ${error.reason}`);
+        stats.note(MV_NOTE_EFFECT, `timeline ${mvUnreadReason(error, signal)}`);
         return null;
     }
 }
