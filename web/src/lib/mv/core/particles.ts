@@ -24,8 +24,8 @@
  *
  * Where a module acts on a particle by where it is and how fast it goes, from one frame to the
  * next (noise, the limit of its velocity and its drag, the orbit and the push away from the centre
- * of the velocity module, the turn a curve by its speed gives it, and the velocity it takes from a
- * moving emitter frame after frame), what it does cannot be added up from its
+ * of the velocity module, the turn a curve by its speed gives it, the velocity it takes from a
+ * moving emitter frame after frame, and a speed modifier that changes over its lifetime), what it does cannot be added up from its
  * start alone: a particle of such a system is stepped instead, from its birth, by a fixed step of
  * a sixtieth of a second (longer for one that lives long, `MV_PARTICLE_LIFE_STEPS`; and a few steps
  * for the part of its life before a prewarmed system started, `MV_PARTICLE_PREWARM_STEPS`), and
@@ -44,7 +44,8 @@
  *
  * A particle's colour, size and turn may also follow its speed (`MvParticleBySpeed`): the colour and
  * the size by how fast it goes as it is drawn, the turn by a speed of turning that is either fixed,
- * which adds up as the turn over its lifetime does, or a curve of its speed, which is stepped. Its
+ * which adds up as the turn over its lifetime does, or a curve of its speed, which is stepped; and
+ * the frame of its texture sheet may follow its speed as it is drawn (`MvParticleSheet.bySpeed`). Its
  * lifetime may follow the speed of its emitter as it is emitted, and in the world's space it may
  * take on a part of the emitter's velocity (`MvParticleFrame.velocity`).
  *
@@ -59,6 +60,15 @@
  * their particles reads the custom data (`CustomDataModule`), and nothing of the game's effects or
  * stages is a wind zone or a force field, which the external forces (`ExternalForcesModule`) are
  * those of.
+ *
+ * Left out, and noted: the lights module (no system of the game's effects has it on), the trigger
+ * module (123 systems of 0662, which kill the particles that enter their box colliders: a particle
+ * would have to be stepped against the colliders), collision with the world, the sprites of a
+ * texture sheet, emission over the distance the system itself moves (as opposed to that of a sub
+ * emitter's parent), the start direction a shape aligns particles to, and the shapes of a renderer
+ * or a sprite. A particle that takes on its emitter's velocity, or lives by its emitter's speed, is
+ * given what the emitter does at the frame it is worked out at rather than at its birth, so it may
+ * differ between playing and seeking.
  */
 import { documentNumber } from "./curve.ts";
 import {
@@ -99,8 +109,13 @@ export interface MvParticleSheet {
     readonly frameOverTime: MvMinMaxCurve;
     readonly startFrame: MvMinMaxCurve;
     readonly cycles: number;
-    /** Frames a second where the frames go by at a rate; 0 where they go by over the lifetime. */
+    /** Frames a second where the frames go by at a rate; 0 where they go by over the lifetime or by speed. */
     readonly fps: number;
+    /**
+     * Where the frames go by the particle's speed (`timeMode` 1): the range of speeds over which
+     * `frameOverTime` is read, as the modules by speed read theirs; null otherwise.
+     */
+    readonly bySpeed: MvParticleBySpeed<null> | null;
     readonly flipU: number;
     readonly flipV: number;
 }
@@ -287,6 +302,16 @@ export interface MvParticleSystem {
     /** Velocity over lifetime, by axis, and whether in the world's space; the speed modifier multiplies it, the start speed, and the orbit and its push (`MvParticleOrbit`). */
     readonly velocity: { readonly axes: readonly [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral]; readonly worldSpace: boolean } | null;
     readonly speedModifier: number;
+    /**
+     * The speed modifier where it is a curve or random (`speedModifier` is then 1): it is read at
+     * the particle's age in each step, and multiplies the whole of the particle's speed as it moves
+     * over the step, its own velocity with what gravity and force gave it as well as the velocity
+     * module, the orbit and its push. Unity's manual has it multiply the speed of the particles
+     * "along/around their current direction of travel"; that it takes in what gravity gave, which
+     * the fixed modifier here does not (it multiplies the start speed), is an assumption. Null
+     * where it is fixed.
+     */
+    readonly speedModifierCurve: MvMinMaxCurve | null;
     /** Force over lifetime, by axis, and whether in the world's space. */
     readonly force: { readonly axes: readonly [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral]; readonly worldSpace: boolean } | null;
     readonly colorOverLifetime: MvMinMaxGradient | null;
@@ -337,7 +362,7 @@ export interface MvParticleSystem {
 }
 
 /** The modules a component document may store that the player does not work out, by what the notes call them. */
-const UNWORKED: ReadonlyArray<readonly [string, string]> = [["LightsModule", "lights"]];
+const UNWORKED: ReadonlyArray<readonly [string, string]> = [["LightsModule", "lights"], ["TriggerModule", "triggers"]];
 
 type Fields = Record<string, unknown>;
 
@@ -377,7 +402,7 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     const velocityModule = on(fields.VelocityModule) ? fields.VelocityModule : null;
     const orbit = velocityModule ? readOrbit(velocityModule) : null;
     const speedModifier = velocityModule ? readMinMaxCurve(velocityModule.speedModifier, 1) : constantMinMax(1);
-    if (speedModifier.mode !== 0) note("speed modifier over lifetime");
+    const speedModifierCurve = speedModifier.mode !== 0 ? speedModifier : null;
     const forceModule = on(fields.ForceModule) ? fields.ForceModule : null;
     if (forceModule?.randomizePerFrame) note("force at random each frame");
 
@@ -395,9 +420,8 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     const sheetModule = on(fields.UVModule) ? fields.UVModule : null;
     let sheet: MvParticleSheet | null = null;
     if (sheetModule) {
-        // Sprites rather than a grid (`mode` 1), and frames by speed (`timeMode` 1), are not worked out.
+        // Sprites rather than a grid (`mode` 1) are not worked out.
         if (sheetModule.mode === 1) note("texture sheet of sprites");
-        if (sheetModule.timeMode === 1) note("texture sheet by speed");
         sheet = {
             tilesX: Math.max((sheetModule.tilesX as number | undefined) ?? 1, 1),
             tilesY: Math.max((sheetModule.tilesY as number | undefined) ?? 1, 1),
@@ -407,6 +431,7 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
             startFrame: readMinMaxCurve(sheetModule.startFrame),
             cycles: number(sheetModule.cycles, 1),
             fps: sheetModule.timeMode === 2 ? number(sheetModule.fps, 30) : 0,
+            bySpeed: sheetModule.timeMode === 1 ? bySpeed(sheetModule, "speedRange", null) : null,
             flipU: number(sheetModule.flipU, 0),
             flipV: number(sheetModule.flipV, 0),
         };
@@ -435,7 +460,8 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     const lifetimeBySpeed = lifetimeModule ? bySpeed(lifetimeModule, "m_Range", readMinMaxCurve(lifetimeModule.m_Curve, 1)) : null;
     const collision = readCollision(fields.CollisionModule, note);
     const subEmitters = readSubEmitters(fields.SubModule, note);
-    const stepped = noise !== null || limit !== null || orbit !== null || inherit?.current === true || rotationBySpeed?.curved === true || collision !== null;
+    const stepped = noise !== null || limit !== null || orbit !== null || inherit?.current === true || rotationBySpeed?.curved === true || collision !== null
+        || speedModifierCurve !== null;
 
     const looping = fields.looping !== false;
     const startLifetime = readMinMaxCurve(initial.startLifetime, 5);
@@ -470,7 +496,8 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         bursts,
         shape: readParticleShape(fields.ShapeModule),
         velocity: velocityModule ? { axes: axes(velocityModule, ["x", "y", "z"]), worldSpace: velocityModule.inWorldSpace === true } : null,
-        speedModifier: speedModifier.scalar,
+        speedModifier: speedModifierCurve ? 1 : speedModifier.scalar,
+        speedModifierCurve,
         force: forceModule ? { axes: axes(forceModule, ["x", "y", "z"]), worldSpace: forceModule.inWorldSpace === true } : null,
         colorOverLifetime: on(fields.ColorModule) ? readMinMaxGradient(fields.ColorModule.gradient) : null,
         sizeOverLifetime,
@@ -677,7 +704,7 @@ const R_LIFETIME = MV_SHAPE_RANDOMS, R_SPEED = R_LIFETIME + 1, R_SIZE = R_SPEED 
     R_FLIP_U = R_SHEET_ROW + 1, R_FLIP_V = R_FLIP_U + 1, R_NOISE = R_FLIP_V + 1, R_NOISE_AMOUNT = R_NOISE + 1, R_LIMIT = R_NOISE_AMOUNT + 1,
     R_DRAG = R_LIMIT + 1, R_ORBIT = R_DRAG + 1, R_RADIAL = R_ORBIT + 3, R_OFFSET = R_RADIAL + 1, R_INHERIT = R_OFFSET + 1, R_SPEED_SPIN = R_INHERIT + 1,
     R_LIFETIME_SPEED = R_SPEED_SPIN + 3, R_TRAIL = R_LIFETIME_SPEED + 1, R_TRAIL_VALUES = R_TRAIL + 1,
-    R_COLLISION = R_TRAIL_VALUES + 1;
+    R_COLLISION = R_TRAIL_VALUES + 1, R_SPEED_MODIFIER = R_COLLISION + 3;
 /** The random numbers of the system itself, and of a burst, by the key they have. */
 const R_DELAY = 0, R_PROBABILITY = 1, R_COUNT = 2, R_FIELD = 3;
 /** What a particle is emitted by, in its key. */
@@ -947,12 +974,12 @@ function turn(r: ArrayLike<number>, v: Float64Array, inverse: boolean, offset = 
  * record of `MV_PARTICLE_BIRTH` numbers. Where it starts and the way it goes are in the space it is
  * simulated in; the rest is its start values and the random numbers of the modules that act on it.
  */
-export const MV_PARTICLE_BIRTH = 59;
+export const MV_PARTICLE_BIRTH = 60;
 const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 8, B_SIZE = 9, B_ROTATION = 12, B_COLOR = 15, B_R_VELOCITY = 19,
     B_R_FORCE = 22, B_R_COLOR_OVER = 25, B_R_SIZE_OVER = 26, B_R_SHEET = 27, B_R_SPIN = 29, B_SHEET_START = 32, B_SHEET_ROW = 33, B_FLIP_U = 34,
     B_FLIP_V = 35, B_BIRTH = 36, B_FIELD = 37, B_R_NOISE = 38, B_R_NOISE_AMOUNT = 39, B_R_LIMIT = 40, B_R_DRAG = 41, B_R_ORBIT = 42, B_R_RADIAL = 45,
     B_R_OFFSET = 46, B_INHERIT = 47, B_R_INHERIT = 50, B_R_SPEED_SPIN = 51,
-    B_TRAIL = 54, B_R_TRAIL = 55, B_R_COLLISION = 56;
+    B_TRAIL = 54, B_R_TRAIL = 55, B_R_COLLISION = 56, B_R_SPEED_MODIFIER = 59;
 
 const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4);
 
@@ -1016,6 +1043,7 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     out[B_R_TRAIL] = particleRandom(seed, key, R_TRAIL_VALUES);
     // Of its bounce, dampen and lifetime loss, each a random number of its own.
     for (let i = 0; i < 3; i++) out[B_R_COLLISION + i] = particleRandom(seed, key, R_COLLISION + i);
+    out[B_R_SPEED_MODIFIER] = particleRandom(seed, key, R_SPEED_MODIFIER);
     // The part of its emitter's velocity it takes on as it is emitted, in the world's space, the only one Unity gives it in.
     const inherit = system.inherit, emitter = frame.velocity;
     const part = inherit && !inherit.current && emitter ? evaluateMinMax(inherit.curve, 0, out[B_R_INHERIT]) : 0;
@@ -1319,6 +1347,12 @@ function remember(path: MvParticlePath): void {
     path.filled = Math.min(path.filled + 1, length);
 }
 
+/** What the speed modifier of `system` multiplies the whole speed of the particle of `birth` by at `u` of its lifetime: 1 where it is fixed (`speedModifierCurve`). */
+function speedModifierAt(system: MvParticleSystem, birth: Float64Array, u: number): number {
+    const curve = system.speedModifierCurve;
+    return curve ? evaluateMinMax(curve, u, birth[B_R_SPEED_MODIFIER]) : 1;
+}
+
 /** Starts the path of the particle of `birth` where it is emitted, moving at its start velocity. */
 function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
     const now = path.now;
@@ -1328,8 +1362,9 @@ function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParti
         now[P_VELOCITY + i] = birth[B_DIRECTION + i] * birth[B_SPEED] + birth[B_INHERIT + i];
     }
     animated.fill(0);
-    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, 0, system.worldSpace, frame, system.speedModifier, animated);
-    for (let i = 0; i < 3; i++) now[P_MOVED + i] = now[P_VELOCITY + i] + animated[i];
+    const modifier = speedModifierAt(system, birth, 0);
+    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, 0, system.worldSpace, frame, system.speedModifier * modifier, animated);
+    for (let i = 0; i < 3; i++) now[P_MOVED + i] = now[P_VELOCITY + i] * modifier + animated[i];
     now[P_SIZE] = 1;
     path.before.set(now);
     path.steps = 0;
@@ -1514,8 +1549,9 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     }
     // What moves it besides: the module of velocity, and the noise where it is.
     animated.fill(0);
-    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, system.speedModifier, animated);
-    if (system.orbit) addOrbit(system.orbit, birth, u, h, system.speedModifier, world, frame, now, animated);
+    const modifier = speedModifierAt(system, birth, u);
+    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, system.speedModifier * modifier, animated);
+    if (system.orbit) addOrbit(system.orbit, birth, u, h, system.speedModifier * modifier, world, frame, now, animated);
     // The emitter's velocity as it goes now, of a system in the world's space.
     const inherit = system.inherit, emitter = frame.velocity;
     if (inherit?.current && emitter) {
@@ -1591,9 +1627,9 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     }
     for (let i = 0; i < 3; i++) {
         const own = total[i] - animated[i];
-        now[P_POSITION + i] += ((now[P_VELOCITY + i] + own) / 2 + animated[i]) * h;
+        now[P_POSITION + i] += ((now[P_VELOCITY + i] + own) / 2 * modifier + animated[i]) * h;
         now[P_VELOCITY + i] = own;
-        now[P_MOVED + i] = total[i];
+        now[P_MOVED + i] = own * modifier + animated[i];
     }
     // The turn a curve of its speed gives it, at the speed it moved at over the step; a fixed one adds up as the turn over its lifetime does (`particleAt`).
     const bySpeed = system.rotationBySpeed;
@@ -1644,10 +1680,11 @@ function collide(system: MvParticleSystem, collision: MvParticleCollision, birth
         const bounce = evaluateMinMax(collision.bounce, u, birth[B_R_COLLISION]), kept = 1 - evaluateMinMax(collision.dampen, u, birth[B_R_COLLISION + 1]);
         const along = now[P_VELOCITY] * nx + now[P_VELOCITY + 1] * ny + now[P_VELOCITY + 2] * nz;
         const added = (along < 0 ? -along * (1 + bounce) : 0);
+        const modifier = speedModifierAt(system, birth, u);
         for (let i = 0; i < 3; i++) {
-            const animatedPart = now[P_MOVED + i] - now[P_VELOCITY + i];
+            const animatedPart = now[P_MOVED + i] - now[P_VELOCITY + i] * modifier;
             now[P_VELOCITY + i] = (now[P_VELOCITY + i] + planes[p + i] * added) * kept;
-            now[P_MOVED + i] = now[P_VELOCITY + i] + animatedPart;
+            now[P_MOVED + i] = now[P_VELOCITY + i] * modifier + animatedPart;
         }
     }
     if (!hit) {
@@ -1756,7 +1793,7 @@ export function particleAt(
 
     const sizeOver = system.sizeOverLifetime;
     const { colorBySpeed, sizeBySpeed, rotationBySpeed } = system;
-    const speed = colorBySpeed || sizeBySpeed || rotationBySpeed ? Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]) : 0;
+    const speed = colorBySpeed || sizeBySpeed || rotationBySpeed || system.sheet?.bySpeed ? Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]) : 0;
     // One curve for all three axes is evaluated once.
     let over = 1, bySpeed = 1;
     for (let i = 0; i < 3; i++) {
@@ -1800,6 +1837,10 @@ export function particleAt(
         let at: number;
         if (sheet.fps > 0) {
             at = Math.floor(startFrame * frames + age * sheet.fps);
+        } else if (sheet.bySpeed) {
+            // By speed the curve is read where the speed lies in its range, once: the cycles are of the lifetime alone (assumed; Unity's
+            // inspector shows them for that mode only, and the sheets by speed of the game's effects store 0.0001 or 1).
+            at = Math.floor((startFrame + evaluateMinMax(sheet.frameOverTime, speedIn(sheet.bySpeed, speed), birth[B_R_SHEET])) * frames);
         } else {
             const cycled = u * sheet.cycles;
             at = Math.floor((startFrame + evaluateMinMax(sheet.frameOverTime, cycled - Math.floor(cycled), birth[B_R_SHEET])) * frames);

@@ -223,6 +223,14 @@ test("a particle shows the frame of its texture sheet its time says, the frames 
     // At a rate of frames a second.
     state = stateAt({ UVModule: { ...sheet, timeMode: 2, fps: 10 } }, {}, 0.15);
     assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
+    // By its speed: 3.5 of the range 0 to 4 is the fourth frame, whatever its age, and the cycles count for nothing.
+    const bySpeed = { ...sheet, timeMode: 1, speedRange: { x: 0, y: 4 }, cycles: 0.0001 };
+    for (const time of [0.1, 3]) {
+        state = stateAt({ UVModule: bySpeed }, { startSpeed: constant(3.5) }, time);
+        assert.deepEqual([...state.uv], [0.5, 0, 1, 0.5]);
+    }
+    state = stateAt({ UVModule: bySpeed }, { startSpeed: constant(0.5) }, 3);
+    assert.deepEqual([...state.uv], [0, 0.5, 0.5, 1]);
 });
 
 test("the noise is smooth, about -1 to 1, 0 at whole-numbered places, and the same each time", () => {
@@ -739,4 +747,22 @@ test("a mesh particles are drawn as is read from the model file, all its primiti
     close(cube.areas[cube.areas.length - 1], 6);
     assert.equal(await particleMeshOf(file, null), null);
     assert.equal(await particleMeshOf(file, { $ref: { external: "Library/unity default resources", id: "10207" } }), null);
+});
+
+test("a speed modifier over its lifetime steps a particle, slowing the whole of its speed as it ages", () => {
+    // From 1 at its birth to 0 at its death: a particle at 2 units a second goes as far as 2 · 4 / 2 over its lifetime of 4.
+    const FALLS = curve([0, 1, -1], [1, 0, -1]);
+    const spec = single({ VelocityModule: { enabled: true, x: constant(0), y: constant(0), z: constant(0), speedModifier: curved(1, FALLS), inWorldSpace: false } }, { startSpeed: constant(2) });
+    assert.equal(spec.stepped, true);
+    assert.equal(single({ VelocityModule: { enabled: true, x: constant(0), y: constant(0), z: constant(0), speedModifier: constant(0.5), inWorldSpace: false } }).stepped, false);
+    const [half, end] = stepThrough(spec, [2, 3.99]);
+    close(half.position[2], 2 * (2 - 2 * 2 / 8), 0.01);
+    close(end.position[2], 4, 0.02);
+    // It moves at its speed times the modifier, and keeps the speed of its own.
+    close(half.velocity[2], 1, 0.02);
+    // Played frame by frame, it is where one sought to the time is.
+    const times = [];
+    for (let t = 0, i = 0; t < 3.5; i++) times.push(t += [1 / 60, 1 / 30, 0.05][i % 3]);
+    const played = stepThrough(spec, times);
+    assert.deepEqual(stepThrough(spec, [times[40]])[0].position, played[40].position);
 });
