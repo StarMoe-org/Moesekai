@@ -25,6 +25,21 @@ export interface MvBox {
     extent: readonly [number, number, number];
 }
 
+/**
+ * The box between the corners `low` and `high` in Unity's world, in the scene's: written into
+ * `box` where one is given, so that a box worked out at every frame is not made anew each time.
+ */
+export function mvUnityBox(low: ArrayLike<number>, high: ArrayLike<number>, box: MvBox | null): MvBox {
+    const into = (box ?? { center: [0, 0, 0], extent: [0, 0, 0] }) as { center: [number, number, number]; extent: [number, number, number] };
+    into.center[0] = -(low[0] + high[0]) / 2;
+    into.center[1] = (low[1] + high[1]) / 2;
+    into.center[2] = (low[2] + high[2]) / 2;
+    into.extent[0] = (high[0] - low[0]) / 2;
+    into.extent[1] = (high[1] - low[1]) / 2;
+    into.extent[2] = (high[2] - low[2]) / 2;
+    return into;
+}
+
 /** What the place of a draw in a frame depends on. */
 export interface MvPlace {
     /** Unity's sorting layer of the renderer, and the renderer's order within it. */

@@ -21,6 +21,7 @@ import * as THREE from "three";
 import type { Costume3dComponent } from "@/types/costume3d";
 import type { MvComponent } from "./core/components.ts";
 import { MV_TRAIL_RENDERER } from "./core/scripts.ts";
+import { mvUnityBox } from "./core/sort.ts";
 import { parseCurve, evaluateCurve, type MvCurve } from "./core/curve.ts";
 import { evaluateGradient, readGradient, type MvGradient } from "./core/minMax.ts";
 import {
@@ -273,10 +274,7 @@ export class MvTrailRenderers implements MvDrawable {
             written.update("in_TEXCOORD0", mesh.uvs, mesh.vertices * 2);
             written.updateIndex(mesh.indices, mesh.indexCount);
             // The box of the band in Unity's world, in the scene's, which nothing moves.
-            trail.renderer.bounds = {
-                center: [-(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2],
-                extent: [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2],
-            };
+            trail.renderer.bounds = mvUnityBox(low, high, trail.renderer.bounds);
         }
     }
 

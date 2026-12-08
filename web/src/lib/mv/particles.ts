@@ -54,6 +54,7 @@ import * as THREE from "three";
 import type { Costume3dComponent } from "@/types/costume3d";
 import { crc32 } from "./core/hash.ts";
 import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
+import { mvUnityBox } from "./core/sort.ts";
 import {
     distanceEmission, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
     particleAt, particleBirth, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons, particleRotation, particlesAlive,
@@ -714,10 +715,7 @@ export class MvParticleSystems implements MvDrawable {
         // The box of the particles and their trails in Unity's world, in the scene's.
         const { low, high } = bounds;
         if (!(low[0] <= high[0])) return;
-        system.renderer.bounds = {
-            center: [-(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2],
-            extent: [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2],
-        };
+        system.renderer.bounds = mvUnityBox(low, high, system.renderer.bounds);
     }
 
     /**

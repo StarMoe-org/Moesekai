@@ -19,6 +19,9 @@ import { mvShow, mvTexelSize } from "./surface.ts";
  */
 const CLEAR: ReadonlyArray<readonly [number, number, number, number]> = [[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1]];
 
+/** Every colour a target may keep, as `select` takes them. */
+const ALL_COLORS = CLEAR.map((_, i) => i);
+
 /** How a target differs from one that keeps the picture alone. */
 export interface MvRenderTargetOptions {
     /** How many of the three colours are kept, from the first. */
@@ -41,6 +44,8 @@ export class MvRenderTarget {
     private readonly depthStencil: WebGLRenderbuffer;
     /** The attachment of the depth and stencil, as `invalidateDepth` names it. */
     private readonly depthAttachment: number[];
+    /** What the picture is cleared to, opaque; kept from frame to frame. */
+    private readonly background = new Float32Array([0, 0, 0, 1]);
     /** How many colours it keeps; none before it is first set up. */
     private count = 0;
     private point = false;
@@ -161,10 +166,12 @@ export class MvRenderTarget {
             this.turned = false;
         }
         gl.viewport(0, 0, this.currentWidth, this.currentHeight);
-        this.select(CLEAR.map((_, i) => i));
-        for (let i = 0; i < this.count; i++) {
-            gl.clearBufferfv(gl.COLOR, i, i === 0 ? [background[0], background[1], background[2], 1] : CLEAR[i]);
-        }
+        this.select(ALL_COLORS);
+        const picture = this.background;
+        picture[0] = background[0];
+        picture[1] = background[1];
+        picture[2] = background[2];
+        for (let i = 0; i < this.count; i++) gl.clearBufferfv(gl.COLOR, i, i === 0 ? picture : CLEAR[i]);
         gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1, 0);
     }
 

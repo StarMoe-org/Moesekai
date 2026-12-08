@@ -295,6 +295,10 @@ export class MvRenderer {
     private frame = 0;
     private readonly box = new Float64Array(6);
     private readonly source: DrawSource;
+    /** The material whose pass `stateNumber` reads the state of: the one being drawn. */
+    private stateMaterial: MvMaterial | null = null;
+    /** A value of the state of a pass: as given, or the material's property it names. */
+    private readonly stateNumber = (value: MvShaderStateValue): number => (typeof value === "object" ? (this.stateMaterial as MvMaterial).number(value.property) : value);
 
     /** The shaders are read from `publication`; the picture is `width` by `height` pixels. */
     constructor(gl: WebGL2RenderingContext, publication: MvPublication, width: number, height: number, options: MvRendererOptions = {}) {
@@ -676,7 +680,8 @@ export class MvRenderer {
                 if (!pass || !variant || !program) continue;
                 program.use(this.bindings);
                 target.select(picture ? PICTURE_ONLY : program.outputs);
-                this.state.apply(pass.state, (value: MvShaderStateValue) => (typeof value === "object" ? material.number(value.property) : value));
+                this.stateMaterial = material;
+                this.state.apply(pass.state, this.stateNumber);
                 this.state.winding(draw.mirrored !== turned);
                 this.source.draw = draw;
                 program.apply(this.source, this.stats, this.bindings);
