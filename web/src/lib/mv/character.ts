@@ -99,7 +99,8 @@ const HEAD_PATH = "Position/PositionOffset/Hip/Waist/Spine/Chest/Neck/Head";
 const FACE_RENDERER = "Face";
 const HAIR_RENDERER = "Hair";
 
-const FACE_SHADOW_LIMIT = "_FACE_SHADOW_RANGE_LIMIT";
+/** The keyword of a face whose shadow is kept within its range, which the light track switches as the video plays. */
+export const MV_FACE_SHADOW_LIMIT_KEYWORD = "_FACE_SHADOW_RANGE_LIMIT";
 /** The two keywords of hair that is shaded around the head: the game switches both on or both off. */
 const HAIR_SHADOW = "_HAIR_SHADOW";
 const LAMBERT = "_LAMBERT";
@@ -418,7 +419,7 @@ export class MvCharacter implements MvDrawable {
         const around = Math.abs(Math.abs(unityYaw(forward) - unityYaw(headForward)) - 180) / -180 + 1;
         for (const material of this.faceMaterials) {
             material.set("_FaceFront", [headForward.x, headForward.y, headForward.z, 0]);
-            material.keyword(FACE_SHADOW_LIMIT, shading.useFaceShadowLimiter);
+            material.keyword(MV_FACE_SHADOW_LIMIT_KEYWORD, shading.useFaceShadowLimiter);
             material.set("_RangeLimit", shading.faceShadowLimitRange);
             material.set("_HeadDotDirectionalLightValues", [across, around, 0, 0]);
         }

@@ -216,6 +216,18 @@ export interface MvRendererOptions {
 /** The colours post-processing reads: the picture, how far each pixel is out of focus, and the brightness that glows. */
 const POST_COLORS = 3;
 
+/** What else a video is prepared for (`MvRenderer.prepare`). */
+export interface MvPrepareOptions {
+    /** The keywords for all shaders as the video sets them, on or off. */
+    global?: ReadonlyMap<string, boolean>;
+    /** The keywords of materials the video switches on and off as it plays. */
+    toggled?: Iterable<string>;
+    /** The shader that marks where the stage's mirror is (`mirror`). */
+    stencil?: MvShader | null;
+    /** Materials no primitive has yet, which clips give some as the video plays (the shadows'). */
+    materials?: Iterable<MvMaterial>;
+}
+
 /** The renderer of one canvas. */
 export class MvRenderer {
     readonly gl: WebGL2RenderingContext;
@@ -365,21 +377,51 @@ export class MvRenderer {
 
     /**
      * Builds the programs `drawables` are drawn with as they stand, so that their first frame
-     * does not wait for them; with those of what a mirror shows where `mirrored` says so.
+     * does not wait for them; with those of what a mirror shows, and the program that marks
+     * where it is (`options.stencil`), where `mirrored` says so. `options.global` are the
+     * keywords for all shaders as the video is to set them, and `options.toggled` those its
+     * scripts and tracks switch on and off on materials as it plays: the variants each of them,
+     * on or off, chooses are built too, so that a keyword that changes mid-video does not hold
+     * up the frame it changes in. So are those of `options.materials`, which clips give to
+     * primitives later.
      */
-    prepare(drawables: Iterable<MvDrawable>, mirrored = false): void {
+    prepare(drawables: Iterable<MvDrawable>, mirrored = false, options: MvPrepareOptions = {}): void {
         const stages = mirrored ? [...STAGES, ...MIRROR_STAGES] : STAGES;
-        for (const drawable of drawables) {
-            for (const draw of drawable.draws) {
-                // A primitive may wait for its material, as a shadow does for a clip to give it one.
-                if (!draw.material) continue;
-                for (const stage of stages) {
-                    const pass = passOf(draw.material.shader, stage.tag);
-                    const variant = pass && this.variant(draw.material, pass);
-                    if (pass && variant) this.program(pass, variant);
+        const global = new Set(this.globalKeywords);
+        for (const [name, on] of options.global ?? []) {
+            if (on) global.add(name);
+            else global.delete(name);
+        }
+        const toggled = [...(options.toggled ?? [])];
+        const stencil = mirrored && options.stencil ? passOf(options.stencil, MV_STAGE_BASE) : null;
+        const stencilVariant = stencil && pickVariant(stencil, NO_KEYWORDS);
+        if (stencil && stencilVariant) this.program(stencil, stencilVariant);
+        const built = new Set<MvMaterial>();
+        const build = (material: MvMaterial): void => {
+            if (built.has(material)) return;
+            built.add(material);
+            const own = new Set([...material.keywords, ...global]);
+            for (const stage of stages) {
+                const pass = passOf(material.shader, stage.tag);
+                if (!pass) continue;
+                // Every way the keywords the pass tells apart may be switched; there are seldom more than one.
+                const switched = toggled.filter(name => pass.known.has(name));
+                for (let ways = 0; ways < 1 << switched.length; ways++) {
+                    const set = new Set(own);
+                    switched.forEach((name, i) => {
+                        if (ways & (1 << i)) set.add(name);
+                        else set.delete(name);
+                    });
+                    const variant = pickVariant(pass, set);
+                    if (variant) this.program(pass, variant);
                 }
             }
+        };
+        for (const drawable of drawables) {
+            // A primitive may wait for its material, as a shadow does for a clip to give it one.
+            for (const draw of drawable.draws) if (draw.material) build(draw.material);
         }
+        for (const material of options.materials ?? []) build(material);
         this.post?.prepare();
     }
 

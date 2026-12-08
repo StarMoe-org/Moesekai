@@ -80,7 +80,7 @@ const SCREEN_PICTURE = 0;
 const SCREEN_SUB_CAMERA = 1;
 const SCREEN_TILES = 2;
 /** The keyword of a screen's material while the camera of the screens draws the performers one by one. */
-const MANY_CHARACTERS = "_MANY_CHARACTER";
+export const MV_MANY_CHARACTERS_KEYWORD = "_MANY_CHARACTER";
 /** The proportions the game lays its screens out for. */
 const SCREEN_ASPECT = 16 / 9;
 const SCREEN_TYPE = MV_LIVE_MONITOR.index("imageType");
@@ -332,7 +332,7 @@ export class MvStageScripts {
             if (type === SCREEN_SUB_CAMERA && present(screen.node)) watching.push(screen.renderer);
             if (!screen.component.enabled || !present(screen.node)) continue;
             // With a camera of the screens, the material follows how that camera draws.
-            if (screens.subCamera) screen.material.keyword(MANY_CHARACTERS, screens.subCamera.manyCharacters);
+            if (screens.subCamera) screen.material.keyword(MV_MANY_CHARACTERS_KEYWORD, screens.subCamera.manyCharacters);
             const { tiles, tiling } = screen;
             // What the material reads in place of its texture, null for its own; and whether the picture fills the screen.
             let texture: MvTextureSource | null = null, whole = true;

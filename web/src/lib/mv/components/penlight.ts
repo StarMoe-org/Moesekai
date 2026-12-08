@@ -60,7 +60,7 @@ const COLOR_WEIGHT = MV_PENLIGHT_COLOR.index("weight");
 const COLOR_RED = MV_PENLIGHT_COLOR.index("color.r");
 const MOVE_WEIGHT = MV_PENLIGHT_ANIMATION_KEY.index("weight");
 /** The keyword of the material while it lays the pattern over the sticks. */
-const PATTERN_KEYWORD = "_USE_PATTERN_TEXTURE";
+export const MV_PENLIGHT_PATTERN_KEYWORD = "_USE_PATTERN_TEXTURE";
 /** Degrees to radians, as the game works it out in single precision. */
 const RADIANS = Math.fround(Math.fround(Math.PI) / 180);
 
@@ -152,7 +152,7 @@ export class MvPenlight {
         overrides.set("_Intensity", values[BLOOM_INTENSITY]);
         overrides.set("_BloomSat", values[BLOOM_SATURATION]);
         // The pattern.
-        for (const material of renderer.materials) material.keyword(PATTERN_KEYWORD, mvFlag(values[USE_PATTERN]));
+        for (const material of renderer.materials) material.keyword(MV_PENLIGHT_PATTERN_KEYWORD, mvFlag(values[USE_PATTERN]));
         overrides.set("_PatternFadePreset", Math.trunc(values[PATTERN_FADE_PRESET]));
         overrides.set("_PatternAnimation", values[PATTERN_ANIMATION]);
         overrides.set("_PatternThreshold", values[PATTERN_THRESHOLD]);

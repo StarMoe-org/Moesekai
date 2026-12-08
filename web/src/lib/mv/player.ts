@@ -47,12 +47,12 @@ import * as THREE from "three";
 import type { Costume3dAssetDocument } from "@/types/costume3d";
 import type { Costume3dPublication } from "../costume3d/publication.ts";
 import { MV_NOTE_IGNORED, MvRig, mvModelRig } from "./binding.ts";
-import { MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
+import { MV_FACE_SHADOW_LIMIT_KEYWORD, MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
 import { MV_MAIN_CAMERA, MvCameraRig } from "./components/camera.ts";
 import { MV_CAMERA_DECORATION_NAME, MvCameraDecoration } from "./components/cameraDecoration.ts";
 import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
-import { MV_PENLIGHT_NAME, type MvPenlight } from "./components/penlight.ts";
-import { MV_MAIN_CAMERA_NODE, MvStageScripts, type MvStageScreens } from "./components/stage.ts";
+import { MV_PENLIGHT_NAME, MV_PENLIGHT_PATTERN_KEYWORD, type MvPenlight } from "./components/penlight.ts";
+import { MV_MAIN_CAMERA_NODE, MV_MANY_CHARACTERS_KEYWORD, MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import {
     MvAmbientLightRig, MvCharacterLightRig, MvDirectionalLightRig, MvGlobalSettingsRig, shadowLightRig,
 } from "./components/lights.ts";
@@ -93,6 +93,11 @@ import {
 
 /** The keyword with which the game's floors show what the stage's own mirror shows (`PlanarReflectionPass.SetShaderEnableKeyword`). */
 const MV_PLANAR_KEYWORD = "_USE_PLANAR_REFLECTION";
+/**
+ * The keywords of materials that scripts and tracks switch on and off as a video plays: of the
+ * faces (the light track), the penlights (their pattern) and the screens (the sub camera).
+ */
+const MV_TOGGLED_KEYWORDS: readonly string[] = [MV_FACE_SHADOW_LIMIT_KEYWORD, MV_PENLIGHT_PATTERN_KEYWORD, MV_MANY_CHARACTERS_KEYWORD];
 /** The shader that marks where the stage's mirror is (`PlanarReflectionFeature._drawStencilShader`). */
 const MV_MIRROR_STENCIL_SHADER = "Sekai/Live/DrawStencil";
 
@@ -286,6 +291,8 @@ export class MvPlayer {
     /** The mirror the game draws with, of those of the stage (`MvRenderer.mirror`), and the shader that marks where it is. */
     private readonly mirror: MvPlanarMirror | null;
     private mirrorStencil: MvShader | null = null;
+    /** The materials the clips of the timelines give, once read. */
+    private readonly clipMaterials: MvMaterial[] = [];
     /** What is drawn over the picture, and the tracks that have it drawn before the picture's post-processing. */
     private readonly overlay: MvOverlay | null;
     private readonly overlayBeforePost: MvDecorationPostHandler[] = [];
@@ -613,7 +620,12 @@ export class MvPlayer {
             progress("shaders", 0, 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null);
+            renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null, {
+                global: new Map([[MV_PLANAR_KEYWORD, made.planarReflection]]),
+                toggled: MV_TOGGLED_KEYWORDS,
+                stencil: made.mirrorStencil,
+                materials: made.clipMaterials,
+            });
             progress("shaders", 1, 1);
             return made;
         } catch (error) {
@@ -672,7 +684,10 @@ export class MvPlayer {
                 if (reference < 0 || materials.has(reference)) continue;
                 materials.set(reference, null);
                 pending.push(loadTimelineMaterial(this.renderer, publication, part.asset, part.director.timeline, reference, options.signal).then(
-                    material => void materials.set(reference, material),
+                    material => {
+                        materials.set(reference, material);
+                        if (material) this.clipMaterials.push(material);
+                    },
                     () => stats.note(MV_NOTE_SHADOW, `${part.name}: material ${reference} not read`),
                 ));
             }
