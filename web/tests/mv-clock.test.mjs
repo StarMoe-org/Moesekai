@@ -329,6 +329,34 @@ test("a disposed clock has closed its audio context and tells nobody any more", 
     assert.equal(told, before);
 });
 
+test("a load still waiting for its turn when the clock is released makes no audio context", async t => {
+    let made = 0;
+    globalThis.AudioContext = class extends FakeAudioContext {
+        constructor() {
+            super();
+            made++;
+        }
+
+        async decodeAudioData() {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            return { duration: 40 };
+        }
+    };
+    t.after(() => { delete globalThis.AudioContext; });
+    const clock = new MvClock();
+    const first = clock.load(new ArrayBuffer(8), 10);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    // The page is left while the first sound is decoded and a second waits behind it.
+    const second = clock.load(new ArrayBuffer(8), 20);
+    clock.dispose();
+    assert.equal(await second, false);
+    await first.catch(() => false);
+    assert.equal(made, 1, "only the context of the first load was made");
+    // Nor does a load asked for afterwards make one.
+    assert.equal(await clock.load(new ArrayBuffer(8), 30), false);
+    assert.equal(made, 1);
+});
+
 // ---------------------------------------------------------------- changing the sound
 
 test("a change of the sound keeps the picture, and takes the playback up where it was", () => {

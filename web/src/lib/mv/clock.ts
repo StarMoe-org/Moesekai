@@ -31,6 +31,7 @@ export class MvClock {
     private settling = false;
     /** The loads asked for so far, and the end of the one that is under way. */
     private turn = 0;
+    private disposed = false;
     private loading: Promise<void> = Promise.resolve();
 
     constructor() {
@@ -84,6 +85,8 @@ export class MvClock {
      * that one.
      */
     load(audio: ArrayBuffer | null, duration: number): Promise<boolean> {
+        // A clock that was released plays nothing more: no load would make a new context for its sound.
+        if (this.disposed) return Promise.resolve(false);
         const turn = ++this.turn;
         this.transport.stop();
         const loaded = this.loading.then(async () => {
@@ -143,6 +146,9 @@ export class MvClock {
 
     /** Stops the sound and releases what plays it. */
     dispose(): void {
+        this.disposed = true;
+        // The loads still waiting for their turn are not the last any more.
+        this.turn++;
         this.listeners.clear();
         this.transport.dispose();
         this.playing = false;
