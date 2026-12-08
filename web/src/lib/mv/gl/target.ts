@@ -39,6 +39,8 @@ export class MvRenderTarget {
     private readonly framebuffer: WebGLFramebuffer;
     private readonly colors: WebGLTexture[] = [];
     private readonly depthStencil: WebGLRenderbuffer;
+    /** The attachment of the depth and stencil, as `invalidateDepth` names it. */
+    private readonly depthAttachment: number[];
     /** How many colours it keeps; none before it is first set up. */
     private count = 0;
     private point = false;
@@ -58,6 +60,7 @@ export class MvRenderTarget {
         this.gl = gl;
         this.framebuffer = gl.createFramebuffer() as WebGLFramebuffer;
         this.depthStencil = gl.createRenderbuffer() as WebGLRenderbuffer;
+        this.depthAttachment = [gl.DEPTH_STENCIL_ATTACHMENT];
         this.currentWidth = width;
         this.currentHeight = height;
         this.configure(options.colors ?? 1, options.point ?? false);
@@ -175,6 +178,16 @@ export class MvRenderTarget {
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
         gl.viewport(0, 0, this.currentWidth, this.currentHeight);
         gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    }
+
+    /**
+     * Says that what the depth and stencil hold is not needed any more, until the next frame
+     * clears them: a GPU that draws in tiles then need not write them out to memory.
+     */
+    invalidateDepth(): void {
+        const gl = this.gl;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER, this.depthAttachment);
     }
 
     /** Lets the next draws write the colours a program has outputs for: WebGL refuses a draw to a colour the program does not write. */

@@ -114,3 +114,15 @@ test("the colours post-processing reads are kept the way the game keeps them", (
     assert.deepEqual(gl.read.get(gl.attached.get(0))[21], gl.LINEAR);
     assert.equal(target.texture(2), gl.attached.get(0));
 });
+
+test("the depth and stencil of a frame are let go once it is drawn, on the target's own framebuffer", () => {
+    const { gl, calls } = context();
+    const target = new MvRenderTarget(gl, 64, 32);
+    calls.length = 0;
+    target.invalidateDepth();
+    const bound = calls.find(([name]) => name === "bindFramebuffer");
+    const invalidated = calls.find(([name]) => name === "invalidateFramebuffer");
+    assert.ok(bound && invalidated);
+    assert.ok(calls.indexOf(bound) < calls.indexOf(invalidated));
+    assert.deepEqual(invalidated[2], [gl.DEPTH_STENCIL_ATTACHMENT]);
+});

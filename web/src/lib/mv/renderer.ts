@@ -497,6 +497,8 @@ export class MvRenderer {
         this.target.begin(this.background);
         this.drawStages(STAGES, this.target, this.listed);
         if (drawFront && (!processed || overlay?.beforePost)) drawFront();
+        // The depth and stencil of the frame are done with, but where post-processing draws what hangs before the camera over its picture.
+        if (!(drawFront && processed && !overlay?.beforePost)) this.target.invalidateDepth();
         if (post && processed) {
             post.render(this.target, overlay?.beforePost ? null : drawFront);
             gl.bindVertexArray(null);
@@ -519,6 +521,7 @@ export class MvRenderer {
         target.begin(other.background);
         this.drawStages(STAGES, target, this.otherListed);
         this.gl.bindVertexArray(null);
+        target.invalidateDepth();
         target.finish();
         if (camera) globals.setCamera(camera, width, height);
     }
@@ -580,6 +583,7 @@ export class MvRenderer {
         this.collectCasters(drawables, views, this.mirrorListed);
         this.drawStages(MIRROR_STAGES, target, this.mirrorListed, false, true);
         this.gl.bindVertexArray(null);
+        target.invalidateDepth();
         globals.setCamera(camera, width, height);
     }
 
