@@ -31,6 +31,7 @@ interface OfficialWordModalProps {
     rarity: HonorRarity;
     defaultRegion: HonorRegion;
     filterCharacterId?: number | null;
+    filterCharacterId2?: number | null;
     onPickAsset: (payload: {
         kind: OfficialWordKind;
         asset: string;
@@ -42,6 +43,19 @@ interface OfficialWordModalProps {
 
 const PAGE_SIZE = 36;
 
+function buildInitialCharFilters(
+    kind: OfficialWordKind,
+    cid1?: number | null,
+    cid2?: number | null,
+): number[] {
+    const out: number[] = [];
+    if (cid1 && cid1 > 0) out.push(cid1);
+    if (kind === "bonds" && cid2 && cid2 > 0 && !out.includes(cid2)) {
+        out.push(cid2);
+    }
+    return out;
+}
+
 export default function OfficialWordModal({
     isOpen,
     onClose,
@@ -49,6 +63,7 @@ export default function OfficialWordModal({
     rarity,
     defaultRegion,
     filterCharacterId,
+    filterCharacterId2,
     onPickAsset,
     onPickTextOnly,
 }: OfficialWordModalProps) {
@@ -57,23 +72,30 @@ export default function OfficialWordModal({
     const [kind, setKind] = useState<OfficialWordKind>(defaultKind);
     const [region, setRegion] = useState<HonorRegion>(defaultRegion);
     const [query, setQuery] = useState("");
-    const [charFilter, setCharFilter] = useState<number>(filterCharacterId ?? 0);
+    const [charFilters, setCharFilters] = useState<number[]>(() =>
+        buildInitialCharFilters(defaultKind, filterCharacterId, filterCharacterId2),
+    );
     const [page, setPage] = useState(1);
     const [loading, setLoading] = useState(false);
     const [jpStyles, setJpStyles] = useState<HonorMakerJpStyleMaster | null>(null);
     const [regionMaster, setRegionMaster] = useState<HonorMakerRegionMaster | null>(null);
+    const [prevOpen, setPrevOpen] = useState(isOpen);
 
-    useEffect(() => {
-        if (!isOpen) return;
+    if (isOpen && !prevOpen) {
+        setPrevOpen(true);
         setKind(defaultKind);
-        setCharFilter(filterCharacterId ?? 0);
+        setCharFilters(buildInitialCharFilters(defaultKind, filterCharacterId, filterCharacterId2));
         setPage(1);
-    }, [isOpen, defaultKind, filterCharacterId]);
+    } else if (!isOpen && prevOpen) {
+        setPrevOpen(false);
+    }
 
     useEffect(() => {
         if (!isOpen) return;
         let cancelled = false;
-        setLoading(true);
+        const timer = window.setTimeout(() => {
+            if (!cancelled) setLoading(true);
+        }, 0);
         const task =
             kind === "single"
                 ? loadJpStyleMaster().then((data) => {
@@ -83,20 +105,39 @@ export default function OfficialWordModal({
                     if (!cancelled) setRegionMaster(data);
                 });
         void task.finally(() => {
+            window.clearTimeout(timer);
             if (!cancelled) setLoading(false);
         });
         return () => {
             cancelled = true;
+            window.clearTimeout(timer);
         };
     }, [isOpen, kind, region]);
 
     const charName = (cid: number) => VIRTUAL_SINGER_ROMAJI[cid] ?? getCharacterName(t, cid, "short");
 
+    const toggleCharacterFilter = (cid: number) => {
+        setCharFilters((prev) => {
+            if (kind === "single") {
+                return prev[0] === cid ? [] : [cid];
+            }
+            if (prev.includes(cid)) {
+                return prev.filter((id) => id !== cid);
+            }
+            if (prev.length < 2) {
+                return [...prev, cid];
+            }
+            return [prev[1], cid];
+        });
+        setPage(1);
+    };
+
     const filteredSingle = useMemo(() => {
         if (!jpStyles) return [];
         const q = query.trim().toLowerCase();
+        const singleCid = charFilters[0] ?? 0;
         return jpStyles.singleWords.filter((item) => {
-            if (charFilter > 0 && item.characterId !== charFilter) return false;
+            if (singleCid > 0 && item.characterId !== singleCid) return false;
             if (!q) return true;
             return (
                 item.name.toLowerCase().includes(q)
@@ -105,13 +146,21 @@ export default function OfficialWordModal({
             );
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [jpStyles, query, charFilter, t]);
+    }, [jpStyles, query, charFilters, t]);
 
     const filteredBonds = useMemo(() => {
         if (!regionMaster) return [];
         const q = query.trim().toLowerCase();
+        const [cidA, cidB] = charFilters;
         return regionMaster.allBondsWords.filter((item) => {
-            if (charFilter > 0 && item.cid1 !== charFilter && item.cid2 !== charFilter) return false;
+            if (cidA && cidB) {
+                const pairMatch =
+                    (item.cid1 === cidA && item.cid2 === cidB)
+                    || (item.cid1 === cidB && item.cid2 === cidA);
+                if (!pairMatch) return false;
+            } else if (cidA) {
+                if (item.cid1 !== cidA && item.cid2 !== cidA) return false;
+            }
             if (!q) return true;
             return (
                 item.name.toLowerCase().includes(q)
@@ -122,7 +171,7 @@ export default function OfficialWordModal({
             );
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [regionMaster, query, charFilter, t]);
+    }, [regionMaster, query, charFilters, t]);
 
     const totalItems = kind === "single" ? filteredSingle.length : filteredBonds.length;
     const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
@@ -147,6 +196,9 @@ export default function OfficialWordModal({
                         value={kind}
                         onValueChange={(v) => {
                             setKind(v);
+                            if (v === "single") {
+                                setCharFilters((prev) => prev.slice(0, 1));
+                            }
                             setPage(1);
                         }}
                         options={[
@@ -189,32 +241,43 @@ export default function OfficialWordModal({
                 </div>
 
                 {/* Quick character filter chips */}
-                <div className="flex flex-wrap gap-1">
-                    <Chip
-                        variant="filter"
-                        selected={charFilter === 0}
-                        onClick={() => {
-                            setCharFilter(0);
-                            setPage(1);
-                        }}
-                        className="h-7 px-2.5 type-label-s"
-                    >
-                        {t("page.honorMaker.modals.allCharacters")}
-                    </Chip>
-                    {Array.from({ length: 26 }, (_, idx) => idx + 1).map((cid) => (
+                <div className="space-y-1.5">
+                    {kind === "bonds" && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 type-label-s text-on-surface-variant">
+                            <span>{t("page.honorMaker.modals.bondsCharFilterHint")}</span>
+                            {charFilters.length > 0 && (
+                                <span className="text-primary">
+                                    {t("page.honorMaker.modals.bondsCharFilterSelected", {
+                                        names: charFilters.map(charName).join(" × "),
+                                    })}
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    <div className="flex flex-wrap gap-1">
                         <Chip
-                            key={cid}
                             variant="filter"
-                            selected={charFilter === cid}
+                            selected={charFilters.length === 0}
                             onClick={() => {
-                                setCharFilter(cid);
+                                setCharFilters([]);
                                 setPage(1);
                             }}
                             className="h-7 px-2.5 type-label-s"
                         >
-                            {charName(cid)}
+                            {t("page.honorMaker.modals.allCharacters")}
                         </Chip>
-                    ))}
+                        {Array.from({ length: 26 }, (_, idx) => idx + 1).map((cid) => (
+                            <Chip
+                                key={cid}
+                                variant="filter"
+                                selected={charFilters.includes(cid)}
+                                onClick={() => toggleCharacterFilter(cid)}
+                                className="h-7 px-2.5 type-label-s"
+                            >
+                                {charName(cid)}
+                            </Chip>
+                        ))}
+                    </div>
                 </div>
 
                 {loading ? (

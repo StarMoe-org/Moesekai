@@ -306,6 +306,8 @@ export const honorMakerMessages = {
             single: "単体ワード (JP 7.x)",
         },
         searchWordPlaceholder: "ワード・キャラ名・アセット名で検索…",
+        bondsCharFilterHint: "キャラクター絞り込み（最大2名でペア指定）",
+        bondsCharFilterSelected: "選択中：{names}",
         useOfficialAsset: "画像を使用",
         useTextOnly: "文字のみ",
         stampPickerTitle: "無字スタンプを選択",

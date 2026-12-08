@@ -306,6 +306,8 @@ export const honorMakerMessages = {
             single: "單人原字樣 (JP 7.x)",
         },
         searchWordPlaceholder: "搜尋詞條、角色名或資產名…",
+        bondsCharFilterHint: "依角色篩選（最多選 2 名，精確比對雙人羈絆）",
+        bondsCharFilterSelected: "目前篩選：{names}",
         useOfficialAsset: "使用原字樣圖",
         useTextOnly: "僅填文案",
         stampPickerTitle: "選擇無字貼圖底圖",

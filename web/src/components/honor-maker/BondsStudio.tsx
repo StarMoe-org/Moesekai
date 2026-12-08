@@ -208,7 +208,16 @@ export default function BondsStudio({
                     onShowWordOnSubChange={(v) => patch({ show_word_on_sub: v })}
                     bondsQuickWords={visiblePairWords}
                     defaultModalKind="bonds"
-                    defaultModalCharId={leftCid}
+                    defaultModalCharId={
+                        config.left.source_type === "character" || config.left.source_type === "blank_stamp"
+                            ? leftCid
+                            : undefined
+                    }
+                    defaultModalCharId2={
+                        config.right.source_type === "character" || config.right.source_type === "blank_stamp"
+                            ? rightCid
+                            : undefined
+                    }
                     defaultRegion={config.word.engine === "cn" ? "cn" : "jp"}
                     onNotify={onNotify}
                 />

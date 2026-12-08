@@ -306,6 +306,8 @@ export const honorMakerMessages = {
             single: "Single Words (JP 7.x)",
         },
         searchWordPlaceholder: "Search phrase, character, or asset...",
+        bondsCharFilterHint: "Filter by character (pick up to 2 to match a pair)",
+        bondsCharFilterSelected: "Selected: {names}",
         useOfficialAsset: "Use Asset",
         useTextOnly: "Text Only",
         stampPickerTitle: "Select Blank Sticker",

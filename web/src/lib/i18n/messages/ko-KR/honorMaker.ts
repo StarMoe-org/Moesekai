@@ -306,6 +306,8 @@ export const honorMakerMessages = {
             single: "단일 문구 (JP 7.x)",
         },
         searchWordPlaceholder: "문구, 캐릭터 또는 에셋명 검색...",
+        bondsCharFilterHint: "캐릭터 필터 (최대 2명 선택해 페어 매칭)",
+        bondsCharFilterSelected: "선택됨: {names}",
         useOfficialAsset: "원본 이미지",
         useTextOnly: "텍스트만",
         stampPickerTitle: "무문자 스탬프 선택",

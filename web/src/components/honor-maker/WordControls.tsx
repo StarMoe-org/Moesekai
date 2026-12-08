@@ -52,6 +52,7 @@ interface WordControlsProps {
     bondsQuickWords?: readonly BondsWordEntry[];
     defaultModalKind: OfficialWordKind;
     defaultModalCharId?: number;
+    defaultModalCharId2?: number;
     defaultRegion?: HonorRegion;
     onNotify: (msg: string) => void;
 }
@@ -72,6 +73,7 @@ export default function WordControls({
     bondsQuickWords = [],
     defaultModalKind,
     defaultModalCharId,
+    defaultModalCharId2,
     defaultRegion = "jp",
     onNotify,
 }: WordControlsProps) {
@@ -685,6 +687,7 @@ export default function WordControls({
                 rarity={rarity}
                 defaultRegion={defaultRegion}
                 filterCharacterId={defaultModalCharId}
+                filterCharacterId2={defaultModalCharId2}
                 onPickAsset={({ kind, asset, text, region }) =>
                     patch({
                         official_word_asset: asset,
