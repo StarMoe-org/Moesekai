@@ -447,9 +447,9 @@ test("what a system does that is not worked out is noted", () => {
 
 const ZERO3 = { x: constant(0), y: constant(0), z: constant(0) };
 /** A velocity module of an orbit about each axis (radians a second), a push from the centre and the centre's offset. */
-const orbiting = ([ox, oy, oz] = [0, 0, 0], radial = 0, [cx, cy, cz] = [0, 0, 0]) => ({
+const orbiting = ([ox, oy, oz] = [0, 0, 0], radial = 0, [cx, cy, cz] = [0, 0, 0], modifier = 1) => ({
     VelocityModule: {
-        enabled: true, ...ZERO3, speedModifier: constant(1), inWorldSpace: false, orbitalX: constant(ox), orbitalY: constant(oy), orbitalZ: constant(oz),
+        enabled: true, ...ZERO3, speedModifier: constant(modifier), inWorldSpace: false, orbitalX: constant(ox), orbitalY: constant(oy), orbitalZ: constant(oz),
         radial: constant(radial), orbitalOffsetX: constant(cx), orbitalOffsetY: constant(cy), orbitalOffsetZ: constant(cz),
     },
 });
@@ -481,6 +481,16 @@ test("an orbit turns a particle about the centre its offset gives, and the push 
     // Its own -x is +z of the world, and its own y the world's: the centre is at (3, 0, 1), the particle starting at (3, 0, 0).
     const own = [-1 + Math.cos(1), 0, -Math.sin(1)];
     [3 + own[2], own[1], -own[0]].forEach((value, i) => close(turned.position[i], value, 2e-4, `${i}:`));
+});
+
+test("the speed modifier slows an orbit and its push as it does the velocity", () => {
+    // Four radians a second at a quarter is one: the same circle as an orbit of one.
+    const [slowed] = stepThrough(single(orbiting([0, 4, 0], 0, [-1, 0, 0], 0.25)), [1.5]);
+    const [plain] = stepThrough(single(orbiting([0, 1, 0], 0, [-1, 0, 0])), [1.5]);
+    slowed.position.forEach((value, i) => close(value, plain.position[i], 1e-9, `${i}:`));
+    // A push of 2 a second at a half goes a unit a second.
+    const [pushed] = stepThrough(single(orbiting([0, 0, 0], 2, [0, 0, -1], 0.5)), [1.5]);
+    pushed.position.forEach((value, i) => close(value, [0, 0, 1.5][i], 1e-9));
 });
 
 test("an orbiting particle played frame by frame is where one sought to the time is", () => {

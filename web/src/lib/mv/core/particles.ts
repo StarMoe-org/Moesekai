@@ -147,8 +147,8 @@ export interface MvParticleLimit {
  * `radial`): each step turns a particle about the axes of the system's own space, through the
  * centre the offset gives in that space, by its orbit (radians a second, as Unity turns by Euler
  * angles, about z, then x, then y), and pushes it away from that centre at the radial speed (units
- * a second). Both move it as the velocity over its lifetime does, without speeding it up: they are
- * not kept in its own velocity.
+ * a second), both times the speed modifier. Both move it as the velocity over its lifetime does,
+ * without speeding it up: they are not kept in its own velocity.
  */
 export interface MvParticleOrbit {
     /** About x, y and z; null where it does not turn. */
@@ -194,7 +194,7 @@ export interface MvParticleSystem {
     readonly rate: MvMinMaxIntegral | null;
     readonly bursts: readonly Burst[];
     readonly shape: MvParticleShape | null;
-    /** Velocity over lifetime, by axis, and whether in the world's space; the speed modifier multiplies it and the start speed. */
+    /** Velocity over lifetime, by axis, and whether in the world's space; the speed modifier multiplies it, the start speed, and the orbit and its push (`MvParticleOrbit`). */
     readonly velocity: { readonly axes: readonly [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral]; readonly worldSpace: boolean } | null;
     readonly speedModifier: number;
     /** Force over lifetime, by axis, and whether in the world's space. */
@@ -972,9 +972,11 @@ const centre = new Float64Array(3), around = new Float64Array(3), orbited = new 
  * `birth` over a step of `h` seconds from where it is (`now`), at the time `u` of its lifetime, into
  * `out`, in the space simulated in: what takes it to where the orbit turns it in the step, and the
  * push along the way from the centre. The orbit turns about the axes of the system's own space, through
- * the centre its offset gives there, whichever space the particle is in.
+ * the centre its offset gives there, whichever space the particle is in. The speed modifier `speed`
+ * multiplies both, as Unity's manual says it does the speed of particles along and around the way
+ * they go: the turn's rate and the push.
  */
-function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: number, world: boolean, frame: MvParticleFrame, now: Float64Array, out: Float64Array): void {
+function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: number, speed: number, world: boolean, frame: MvParticleFrame, now: Float64Array, out: Float64Array): void {
     const offset = orbit.offset;
     for (let i = 0; i < 3; i++) centre[i] = offset ? evaluateMinMax(offset[i], u, birth[B_R_OFFSET]) : 0;
     if (world) {
@@ -989,8 +991,9 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
     const axes = orbit.axes;
     if (axes) {
         // Unity's Euler angles of the turn in the step, about z, then x, then y, as a quaternion.
-        const hx = evaluateMinMax(axes[0], u, birth[B_R_ORBIT]) * h / 2, hy = evaluateMinMax(axes[1], u, birth[B_R_ORBIT + 1]) * h / 2;
-        const hz = evaluateMinMax(axes[2], u, birth[B_R_ORBIT + 2]) * h / 2;
+        const half = speed * h / 2;
+        const hx = evaluateMinMax(axes[0], u, birth[B_R_ORBIT]) * half, hy = evaluateMinMax(axes[1], u, birth[B_R_ORBIT + 1]) * half;
+        const hz = evaluateMinMax(axes[2], u, birth[B_R_ORBIT + 2]) * half;
         const sx = Math.sin(hx), cx = Math.cos(hx), sy = Math.sin(hy), cy = Math.cos(hy), sz = Math.sin(hz), cz = Math.cos(hz);
         const qx = cy * sx * cz + sy * cx * sz, qy = sy * cx * cz - cy * sx * sz, qz = cy * cx * sz - sy * sx * cz, qw = cy * cx * cz + sy * sx * sz;
         const [x, y, z] = around;
@@ -1002,7 +1005,7 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
     if (orbit.radial) {
         const length = Math.sqrt(around[0] * around[0] + around[1] * around[1] + around[2] * around[2]);
         if (length > 0) {
-            const push = evaluateMinMax(orbit.radial, u, birth[B_R_RADIAL]) / length;
+            const push = evaluateMinMax(orbit.radial, u, birth[B_R_RADIAL]) * speed / length;
             for (let i = 0; i < 3; i++) orbited[i] += around[i] * push;
         }
     }
@@ -1041,7 +1044,7 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     // What moves it besides: the module of velocity, and the noise where it is.
     animated.fill(0);
     if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, system.speedModifier, animated);
-    if (system.orbit) addOrbit(system.orbit, birth, u, h, world, frame, now, animated);
+    if (system.orbit) addOrbit(system.orbit, birth, u, h, system.speedModifier, world, frame, now, animated);
     // The emitter's velocity as it goes now, of a system in the world's space.
     const inherit = system.inherit, emitter = frame.velocity;
     if (inherit?.current && emitter) {

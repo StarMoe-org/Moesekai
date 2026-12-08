@@ -762,7 +762,12 @@ const EMITTER_GAP = 0.25;
  * system and the frame: from where it was the last time the system was drawn, where that was a
  * moment before. After a seek, the first frame, and a frame long after the last, the node is taken
  * to stand still until the next frame tells; the game knows its emitter's velocity from frame to
- * frame, as this does in play.
+ * frame, as this does in play. So what a particle takes of it as it is born (`InheritVelocityModule`
+ * once, and a lifetime by its emitter's speed) is what the frame it was first drawn in told: every
+ * particle a seek finds alive was born of a node standing still, and keeps that while it lives,
+ * where in play each had the velocity of the frame it came in, over that frame's time. Those systems
+ * are not the same played and sought to over a lifetime of their particles; telling the node's
+ * velocity at each particle's birth would take posing the whole scene at that time.
  */
 function emitterVelocity(system: System, time: number, frame: Frame): void {
     const { place, velocity } = system;
