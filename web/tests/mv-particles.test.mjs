@@ -223,14 +223,24 @@ test("a particle shows the frame of its texture sheet its time says, the frames 
     // At a rate of frames a second.
     state = stateAt({ UVModule: { ...sheet, timeMode: 2, fps: 10 } }, {}, 0.15);
     assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
-    // By its speed: 3.5 of the range 0 to 4 is the fourth frame, whatever its age, and the cycles count for nothing.
-    const bySpeed = { ...sheet, timeMode: 1, speedRange: { x: 0, y: 4 }, cycles: 0.0001 };
+    // By its speed: 3.5 of the range 0 to 4 is the fourth frame, whatever its age, the range standing for the lifetime.
+    const bySpeed = { ...sheet, timeMode: 1, speedRange: { x: 0, y: 4 } };
     for (const time of [0.1, 3]) {
         state = stateAt({ UVModule: bySpeed }, { startSpeed: constant(3.5) }, time);
         assert.deepEqual([...state.uv], [0.5, 0, 1, 0.5]);
     }
     state = stateAt({ UVModule: bySpeed }, { startSpeed: constant(0.5) }, 3);
     assert.deepEqual([...state.uv], [0, 0.5, 0.5, 1]);
+    // Faster than the range, the last frame; twice through as the speed rises, 1.6 is the fourth frame again.
+    state = stateAt({ UVModule: bySpeed }, { startSpeed: constant(9) }, 3);
+    assert.deepEqual([...state.uv], [0.5, 0, 1, 0.5]);
+    state = stateAt({ UVModule: { ...bySpeed, cycles: 2 } }, { startSpeed: constant(1.6) }, 3);
+    assert.deepEqual([...state.uv], [0.5, 0, 1, 0.5]);
+    // Next to no cycles: the start frame, however fast it goes.
+    for (const speed of [0.5, 3.5]) {
+        state = stateAt({ UVModule: { ...bySpeed, cycles: 0.0001, startFrame: constant(0.25) } }, { startSpeed: constant(speed) }, 3);
+        assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
+    }
 });
 
 test("the noise is smooth, about -1 to 1, 0 at whole-numbered places, and the same each time", () => {

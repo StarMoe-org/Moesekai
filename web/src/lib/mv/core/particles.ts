@@ -112,8 +112,9 @@ export interface MvParticleSheet {
     /** Frames a second where the frames go by at a rate; 0 where they go by over the lifetime or by speed. */
     readonly fps: number;
     /**
-     * Where the frames go by the particle's speed (`timeMode` 1): the range of speeds over which
-     * `frameOverTime` is read, as the modules by speed read theirs; null otherwise.
+     * Where the frames go by the particle's speed (`timeMode` 1): the range of speeds that stands
+     * for its lifetime, through which the frames go `cycles` times, as the modules by speed read
+     * theirs; null otherwise.
      */
     readonly bySpeed: MvParticleBySpeed<null> | null;
     readonly flipU: number;
@@ -1847,9 +1848,13 @@ export function particleAt(
         if (sheet.fps > 0) {
             at = Math.floor(startFrame * frames + age * sheet.fps);
         } else if (sheet.bySpeed) {
-            // By speed the curve is read where the speed lies in its range, once: the cycles are of the lifetime alone (assumed; Unity's
-            // inspector shows them for that mode only, and the sheets by speed of the game's effects store 0.0001 or 1).
-            at = Math.floor((startFrame + evaluateMinMax(sheet.frameOverTime, speedIn(sheet.bySpeed, speed), birth[B_R_SHEET])) * frames);
+            // By speed, where the speed lies in its range stands for the part of its lifetime: the sheet goes through its cycles as the
+            // speed rises, so a sheet of 0.0001 cycles stays on its start frame. Unity's inspector shows the cycles in this mode and hides
+            // the curve of frames, which is read all the same (the game's sheets by speed store one of about 0 to 1). That the top of the
+            // range is the end of the last cycle, not the start of the next, is an assumption.
+            const cycled = speedIn(sheet.bySpeed, speed) * sheet.cycles;
+            const part = cycled > 0 && cycled === Math.floor(cycled) ? 1 : cycled - Math.floor(cycled);
+            at = Math.floor((startFrame + evaluateMinMax(sheet.frameOverTime, part, birth[B_R_SHEET])) * frames);
         } else {
             const cycled = u * sheet.cycles;
             at = Math.floor((startFrame + evaluateMinMax(sheet.frameOverTime, cycled - Math.floor(cycled), birth[B_R_SHEET])) * frames);
