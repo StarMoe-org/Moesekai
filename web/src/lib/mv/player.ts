@@ -307,6 +307,7 @@ export class MvPlayer {
     private constructor(
         renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[], stage: MvStagePlan | null,
         crossShadow: MvMaterial | null, penlight: MvPenlight | null, decoration: MvScenery | null, effects: MvEffects | null,
+        made: Array<{ dispose(): void }> = [],
     ) {
         this.renderer = renderer;
         this.characters = loaded.map(entry => entry.character);
@@ -334,6 +335,8 @@ export class MvPlayer {
             rig: subRig,
             view: { camera: subRig.camera, target: new MvRenderTarget(renderer.gl, sub.width, sub.height), background: MV_SUB_CAMERA_BACKGROUND },
         };
+        // What the player makes of the context goes into `made` as it is made, for whoever has to release it where the player is not made in the end.
+        if (this.subCamera) made.push(this.subCamera.view.target);
         if (subRig) bind(subRig.rig, subRig.root);
         const shadowLight = shadowLightRig();
         bind(shadowLight, null);
@@ -378,6 +381,7 @@ export class MvPlayer {
             const shadows = scenery.length === 0 ? null
                 : new MvCharacterShadows(renderer, character, performer.slot.formation, shadowLight.root, performer.height + character.heelOffset);
             if (shadows) {
+                made.push(shadows);
                 for (const [path, node] of shadows.paths) rig.node(path, node);
                 if (crossShadow) shadows.setCrossMaterial(crossShadow);
             }
@@ -589,6 +593,8 @@ export class MvPlayer {
         let decoration: MvScenery | null = null;
         let effects: MvEffects | null = null;
         let player: MvPlayer | null = null;
+        /** What the player's constructor made of the context, should it fail half-way. */
+        const partial: Array<{ dispose(): void }> = [];
         try {
             // Each is waited for, so that what was read is released where another was not.
             const { values, failure } = await mvSettle([staging, lighting, hanging, placing]);
@@ -601,7 +607,7 @@ export class MvPlayer {
             });
             // Without their model, the timeline of the penlights moves nothing; without their prefabs, that of the effects is played all the same.
             const played = [...(penlight ? parts : parts.filter(part => part.name !== MV_PENLIGHT_PART)), ...(effectPart ? [effectPart] : [])];
-            const made = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects);
+            const made = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects, partial);
             player = made;
             // What the stage's mirror shows is drawn with passes of the materials' shaders that are only read for it.
             if (made.mirror) {
@@ -633,6 +639,7 @@ export class MvPlayer {
             if (player) {
                 player.dispose();
             } else {
+                for (const object of partial) object.dispose();
                 for (const character of characters) character.dispose();
                 for (const model of scenery) model.dispose();
                 penlight?.dispose();
