@@ -48,7 +48,7 @@ import type { MvClip } from "./core/clipBinary.ts";
 import type { MvDirector, MvOutputState } from "./core/director.ts";
 import { MV_VALUE_INTEGER, MvClipSampler } from "./core/clipBinary.ts";
 import { MV_CLASS_SCRIPT, type MvComponent } from "./core/components.ts";
-import { collectedNodes, findEffectParent, MvLayerKindWatch, readEffectTemplate, type MvEffectTemplate } from "./core/effect.ts";
+import { collectedNodes, findEffectParent, MV_LAYER_KIND_STEP, MvLayerKindWatch, readEffectTemplate, type MvEffectTemplate } from "./core/effect.ts";
 import { crc32 } from "./core/hash.ts";
 import { MV_EFFECT_DRAW_CAMERA_SELECT } from "./core/scripts.ts";
 import { MV_SCENE_TREE, mvWithin, nameGameObject } from "./hierarchy.ts";
@@ -452,8 +452,8 @@ class CameraSelect {
     private readonly controller: FieldCurve | null;
     /** Whether it has put its renderers on a layer of their own. */
     private moved = false;
-    private time = 0;
-    private videoTime = 0;
+    /** Where in the video the clip started, as the points looked at were read: the controllers are read at that and the time in the clip. */
+    private start = NaN;
 
     constructor(stored: number, renderers: readonly MvDrawRenderer[], own: FieldCurve | null, controller: FieldCurve | null) {
         this.watch = new MvLayerKindWatch(stored);
@@ -464,8 +464,15 @@ class CameraSelect {
 
     /** Chooses the cameras of its renderers at `time` since the clip started, `videoTime` into the video. */
     apply(time: number, videoTime: number): void {
-        this.time = time;
-        this.videoTime = videoTime;
+        // With no curve to change it, the value stays the one stored, and the instance on the layer of both.
+        if (!this.own && !this.controller) return;
+        // The clip placed elsewhere in the video gives the controllers' values at other times: what was looked at is looked at again.
+        // A clip that plays faster or slower than the video drifts by less than half a step before that.
+        const start = videoTime - time;
+        if (this.controller && !this.own && !(Math.abs(start - this.start) < MV_LAYER_KIND_STEP / 2)) {
+            this.watch.reset();
+            this.start = start;
+        }
         const kind = this.watch.advance(time, this.value);
         if (this.watch.chosen) {
             const cameras = mvViewsOf(kind);
@@ -481,8 +488,7 @@ class CameraSelect {
     /** The value the clips give at `at` since the clip started. */
     private readonly value = (at: number): number => {
         if (this.own) return read(this.own, at);
-        if (this.controller) return read(this.controller, this.videoTime - (this.time - at));
-        return this.watch.stored;
+        return this.controller ? read(this.controller, this.start + at) : this.watch.stored;
     };
 }
 

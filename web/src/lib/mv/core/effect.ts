@@ -112,52 +112,64 @@ const BOTH = 2;
  * clip that shows the instance, up to the time; the player's own frames fall anywhere. So playing
  * to a time and going there at once give the same cameras. A value held for less than a step may
  * be missed or seen where the game, at its own frames, would do the other.
+ *
+ * Each point is looked at once: the points where the value changed are kept, so going back, or on
+ * again over points already looked at, finds the layer among them without reading the clips again.
  */
 export class MvLayerKindWatch {
     /** The value the instance stores, which the script notes as it starts. */
     readonly stored: number;
-    /** The value last noted, and the layer chosen: `BOTH` until the value first changes. */
+    /** The value noted at the last point looked at. */
     private noted: number;
+    /** The points of the grid where the value changed, and the value it changed to, in pairs, in order. */
+    private changes: number[] = [];
+    /** The number of the next point of the grid to look at. */
+    private next = 0;
+    /** The layer chosen as of the time last asked for, and whether the value had changed by then. */
     private layer = BOTH;
     private changed = false;
-    /** The number of the next point of the grid to look at, and the time last looked to. */
-    private next = 0;
-    private last = -Infinity;
 
     constructor(stored: number) {
         this.stored = stored;
         this.noted = stored;
     }
 
-    /** Whether the value has changed from the one stored, so that the script has chosen a layer, as of the time last looked to. */
+    /** Whether the value has changed from the one stored, so that the script has chosen a layer, as of the time last asked for. */
     get chosen(): boolean {
         return this.changed;
     }
 
     /**
      * The layer chosen at `time`, in seconds since the clip started, where `value` gives the value
-     * the clips give at a time in the clip. A time before the last starts again from the start.
+     * the clips give at a time in the clip. The clips are read only at points not looked at before.
      */
     advance(time: number, value: (at: number) => number): number {
-        if (time < this.last) this.reset();
-        this.last = time;
         const end = Math.floor(time / MV_LAYER_KIND_STEP + 1e-6);
+        const changes = this.changes;
         for (; this.next <= end; this.next++) {
             const kind = value(this.next * MV_LAYER_KIND_STEP);
             if (kind === this.noted) continue;
             this.noted = kind;
-            this.layer = kind;
-            this.changed = true;
+            changes.push(this.next, kind);
         }
+        // The last change at or before the time.
+        let low = 0, high = changes.length / 2;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (changes[middle * 2] <= end) low = middle + 1;
+            else high = middle;
+        }
+        this.changed = low > 0;
+        this.layer = low > 0 ? changes[low * 2 - 1] : BOTH;
         return this.layer;
     }
 
-    /** Forgets what was looked at: the script starts again, with the value stored. */
+    /** Forgets what was looked at, as where the clips it reads have moved: the script starts again, with the value stored. */
     reset(): void {
         this.noted = this.stored;
+        this.changes.length = 0;
+        this.next = 0;
         this.layer = BOTH;
         this.changed = false;
-        this.next = 0;
-        this.last = -Infinity;
     }
 }

@@ -175,3 +175,19 @@ test("playing to a time and going there at once give the same cameras, and going
     assert.equal(played.advance(0.2, value), 2);
     assert.equal(played.chosen, false);
 });
+
+test("the clips are read once at each point, so going back and on again costs nothing more, and a reset reads them again", () => {
+    const inner = stepped([[0, 0], [1, 1], [2, 0], [3, 2]]);
+    let reads = 0;
+    const value = at => (reads++, inner(at));
+    const watch = new MvLayerKindWatch(0);
+    assert.equal(watch.advance(4, value), 2);
+    assert.equal(reads, 241);
+    for (const [t, kind] of [[1.5, 1], [0.5, 2], [2.5, 0], [3.99, 2], [0, 2], [4, 2]]) assert.equal(watch.advance(t, value), kind, `at ${t}`);
+    assert.equal(reads, 241);
+    assert.equal(watch.advance(4.5, value), 2);
+    assert.equal(reads, 271);
+    watch.reset();
+    assert.equal(watch.advance(1.5, value), 1);
+    assert.equal(reads, 271 + 91);
+});
