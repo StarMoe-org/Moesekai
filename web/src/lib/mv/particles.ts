@@ -3,7 +3,8 @@
  * `ParticleSystemRenderer` draws it, of the particles `core/particles.ts` works out.
  *
  * Every frame the particles of each system alive at the time its effect has played are worked
- * out anew, and drawn as one primitive with the first material of the renderer (the second is
+ * out anew (those of a system that steps them, on from where they were: the steps they have come
+ * are kept while they live, and taken anew from their birth where time goes back), and drawn as one primitive with the first material of the renderer (the second is
  * that of the trails), made here in Unity's space (`MvDraw.unitySpace`). The vertices carry the
  * streams Unity gives a particle by default: the place, the colour, and the texture's
  * coordinates; and the normal, for a mesh. A renderer that asks for streams of its own asks, in
@@ -30,8 +31,8 @@ import type { Costume3dComponent } from "@/types/costume3d";
 import { crc32 } from "./core/hash.ts";
 import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
 import {
-    MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, particleAt, particleBirth, particleKey, particleList, particleRandom, particleRotation,
-    particlesAlive, particleState, readParticleSystem, type MvParticleList, type MvParticleSystem,
+    MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, particleAt, particleBirth, particleKey, particleList, particlePath, particleRandom,
+    particleRotation, particlesAlive, particleState, readParticleSystem, type MvParticleList, type MvParticlePath, type MvParticleSystem,
 } from "./core/particles.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
@@ -96,6 +97,13 @@ interface StoredRenderer {
     m_MeshWeighting3?: number;
 }
 
+/** What a particle alive was given as it was emitted, and the way it has come. */
+interface Birth {
+    readonly record: Float64Array;
+    readonly path: MvParticlePath | null;
+    stamp: number;
+}
+
 /** One system that draws, and what it draws with. */
 interface System {
     readonly node: THREE.Object3D;
@@ -118,10 +126,10 @@ interface System {
     draw: MvDraw | null;
     /** The particles alive as they were last worked out. */
     readonly alive: MvParticleList;
-    /** What each particle alive was given as it was emitted (`particleBirth`), by its key; the frame it was last drawn in. */
-    readonly births: Map<number, { record: Float64Array; stamp: number }>;
+    /** What each particle alive was given as it was emitted (`particleBirth`), and the way it has come where the system steps it, by its key; the frame it was last drawn in. */
+    readonly births: Map<number, Birth>;
     /** Records of particles no longer alive, for those emitted next. */
-    readonly free: Float64Array[];
+    readonly free: Birth[];
     stamp: number;
     /** The time the particles were last worked out at. */
     time: number;
@@ -419,12 +427,14 @@ export class MvParticleSystems implements MvDrawable {
             const particle = particles[n];
             let birth = system.births.get(particle.key);
             if (!birth) {
-                birth = { record: system.free.pop() ?? new Float64Array(MV_PARTICLE_BIRTH), stamp };
+                birth = system.free.pop() ?? { record: new Float64Array(MV_PARTICLE_BIRTH), path: spec.stepped ? particlePath(spec) : null, stamp };
                 particleBirth(spec, seed, particle, frame, birth.record);
+                // A path kept for another particle starts again.
+                if (birth.path) birth.path.steps = -1;
                 system.births.set(particle.key, birth);
             }
             birth.stamp = stamp;
-            particleAt(spec, birth.record, particle.age, frame, state);
+            particleAt(spec, birth.record, particle.age, frame, state, birth.path);
             const at = n * STRIDE;
             if (!spec.worldSpace) {
                 transform(frame.matrix, state.position, true);
@@ -720,7 +730,7 @@ function forget(system: System, stamp: number): void {
     for (const [key, birth] of system.births) {
         if (birth.stamp === stamp) continue;
         system.births.delete(key);
-        system.free.push(birth.record);
+        system.free.push(birth);
     }
 }
 

@@ -1,8 +1,8 @@
 /**
  * Unity's particle systems as pure functions of time (src/lib/mv/core/minMax.ts,
- * src/lib/mv/core/particleShape.ts, src/lib/mv/core/particles.ts): the values that may vary and
- * what they add up to, where a shape has a particle start, which particles are alive when, and
- * where each is and what it looks like.
+ * src/lib/mv/core/particleShape.ts, src/lib/mv/core/particles.ts, src/lib/mv/core/noise.ts): the
+ * values that may vary and what they add up to, where a shape has a particle start, which particles
+ * are alive when, where each is and what it looks like, and the particles stepped from their birth.
  * Run with: node --experimental-strip-types --test tests/mv-particles.test.mjs
  */
 import test from "node:test";
@@ -12,7 +12,11 @@ import {
     evaluateGradient, evaluateMinMax, evaluateMinMaxGradient, maxOfMinMax, MvMinMaxIntegral, readGradient, readMinMaxCurve, readMinMaxGradient,
 } from "../src/lib/mv/core/minMax.ts";
 import { emitFromShape, particleMesh, readParticleShape, rotateByQuaternion, unityEuler } from "../src/lib/mv/core/particleShape.ts";
-import { evaluateParticle, particleList, particleRandom, particlesAlive, particleState, readParticleSystem } from "../src/lib/mv/core/particles.ts";
+import {
+    evaluateParticle, MV_PARTICLE_BIRTH, MV_PARTICLE_STEP, particleAt, particleBirth, particleList, particlePath, particlePathPlace, particleRandom, particlesAlive,
+    particleState, readParticleSystem,
+} from "../src/lib/mv/core/particles.ts";
+import { noise1, noise2, noise3, noise3Times3 } from "../src/lib/mv/core/noise.ts";
 import * as THREE from "three";
 import { particleMeshOf } from "../src/lib/mv/particles.ts";
 
@@ -221,10 +225,164 @@ test("a particle shows the frame of its texture sheet its time says, the frames 
     assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
 });
 
+test("the noise is smooth, about -1 to 1, 0 at whole-numbered places, and the same each time", () => {
+    for (const [noise, dimensions] of [[noise1, 1], [noise2, 2], [noise3, 3]]) {
+        const at = (...xyz) => noise(...xyz.slice(0, dimensions));
+        assert.equal(at(3, -2, 5), 0);
+        let low = Infinity, high = -Infinity, jump = 0;
+        for (let i = 0; i < 4000; i++) {
+            const x = i * 0.0137 - 20, y = i * 0.0071 + 3, z = -i * 0.0113;
+            const value = at(x, y, z);
+            low = Math.min(low, value);
+            high = Math.max(high, value);
+            jump = Math.max(jump, Math.abs(at(x + 1e-4, y, z) - value));
+            assert.equal(value, at(x, y, z));
+        }
+        assert.ok(low > -1.2 && high < 1.2 && high - low > 0.8, `${dimensions}: ${low} to ${high}`);
+        assert.ok(jump < 1e-3, `${dimensions}: jumps by ${jump}`);
+    }
+    // Three at once, unlike each other, each smooth as one alone is, 0 at whole-numbered places.
+    const three = (x, y, z) => { const out = new Float64Array(3); noise3Times3(x, y, z, 1, out); return [...out]; };
+    assert.deepEqual(three(2, 7, -3), [0, 0, 0]);
+    let apart = 0;
+    for (let i = 0; i < 500; i++) {
+        const x = i * 0.031, y = 1.3 - i * 0.017, z = i * 0.007;
+        const [a, b, c] = three(x, y, z);
+        apart += Math.abs(a - b) + Math.abs(b - c);
+        three(x + 1e-4, y, z).forEach((value, k) => assert.ok(Math.abs(value - [a, b, c][k]) < 1e-3));
+        assert.ok(Math.max(Math.abs(a), Math.abs(b), Math.abs(c)) < 1.2);
+    }
+    assert.ok(apart / 500 > 0.1);
+});
+
+/** A system of one particle emitted at 0 that lives `lifetime` seconds, with `fields`. */
+const single = (fields, initial = {}, lifetime = 4) => system({
+    EmissionModule: { enabled: true, rateOverTime: constant(0), m_BurstCount: 1, m_Bursts: [{ time: 0, countCurve: constant(1), cycleCount: 1, repeatInterval: 1, probability: 1 }] }, ...fields,
+}, { startLifetime: constant(lifetime), ...initial });
+
+/** The particle of a system of one, stepped at `times` one after another along one path; its state at each. */
+function stepThrough(spec, times, frame = IDENTITY) {
+    const [particle] = alive(spec, 0.001);
+    const birth = new Float64Array(MV_PARTICLE_BIRTH);
+    particleBirth(spec, 7, particle, frame, birth);
+    const path = particlePath(spec);
+    return times.map(time => {
+        const state = particleState();
+        particleAt(spec, birth, time, frame, state, path);
+        return { position: [...state.position], velocity: [...state.velocity], size: [...state.size], rotation: [...state.rotation], path };
+    });
+}
+
+const NOISE = { enabled: true, strength: constant(1), frequency: 1, damping: false, octaves: 2, octaveMultiplier: 0.5, octaveScale: 2, quality: 2, scrollSpeed: constant(0.5), positionAmount: constant(1), rotationAmount: constant(90), sizeAmount: constant(0.5) };
+const LIMIT = { enabled: true, magnitude: constant(1), dampen: 1, drag: constant(0), separateAxis: false, x: constant(1), y: constant(1), z: constant(1) };
+
+test("a system with noise or a limit of velocity steps its particles; one that does nothing with them does not", () => {
+    assert.equal(single({ NoiseModule: NOISE }).stepped, true);
+    assert.equal(single({ ClampVelocityModule: LIMIT }).stepped, true);
+    assert.equal(single({ NoiseModule: { ...NOISE, strength: constant(0) } }).stepped, false);
+    assert.equal(single({}).stepped, false);
+    assert.equal(single({ NoiseModule: { ...NOISE, enabled: false } }).stepped, false);
+});
+
+test("a stepped particle with nothing to hold it back goes as one worked out from its start does", () => {
+    // A limit too high to reach: the force, the gravity and the velocity over its lifetime alone move it.
+    const fields = {
+        ClampVelocityModule: { ...LIMIT, magnitude: constant(1000) },
+        VelocityModule: { enabled: true, x: curved(1, RISING), y: constant(0.5), z: constant(0), speedModifier: constant(1) },
+        ForceModule: { enabled: true, x: constant(0), y: constant(0), z: curved(2, RISING) },
+    };
+    const initial = { startSpeed: constant(2), gravityModifier: constant(0.5) };
+    const spec = single(fields, initial);
+    const pure = single({ VelocityModule: fields.VelocityModule, ForceModule: fields.ForceModule }, initial);
+    for (const time of [0.5, 1.3, 3.9]) {
+        const [stepped] = stepThrough(spec, [time]);
+        const state = stateAt({ VelocityModule: fields.VelocityModule, ForceModule: fields.ForceModule }, initial, time);
+        assert.equal(pure.stepped, false);
+        stepped.position.forEach((value, i) => close(value, state.position[i], 0.02, `at ${time}, ${i}:`));
+        stepped.velocity.forEach((value, i) => close(value, state.velocity[i], 0.05, `at ${time}, ${i}:`));
+    }
+});
+
+test("a limit of velocity holds a particle to its speed, losing its dampen of what it goes over, and drag slows it", () => {
+    const fast = { startSpeed: constant(5) };
+    // Fully damped, it is held to the limit at its first step.
+    let [state] = stepThrough(single({ ClampVelocityModule: LIMIT }, fast), [0.5]);
+    close(Math.hypot(...state.velocity), 1, 1e-9);
+    // Half damped, it comes down to it over time; along its way still.
+    const half = stepThrough(single({ ClampVelocityModule: { ...LIMIT, dampen: 0.5 } }, fast), [MV_PARTICLE_STEP, 0.1, 2]);
+    assert.ok(Math.hypot(...half[0].velocity) > 2 && Math.hypot(...half[1].velocity) < Math.hypot(...half[0].velocity));
+    close(Math.hypot(...half[2].velocity), 1, 1e-3);
+    close(half[2].velocity[0], 0, 1e-12);
+    // By axis.
+    [state] = stepThrough(single({ ClampVelocityModule: { ...LIMIT, separateAxis: true, z: constant(0.25) } }, fast), [1]);
+    close(state.velocity[2], 0.25, 1e-9);
+    // Drag of 1 a second takes about a part of 1 − e⁻¹ of the speed in a second; by the square of the size, a quarter as much for a size of a half.
+    [state] = stepThrough(single({ ClampVelocityModule: { ...LIMIT, magnitude: constant(100), drag: constant(1), multiplyDragByParticleSize: false, multiplyDragByParticleVelocity: false } }, fast), [1]);
+    close(Math.hypot(...state.velocity), 5 * Math.exp(-1), 0.02);
+    [state] = stepThrough(single({ ClampVelocityModule: { ...LIMIT, magnitude: constant(100), drag: constant(4), multiplyDragByParticleSize: true, multiplyDragByParticleVelocity: false } }, { ...fast, startSize: constant(0.5) }), [1]);
+    close(Math.hypot(...state.velocity), 5 * Math.exp(-1), 0.02);
+});
+
+test("noise moves, turns and sizes a particle smoothly, stronger at a strength over its frequency where damped", () => {
+    const spec = single({ NoiseModule: NOISE });
+    const times = Array.from({ length: 121 }, (_, i) => i / 30);
+    const states = stepThrough(spec, times);
+    // It leaves where it started, at no more than its strength (two octaves of noise, 1.5 at the most).
+    assert.ok(Math.hypot(...states.at(-1).position) > 0.05);
+    for (const state of states) assert.ok(Math.hypot(...state.velocity) < 1.5 * Math.sqrt(3) * 1.2);
+    for (let i = 1; i < states.length; i++) assert.ok(Math.hypot(...states[i].position.map((v, k) => v - states[i - 1].position[k])) < 0.1);
+    assert.ok(states.some(state => state.rotation[2] !== 0));
+    assert.ok(states.some(state => state.size[0] !== 1) && states.every(state => state.size[0] >= 0));
+    // Damped at a frequency of 2, it moves at half the speed for a field half as large.
+    const damped = stepThrough(single({ NoiseModule: { ...NOISE, damping: true, frequency: 2, octaves: 1 } }), [MV_PARTICLE_STEP / 2]);
+    const plain = stepThrough(single({ NoiseModule: { ...NOISE, damping: false, frequency: 2, octaves: 1 } }), [MV_PARTICLE_STEP / 2]);
+    damped[0].velocity.forEach((value, i) => close(value, plain[0].velocity[i] / 2, 1e-12));
+});
+
+test("a stepped particle played frame by frame is where one sought to the time is, and sought back it is worked out again", () => {
+    const spec = single({ NoiseModule: { ...NOISE, quality: 1 }, ClampVelocityModule: { ...LIMIT, magnitude: constant(0.8), dampen: 0.3, drag: constant(0.5) } }, { startSpeed: constant(3), gravityModifier: constant(0.1) }, 6);
+    // Frames of uneven length.
+    const times = [];
+    for (let t = 0, i = 0; t < 5.5; i++) times.push(t += [1 / 60, 1 / 30, 1 / 144, 0.05, 1 / 75][i % 5]);
+    const played = stepThrough(spec, times);
+    for (const at of [7, 50, times.length - 1]) {
+        const [sought] = stepThrough(spec, [times[at]]);
+        assert.deepEqual(sought.position, played[at].position);
+        assert.deepEqual(sought.velocity, played[at].velocity);
+        assert.deepEqual(sought.rotation, played[at].rotation);
+        assert.deepEqual(sought.size, played[at].size);
+    }
+    // Back on the same path.
+    const path = played[0].path;
+    const back = particleState();
+    const [particle] = alive(spec, 0.001);
+    const birth = new Float64Array(MV_PARTICLE_BIRTH);
+    particleBirth(spec, 7, particle, IDENTITY, birth);
+    particleAt(spec, birth, times[50], IDENTITY, back, path);
+    assert.deepEqual([...back.position], played[50].position);
+    // A frame between two steps lies between them.
+    const [a, b, c] = stepThrough(spec, [1, 1 + MV_PARTICLE_STEP / 2, 1 + MV_PARTICLE_STEP]);
+    b.position.forEach((value, i) => close(value, (a.position[i] + c.position[i]) / 2, 1e-12));
+});
+
+test("a stepped particle of a system with trails keeps the places it was at, a step apart, for its trail", () => {
+    const spec = single({ ClampVelocityModule: LIMIT, TrailModule: { enabled: true, lifetime: constant(0.25) } }, { startSpeed: constant(0.5) }, 2);
+    assert.equal(spec.historyLength, Math.ceil(0.5 / MV_PARTICLE_STEP) + 2);
+    const [state] = stepThrough(spec, [1]);
+    const place = [0, 0, 0];
+    assert.ok(particlePathPlace(state.path, 0, place));
+    close(place[2], 0.5 * 61 * MV_PARTICLE_STEP, 1e-9);
+    assert.ok(particlePathPlace(state.path, 10, place));
+    close(place[2], 0.5 * 51 * MV_PARTICLE_STEP, 1e-9);
+    assert.equal(particlePathPlace(state.path, spec.historyLength, place), false);
+    // Without trails it keeps none.
+    assert.equal(single({ ClampVelocityModule: LIMIT }).historyLength, 0);
+});
+
 test("what a system does that is not worked out is noted", () => {
     const notes = [];
-    system({ NoiseModule: { enabled: true }, TrailModule: { enabled: true }, SubModule: { enabled: false } }, {}, notes);
-    assert.deepEqual(notes, ["noise", "trails"]);
+    system({ CollisionModule: { enabled: true }, TrailModule: { enabled: true }, SubModule: { enabled: false } }, {}, notes);
+    assert.deepEqual(notes, ["trails", "collision"]);
 });
 
 /** Where `count` particles of `shape` start, and the directions they start in. */

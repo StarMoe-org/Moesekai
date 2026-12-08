@@ -20,15 +20,22 @@
  *   it had played a loop already where it is prewarmed.
  *
  * It then moves at its start speed in the direction its shape gives, with the velocity, the force
- * and the gravity the modules give it over its lifetime added up (`MvMinMaxIntegral`). What the
- * modules that act on a particle from one frame to the next do (noise, limits of velocity, orbits,
- * collisions, the emitters below another) is not worked out: the system notes them.
+ * and the gravity the modules give it over its lifetime added up (`MvMinMaxIntegral`).
+ *
+ * Where a module acts on a particle by where it is and how fast it goes, from one frame to the
+ * next (noise, the limit of its velocity and its drag), what it does cannot be added up from its
+ * start alone: a particle of such a system is stepped instead, from its birth, by a fixed step of
+ * a sixtieth of a second (`MvParticlePath`), and taken between the two steps it lies between. The
+ * steps are counted from the particle's own birth, so a particle played to a time and one sought
+ * to it are the same. What the other modules that act from frame to frame do (orbits, collisions,
+ * the emitters below another) is not worked out: the system notes them.
  */
 import { documentNumber } from "./curve.ts";
 import {
     constantMinMax, evaluateMinMax, evaluateMinMaxGradient, isZeroMinMax, maxOfMinMax, MvMinMaxIntegral, readMinMaxCurve, readMinMaxGradient,
     type MvMinMaxCurve, type MvMinMaxGradient,
 } from "./minMax.ts";
+import { noise1, noise2, noise3Times3 } from "./noise.ts";
 import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
 
 /** Unity's simulation spaces (`moveWithTransform`): the system's own, or the world's. */
@@ -65,6 +72,59 @@ export interface MvParticleSheet {
     readonly fps: number;
     readonly flipU: number;
     readonly flipV: number;
+}
+
+/**
+ * The noise module (`NoiseModule`): a smooth field of noise (`core/noise.ts`) that moves each
+ * particle at the velocity it has where the particle is, turns it and sizes it. Unity's own field is
+ * not published; what is, and what these follow, is how its fields set it:
+ * - its strength by axis (all three the first where it is not given by axis), over the particle's
+ *   lifetime: the speed, in units a second, at which a noise of 1 moves the particle; damped, it is
+ *   divided by the frequency, so that a field of a lower frequency, larger, moves its particles as
+ *   far for its size;
+ * - its frequency, how many turns it makes in a unit of the space the particles are simulated in,
+ *   and layers of it (octaves), each the last times its scale in frequency and its multiplier in
+ *   strength, added up;
+ * - its quality: in one dimension (each axis's noise along that axis), two (each along the other
+ *   two, so that it turns the particles about the axis) or three;
+ * - the speed it scrolls at over the system's time, which moves the field along its last axis;
+ * - a curve that remaps its noise, from -1 to 1 over a time from 0 to 1;
+ * - how much of it moves the particles, turns them (degrees a second) and sizes them (a part of
+ *   their size, as much bigger or smaller).
+ */
+export interface MvParticleNoise {
+    readonly strength: readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve];
+    readonly frequency: number;
+    readonly damping: boolean;
+    readonly octaves: number;
+    readonly octaveMultiplier: number;
+    readonly octaveScale: number;
+    /** 0, 1 or 2: in one, two or three dimensions. */
+    readonly quality: number;
+    readonly scroll: MvMinMaxIntegral;
+    readonly remap: readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] | null;
+    readonly positionAmount: MvMinMaxCurve;
+    readonly rotationAmount: MvMinMaxCurve;
+    readonly sizeAmount: MvMinMaxCurve;
+}
+
+/**
+ * The limit of velocity over lifetime (`ClampVelocityModule`): the most a particle's speed may be,
+ * as a whole or by axis, over its lifetime, and how much of what it goes over by it loses
+ * (`dampen`); and the drag on it, which slows it by that part of its velocity a second, times the
+ * square of its size and its speed where the module says so.
+ */
+export interface MvParticleLimit {
+    readonly separate: boolean;
+    readonly axes: readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve];
+    readonly magnitude: MvMinMaxCurve;
+    /** Whether a limit by axis is along the world's axes. */
+    readonly worldSpace: boolean;
+    /** The part of what a particle goes over the limit by that it loses in a step (`MV_PARTICLE_STEP`). */
+    readonly dampen: number;
+    readonly drag: MvMinMaxCurve | null;
+    readonly dragBySize: boolean;
+    readonly dragBySpeed: boolean;
 }
 
 /** What a particle system does, as far as the player works it out. */
@@ -107,13 +167,19 @@ export interface MvParticleSystem {
     /** Rotation over lifetime by axis, in radians a second; about z alone where it is not given by axis. */
     readonly rotationOverLifetime: readonly [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral] | null;
     readonly sheet: MvParticleSheet | null;
+    readonly noise: MvParticleNoise | null;
+    readonly limit: MvParticleLimit | null;
+    /** Whether its particles are stepped from their birth (`MvParticlePath`), rather than worked out from it. */
+    readonly stepped: boolean;
+    /** How many of the places a stepped particle was at, one a step, it keeps: those of its trail. */
+    readonly historyLength: number;
     /** The longest a particle may live. */
     readonly maxLifetime: number;
 }
 
 /** The modules a component document may store that the player does not work out, by what the notes call them. */
 const UNWORKED: ReadonlyArray<readonly [string, string]> = [
-    ["NoiseModule", "noise"], ["ClampVelocityModule", "limit velocity"], ["TrailModule", "trails"], ["SubModule", "sub emitters"],
+    ["TrailModule", "trails"], ["SubModule", "sub emitters"],
     ["CollisionModule", "collision"], ["InheritVelocityModule", "inherit velocity"], ["CustomDataModule", "custom data"],
     ["ExternalForcesModule", "external forces"], ["LifetimeByEmitterSpeedModule", "lifetime by emitter speed"], ["ColorBySpeedModule", "colour by speed"],
     ["SizeBySpeedModule", "size by speed"], ["RotationBySpeedModule", "rotation by speed"], ["LightsModule", "lights"],
@@ -195,11 +261,18 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         if (sheet.tilesX * sheet.tilesY <= 1 && sheetModule.mode !== 1) sheet = null;
     }
 
+    const noise = readNoise(fields.NoiseModule);
+    const limit = readLimit(fields.ClampVelocityModule);
+    const stepped = noise !== null || limit !== null;
+
     const looping = fields.looping !== false;
     const startLifetime = readMinMaxCurve(initial.startLifetime, 5);
     const size3D = initial.size3D === true, rotation3D = initial.rotation3D === true;
     const startSize = readMinMaxCurve(initial.startSize, 1);
     const startRotation = readMinMaxCurve(initial.startRotation);
+    const maxLifetime = Math.max(maxOfMinMax(startLifetime), 0);
+    // A trail is as long as a part of its particle's lifetime.
+    const trail = stepped && on(fields.TrailModule) ? maxOfMinMax(readMinMaxCurve(fields.TrailModule.lifetime, 1)) * maxLifetime : 0;
     return {
         duration: Math.max(number(fields.lengthInSec, 5), 0.05),
         looping,
@@ -229,7 +302,60 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         sizeOverLifetime,
         rotationOverLifetime,
         sheet,
-        maxLifetime: Math.max(maxOfMinMax(startLifetime), 0),
+        noise,
+        limit,
+        stepped,
+        historyLength: trail > 0 ? Math.min(Math.ceil(trail / MV_PARTICLE_STEP) + 2, MAX_HISTORY) : 0,
+        maxLifetime,
+    };
+}
+
+/** The most places a stepped particle keeps for its trail: ten seconds of steps. */
+const MAX_HISTORY = 600;
+
+/** Three values by axis, all the first where the module does not give them by axis. */
+function byAxis(module: Fields, separate: boolean, names: readonly [string, string, string], fallback: number): [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] {
+    const first = readMinMaxCurve(module[names[0]], fallback);
+    return separate ? [first, readMinMaxCurve(module[names[1]], fallback), readMinMaxCurve(module[names[2]], fallback)] : [first, first, first];
+}
+
+/** The noise module of the stored fields; null where it is off, or does nothing. */
+function readNoise(module: unknown): MvParticleNoise | null {
+    if (!on(module)) return null;
+    const separate = module.separateAxes === true;
+    const strength = byAxis(module, separate, ["strength", "strengthY", "strengthZ"], 1);
+    const positionAmount = readMinMaxCurve(module.positionAmount, 1);
+    const rotationAmount = readMinMaxCurve(module.rotationAmount, 0), sizeAmount = readMinMaxCurve(module.sizeAmount, 0);
+    if (strength.every(isZeroMinMax) || [positionAmount, rotationAmount, sizeAmount].every(isZeroMinMax)) return null;
+    return {
+        strength,
+        frequency: Math.max(number(module.frequency, 0.5), 1e-4),
+        damping: module.damping !== false,
+        octaves: Math.min(Math.max((module.octaves as number | undefined) ?? 1, 1), 4),
+        octaveMultiplier: number(module.octaveMultiplier, 0.5),
+        octaveScale: number(module.octaveScale, 2),
+        quality: (module.quality as number | undefined) ?? 2,
+        scroll: new MvMinMaxIntegral(readMinMaxCurve(module.scrollSpeed)),
+        remap: module.remapEnabled === true ? byAxis(module, separate, ["remap", "remapY", "remapZ"], 1) : null,
+        positionAmount, rotationAmount, sizeAmount,
+    };
+}
+
+/** The limit of velocity of the stored fields; null where it is off. */
+function readLimit(module: unknown): MvParticleLimit | null {
+    if (!on(module)) return null;
+    const drag = readMinMaxCurve(module.drag);
+    const dampen = Math.min(Math.max(number(module.dampen, 0), 0), 1);
+    return {
+        separate: module.separateAxis === true,
+        axes: byAxis(module, true, ["x", "y", "z"], 1),
+        magnitude: readMinMaxCurve(module.magnitude, 1),
+        worldSpace: module.inWorldSpace === true,
+        // Unity takes away the part `dampen` of the excess a thirtieth of a second; in a step, as much as makes that in a thirtieth.
+        dampen: 1 - (1 - dampen) ** (MV_PARTICLE_STEP * 30),
+        drag: isZeroMinMax(drag) ? null : drag,
+        dragBySize: module.multiplyDragByParticleSize !== false,
+        dragBySpeed: module.multiplyDragByParticleVelocity !== false,
     };
 }
 
@@ -259,9 +385,10 @@ export function particleRandom(seed: number, key: number, purpose: number): numb
 const R_LIFETIME = MV_SHAPE_RANDOMS, R_SPEED = R_LIFETIME + 1, R_SIZE = R_SPEED + 1, R_ROTATION = R_SIZE + 3, R_FLIP_ROTATION = R_ROTATION + 3,
     R_COLOR = R_FLIP_ROTATION + 1, R_GRAVITY = R_COLOR + 1, R_VELOCITY = R_GRAVITY + 1, R_FORCE = R_VELOCITY + 3, R_COLOR_OVER = R_FORCE + 3,
     R_SIZE_OVER = R_COLOR_OVER + 1, R_SPIN = R_SIZE_OVER + 1, R_SHEET_START = R_SPIN + 3, R_SHEET = R_SHEET_START + 1, R_SHEET_ROW = R_SHEET + 1,
-    R_FLIP_U = R_SHEET_ROW + 1, R_FLIP_V = R_FLIP_U + 1;
+    R_FLIP_U = R_SHEET_ROW + 1, R_FLIP_V = R_FLIP_U + 1, R_NOISE = R_FLIP_V + 1, R_NOISE_AMOUNT = R_NOISE + 1, R_LIMIT = R_NOISE_AMOUNT + 1,
+    R_DRAG = R_LIMIT + 1;
 /** The random numbers of the system itself, and of a burst, by the key they have. */
-const R_DELAY = 0, R_PROBABILITY = 1, R_COUNT = 2;
+const R_DELAY = 0, R_PROBABILITY = 1, R_COUNT = 2, R_FIELD = 3;
 /** What a particle is emitted by, in its key. */
 const BY_RATE = 0, BY_BURST = 1;
 /** The key of the system's own random numbers. */
@@ -463,10 +590,10 @@ function turn(r: ArrayLike<number>, v: Float64Array, inverse: boolean, offset = 
  * record of `MV_PARTICLE_BIRTH` numbers. Where it starts and the way it goes are in the space it is
  * simulated in; the rest is its start values and the random numbers of the modules that act on it.
  */
-export const MV_PARTICLE_BIRTH = 36;
+export const MV_PARTICLE_BIRTH = 42;
 const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 8, B_SIZE = 9, B_ROTATION = 12, B_COLOR = 15, B_R_VELOCITY = 19,
     B_R_FORCE = 22, B_R_COLOR_OVER = 25, B_R_SIZE_OVER = 26, B_R_SHEET = 27, B_R_SPIN = 29, B_SHEET_START = 32, B_SHEET_ROW = 33, B_FLIP_U = 34,
-    B_FLIP_V = 35;
+    B_FLIP_V = 35, B_BIRTH = 36, B_FIELD = 37, B_R_NOISE = 38, B_R_NOISE_AMOUNT = 39, B_R_LIMIT = 40, B_R_DRAG = 41;
 
 const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4);
 
@@ -510,6 +637,13 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     out[B_SHEET_ROW] = sheet && !sheet.wholeSheet ? (sheet.row >= 0 ? Math.min(sheet.row, sheet.tilesY - 1) : Math.floor(particleRandom(seed, key, R_SHEET_ROW) * sheet.tilesY)) : 0;
     out[B_FLIP_U] = sheet && particleRandom(seed, key, R_FLIP_U) < sheet.flipU ? 1 : 0;
     out[B_FLIP_V] = sheet && particleRandom(seed, key, R_FLIP_V) < sheet.flipV ? 1 : 0;
+    out[B_BIRTH] = particle.birth;
+    // Where in the noise the field of the system lies: the same for all its particles.
+    out[B_FIELD] = particleRandom(seed, SYSTEM_KEY, R_FIELD) * 256;
+    out[B_R_NOISE] = particleRandom(seed, key, R_NOISE);
+    out[B_R_NOISE_AMOUNT] = particleRandom(seed, key, R_NOISE_AMOUNT);
+    out[B_R_LIMIT] = particleRandom(seed, key, R_LIMIT);
+    out[B_R_DRAG] = particleRandom(seed, key, R_DRAG);
 }
 
 /** Adds what a module of velocity or of force by axis moves a particle by at the time `u` of its lifetime, into `out`. */
@@ -534,33 +668,289 @@ function addModule(
     }
 }
 
+/** The fixed step, in seconds of the system, a stepped particle (`MvParticlePath`) is worked out by. */
+export const MV_PARTICLE_STEP = 1 / 60;
+
 /**
- * Works out the particle of `birth` (`particleBirth`) at the age `age` into `out`, in the space
- * it is simulated in: the system's own, or the world's (`MvParticleSystem.worldSpace`). `frame` is
- * how the system stands in the world now.
+ * The way a stepped particle has come from its birth (`MvParticleSystem.stepped`), kept from one
+ * time to the next: how it stood after each of its last two steps, and the places it was at.
  */
-export function particleAt(system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, out: MvParticleState): void {
-    const lifetime = birth[B_LIFETIME];
-    const u = lifetime > 0 ? age / lifetime : 0;
-    const world = system.worldSpace;
-    const { position, velocity, size, rotation, color, uv } = out;
-    const speed = birth[B_SPEED];
+export interface MvParticlePath {
+    /** How many steps it has been taken; -1 for one not yet started. */
+    steps: number;
+    /**
+     * How it stands after the last step, and after the one before, `MV_PATH` numbers each: where it
+     * is; its own velocity, that its start, the force and the gravity give it; the velocity it last
+     * moved at, with what the modules of velocity and noise add to it; the turn noise has given it,
+     * and the part of its size noise gives it.
+     */
+    readonly now: Float64Array;
+    readonly before: Float64Array;
+    /** The places it was at, one a step from its birth, three numbers each, round a ring of `MvParticleSystem.historyLength`. */
+    readonly history: Float64Array;
+    /** How many places the history holds, and where the next goes. */
+    filled: number;
+    head: number;
+}
+
+const P_POSITION = 0, P_VELOCITY = 3, P_MOVED = 6, P_SPIN = 9, P_SIZE = 12;
+export const MV_PATH = 13;
+
+/** A path of no steps yet, for a particle of `system`. */
+export function particlePath(system: MvParticleSystem): MvParticlePath {
+    return { steps: -1, now: new Float64Array(MV_PATH), before: new Float64Array(MV_PATH), history: new Float64Array(system.historyLength * 3), filled: 0, head: 0 };
+}
+
+/** The place a stepped particle was at `back` steps before its last (0 for the last), into `out`; false where it holds none so far back. */
+export function particlePathPlace(path: MvParticlePath, back: number, out: Float64Array | number[]): boolean {
+    const length = path.history.length / 3;
+    if (back < 0 || back >= path.filled) return false;
+    const at = ((path.head - 1 - back) % length + length) % length * 3;
+    for (let i = 0; i < 3; i++) out[i] = path.history[at + i];
+    return true;
+}
+
+function remember(path: MvParticlePath): void {
+    const length = path.history.length / 3;
+    if (length === 0) return;
+    for (let i = 0; i < 3; i++) path.history[path.head * 3 + i] = path.now[P_POSITION + i];
+    path.head = (path.head + 1) % length;
+    path.filled = Math.min(path.filled + 1, length);
+}
+
+/** Starts the path of the particle of `birth` where it is emitted, moving at its start velocity. */
+function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
+    const now = path.now;
+    now.fill(0);
     for (let i = 0; i < 3; i++) {
-        const direction = birth[B_DIRECTION + i];
-        position[i] = birth[B_POSITION + i] + direction * speed * age;
-        velocity[i] = direction * speed;
+        now[P_POSITION + i] = birth[B_POSITION + i];
+        now[P_VELOCITY + i] = birth[B_DIRECTION + i] * birth[B_SPEED];
     }
-    if (system.velocity) addModule(system.velocity, birth, B_R_VELOCITY, u, lifetime, world, frame, false, system.speedModifier, out);
-    if (system.force) addModule(system.force, birth, B_R_FORCE, u, lifetime, world, frame, true, 1, out);
+    animated.fill(0);
+    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, 0, system.worldSpace, frame, system.speedModifier, animated);
+    for (let i = 0; i < 3; i++) now[P_MOVED + i] = now[P_VELOCITY + i] + animated[i];
+    now[P_SIZE] = 1;
+    path.before.set(now);
+    path.steps = 0;
+    path.filled = 0;
+    path.head = 0;
+    remember(path);
+}
+
+/** The value of a module of velocity or of force by axis at the time `u` of a particle's lifetime, in the space simulated in, times `factor`, added to `out`. */
+function moduleValue(
+    module: { readonly axes: readonly MvMinMaxIntegral[]; readonly worldSpace: boolean }, birth: Float64Array, randoms: number, u: number, world: boolean,
+    frame: MvParticleFrame, factor: number, out: Float64Array,
+): void {
+    for (let i = 0; i < 3; i++) moved[i] = evaluateMinMax(module.axes[i].value, u, birth[randoms + i]) * factor;
+    if (module.worldSpace !== world) turn(frame.rotation, moved, !world);
+    for (let i = 0; i < 3; i++) out[i] += moved[i];
+}
+
+const animated = new Float64Array(3), accelerated = new Float64Array(3), total = new Float64Array(3), strength = new Float64Array(3), noised = new Float64Array(3);
+
+/**
+ * The noise of `noise` at `x`, `y`, `z` of its field (already at its frequency), remapped, into
+ * `out`: of the three channels from `group` on, 0 for the axes of its velocity, 1 for those of its
+ * turn, 2 for its size (the first of them). Each group lies elsewhere in the noise; in two
+ * dimensions, each axis's noise is along the other two, and in one along its own.
+ */
+function noiseAt(noise: MvParticleNoise, field: number, x: number, y: number, z: number, group: number, random: number, out: Float64Array): void {
+    const offset = field + group * 111.37;
+    out.fill(0);
+    let amplitude = 1, scale = 1;
+    for (let octave = 0; octave < noise.octaves; octave++) {
+        const a = x * scale + offset, b = y * scale + offset * 0.61, c = z * scale + offset * 1.37;
+        if (noise.quality >= 2) {
+            noise3Times3(a, b, c, amplitude, out);
+        } else if (noise.quality === 1) {
+            out[0] += amplitude * noise2(b, c);
+            out[1] += amplitude * noise2(c + 17.1, a);
+            out[2] += amplitude * noise2(a, b + 31.7);
+        } else {
+            out[0] += amplitude * noise1(a);
+            out[1] += amplitude * noise1(b + 17.1);
+            out[2] += amplitude * noise1(c + 31.7);
+        }
+        amplitude *= noise.octaveMultiplier;
+        scale *= noise.octaveScale;
+    }
+    const remap = noise.remap;
+    if (remap) for (let i = 0; i < 3; i++) out[i] = evaluateMinMax(remap[i], (out[i] + 1) / 2, random);
+}
+
+/** How far the noise's field has scrolled at the time `t` of the system, its speed being a curve over its duration `duration`. */
+function scrolled(noise: MvParticleNoise, t: number, duration: number): number {
+    const scroll = noise.scroll;
+    if (scroll.constant) return scroll.first(1, 0.5) * t;
+    const loops = Math.floor(t / duration);
+    return (loops * scroll.total + scroll.first(t / duration - loops, 0.5)) * duration;
+}
+
+/**
+ * Takes the path of the particle of `birth` one step on (`MV_PARTICLE_STEP`). Over the step its own
+ * velocity gains what the force and the gravity give it, and it moves at the middle of that, with
+ * what the module of velocity and the noise add, as they are at the middle of the step and where it
+ * is at its start; the limit of velocity and the drag take off what they take, of all of it, from
+ * its own velocity.
+ */
+function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
+    const h = MV_PARTICLE_STEP;
+    const { now, before } = path;
+    before.set(now);
+    const lifetime = birth[B_LIFETIME];
+    const middle = (path.steps + 0.5) * h;
+    const u = lifetime > 0 ? Math.min(middle / lifetime, 1) : 0;
+    const world = system.worldSpace;
+
+    // The force and the gravity, which speed its own velocity up.
+    accelerated.fill(0);
+    if (system.force) moduleValue(system.force, birth, B_R_FORCE, u, world, frame, 1, accelerated);
     const gravity = birth[B_GRAVITY];
     if (gravity !== 0) {
         moved[0] = 0;
         moved[1] = gravity;
         moved[2] = 0;
         if (!world) turn(frame.rotation, moved, true);
+        for (let i = 0; i < 3; i++) accelerated[i] += moved[i];
+    }
+    // What moves it besides: the module of velocity, and the noise where it is.
+    animated.fill(0);
+    if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, system.speedModifier, animated);
+    const noise = system.noise;
+    let size = 1, spinX = 0, spinY = 0, spinZ = 0;
+    if (noise) {
+        const r = birth[B_R_NOISE], field = birth[B_FIELD];
+        const f = noise.frequency;
+        const x = now[P_POSITION] * f, y = now[P_POSITION + 1] * f, z = now[P_POSITION + 2] * f + scrolled(noise, birth[B_BIRTH] + middle, system.duration);
+        // One curve for all three axes is evaluated once.
+        strength[0] = evaluateMinMax(noise.strength[0], u, r) / (noise.damping ? f : 1);
+        strength[1] = noise.strength[1] === noise.strength[0] ? strength[0] : evaluateMinMax(noise.strength[1], u, r) / (noise.damping ? f : 1);
+        strength[2] = noise.strength[2] === noise.strength[0] ? strength[0] : evaluateMinMax(noise.strength[2], u, r) / (noise.damping ? f : 1);
+        const position = evaluateMinMax(noise.positionAmount, u, birth[B_R_NOISE_AMOUNT]);
+        if (position !== 0) {
+            noiseAt(noise, field, x, y, z, 0, r, noised);
+            for (let i = 0; i < 3; i++) animated[i] += noised[i] * strength[i] * position;
+        }
+        // Degrees a second.
+        const turning = evaluateMinMax(noise.rotationAmount, u, birth[B_R_NOISE_AMOUNT]) * Math.PI / 180;
+        if (turning !== 0) {
+            noiseAt(noise, field, x, y, z, 1, r, noised);
+            if (system.rotation3D) {
+                spinX = noised[0] * strength[0] * turning;
+                spinY = noised[1] * strength[1] * turning;
+            }
+            spinZ = noised[2] * strength[2] * turning;
+        }
+        const sizing = evaluateMinMax(noise.sizeAmount, u, birth[B_R_NOISE_AMOUNT]);
+        if (sizing !== 0) {
+            noiseAt(noise, field, x, y, z, 2, r, noised);
+            size = Math.max(1 + noised[0] * strength[0] * sizing, 0);
+        }
+    }
+
+    for (let i = 0; i < 3; i++) total[i] = now[P_VELOCITY + i] + accelerated[i] * h + animated[i];
+    const limit = system.limit;
+    if (limit) {
+        const r = birth[B_R_LIMIT];
+        if (limit.separate) {
+            // Along the axes of the space the limit is in.
+            const turned = limit.worldSpace !== world;
+            if (turned) turn(frame.rotation, total, world);
+            for (let i = 0; i < 3; i++) {
+                const most = Math.abs(evaluateMinMax(limit.axes[i], u, r)), along = Math.abs(total[i]);
+                if (along > most) total[i] *= (along - (along - most) * limit.dampen) / along;
+            }
+            if (turned) turn(frame.rotation, total, !world);
+        } else {
+            const most = Math.abs(evaluateMinMax(limit.magnitude, u, r)), speed = Math.sqrt(total[0] * total[0] + total[1] * total[1] + total[2] * total[2]);
+            if (speed > most) {
+                const kept = (speed - (speed - most) * limit.dampen) / speed;
+                for (let i = 0; i < 3; i++) total[i] *= kept;
+            }
+        }
+        if (limit.drag) {
+            let drag = evaluateMinMax(limit.drag, u, birth[B_R_DRAG]);
+            if (limit.dragBySize) {
+                const over = system.sizeOverLifetime ? evaluateMinMax(system.sizeOverLifetime[0], u, birth[B_R_SIZE_OVER]) : 1;
+                const largest = Math.max(Math.abs(birth[B_SIZE]), Math.abs(birth[B_SIZE + 1]), Math.abs(birth[B_SIZE + 2])) * over * size;
+                drag *= largest * largest;
+            }
+            if (limit.dragBySpeed) drag *= Math.sqrt(total[0] * total[0] + total[1] * total[1] + total[2] * total[2]);
+            const kept = Math.max(1 - drag * h, 0);
+            for (let i = 0; i < 3; i++) total[i] *= kept;
+        }
+    }
+    for (let i = 0; i < 3; i++) {
+        const own = total[i] - animated[i];
+        now[P_POSITION + i] += ((now[P_VELOCITY + i] + own) / 2 + animated[i]) * h;
+        now[P_VELOCITY + i] = own;
+        now[P_MOVED + i] = total[i];
+    }
+    now[P_SPIN] += spinX * h;
+    now[P_SPIN + 1] += spinY * h;
+    now[P_SPIN + 2] += spinZ * h;
+    now[P_SIZE] = size;
+    path.steps++;
+    remember(path);
+}
+
+/**
+ * Takes the path of the particle of `birth` to the steps on either side of the age `age`: on from
+ * where it is, or from its birth again where it has gone past them. Says how far between the two
+ * the age lies, from 0 to 1.
+ */
+export function stepParticlePath(system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, path: MvParticlePath): number {
+    const at = Math.max(age, 0) / MV_PARTICLE_STEP;
+    const needed = Math.floor(at) + 1;
+    if (path.steps < 0 || path.steps > needed) startPath(system, birth, frame, path);
+    while (path.steps < needed) step(system, birth, frame, path);
+    return at - (needed - 1);
+}
+
+/**
+ * Works out the particle of `birth` (`particleBirth`) at the age `age` into `out`, in the space
+ * it is simulated in: the system's own, or the world's (`MvParticleSystem.worldSpace`). `frame` is
+ * how the system stands in the world now. A particle of a stepped system is taken along its path
+ * `path` where it is given, the frame standing for how the system stood at each step it takes.
+ */
+export function particleAt(
+    system: MvParticleSystem, birth: Float64Array, age: number, frame: MvParticleFrame, out: MvParticleState, path: MvParticlePath | null = null,
+): void {
+    const lifetime = birth[B_LIFETIME];
+    const u = lifetime > 0 ? age / lifetime : 0;
+    const world = system.worldSpace;
+    const { position, velocity, size, rotation, color, uv } = out;
+    let sized = 1;
+    if (system.stepped && path) {
+        const between = stepParticlePath(system, birth, age, frame, path);
+        const { now, before } = path;
         for (let i = 0; i < 3; i++) {
-            position[i] += moved[i] * age * age / 2;
-            velocity[i] += moved[i] * age;
+            position[i] = before[P_POSITION + i] + (now[P_POSITION + i] - before[P_POSITION + i]) * between;
+            velocity[i] = before[P_MOVED + i] + (now[P_MOVED + i] - before[P_MOVED + i]) * between;
+            rotation[i] = before[P_SPIN + i] + (now[P_SPIN + i] - before[P_SPIN + i]) * between;
+        }
+        sized = before[P_SIZE] + (now[P_SIZE] - before[P_SIZE]) * between;
+    } else {
+        const speed = birth[B_SPEED];
+        for (let i = 0; i < 3; i++) {
+            const direction = birth[B_DIRECTION + i];
+            position[i] = birth[B_POSITION + i] + direction * speed * age;
+            velocity[i] = direction * speed;
+            rotation[i] = 0;
+        }
+        if (system.velocity) addModule(system.velocity, birth, B_R_VELOCITY, u, lifetime, world, frame, false, system.speedModifier, out);
+        if (system.force) addModule(system.force, birth, B_R_FORCE, u, lifetime, world, frame, true, 1, out);
+        const gravity = birth[B_GRAVITY];
+        if (gravity !== 0) {
+            moved[0] = 0;
+            moved[1] = gravity;
+            moved[2] = 0;
+            if (!world) turn(frame.rotation, moved, true);
+            for (let i = 0; i < 3; i++) {
+                position[i] += moved[i] * age * age / 2;
+                velocity[i] += moved[i] * age;
+            }
         }
     }
 
@@ -569,13 +959,13 @@ export function particleAt(system: MvParticleSystem, birth: Float64Array, age: n
     let over = 1;
     for (let i = 0; i < 3; i++) {
         if (sizeOver && (i === 0 || sizeOver[i] !== sizeOver[i - 1])) over = evaluateMinMax(sizeOver[i], u, birth[B_R_SIZE_OVER]);
-        size[i] = birth[B_SIZE + i] * over;
+        size[i] = birth[B_SIZE + i] * over * sized;
     }
     const spin = system.rotationOverLifetime;
     for (let i = 0; i < 3; i++) {
         const r = birth[B_R_SPIN + i];
-        // The sign of the random number says which way the particle turns.
-        rotation[i] = birth[B_ROTATION + i] + (spin ? (r < 0 || Object.is(r, -0) ? -1 : 1) * spin[i].first(u, Math.abs(r)) * lifetime : 0);
+        // The sign of the random number says which way the particle turns; what noise turns it by is in already.
+        rotation[i] += birth[B_ROTATION + i] + (spin ? (r < 0 || Object.is(r, -0) ? -1 : 1) * spin[i].first(u, Math.abs(r)) * lifetime : 0);
     }
     for (let i = 0; i < 4; i++) color[i] = birth[B_COLOR + i];
     if (system.colorOverLifetime) {
@@ -618,7 +1008,7 @@ const onceBirth = new Float64Array(MV_PARTICLE_BIRTH);
  */
 export function evaluateParticle(system: MvParticleSystem, seed: number, particle: MvParticle, frame: MvParticleFrame, out: MvParticleState): void {
     particleBirth(system, seed, particle, frame, onceBirth);
-    particleAt(system, onceBirth, particle.age, frame, out);
+    particleAt(system, onceBirth, particle.age, frame, out, system.stepped ? particlePath(system) : null);
 }
 
 /** The rotation of Unity's Euler angles in radians for a particle (`MvParticleState.rotation`), as a quaternion. */
