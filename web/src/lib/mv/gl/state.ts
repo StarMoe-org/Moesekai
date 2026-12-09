@@ -28,10 +28,19 @@ export function unsupportedState(state: MvShaderState): string[] {
     if (written(state.z_clip, 1)) found.push("depth clamp");
     if (written(state.conservative, 0)) found.push("conservative rasterization");
     if (state.blend.length > 1) found.push("blending by target");
-    // Operations past the fifth are logical ones, which OpenGL ES does not have.
-    if (state.blend.some(blend => written(blend.op, 0) && !(typeof blend.op === "number" && blend.op <= 4))) found.push("blend operation");
+    // Operations past the fifth are logical ones, which OpenGL ES does not have. One a property gives is known only with
+    // the material (`logicalBlend`).
+    if (state.blend.some(blend => typeof blend.op === "number" && blend.op > 4)) found.push("blend operation");
     if (stencilWritten(state.stencil.front) || stencilWritten(state.stencil.back)) found.push("stencil by face");
     return found;
+}
+
+/**
+ * Whether the blend operation of a pass is a logical one, which OpenGL ES does not have, once
+ * `number` gives the values of the properties that state names: where none is, it is added.
+ */
+export function logicalBlend(state: MvShaderState, number: (value: MvShaderStateValue) => number): boolean {
+    return state.blend.some(blend => typeof blend.op === "object" && number(blend.op) > 4);
 }
 
 /** Whether `values` are other than what `kept` holds, which then holds them. A NaN is other than anything. */

@@ -5,13 +5,20 @@
  */
 import { materialType, type MvMaterialType } from "./core/material.ts";
 import type { MvUniformSource, MvValue } from "./gl/program.ts";
+import { logicalBlend } from "./gl/state.ts";
 import type { MvSampler, MvTexture } from "./gl/texture.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
+import type { MvShaderStateValue } from "@/types/mv";
 
 /** The Unity side of a material of a model file (`extras.unity`). */
 export interface MvStoredMaterial {
     shader?: string;
+    /**
+     * For a shader only the effects carry: the member `shader/<n>` of their asset that holds its
+     * document (`MvPublication.ownShader`). Absent for a shader that is found by its name.
+     */
+    shaderProgram?: number;
     keywords?: { valid?: string[] };
     textures?: Record<string, { texture?: number | null; scale?: [number, number]; offset?: [number, number] }>;
     floats?: Record<string, number>;
@@ -106,6 +113,8 @@ export class MvMaterial implements MvUniformSource {
     /** Counts the changes of the keywords, for whoever keeps what follows from them. */
     revision = 0;
     private readonly switched = new Set<string>();
+    /** The render queue the material stores; below 0 where it leaves it to its shader. */
+    private readonly storedQueue: number;
     private readonly renderer: MvRenderer;
     private readonly values = new Map<string, MvValue>();
     private readonly textures = new Map<string, { texture: MvTexture | null; tiling: number[] }>();
@@ -115,7 +124,8 @@ export class MvMaterial implements MvUniformSource {
         this.name = name;
         this.type = materialType(name);
         this.shader = shader;
-        this.queue = stored.renderQueue !== undefined && stored.renderQueue >= 0 ? stored.renderQueue : shader.queue;
+        this.storedQueue = stored.renderQueue ?? -1;
+        this.queue = this.storedQueue >= 0 ? this.storedQueue : shader.queue;
         for (const keyword of stored.keywords?.valid ?? []) this.switched.add(keyword);
         for (const [property, color] of Object.entries(stored.colors ?? {})) this.values.set(property, color);
         for (const [property, value] of Object.entries(stored.ints ?? {})) this.values.set(property, value);
@@ -126,6 +136,25 @@ export class MvMaterial implements MvUniformSource {
                 tiling: [...(slot.scale ?? [1, 1]), ...(slot.offset ?? [0, 0])],
             });
         }
+        // A blend operation a property gives is known here; one OpenGL ES does not have is drawn as an addition.
+        const number = (value: MvShaderStateValue): number => (typeof value === "object" ? this.number(value.property) : value);
+        for (const pass of shader.passes) {
+            if (logicalBlend(pass.state, number)) renderer.stats.note("pass state", `${shader.name}/${pass.name}: blend operation`);
+        }
+    }
+
+    /**
+     * A material of `shader` with all of this one: what was set on it and what its file stores, its
+     * textures with their scale and offset, its keywords, and the queue it stores, which leaves a
+     * material that stores none the queue of its new shader. Unity's `CopyPropertiesFromMaterial`
+     * into a material made for another shader, as the game's scripts swap the materials of a mesh.
+     */
+    copy(shader: MvShader): MvMaterial {
+        const copy = new MvMaterial(this.renderer, this.name, shader, { renderQueue: this.storedQueue }, []);
+        for (const [property, value] of this.values) copy.values.set(property, typeof value === "number" ? value : Array.from(value));
+        for (const [property, slot] of this.textures) copy.textures.set(property, { texture: slot.texture, tiling: [...slot.tiling] });
+        for (const keyword of this.switched) copy.switched.add(keyword);
+        return copy;
     }
 
     /** Sets a property, as a script of the game does. */

@@ -25,6 +25,8 @@ test("what nothing sets in a video without a stage", () => {
     const globals = new MvGlobals();
     assert.equal(globals.value("_SekaiAllLightIntensity"), 1);
     assert.equal(globals.value("_SekaiGlobalSpotLightEnabled"), 0);
+    // CompareFunction.LessEqual, the depth test of UI shaders off a canvas.
+    assert.equal(globals.value("unity_GUIZTestMode"), 4);
     assert.deepEqual(globals.value("_SekaiFogFactor"), [1, 0]);
     closeAll(globals.value("_SekaiOutlineWidth"), [0.0004, 0.0095, 0, 0]);
     assert.equal(globals.value("_SekaiRimLightArray").length, MV_CHARACTER_LIGHTS * 4);

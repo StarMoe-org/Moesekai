@@ -110,6 +110,9 @@ export class MvGlobals {
         // Until the components of a video set them: no fog, no spot light, the lights at full strength.
         this.set("unity_OrthoParams", [0, 0, 0, 0]);
         this.set("_GlobalMipBias", [0, 0]);
+        // The depth test of Unity's UI shaders (`ZTest [unity_GUIZTestMode]`): the engine's own is LessEqual, which only a
+        // canvas drawn over the screen turns to Always. The meshes that draw with them here are no such canvas.
+        this.set("unity_GUIZTestMode", 4);
         // The scene has none of Unity's own lights: the main light of its render pipeline is the one it has for none.
         this.set("_MainLightPosition", [0, 0, 1, 0]);
         this.set("_SekaiAllLightIntensity", 1);

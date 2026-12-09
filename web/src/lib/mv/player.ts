@@ -27,6 +27,10 @@
  * the animation of the frame (3), their scripts run with the others (4), and they are drawn with
  * the stage (6).
  *
+ * What the video gives the performers to hold, the guitars, the drums and the microphones
+ * (`components/musicItem.ts`), stands beside them where it is published: the tracks of its names
+ * animate it as those of a performer do (3), and its own script draws it after all animation.
+ *
  * In the game the scripts of a frame run before its tracks and its animation, so they see the
  * animation of the frame before; `scriptsFirst` does the same, for comparisons with the game's
  * own frames.
@@ -51,6 +55,7 @@ import { MV_FACE_SHADOW_LIMIT_KEYWORD, MvCharacter, type MvCharacterParts, type 
 import { MV_MAIN_CAMERA, MvCameraRig } from "./components/camera.ts";
 import { MV_CAMERA_DECORATION_NAME, MvCameraDecoration } from "./components/cameraDecoration.ts";
 import { MV_EYE_NODE, MvCharacterEye } from "./components/eye.ts";
+import { MvMusicItem, type MvMusicItemShaders } from "./components/musicItem.ts";
 import { MV_PENLIGHT_NAME, MV_PENLIGHT_PATTERN_KEYWORD, type MvPenlight } from "./components/penlight.ts";
 import { MV_MAIN_CAMERA_NODE, MV_MANY_CHARACTERS_KEYWORD, MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import {
@@ -59,6 +64,10 @@ import {
 import { MvBoundOutput, type MvAnimator, type MvBindOptions, type MvBoundClip } from "./core/animator.ts";
 import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS, MV_EFFECT_PART, MV_PENLIGHT_PART, MV_STAGE_PART } from "./core/config.ts";
+import {
+    MV_MUSIC_ITEM_OPAQUE_SHADER, MV_MUSIC_ITEM_TRANSPARENT_SHADER, MV_TRACK_MUSIC_ITEM_OPACITY, MV_TRACK_MUSIC_ITEM_SCALE_OVERRIDE, MV_TRACK_MUSIC_ITEM_UV_SCROLL,
+    isMusicItemTrack, musicItemEntries, musicItemRoutes,
+} from "./core/musicItem.ts";
 import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
@@ -81,13 +90,13 @@ import type { MvOtherView, MvOverlay, MvPlanarMirror, MvRenderer } from "./rende
 import type { MvShader } from "./shaderProgram.ts";
 import { MvRenderTarget } from "./gl/target.ts";
 import { MV_SUB_CAMERA_BACKGROUND, MV_SUB_CAMERA_NAME, MvSubCameraRig } from "./components/subCamera.ts";
-import { loadCameraDecoration, loadPenlight, loadStage, type MvScenery } from "./scenery.ts";
+import { MV_NOTE_MUSIC_ITEM, loadCameraDecoration, loadMusicItems, loadPenlight, loadStage, type MvScenery } from "./scenery.ts";
 import { MV_NOTE_SHADOW, MvCharacterShadows, loadCrossShadowMaterial, loadTimelineMaterial } from "./shadow.ts";
 import { MV_NOTE_EFFECT, MV_TRACK_LIVE_EFFECT, MvEffects } from "./effect.ts";
 import { mvWithin } from "./hierarchy.ts";
 import {
-    MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler, MvOverrideHandler,
-    MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
+    MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler,
+    MvMusicItemScaleOverrideHandler, MvMusicItemUvScrollHandler, MvOverrideHandler, MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
     MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, type MvTrackHandler,
 } from "./tracks.ts";
 
@@ -108,24 +117,25 @@ export const MV_NOTE_PERFORMER = "performer";
 const ACTIVATION_TRACK = "ActivationTrack";
 
 /**
- * Tracks of objects the player does not put on the stage, by the start of their names: what a
- * performer holds, and the camera of the stage's screens and what is hung before the main camera
- * where the video has none or no stage is shown.
+ * Tracks of objects the player does not put on the stage, by the start of their names: the camera
+ * of the stage's screens and what is hung before the main camera where the video has none or no
+ * stage is shown.
  */
-const UNSTAGED_OBJECTS = ["MusicItem", "SubCamera", "CameraDecoration"];
+const UNSTAGED_OBJECTS = ["SubCamera", "CameraDecoration"];
+/** The tracks of what a performer holds (`core/musicItem.ts`): of one that is not put up, for it is not published or its performer is not there, they are known and left out. */
 /** The names the tracks of the models of a stage have. */
 const STAGE_MODEL = new RegExp(`^(?:${MV_STAGE_NAME}|${MV_DECORATION_NAME}\\d+)$`);
 
 /**
  * The classes of track the player knows and does not act on: the flares over the picture, what
- * of a character needs a stage, the wind, what a performer holds, or data that is not published,
+ * of a character needs a stage, the wind, or data that is not published,
  * and of a stage its fog, its writing, its mirror and the lights that are driven in groups. A
  * renderer without the game's post-processing leaves out the tracks that set it as well.
  */
 const UNSTAGED_TRACKS: ReadonlySet<string> = new Set([
     "MeshFlareParaTrack",
     "WaterEyeTrack",
-    "CharacterWindVolumeTrack", "MusicItemUvScrollTrack",
+    "CharacterWindVolumeTrack",
     "HeightFogTrack", "TypeWriterTrack", "TextUpdateTrack", "StageSpecularActiveTrack", "ColorTrack", "IntensityTrack", "MetaColorTrack", "MetaIntensityTrack",
 ]);
 
@@ -156,9 +166,12 @@ export interface MvPlayerOptions {
     stage?: MvStagePlan | null;
     /** Whether the effects of the video are shown with its stage, where they are published; they are by default. */
     effects?: boolean;
+    /** Whether the performers hold what the video gives them (`components/musicItem.ts`), where it is published; they do by default. */
+    musicItems?: boolean;
     /**
      * Told how far the loading is: of `total`, `done` are there. The timelines and the models are
-     * counted, the stage as one model, the motions are measured in bytes, and the shaders are one step.
+     * counted, the stage as one model and what the performers hold as another, the motions are
+     * measured in bytes, and the shaders are one step.
      */
     onProgress?: (phase: MvLoadPhase, done: number, total: number) => void;
 }
@@ -187,6 +200,8 @@ interface Staged extends Loaded {
 interface Target {
     rig: MvRig;
     staged: Staged | null;
+    /** What a performer holds, for the tracks of its names. */
+    item?: MvMusicItem;
 }
 
 /** An animation output of a timeline, and whom it animates. */
@@ -221,6 +236,8 @@ export class MvPlayer {
     readonly cameraDecoration: MvCameraDecoration | null;
     /** The effects of the video, shown with the stage; null without a stage, and where they are not published. */
     readonly effects: MvEffects | null;
+    /** What the performers hold, where it is published, in the order of their positions. */
+    readonly musicItems: readonly MvMusicItem[];
     /** Everything that is drawn: the stage before the performers, and their shadows last. */
     private readonly drawables: readonly MvDrawable[];
     /** How long the longest of the timelines plays, in seconds; that of the effects does not count. */
@@ -276,6 +293,8 @@ export class MvPlayer {
     private readonly targets = new Map<string, Target>();
     /** The performers by the names of the game's own tracks for them. */
     private readonly named = new Map<string, Staged>();
+    /** What the performers hold by the names of the tracks of its script. */
+    private readonly scriptedItems = new Map<string, MvMusicItem>();
     private readonly positions: MvPositions;
     private readonly motions: Motion[] = [];
     /** The game's own tracks: those that hide, those that fill a position, those whose order among them counts, and the rest. */
@@ -306,7 +325,7 @@ export class MvPlayer {
 
     private constructor(
         renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[], stage: MvStagePlan | null,
-        crossShadow: MvMaterial | null, penlight: MvPenlight | null, decoration: MvScenery | null, effects: MvEffects | null,
+        crossShadow: MvMaterial | null, penlight: MvPenlight | null, decoration: MvScenery | null, effects: MvEffects | null, items: readonly MvMusicItem[],
         made: Array<{ dispose(): void }> = [],
     ) {
         this.renderer = renderer;
@@ -398,8 +417,16 @@ export class MvPlayer {
             return staged;
         });
         this.positions = new MvPositions(performers);
+        // What a performer holds stands beside the performers, and its tracks find it by its names; those of its script, by theirs
+        // where a track has its own name.
+        this.musicItems = items;
+        for (const item of items) this.scene.add(item.model.group);
+        const routes = musicItemRoutes(items);
+        for (const [name, item] of routes.objects) if (!this.targets.has(name)) this.targets.set(name, { rig: item.rig, staged: null, item });
+        for (const [name, item] of routes.scripts) this.scriptedItems.set(name, item);
         this.drawables = [
-            ...scenery, ...(penlight ? [penlight.model] : []), ...(effects?.drawables ?? []), ...this.characters, ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : [])),
+            ...scenery, ...(penlight ? [penlight.model] : []), ...(effects?.drawables ?? []), ...this.characters, ...items,
+            ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : [])),
         ];
         // The camera is lifted by the heights of the performers, each at its position.
         const heights = new Array<number>(positions).fill(NaN), heelOffsets = new Array<number>(positions).fill(0), defaultHeelOffsets = new Array<number>(positions).fill(0);
@@ -470,6 +497,7 @@ export class MvPlayer {
             for (const staged of this.staged) {
                 for (const [name, target] of this.targets) if (target.staged === staged && !bound.has(name)) bound.set(name, staged.character.group);
             }
+            for (const [name, target] of this.targets) if (target.item && !bound.has(name)) bound.set(name, target.item.root);
             for (const model of scenery) if (!bound.has(model.name)) bound.set(model.name, model.root);
             effects.place(this.scene, name => bound.get(name) ?? null, renderer.stats, screens);
             for (const instance of effects.instances) instance.scripts?.adjust(formation => heights[formation] ?? NaN);
@@ -539,9 +567,13 @@ export class MvPlayer {
             return presence !== "absent";
         }).sort((a, b) => a.slot.formation - b.slot.formation);
 
+        // What the performers hold: the game puts up an item where a timeline has a track of its names.
+        const itemEntries = options.musicItems === false ? [] : musicItemEntries(cast.map(performer => performer.slot), trackNames);
+
         let modelled = 0;
         const decorationAsset = options.stage?.cameraDecoration ?? null;
-        const modelCount = onStage.length + (options.stage ? 1 : 0) + (penlightAsset ? 1 : 0) + (decorationAsset ? 1 : 0) + (effectPart ? 1 : 0);
+        const modelCount = onStage.length + (options.stage ? 1 : 0) + (penlightAsset ? 1 : 0) + (decorationAsset ? 1 : 0) + (effectPart ? 1 : 0)
+            + (itemEntries.length > 0 ? 1 : 0);
         progress("models", 0, modelCount);
         // The stage is read beside the performers.
         const staging = (options.stage ? loadStage(renderer, publication, options.stage, signal) : Promise.resolve([])).then(scenery => {
@@ -570,6 +602,15 @@ export class MvPlayer {
             return effects;
         });
         placing.catch(() => {});
+        // And what the performers hold, with the shaders its script draws it with where one is published.
+        const holding = (itemEntries.length > 0 ? loadMusicItems(renderer, publication, itemEntries, signal) : Promise.resolve([])).then(async models => {
+            const swapped = models.some((model, i) => model !== null && !itemEntries[i].ownShaders);
+            const read = (name: string): Promise<MvShader | null> => renderer.shaders.load(name).catch(() => null);
+            const [opaque, transparent] = swapped ? await Promise.all([read(MV_MUSIC_ITEM_OPAQUE_SHADER), read(MV_MUSIC_ITEM_TRANSPARENT_SHADER)]) : [null, null];
+            if (itemEntries.length > 0) progress("models", ++modelled, modelCount);
+            return { models, shaders: { opaque, transparent } satisfies MvMusicItemShaders };
+        });
+        holding.catch(() => {});
         // The shader that marks where a stage's mirror is, which the game keeps in its client package; without it the mirror shows nothing.
         const mirrorStencil = options.stage?.planarReflection ? renderer.shaders.load(MV_MIRROR_STENCIL_SHADER).catch(() => null) : Promise.resolve(null);
         // The material of the shadows below the toes, which the game keeps in its client package.
@@ -592,26 +633,41 @@ export class MvPlayer {
         let penlight: MvPenlight | null = null;
         let decoration: MvScenery | null = null;
         let effects: MvEffects | null = null;
+        let itemModels: Array<MvScenery | null> = [];
         let player: MvPlayer | null = null;
         /** What the player's constructor made of the context, should it fail half-way. */
         const partial: Array<{ dispose(): void }> = [];
         try {
             // Each is waited for, so that what was read is released where another was not.
-            const { values, failure } = await mvSettle([staging, lighting, hanging, placing]);
+            const { values, failure } = await mvSettle([staging, lighting, hanging, placing, holding]);
             [scenery, penlight, decoration, effects] = [values[0] ?? [], values[1] ?? null, values[2] ?? null, values[3] ?? null];
+            itemModels = values[4]?.models ?? [];
             if (failure) throw failure.error;
             if (failed) throw (failed as PromiseRejectedResult).reason;
             const staged = onStage.map((performer, i): Loaded => {
                 const face = characters[i].rendererOf(MV_EYE_NODE);
                 return { performer, character: characters[i], eye: face ? new MvCharacterEye(face) : null };
             });
+            // Each item is set up for its performer: the height, and the lift of the shoes its model has where it is on the stage.
+            const itemShaders = values[4]?.shaders ?? { opaque: null, transparent: null };
+            const items = itemEntries.flatMap((entry, i): MvMusicItem[] => {
+                const model = itemModels[i];
+                const performer = cast.find(candidate => candidate.slot.formation === entry.formation);
+                if (!model || !performer) return [];
+                // The lift is read from the performer's model; one not on the stage is not loaded, and its item stands unlifted. The
+                // game lifts it all the same, which shows only where such an item is drawn while its performer is not (none is, so far).
+                const character = staged.find(loaded => loaded.performer === performer)?.character;
+                const setup = { height: performer.height, heelOffset: character?.heelOffset ?? 0 };
+                return [new MvMusicItem(entry, model, setup, itemShaders, detail => stats.note(MV_NOTE_MUSIC_ITEM, detail))];
+            });
             // Without their model, the timeline of the penlights moves nothing; without their prefabs, that of the effects is played all the same.
             const played = [...(penlight ? parts : parts.filter(part => part.name !== MV_PENLIGHT_PART)), ...(effectPart ? [effectPart] : [])];
-            const made = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects, partial);
+            const made = new MvPlayer(renderer, played, staged, cast, scenery, options.stage ?? null, await crossShadow, penlight, decoration, effects, items, partial);
             player = made;
             // What the stage's mirror shows is drawn with passes of the materials' shaders that are only read for it.
             if (made.mirror) {
                 const shaders = new Set(made.drawables.flatMap(drawable => drawable.draws.flatMap(draw => (draw.material ? [draw.material.shader] : []))));
+                for (const item of made.musicItems) for (const material of item.materials) shaders.add(material.shader);
                 await Promise.all([...shaders].map(shader => renderer.shaders.complete(shader)));
                 made.mirrorStencil = await mirrorStencil;
             }
@@ -630,7 +686,7 @@ export class MvPlayer {
                 global: new Map([[MV_PLANAR_KEYWORD, made.planarReflection]]),
                 toggled: MV_TOGGLED_KEYWORDS,
                 stencil: made.mirrorStencil,
-                materials: made.clipMaterials,
+                materials: [...made.clipMaterials, ...made.musicItems.flatMap(item => item.materials)],
             });
             progress("shaders", 1, 1);
             return made;
@@ -645,6 +701,7 @@ export class MvPlayer {
                 penlight?.dispose();
                 decoration?.dispose();
                 effects?.dispose();
+                for (const model of itemModels) model?.dispose();
             }
             throw error;
         }
@@ -724,7 +781,12 @@ export class MvPlayer {
             const target = this.targets.get(state.name);
             const label = `${part.name}: ${state.name} · ${state.track.type}`;
             // A track of an object that is not on the stage is known and left out; any other that finds nothing is not handled.
-            const unbound = UNSTAGED_OBJECTS.some(prefix => state.name.startsWith(prefix)) ? MV_NOTE_IGNORED : MV_NOTE_TRACK;
+            const unbound = UNSTAGED_OBJECTS.some(prefix => state.name.startsWith(prefix)) || isMusicItemTrack(state.name) ? MV_NOTE_IGNORED : MV_NOTE_TRACK;
+            // The activation track of an item switches its game object.
+            if (!state.animation && target?.item && state.track.type === ACTIVATION_TRACK) {
+                this.others.push(new MvActivationHandler(part.director, state, { group: target.item.root }));
+                continue;
+            }
             if (!state.animation) {
                 this.track(part.director, state, target?.staged ?? null, label, unbound, readLut, readMaterials);
                 continue;
@@ -818,6 +880,15 @@ export class MvPlayer {
                 this.others.push(handler);
                 this.overlayBeforePost.push(handler);
             }
+        } else if (type === MV_TRACK_MUSIC_ITEM_UV_SCROLL || type === MV_TRACK_MUSIC_ITEM_SCALE_OVERRIDE) {
+            // The script of an item that is not put up takes nothing.
+            const item = this.scriptedItems.get(state.name);
+            if (!item) stats.note(MV_NOTE_IGNORED, label);
+            else if (type === MV_TRACK_MUSIC_ITEM_UV_SCROLL) this.others.push(new MvMusicItemUvScrollHandler(director, mixer.clips, item));
+            else this.others.push(new MvMusicItemScaleOverrideHandler(director, mixer.clips, item));
+        } else if (type === MV_TRACK_MUSIC_ITEM_OPACITY) {
+            // The game binds the item's game object to it, where the track's mixer takes only the item's script: it changes nothing.
+            stats.note(MV_NOTE_IGNORED, label);
         } else if (type === MV_TRACK_LIVE_EFFECT) {
             // The effects play their own tracks; without their prefabs, nothing is placed.
             if (!this.effects) stats.note(MV_NOTE_IGNORED, label);
@@ -961,6 +1032,9 @@ export class MvPlayer {
         this.scene.updateMatrixWorld(true);
         this.follow(time);
         if (!this.scriptsFirst || this.time !== this.time) this.scripts(time);
+        // The script of what a performer holds runs after all animation, by the mirror image of the performer at its position.
+        const performers = this.positions.performers;
+        for (const item of this.musicItems) item.lateUpdate(performers[item.entry.formation]?.reflectionHidden ?? false);
 
         this.camera.lateUpdate(renderer.width / renderer.height);
         // What hangs before the camera is scaled to its field of view after it.
@@ -995,6 +1069,7 @@ export class MvPlayer {
         if (this.penlight?.model.shownIn(views)) this.penlight.pose(views);
         this.effects?.pose(this.camera.camera, views);
         for (const character of this.characters) if (character.shownIn(views)) character.pose(views);
+        for (const item of this.musicItems) if (item.shownIn(views)) item.pose(views);
         for (const { shadows } of this.staged) shadows?.pose(views, this.shadows);
         const overlay = this.overlay && this.cameraDecoration?.model.shownIn(MV_VIEW_MAIN) ? this.overlay : null;
         if (overlay) this.cameraDecoration?.pose();
@@ -1019,7 +1094,7 @@ export class MvPlayer {
         return seen ? sub.view : null;
     }
 
-    /** Releases the performers and the stage. The renderer stays with its owner, its post-processing set as the game makes it. */
+    /** Releases the performers, what they hold and the stage. The renderer stays with its owner, its post-processing set as the game makes it. */
     dispose(): void {
         this.renderer.post?.effect.reset();
         // The stage's mirror is drawn from the draws of the stage, which go with it.
@@ -1027,6 +1102,7 @@ export class MvPlayer {
         for (const { shadows } of this.staged) shadows?.dispose();
         this.subCamera?.view.target.dispose();
         for (const character of this.characters) character.dispose();
+        for (const item of this.musicItems) item.dispose();
         for (const model of this.scenery) model.dispose();
         this.penlight?.dispose();
         this.cameraDecoration?.dispose();

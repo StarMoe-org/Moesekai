@@ -15,9 +15,11 @@
  * 5. the transparent picture: the materials whose queue lies past the opaque ones, from the
  *    farthest to the nearest. The floor that shows the mirror image is among them, and covers
  *    it partly;
- * 6. the mirror image of what the performers hold, as for 3.
+ * 6. what the performers hold while it is partly seen through, its picture and then its outline,
+ *    in the order of 5;
+ * 7. the mirror image of what the performers hold, as for 3.
  *
- * All but the fifth go over the opaque materials. What a stage goes over is in the order of
+ * All but the fifth and the sixth go over the opaque materials. What a stage goes over is in the order of
  * `core/sort.ts`, and a mesh whose box the camera does not see is left out of all of them.
  *
  * Where a stage has a mirror of its own (`planar`), what the mirror shows is drawn first, into a
@@ -46,7 +48,8 @@ import type { MvMaterial } from "./material.ts";
 import { MvPostPipeline } from "./post/pipeline.ts";
 import type { MvPublication } from "./publication.ts";
 import {
-    MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MV_STAGE_REFLECTION, MV_STAGE_REFLECTION_CASTER, MV_STAGE_TRANSPARENT_REFLECTION, MvShaderLibrary,
+    MV_STAGE_BASE, MV_STAGE_EYELASH, MV_STAGE_OUTLINE, MV_STAGE_REFLECTION, MV_STAGE_REFLECTION_CASTER, MV_STAGE_TRANSPARENT_BASE, MV_STAGE_TRANSPARENT_OUTLINE,
+    MV_STAGE_TRANSPARENT_REFLECTION, MvShaderLibrary,
     passOf, pickVariant, type MvPass, type MvShader, type MvVariant,
 } from "./shaderProgram.ts";
 import { MvStats } from "./stats.ts";
@@ -69,6 +72,9 @@ const STAGES: readonly Stage[] = [
     { tag: MV_STAGE_REFLECTION, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: true },
     { tag: MV_STAGE_EYELASH, from: 2001, to: 2450, transparent: false, reflection: false },
     { tag: MV_STAGE_BASE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true, reflection: false },
+    // What a performer holds while it is partly seen through: only its shader has passes for these.
+    { tag: MV_STAGE_TRANSPARENT_BASE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true, reflection: false },
+    { tag: MV_STAGE_TRANSPARENT_OUTLINE, from: MV_QUEUE_OPAQUE_END + 1, to: MV_QUEUE_END, transparent: true, reflection: false },
     // The game draws this one after the transparent picture, but of the opaque materials.
     { tag: MV_STAGE_TRANSPARENT_REFLECTION, from: 0, to: MV_QUEUE_OPAQUE_END, transparent: false, reflection: true },
 ];

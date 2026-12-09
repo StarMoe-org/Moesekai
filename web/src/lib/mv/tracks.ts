@@ -15,9 +15,11 @@
  * The other tracks do not touch one another's work, and come after. So do the tracks of the
  * camera's timeline that set the game's post-processing, whose handlers are here as well.
  */
+import type * as THREE from "three";
 import type { MvCharacter } from "./character.ts";
 import { activationOf, type MvDirector, type MvMixer, type MvOutputState } from "./core/director.ts";
 import { MV_MATERIAL_TYPES } from "./core/material.ts";
+import { readMusicItemScaleOverride, readMusicItemUvScroll, type MvMusicItemUvScroll } from "./core/musicItem.ts";
 import { readShadowClip, shadowMix, type MvShadowClip } from "./core/shadow.ts";
 import type { MvPostEffect } from "./core/postEffect.ts";
 import { applyLutTrack, readLutClip, type MvLutClip, type MvPostTrack } from "./core/postTracks.ts";
@@ -389,24 +391,81 @@ export class MvPartsAmbientHandler implements MvTrackHandler {
     }
 }
 
-/** A track that has a performer there while one of its clips plays (Unity's `ActivationTrack`). */
+/** A track that has a performer, or what a performer holds, there while one of its clips plays (Unity's `ActivationTrack`). */
 export class MvActivationHandler implements MvTrackHandler {
     private readonly director: MvDirector;
     private readonly state: MvOutputState;
-    private readonly character: MvCharacter;
-    /** Whether the performer was in the scene before the timeline played. */
+    private readonly target: { readonly group: THREE.Object3D };
+    /** Whether the object was in the scene before the timeline played. */
     private readonly initial: boolean;
 
-    constructor(director: MvDirector, state: MvOutputState, character: MvCharacter) {
+    constructor(director: MvDirector, state: MvOutputState, target: { readonly group: THREE.Object3D }) {
         this.director = director;
         this.state = state;
-        this.character = character;
-        this.initial = character.group.visible;
+        this.target = target;
+        this.initial = target.group.visible;
     }
 
     apply(): void {
-        this.character.group.visible = activationOf(this.state, this.director.ended, this.initial);
+        this.target.group.visible = activationOf(this.state, this.director.ended, this.initial);
     }
+}
+
+/** The main texture of an item as it is stored: what a UV-scroll track gives it outside its clips. */
+const UNSCROLLED: MvMusicItemUvScroll = { scale: [1, 1], offset: [0, 0] };
+
+/**
+ * A track that moves the main texture of what a performer holds (`MusicItemUvScrollTrack`):
+ * while one of its clips plays the item's script takes the scale and the offset of that clip, and
+ * otherwise those the texture is stored with. The clips do not blend.
+ */
+export class MvMusicItemUvScrollHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly clips: ReadonlyArray<{ start: number; end: number; scroll: MvMusicItemUvScroll }>;
+    private readonly item: MvMusicItemScripted;
+
+    constructor(director: MvDirector, clips: readonly MvTimelineClip[], item: MvMusicItemScripted) {
+        this.director = director;
+        this.clips = clips.map(clip => ({ start: clip.start, end: clip.end, scroll: readMusicItemUvScroll(clip) }));
+        this.item = item;
+    }
+
+    apply(): void {
+        const clip = clipAt(this.clips, this.director.time);
+        if (clip) this.item.scroll(clip.scroll.scale, clip.scroll.offset);
+        else this.item.scroll(UNSCROLLED.scale, UNSCROLLED.offset);
+    }
+}
+
+/**
+ * A track that makes what a performer holds larger while one of its clips plays
+ * (`MusicItemScaleOverrideTrack`), and gives it its own size back after (`musicItemOverrideScale`).
+ */
+export class MvMusicItemScaleOverrideHandler implements MvTrackHandler {
+    private readonly director: MvDirector;
+    private readonly clips: ReadonlyArray<{ start: number; end: number; scale: number | null }>;
+    private readonly item: MvMusicItemScripted;
+
+    constructor(director: MvDirector, clips: readonly MvTimelineClip[], item: MvMusicItemScripted) {
+        this.director = director;
+        this.clips = clips.map(clip => ({ start: clip.start, end: clip.end, scale: readMusicItemScaleOverride(clip) }));
+        this.item = item;
+    }
+
+    apply(): void {
+        const clip = clipAt(this.clips, this.director.time);
+        // A clip of another class leaves the item as the clip before left it, as the game's mixer does.
+        if (!clip) this.item.overrideScale(null);
+        else if (clip.scale !== null) this.item.overrideScale(clip.scale);
+    }
+}
+
+/** What the tracks of an item's own script act on (`components/musicItem.ts`). */
+export interface MvMusicItemScripted {
+    /** Gives the main texture of the item's materials a scale and an offset. */
+    scroll(scale: readonly [number, number], offset: readonly [number, number]): void;
+    /** Scales the item as a scale-override clip of `scale` does; null gives it its own size back. */
+    overrideScale(scale: number | null): void;
 }
 
 /**

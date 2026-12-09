@@ -30,6 +30,8 @@ import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
 import { MV_CAMERA_DECORATION_NAME } from "./components/cameraDecoration.ts";
 import { MV_PENLIGHT_NAME, MvPenlight } from "./components/penlight.ts";
+import type { MvMusicItemEntry } from "./core/musicItem.ts";
+import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MV_NOTE_SCENERY, MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
 import type { MvBox } from "./core/sort.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
@@ -40,6 +42,7 @@ import type { MvTexture } from "./gl/texture.ts";
 import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./material.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
+import { mvMaterialShader, type MvOwnShaders } from "./shaderProgram.ts";
 import { MvCpuSkin, sharesVertices } from "./skinCpu.ts";
 import { toUnityVertices } from "./space.ts";
 
@@ -68,7 +71,7 @@ export interface MvSceneryOptions {
 type Association = { nodes?: number; meshes?: number; primitives?: number; materials?: number };
 
 /** A model file as it is read once, for one model or several (`MvScenery.build`). */
-export interface MvModelFile {
+export interface MvModelFile extends MvOwnShaders {
     readonly gltf: GLTF;
     readonly json: SceneryJson;
     /**
@@ -92,7 +95,10 @@ export async function readModelFile(publication: MvPublication, asset: Costume3d
     // The loader made each node once, and has it still.
     const nodes: THREE.Object3D[] = await Promise.all((json.nodes ?? []).map((_, i) => gltf.parser.getDependency("node", i)));
     nodes.forEach((node, i) => associations.set(node, { ...associations.get(node), nodes: i }));
-    return { gltf, json, associations, images: imageMembers(json.images ?? [], role => publication.file(asset, role)), materials: new Map() };
+    return {
+        gltf, json, associations, images: imageMembers(json.images ?? [], role => publication.file(asset, role)), materials: new Map(),
+        asset: asset.name, ownShader: n => publication.ownShader(asset, n),
+    };
 }
 
 /** The JSON of a model file, as far as it is read here. */
@@ -294,7 +300,7 @@ export class MvScenery implements MvDrawable {
             const stored = entry?.extras?.unity ?? {};
             const slots = Object.entries(stored.textures ?? {}).filter(([, slot]) => slot.texture != null);
             const [shader, textures] = await Promise.all([
-                renderer.shaders.load(stored.shader ?? ""),
+                mvMaterialShader(renderer.shaders, stored, file),
                 Promise.all(slots.map(async ([property, slot]): Promise<MvTexture | null> => {
                     const texture = json.textures?.[slot.texture as number];
                     const image = texture?.source;
@@ -482,4 +488,40 @@ export async function loadPenlight(renderer: MvRenderer, publication: MvPublicat
         if (!(error instanceof MvDocumentError)) throw error;
         return note(error.reason);
     }
+}
+
+/** The kind of note an item of a performer leaves that is not put up. */
+export const MV_NOTE_MUSIC_ITEM = "music item";
+
+/**
+ * Reads the models of what the performers hold, one for each of `entries`, in their order: each
+ * a model of the stage's kind, named after the item's tracks (`components/musicItem.ts` sets it
+ * up). Two entries of one item read its asset once and have a model each. An item that is not
+ * published, or that cannot be read for whatever reason, is left out with a note, and the video is
+ * played without it; only a load that was given up on is an error, and nothing is kept then.
+ */
+export async function loadMusicItems(
+    renderer: MvRenderer, publication: MvPublication, entries: readonly MvMusicItemEntry[], signal?: AbortSignal,
+): Promise<Array<MvScenery | null>> {
+    const assets = new Map<number, Promise<Costume3dAssetDocument | null>>();
+    const { values, failure } = await mvSettle(entries.map(async (entry): Promise<MvScenery | null> => {
+        let asset = assets.get(entry.id);
+        if (!asset) assets.set(entry.id, asset = publication.musicItemModel(entry.id));
+        try {
+            const document = await asset;
+            if (!document) {
+                renderer.stats.note(MV_NOTE_MUSIC_ITEM, `${entry.tracks.name}: item ${entry.id} missing`);
+                return null;
+            }
+            return await MvScenery.load(renderer, publication, document, entry.tracks.name, { signal });
+        } catch (error) {
+            renderer.stats.note(MV_NOTE_MUSIC_ITEM, `${entry.tracks.name}: item ${entry.id} ${mvUnreadReason(error, signal)}`);
+            return null;
+        }
+    }));
+    if (failure) {
+        for (const model of values) model?.dispose();
+        throw failure.error;
+    }
+    return values.map(model => model ?? null);
 }
