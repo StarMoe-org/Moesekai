@@ -12,6 +12,11 @@ import type { MvShader } from "./shaderProgram.ts";
 /** The Unity side of a material of a model file (`extras.unity`). */
 export interface MvStoredMaterial {
     shader?: string;
+    /**
+     * For a shader only the effects carry: the member `shader/<n>` of their asset that holds its
+     * document (`MvPublication.ownShader`). Absent for a shader that is found by its name.
+     */
+    shaderProgram?: number;
     keywords?: { valid?: string[] };
     textures?: Record<string, { texture?: number | null; scale?: [number, number]; offset?: [number, number] }>;
     floats?: Record<string, number>;

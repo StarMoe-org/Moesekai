@@ -9,6 +9,11 @@
  * The game draws a character in stages, and a pass says by its `LIGHTMODE` tag which stage it
  * belongs to. A pass holds one program for each combination of keywords it was built for; the
  * keywords a material and the player have switched on choose among them.
+ *
+ * Most shaders are assets of their own, found by their names. The shaders that only the effects
+ * carry, those of the engine and of Unity's pipeline that the effects' bundles hold compiled
+ * (`Universal Render Pipeline/Particles/Unlit`, `Mobile/Particles/Multiply`, ...), are members
+ * of the effects' asset instead, which their materials name (`MvShaderLibrary.loadOwn`).
  */
 import type { MvShaderDocument, MvShaderPass, MvShaderProperty, MvShaderState } from "@/types/mv";
 import { unsupportedState } from "./gl/state.ts";
@@ -25,8 +30,9 @@ import type { MvStats } from "./stats.ts";
  * The particle shaders also have a pass of the stage `SekaiBlend`, which the player does not draw:
  * what the game draws in it is not known. The shaders of the engine and of Unity's pipeline that
  * the effects' bundle carries compiled (`Universal Render Pipeline/Particles/Unlit`,
- * `Universal Render Pipeline/Lit`, `Particles/Standard Unlit`, …) have no asset, and what they
- * draw is left out.
+ * `Particles/Standard Unlit`, …) have no asset: where the effects' asset holds their documents,
+ * they are read from there (`MvShaderLibrary.loadOwn`), and where it does not, as in its first
+ * version, what they draw is left out.
  */
 export const MV_SHADER_ASSETS: Readonly<Record<string, string>> = {
     "Hidden/Sekai/V2/UberPost": "player/shaders/sekaiuberpostv2",
@@ -134,11 +140,15 @@ const DEFERRED: ReadonlySet<string> = new Set(["Hidden/Sekai/Live/Reflection"]);
 
 /**
  * Shaders of materials the game's renderer for live shows draws nothing of: it draws the passes
- * that are tagged for one of its stages, or not at all, and the passes of Unity's own lit shader
- * are tagged for the stages of Unity's renderer. A few models carry such materials on meshes that
- * were never given a shader of the game. They are not read, and nothing is noted for them.
+ * that are tagged for one of its stages, or not at all. The passes of Unity's own lit shader are
+ * tagged for the stages of Unity's renderer, and of them the effects' bundles hold only the one
+ * that draws no colour (`DepthOnly`); those of the engine's `Standard` are tagged for the stages
+ * of the engine's older renderer (`FORWARDBASE`, `FORWARDADD`, `DEFERRED`), which the game's
+ * renderer draws in no build it ships. A few models carry such materials on meshes that were
+ * never given a shader of the game. They are not read, whether a name or the effects' asset
+ * gives them, and nothing is noted for them.
  */
-export const MV_SHADERS_NOT_DRAWN: ReadonlySet<string> = new Set(["Universal Render Pipeline/Lit"]);
+export const MV_SHADERS_NOT_DRAWN: ReadonlySet<string> = new Set(["Universal Render Pipeline/Lit", "Standard"]);
 
 /** The program type of OpenGL ES 3.0, the only one WebGL2 runs. */
 const PROGRAM_GLES3 = 4;
@@ -186,8 +196,13 @@ function stageOf(tags: Record<string, string>): string {
     return MV_STAGE_BASE;
 }
 
-/** The passes of `document` that are its own, each sub-shader's in a list. What of their state is not applied is noted. */
-function ownPasses(document: MvShaderDocument, stats: MvStats): MvPass[][] {
+/**
+ * The passes of `document` that are its own, each sub-shader's in a list; its programs are named
+ * after `origin`, which tells the document apart from others of the same name. A pass that is not
+ * drawn but grabs the picture (`grab`, Unity's `GrabPass`) is not one of them. What of their state
+ * is not applied is noted.
+ */
+function ownPasses(document: MvShaderDocument, origin: string, stats: MvStats): MvPass[][] {
     return document.sub_shaders.map(subShader => {
         const passes: MvPass[] = [];
         for (const pass of subShader.passes) {
@@ -196,7 +211,7 @@ function ownPasses(document: MvShaderDocument, stats: MvStats): MvPass[][] {
             for (const program of pass.programs) {
                 if (program.type !== PROGRAM_GLES3) continue;
                 variants.push({
-                    id: `${document.name}#${program.vertex}#${program.fragment}`,
+                    id: `${origin}#${program.vertex}#${program.fragment}`,
                     keywords: program.keywords.map(index => document.keywords[index]),
                     vertex: document.sources[program.vertex],
                     fragment: document.sources[program.fragment],
@@ -235,6 +250,8 @@ export class MvShaderLibrary {
     private readonly documents = new Map<string, Promise<MvShaderDocument | null>>();
     private readonly own = new Map<MvShaderDocument, MvPass[][]>();
     private readonly shaders = new Map<string, Promise<MvShader | null>>();
+    /** The shaders whose documents are their own (`loadOwn`), by where those are. */
+    private readonly ownShaders = new Map<string, Promise<MvShader | null>>();
 
     /** `read` gives the document of a `shader-program` asset, or null when it is not published. */
     constructor(read: (asset: string) => Promise<MvShaderDocument | null>, stats: MvStats) {
@@ -265,10 +282,10 @@ export class MvShaderLibrary {
         return null;
     }
 
-    /** The own passes of a document, made once. */
-    private passes(document: MvShaderDocument): MvPass[][] {
+    /** The own passes of a document, made once; `origin` names its programs (`ownPasses`). */
+    private passes(document: MvShaderDocument, origin = document.name): MvPass[][] {
         let passes = this.own.get(document);
-        if (!passes) this.own.set(document, passes = ownPasses(document, this.stats));
+        if (!passes) this.own.set(document, passes = ownPasses(document, origin, this.stats));
         return passes;
     }
 
@@ -298,9 +315,13 @@ export class MvShaderLibrary {
 
     private async resolve(name: string): Promise<MvShader | null> {
         const document = await this.document(name);
-        if (!document) return null;
+        return document && this.shaderOf(document, document.name);
+    }
+
+    /** The shader of `document`, whose programs are named after `origin`. */
+    private async shaderOf(document: MvShaderDocument, origin: string): Promise<MvShader> {
         const first: MvShaderPass[] = document.sub_shaders[0]?.passes ?? [];
-        const own = this.passes(document)[0] ?? [];
+        const own = this.passes(document, origin)[0] ?? [];
         const passes: MvPass[] = [], deferred: string[] = [];
         let next = 0;
         for (const pass of first) {
@@ -347,6 +368,45 @@ export class MvShaderLibrary {
         }
         return pending;
     }
+
+    /**
+     * The shader `name` whose document is its own rather than found by its name: one that only
+     * the effects carry, whose document is a member of their asset. `origin` says where the
+     * document is, the asset and the member: documents of one name in two places are two shaders,
+     * whose programs are built apart. `read` gives the document; where it gives none, or one of
+     * another shader, the shader is null and noted. Null without reading it for a shader the game
+     * does not draw with (`MV_SHADERS_NOT_DRAWN`). A pass it stands for of another shader is
+     * found by that shader's name, as for any shader.
+     */
+    loadOwn(name: string, origin: string, read: () => Promise<MvShaderDocument | null>): Promise<MvShader | null> {
+        let pending = this.ownShaders.get(origin);
+        if (!pending) {
+            pending = MV_SHADERS_NOT_DRAWN.has(name) ? Promise.resolve(null) : read().then(document => {
+                if (document?.name === name) return this.shaderOf(document, origin);
+                this.stats.note("shader", `${name} (${origin})`);
+                return null;
+            });
+            pending.catch(() => this.ownShaders.delete(origin));
+            this.ownShaders.set(origin, pending);
+        }
+        return pending;
+    }
+}
+
+/** Where the shaders a model file's asset holds are: the asset, and the document of its member `shader/<n>`. */
+export interface MvOwnShaders {
+    asset: string;
+    ownShader(n: number): Promise<MvShaderDocument | null>;
+}
+
+/**
+ * The shader of a material of a model file: one only the effects carry is read from the member of
+ * their asset the material names (`shaderProgram`), any other by its name (`shader`).
+ */
+export function mvMaterialShader(shaders: MvShaderLibrary, material: { shader?: string; shaderProgram?: number }, file: MvOwnShaders): Promise<MvShader | null> {
+    const own = material.shaderProgram;
+    const name = material.shader ?? "";
+    return typeof own === "number" ? shaders.loadOwn(name, `${file.asset}#shader/${own}`, () => file.ownShader(own)) : shaders.load(name);
 }
 
 /** The first pass of `shader` that is drawn in `stage`; null when it has none. */

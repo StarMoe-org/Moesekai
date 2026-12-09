@@ -40,6 +40,7 @@ import type { MvTexture } from "./gl/texture.ts";
 import { MvMaterial, type MvStoredMaterial, type MvTexturedJson } from "./material.ts";
 import { MvDocumentError, type MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
+import { mvMaterialShader, type MvOwnShaders } from "./shaderProgram.ts";
 import { MvCpuSkin, sharesVertices } from "./skinCpu.ts";
 import { toUnityVertices } from "./space.ts";
 
@@ -68,7 +69,7 @@ export interface MvSceneryOptions {
 type Association = { nodes?: number; meshes?: number; primitives?: number; materials?: number };
 
 /** A model file as it is read once, for one model or several (`MvScenery.build`). */
-export interface MvModelFile {
+export interface MvModelFile extends MvOwnShaders {
     readonly gltf: GLTF;
     readonly json: SceneryJson;
     /**
@@ -92,7 +93,10 @@ export async function readModelFile(publication: MvPublication, asset: Costume3d
     // The loader made each node once, and has it still.
     const nodes: THREE.Object3D[] = await Promise.all((json.nodes ?? []).map((_, i) => gltf.parser.getDependency("node", i)));
     nodes.forEach((node, i) => associations.set(node, { ...associations.get(node), nodes: i }));
-    return { gltf, json, associations, images: imageMembers(json.images ?? [], role => publication.file(asset, role)), materials: new Map() };
+    return {
+        gltf, json, associations, images: imageMembers(json.images ?? [], role => publication.file(asset, role)), materials: new Map(),
+        asset: asset.name, ownShader: n => publication.ownShader(asset, n),
+    };
 }
 
 /** The JSON of a model file, as far as it is read here. */
@@ -294,7 +298,7 @@ export class MvScenery implements MvDrawable {
             const stored = entry?.extras?.unity ?? {};
             const slots = Object.entries(stored.textures ?? {}).filter(([, slot]) => slot.texture != null);
             const [shader, textures] = await Promise.all([
-                renderer.shaders.load(stored.shader ?? ""),
+                mvMaterialShader(renderer.shaders, stored, file),
                 Promise.all(slots.map(async ([property, slot]): Promise<MvTexture | null> => {
                     const texture = json.textures?.[slot.texture as number];
                     const image = texture?.source;
