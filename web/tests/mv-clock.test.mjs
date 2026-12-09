@@ -174,14 +174,35 @@ async function audible(t, duration = 120) {
     return { clock, context, at };
 }
 
-test("a video is as long as the longer of its timelines and its sound, and starts at its beginning", async t => {
+test("a video with sound plays its song, and up to four seconds of its timelines after, as in the game; it starts at its beginning", async t => {
     const { clock, at } = await audible(t, 120);
-    assert.equal(clock.duration, 120);
+    assert.equal(clock.duration, 104, "the game shows four seconds past the song's end, not timelines that run on long after it");
     assert.equal(clock.playing, false);
     assert.equal(at(0), 0);
     assert.equal(at(3), 0);
+    assert.equal(await clock.load(new ArrayBuffer(8), 102.5), true);
+    assert.equal(clock.duration, 102.5, "timelines that end within those seconds end the video");
     assert.equal(await clock.load(new ArrayBuffer(8), 60), true);
-    assert.equal(clock.duration, 100, "the sound is longer than these timelines");
+    assert.equal(clock.duration, 100, "and the song plays to its end past timelines that stop before it");
+    clock.dispose();
+});
+
+test("a sound that cannot be read leaves the video as long as it was", async t => {
+    const { clock } = await audible(t, 120);
+    t.mock.method(FakeAudioContext.prototype, "decodeAudioData", async () => { throw new Error("not audio"); });
+    await assert.rejects(clock.load(new ArrayBuffer(8), 60), /not audio/);
+    assert.equal(clock.duration, 104);
+    clock.dispose();
+});
+
+test("playing a video that has played to its end starts it again", async t => {
+    const { clock, at } = await audible(t, 100);
+    clock.seek(100);
+    at(8);
+    assert.equal(clock.position, 100);
+    assert.equal(await clock.play(), true);
+    assert.equal(clock.playing, true);
+    close(at(8.05), 0);
     clock.dispose();
 });
 
@@ -247,6 +268,8 @@ test("moving a paused video shows at once; moving a playing one shows when it is
 });
 
 test("a video that has played to its end stops there", async t => {
+    FakeAudioContext.audioSeconds = 120;
+    t.after(() => { FakeAudioContext.audioSeconds = 100; });
     const { clock, at } = await audible(t, 120);
     let told = 0;
     clock.subscribe(() => told++);

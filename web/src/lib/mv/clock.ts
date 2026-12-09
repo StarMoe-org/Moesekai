@@ -9,6 +9,9 @@
 import { AudioTransport } from "../chart-preview/audioTransport.ts";
 import { MvClockSmoother, MvPlayhead } from "./core/clock.ts";
 
+/** Seconds the game goes on showing a video after its song has ended, before it fades out: `max(left - 1, 4)` at the end. */
+export const MV_AFTER_SONG = 4;
+
 /** The share by which the latency in use moves to what the browser reports, each frame: the report wavers. */
 const LATENCY_GAIN = 0.02;
 
@@ -20,7 +23,14 @@ export class MvClock {
     offset = 0;
     /** Whether the video is playing. */
     playing = false;
-    /** The length of the video in seconds: of its timelines or of its sound, whichever is longer. */
+    /**
+     * The length of the video in seconds. With sound it is that of the song, followed by up to
+     * `MV_AFTER_SONG` seconds of the timelines: when the song ends the game waits that long with
+     * the timelines running before it fades out (`BaseLiveController.CallPreExit`,
+     * `MusicVideoController.LiveExit`). Some timelines run on well past that (the rim lights of
+     * 0074 to 180 s, the song being 84 s), and the game never shows those. Without sound it is
+     * the length of the timelines.
+     */
     duration = 0;
     private readonly transport = new AudioTransport();
     private readonly playhead = new MvPlayhead();
@@ -78,7 +88,8 @@ export class MvClock {
 
     /**
      * Takes the sound of a video, as the bytes of an audio file, and the length of its timelines
-     * in seconds. The video is at its start, and not playing. Without sound it plays in silence.
+     * in seconds; the video is as long as `duration` says. Without sound it plays in silence. The
+     * video is at its start, and not playing.
      *
      * Decoding takes a while, and another video may be loaded meanwhile: the loads take their
      * turns, and the last one asked for is the one that stays. Resolves to whether this load is
@@ -91,16 +102,32 @@ export class MvClock {
         this.transport.stop();
         const loaded = this.loading.then(async () => {
             if (turn !== this.turn) return false;
-            this.transport.setDuration(duration);
-            await this.transport.setAudioData(audio);
+            if (!audio) {
+                this.transport.setDuration(duration);
+                await this.transport.setAudioData(null);
+            } else {
+                // The transport takes the longer of the length it is given and that of the sound.
+                const before = this.transport.getSnapshot().durationSec;
+                this.transport.setDuration(0);
+                try {
+                    await this.transport.setAudioData(audio);
+                } catch (error) {
+                    // The sound before stays where this one cannot be read, and so does the length of the video.
+                    this.transport.setDuration(before > 0 ? before : duration);
+                    throw error;
+                }
+                const song = this.transport.getSnapshot().durationSec;
+                this.transport.setDuration(Math.max(song, Math.min(duration, song + MV_AFTER_SONG)));
+            }
             return turn === this.turn;
         });
         this.loading = loaded.then(() => undefined, () => undefined);
         return loaded;
     }
 
-    /** Starts the playback; false when the browser does not let the sound start before the page was touched. */
+    /** Starts the playback, from the start where it has played to the end; false when the browser does not let the sound start before the page was touched. */
     play(): Promise<boolean> {
+        if (this.duration > 0 && this.position >= this.duration) this.transport.seek(0);
         return this.transport.play();
     }
 
