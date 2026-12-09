@@ -17,7 +17,7 @@
  */
 import type * as THREE from "three";
 import type { MvCharacter } from "./character.ts";
-import { activationOf, type MvDirector, type MvMixer, type MvOutputState } from "./core/director.ts";
+import { MvDirector, activationOf, type MvMixer, type MvOutputState } from "./core/director.ts";
 import { MV_MATERIAL_TYPES } from "./core/material.ts";
 import { readMusicItemScaleOverride, readMusicItemUvScroll, type MvMusicItemUvScroll } from "./core/musicItem.ts";
 import { readShadowClip, shadowMix, type MvShadowClip } from "./core/shadow.ts";
@@ -517,6 +517,66 @@ export class MvLutHandler implements MvTrackHandler {
         applyLutTrack(this.effect, this.clips, this.mixer.weights, this.director.time);
     }
 }
+
+/**
+ * A track that sets post-processing, as `mvSweepPost` has it: the output of a timeline it is,
+ * and either the track of one setting it is (`track`) or the clips of the track of the colour
+ * look-ups (`lut`), with the look-ups read so far.
+ */
+export interface MvPostOutput {
+    readonly director: MvDirector;
+    readonly state: MvOutputState;
+    readonly track: MvPostTrack | null;
+    readonly lut: readonly MvLutClip[] | null;
+}
+
+/**
+ * Evaluates the tracks `outputs` over the whole of their timelines and hands `seen` the
+ * settings `effect` they make, at every frame of `fps` and just inside both ends of each of
+ * their clips: what the tracks have post-processing do at any moment the video is played at,
+ * but for a clip shorter than a frame. They write `effect` as `MvPostTrackHandler` and
+ * `MvLutHandler` do, on directors of their own: the timelines as they are played are left as
+ * they were.
+ */
+export function mvSweepPost(outputs: readonly MvPostOutput[], effect: MvPostEffect, fps: number, seen: (effect: MvPostEffect) => void): void {
+    const copies = new Map<MvDirector, MvDirector>();
+    for (const { director } of outputs) {
+        if (copies.has(director)) continue;
+        const own = outputs.filter(entry => entry.director === director).map(entry => entry.state.output);
+        copies.set(director, new MvDirector({ ...director.timeline, outputs: own }));
+    }
+    const handlers: MvPostTrackHandler[] = [];
+    const luts: Array<{ director: MvDirector; mixer: MvMixer; clips: readonly MvLutClip[] }> = [];
+    const taken = new Map<MvDirector, number>();
+    for (const entry of outputs) {
+        const director = copies.get(entry.director) as MvDirector;
+        const index = taken.get(director) ?? 0;
+        taken.set(director, index + 1);
+        const mixer = director.outputs[index].layers[0];
+        if (entry.track) handlers.push(new MvPostTrackHandler(director, mixer, entry.track, effect));
+        else if (entry.lut) luts.push({ director, mixer, clips: entry.lut });
+    }
+    const times: number[] = [];
+    let end = 0;
+    for (const director of copies.values()) {
+        end = Math.max(end, director.timeline.duration);
+        for (const output of director.outputs) {
+            for (const layer of output.layers) for (const clip of layer.clips) times.push(clip.start + SWEEP_INSIDE, clip.end - SWEEP_INSIDE);
+        }
+    }
+    for (let frame = 0; frame / fps <= end; frame++) times.push(frame / fps);
+    for (const time of times) {
+        for (const director of copies.values()) director.evaluate(time);
+        effect.reset();
+        for (const handler of handlers) handler.prepare();
+        for (const handler of handlers) handler.apply();
+        for (const lut of luts) applyLutTrack(effect, lut.clips, lut.mixer.weights, lut.director.time);
+        seen(effect);
+    }
+}
+
+/** How far inside the ends of a clip `mvSweepPost` looks, in seconds: past a tick of the timeline, which a clip's ends are rounded to. */
+const SWEEP_INSIDE = 1e-4;
 
 /**
  * The track of the water of a stage (`WaterSurfaceTrack`, `WaterSurfaceController`): while one

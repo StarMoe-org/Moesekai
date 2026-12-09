@@ -72,6 +72,7 @@ import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
+import { MvPostEffect } from "./core/postEffect.ts";
 import { MV_TRACK_LUT, MvPostTrack, isPostTrack, readLutImage, type MvLutClip } from "./core/postTracks.ts";
 import { MV_TRACK_CHARACTER_SHADOW, readShadowClip, shadowPaths } from "./core/shadow.ts";
 import { MV_VIEW_ALL, MV_VIEW_MAIN } from "./core/view.ts";
@@ -85,6 +86,7 @@ import {
 import type { MvLutTexture } from "./gl/texture.ts";
 import type { MvMaterial } from "./material.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
+import { MvUber } from "./post/uber.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvOtherView, MvOverlay, MvPlanarMirror, MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
@@ -97,7 +99,7 @@ import { mvWithin } from "./hierarchy.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler,
     MvMusicItemScaleOverrideHandler, MvMusicItemUvScrollHandler, MvOverrideHandler, MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
-    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, type MvTrackHandler,
+    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, mvSweepPost, type MvPostOutput, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The keyword with which the game's floors show what the stage's own mirror shows (`PlanarReflectionPass.SetShaderEnableKeyword`). */
@@ -318,6 +320,8 @@ export class MvPlayer {
     /** The tracks that set the game's post-processing, in the order of the tracks, and the tracks of its colour look-ups. */
     private readonly post: MvPostTrackHandler[] = [];
     private readonly luts: MvLutHandler[] = [];
+    /** The same tracks, by the timeline and the output they are of, for `postVariants`. */
+    private readonly postOutputs: MvPostOutput[] = [];
     private readonly coc = new Float32Array(4);
     /** The outputs that play in the frame that is made, and the animators they play on. */
     private readonly playing: MvBoundOutput[] = [];
@@ -687,6 +691,7 @@ export class MvPlayer {
                 toggled: MV_TOGGLED_KEYWORDS,
                 stencil: made.mirrorStencil,
                 materials: [...made.clipMaterials, ...made.musicItems.flatMap(item => item.materials)],
+                post: made.postVariants(),
                 signal,
             });
             progress("shaders", 1, 1);
@@ -910,8 +915,11 @@ export class MvPlayer {
                 const handler = new MvLutHandler(director, mixer, effect);
                 handler.clips.forEach(readLut);
                 this.luts.push(handler);
+                this.postOutputs.push({ director, state, track: null, lut: handler.clips });
             } else {
-                this.post.push(new MvPostTrackHandler(director, mixer, new MvPostTrack(state.track, mixer.clips), effect));
+                const track = new MvPostTrack(state.track, mixer.clips);
+                this.post.push(new MvPostTrackHandler(director, mixer, track, effect));
+                this.postOutputs.push({ director, state, track, lut: null });
             }
         } else {
             stats.note(UNSTAGED_TRACKS.has(type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
@@ -1022,6 +1030,22 @@ export class MvPlayer {
         }
         return null;
     };
+
+    /**
+     * The sets of keywords the composite of post-processing is drawn with over the whole video
+     * (`MvUber.keywordsOf`), each once, as its tracks make them at every frame of `fps`
+     * (`mvSweepPost`). None where post-processing cannot run.
+     */
+    postVariants(fps = 60): Array<Set<string>> {
+        if (!this.renderer.post?.available || this.postOutputs.length === 0) return [];
+        const found = new Map<string, Set<string>>();
+        mvSweepPost(this.postOutputs, new MvPostEffect(), fps, effect => {
+            const keywords = MvUber.keywordsOf(effect);
+            const key = [...keywords].sort().join(" ");
+            if (!found.has(key)) found.set(key, keywords);
+        });
+        return [...found.values()];
+    }
 
     /** Brings the stage to `time`, in seconds from the start of the video. */
     evaluate(time: number): void {

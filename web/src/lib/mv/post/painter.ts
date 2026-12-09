@@ -49,6 +49,8 @@ export interface MvPostHost {
     readonly textures: MvTextures;
     /** The program of a variant, built the first time it is asked for; null for one that does not build. */
     program(pass: MvPass, variant: MvVariant): MvProgram | null;
+    /** Has the program of a variant built ahead of its first draw. */
+    warm(pass: MvPass, variant: MvVariant): void;
 }
 
 /** A picture a pass reads: its texture, and its size as a program is told it. */
@@ -131,6 +133,12 @@ export class MvPostPainter {
     program(pass: MvPass, keywords: ReadonlySet<string> = NO_KEYWORDS): MvProgram | null {
         const variant = pickVariant(pass, keywords);
         return variant && this.host.program(pass, variant);
+    }
+
+    /** Has the program of `pass` its `keywords` choose built ahead of its first draw. */
+    warm(pass: MvPass, keywords: ReadonlySet<string> = NO_KEYWORDS): void {
+        const variant = pickVariant(pass, keywords);
+        if (variant) this.host.warm(pass, variant);
     }
 
     private ready(pass: MvPass, keywords: ReadonlySet<string>): MvProgram | null {

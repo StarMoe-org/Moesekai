@@ -232,6 +232,8 @@ export interface MvPrepareOptions {
     stencil?: MvShader | null;
     /** Materials no primitive has yet, which clips give some as the video plays (the shadows'). */
     materials?: Iterable<MvMaterial>;
+    /** The keywords of the composite of post-processing at every moment of the video (`MvPlayer.postVariants`); without them, those of no effect. */
+    post?: Iterable<ReadonlySet<string>>;
     /** Stops the waiting for the programs; those not built by then are built when first drawn with. */
     signal?: AbortSignal;
 }
@@ -335,6 +337,7 @@ export class MvRenderer {
             ? new MvPostPipeline({
                 gl, stats: this.stats, globals: this.globals, shaders: this.shaders, state: this.state, bindings: this.bindings, textures: this.textures,
                 program: (pass, variant) => this.program(pass, variant),
+                warm: (pass, variant) => this.warm(pass, variant),
             }, width, height)
             : null;
     }
@@ -448,7 +451,7 @@ export class MvRenderer {
      * scripts and tracks switch on and off on materials as it plays: the variants each of them,
      * on or off, chooses are built too, so that a keyword that changes mid-video does not hold
      * up the frame it changes in. So are those of `options.materials`, which clips give to
-     * primitives later.
+     * primitives later, and the composites of post-processing of `options.post`.
      *
      * All are handed to the context at once, and resolves once they are built (`settle`): where
      * the context builds them on threads of its own, the page goes on meanwhile.
@@ -490,7 +493,7 @@ export class MvRenderer {
             for (const draw of drawable.draws) if (draw.material) build(draw.material);
         }
         for (const material of options.materials ?? []) build(material);
-        this.post?.prepare();
+        this.post?.prepare(options.post);
         return this.settle(options.signal);
     }
 

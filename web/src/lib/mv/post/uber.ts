@@ -17,6 +17,9 @@ import type { MvPostSource } from "./painter.ts";
 /** WebGL's `TEXTURE_3D`. */
 const TEXTURE_3D = 0x806f;
 
+/** The keyword of the composite that adds the glow, which `MvPostPipeline.render` names once the glow is made. */
+export const MV_BLOOM_KEYWORD = "_BLOOM";
+
 const NOWHERE: readonly number[] = [0, 0];
 const NO_VECTOR: readonly number[] = [0, 0, 0, 0];
 
@@ -48,12 +51,12 @@ export class MvUber {
 
     /**
      * Has `source` say what the composite reads of the settings `effect`, and `keywords` name the
-     * effects among them that show. `noLut` is a look-up to stand in where one of the two is not
+     * effects among them that show (`keywordsOf`, but for the glow). `noLut` is a look-up to stand in where one of the two is not
      * there.
      */
     update(effect: MvPostEffect, source: MvPostSource, noLut: WebGLTexture): void {
-        const keywords = this.keywords;
-        keywords.clear();
+        this.keywords.clear();
+        MvUber.keywordsOf(effect, this.keywords, false);
 
         source.set("_Vignette_Params1", effect.vignetteParams1(this.vignette1));
         source.set("_Vignette_Params2", effect.vignetteParams2(this.vignette2));
@@ -72,42 +75,46 @@ export class MvUber {
             source.set("_DarkColor", effect.darkColor);
             source.set("_DarkPosition", effect.darkPosition);
             source.set("_LightVector", effect.lightVector(this.light));
-            keywords.add("_LIGHT_OVERLAY");
         }
         if (effect.incidentLightActive) {
             source.set("_IncidentLightColor", effect.incidentColor);
             source.set("_IncidentLightVector", effect.incidentLightVector(this.incident));
-            keywords.add("_INCIDENT_LIGHT");
         }
-        if (effect.saturationBlurActive) keywords.add(effect.saturationBlurType === MV_SATURATION_BLUR_V2 ? "_SATURATION_BLUR_V2" : "_SATURATION_BLUR_V1");
         if (effect.blurActive) {
             source.set("_DirBlurStrength", effect.blurStrength);
-            if (effect.blurType === MV_BLUR_DIRECTIONAL) {
-                source.set("_DirBlurDirection", effect.blurVector(this.blurDirection));
-                keywords.add("_DIRECTIONAL_BLUR");
-            } else {
-                source.set("_DirBlurCenterPosition", effect.blurCenter);
-                keywords.add("_RADIAL_BLUR");
-            }
+            if (effect.blurType === MV_BLUR_DIRECTIONAL) source.set("_DirBlurDirection", effect.blurVector(this.blurDirection));
+            else source.set("_DirBlurCenterPosition", effect.blurCenter);
         }
-        if (effect.saturationActive) {
-            source.set("_Saturation", effect.saturation);
-            keywords.add("_SATURATION");
-        }
+        if (effect.saturationActive) source.set("_Saturation", effect.saturation);
         if (effect.chromaticActive) {
             source.set("_ChromaticAberrationParamType", effect.chromaticType);
             source.set("_ChromaticAberrationOffsetR", effect.chromaticOffsetR);
             source.set("_ChromaticAberrationOffsetG", effect.chromaticOffsetG);
             source.set("_ChromaticAberrationOffsetB", effect.chromaticOffsetB);
             source.set("_ChromaticAberrationScale", effect.chromaticScale);
-            keywords.add("_CHROMATIC_ABERRATION");
         }
         if (effect.lutActive) {
             // Where both are there, the program finds a colour in either by the size of the second.
             this.lut(effect, source, FRONT, effect.frontLut, this.front, noLut);
             this.lut(effect, source, BACK, effect.backLut, this.back, noLut);
-            keywords.add("_COLOR_LUT");
         }
+    }
+
+    /**
+     * The keywords the composite is drawn with for the settings `effect`, added to `keywords`:
+     * the variant a frame with these settings needs. The glow's is among them unless `bloom` is
+     * false, since the glow's pass names it (`MvPostPipeline.render`).
+     */
+    static keywordsOf(effect: MvPostEffect, keywords = new Set<string>(), bloom = true): Set<string> {
+        if (effect.lightOverlayActive) keywords.add("_LIGHT_OVERLAY");
+        if (effect.incidentLightActive) keywords.add("_INCIDENT_LIGHT");
+        if (effect.saturationBlurActive) keywords.add(effect.saturationBlurType === MV_SATURATION_BLUR_V2 ? "_SATURATION_BLUR_V2" : "_SATURATION_BLUR_V1");
+        if (effect.blurActive) keywords.add(effect.blurType === MV_BLUR_DIRECTIONAL ? "_DIRECTIONAL_BLUR" : "_RADIAL_BLUR");
+        if (effect.saturationActive) keywords.add("_SATURATION");
+        if (effect.chromaticActive) keywords.add("_CHROMATIC_ABERRATION");
+        if (effect.lutActive) keywords.add("_COLOR_LUT");
+        if (bloom && effect.bloomActive) keywords.add(MV_BLOOM_KEYWORD);
+        return keywords;
     }
 
     private lut(effect: MvPostEffect, source: MvPostSource, names: LutNames, setting: MvLutSetting, vector: Float32Array, noLut: WebGLTexture): void {
