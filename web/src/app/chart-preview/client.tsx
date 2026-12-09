@@ -11,7 +11,7 @@ import { getMusicScoreUrl, getMusicVocalAudioUrl, getMusicJacketUrl } from "@/li
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import MusicSelector from "@/components/deck-recommend/MusicSelector";
-import { Button, Chip, LoadingState, PageContainer, PageHeader, SectionCard, SegmentedButton, TextField } from "@/components/md3";
+import { Button, Chip, LoadingState, PageContainer, PageHeader, SectionCard, SegmentedButton, TextField, isModalHistoryRoundTrip } from "@/components/md3";
 import { mdArrowBack, mdHome, mdLink, mdMusicNote, mdPlayArrowFill } from "@/components/md3/icons";
 import type { IMusicInfo, IMusicVocalInfo, IMusicDifficultyInfo, MusicDifficultyType } from "@/types/music";
 
@@ -118,14 +118,25 @@ function ChartPreviewInner() {
     useEffect(() => {
         if (!paramsInitialized || urlSus) return;
 
-        const params = new URLSearchParams();
-        if (mode !== "song") params.set("mode", mode);
-        if (selectedMusicId) params.set("musicId", selectedMusicId);
-        if (selectedDifficulty !== "master") params.set("difficulty", selectedDifficulty);
-        if (previewActive) params.set("preview", "true");
-        if (urlFrom) params.set("from", urlFrom);
-        if (selectedVocalId !== null) params.set("vocalId", String(selectedVocalId));
-        replaceCurrentUrlSearchParams(params);
+        const write = () => {
+            const params = new URLSearchParams();
+            if (mode !== "song") params.set("mode", mode);
+            if (selectedMusicId) params.set("musicId", selectedMusicId);
+            if (selectedDifficulty !== "master") params.set("difficulty", selectedDifficulty);
+            if (previewActive) params.set("preview", "true");
+            if (urlFrom) params.set("from", urlFrom);
+            if (selectedVocalId !== null) params.set("vocalId", String(selectedVocalId));
+            replaceCurrentUrlSearchParams(params);
+        };
+        write();
+        // The song is chosen in a dialog, which has a history entry of its own while it is open and
+        // goes back from it when it closes. What was written meanwhile went to that entry: the one
+        // the page returns to is written again.
+        const returned = () => {
+            if (isModalHistoryRoundTrip()) write();
+        };
+        window.addEventListener("popstate", returned);
+        return () => window.removeEventListener("popstate", returned);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode, selectedMusicId, selectedDifficulty, selectedVocalId, previewActive, paramsInitialized, urlSus, router]);
 

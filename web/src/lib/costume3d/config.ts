@@ -79,6 +79,16 @@ export function costume3dSource(region: string): string | null {
     return `${base()}${region}/`;
 }
 
+/**
+ * The root of the client view of `region` at the same resolver, `<base>client/<region>/`: the
+ * assets the game ships inside its client package instead of downloading them, such as the
+ * shaders of post-processing. Null for a server without a published output.
+ */
+export function costume3dClientSource(region: string): string | null {
+    if (!costume3dRegions().includes(region as Costume3dRegion)) return null;
+    return `${base()}client/${region}/`;
+}
+
 /** Checks every value the functions above read; a wrong one throws. For the build. */
 export function costume3dCheckConfig(): void {
     base();

@@ -143,6 +143,23 @@ export class AudioTransport {
     this.emit()
   }
 
+  /** Stops playback, drops the decoded audio and closes the audio context; nobody is told. */
+  dispose() {
+    this.listeners.clear()
+    this.stopSource()
+    this.gainNode?.disconnect()
+    this.gainNode = null
+    this.audioBuffer = null
+    this.pendingGestureStart = false
+    this.baseTimeSec = 0
+    this.state = 'idle'
+    const context = this.audioContext
+    this.audioContext = null
+    if (context && context.state !== 'closed') {
+      void context.close().catch(() => {})
+    }
+  }
+
   seek(timeSec: number) {
     const clamped = this.clampTime(timeSec)
     const wasPlaying = this.state === 'playing'

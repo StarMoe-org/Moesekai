@@ -794,6 +794,24 @@ export const SEO_PAGE_METADATA = {
       "zh-TW": ["3D 服裝", "服裝預覽", "換裝"],
     },
   ),
+  mv: definePage(
+    "/mv",
+    { "zh-CN": "3D MV（实验）", "en-US": "3D MV (Experimental)", "ja-JP": "3D MV（試験版）", "ko-KR": "3D MV (실험)", "zh-TW": "3D MV（實驗）" },
+    {
+      "zh-CN": "在浏览器里播放 Project SEKAI 歌曲的 3D MV：原版阵容的角色、镜头、灯光、舞台与特效随歌曲同步。实验性功能。",
+      "en-US": "Play the 3D music videos of Project Sekai songs in your browser: the original cast, camera work, lighting, stage and effects in sync with the song. Experimental.",
+      "ja-JP": "Project SEKAI の楽曲の 3D MV をブラウザで再生。オリジナルメンバーのキャラクター、カメラワーク、ライト、ステージ、エフェクトが楽曲に同期します。試験版です。",
+      "ko-KR": "Project SEKAI 악곡의 3D MV를 브라우저에서 재생합니다. 원래 멤버의 캐릭터, 카메라 워크, 조명, 스테이지, 이펙트가 악곡에 맞춰 움직입니다. 실험 버전입니다.",
+      "zh-TW": "在瀏覽器裡播放 Project SEKAI 歌曲的 3D MV：原版陣容的角色、鏡頭、燈光、舞台與特效隨歌曲同步。實驗性功能。",
+    },
+    {
+      "zh-CN": ["3D MV", "MV 播放", "3D 模型"],
+      "en-US": ["3D MV", "music video player", "3D model"],
+      "ja-JP": ["3D MV", "MV再生", "3Dモデル"],
+      "ko-KR": ["3D MV", "MV 재생"],
+      "zh-TW": ["3D MV", "MV 播放"],
+    },
+  ),
   live2d_viewer: definePage(
     "/live2d",
     { "zh-CN": "Live2D 预览", "en-US": "Live2D Viewer", "ja-JP": "Live2D ビューア", "ko-KR": "Live2D 뷰어", "zh-TW": "Live2D 預覽" },

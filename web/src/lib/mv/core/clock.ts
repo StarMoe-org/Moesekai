@@ -1,0 +1,156 @@
+/**
+ * The time of a video's picture, from the clock its sound plays by.
+ *
+ * The game runs the timelines of a video on the position of the song. A page plays the song
+ * through the Web Audio API, whose clock moves a block of samples at a time and is ahead of what
+ * is heard by the latency of the output. A picture drawn at the position of the playback as read
+ * would stutter, and lead the sound. So the picture is timed in two steps:
+ *
+ * - `MvClockSmoother` follows the clock of the sound on the steady clock that times the frames;
+ * - `MvPlayhead` keeps where the video is as a function of that clock, and is asked where it was
+ *   at the moment that is heard now: the clock less the latency. A change of the playback takes
+ *   that long to be heard, and the picture changes with it.
+ */
+
+/**
+ * Follows a clock that advances in steps on a steady one. What the two differ by is taken as
+ * steady too, so each reading moves the estimate of it a little, and a reading that is far off
+ * the estimate is a jump of the clock, which is followed at once.
+ */
+export class MvClockSmoother {
+    private readonly gain: number;
+    private readonly jump: number;
+    private difference = NaN;
+
+    /** `gain`: the share of a reading's disagreement that is taken up. `jump`: how many seconds off a reading is no longer jitter. */
+    constructor(gain = 0.05, jump = 0.05) {
+        this.gain = gain;
+        this.jump = jump;
+    }
+
+    /** Forgets what was followed: the next reading is taken as it is. */
+    reset(): void {
+        this.difference = NaN;
+    }
+
+    /** Takes a reading: the clock reads `stepped` when the steady one reads `steady`, both in seconds. Returns the followed clock at that moment. */
+    update(stepped: number, steady: number): number {
+        const difference = stepped - steady;
+        // Also the first reading, whose distance from no estimate is not a number.
+        if (!(Math.abs(difference - this.difference) <= this.jump)) this.difference = difference;
+        else this.difference += (difference - this.difference) * this.gain;
+        return steady + this.difference;
+    }
+
+    /** The followed clock when the steady one reads `steady`; not a number before the first reading. */
+    at(steady: number): number {
+        return steady + this.difference;
+    }
+}
+
+/** From `at` of the clock on, the video is at `position` and moves `rate` seconds in each second. */
+interface Change {
+    at: number;
+    position: number;
+    rate: number;
+}
+
+/** Where a video is, as a function of a clock: it holds or moves from each moment its playback changed. */
+export class MvPlayhead {
+    /** The changes that still matter, in the order of their moments; the first reaches back for ever. */
+    private changes: Change[];
+
+    constructor(position = 0) {
+        this.changes = [{ at: -Infinity, position, rate: 0 }];
+    }
+
+    /** Holds the video at `position`, as if it had always been there. */
+    reset(position: number): void {
+        this.changes = [{ at: -Infinity, position, rate: 0 }];
+    }
+
+    /** From `at` of the clock on, the video is at `position` and moves at `rate`. Changes set for that moment or later give way. */
+    set(at: number, position: number, rate: number): void {
+        const changes = this.changes;
+        while (changes.length > 0 && changes[changes.length - 1].at >= at) changes.pop();
+        changes.push({ at, position, rate });
+    }
+
+    /** The position of the video at `clock`. Changes before the one in force then are forgotten, so the clock should not go far back. */
+    at(clock: number): number {
+        const changes = this.changes;
+        let index = changes.length - 1;
+        while (index > 0 && changes[index].at > clock) index--;
+        if (index > 0) changes.splice(0, index);
+        const { at, position, rate } = changes[0];
+        return rate === 0 || at === -Infinity ? position : position + (clock - at) * rate;
+    }
+}
+
+/**
+ * What is kept of a playback while its sound is changed: where it was and whether it played, to
+ * be taken up with the new sound, and the moment its picture stays at meanwhile. A change may
+ * take over from one that has not ended: that one found the playback as it was, the later one
+ * finds it stopped at its start, so what the first found is what counts.
+ */
+export class MvSoundChanges {
+    /** The moment the picture stays at while a change is under way; null while none is. */
+    held: number | null = null;
+    private found: { position: number; playing: boolean } | null = null;
+    private under = 0;
+
+    /**
+     * A change starts, before the sound in use is stopped: the playback is at `position`,
+     * `playing` or not, and the picture shows the moment `drawn`, not a number when it shows none.
+     */
+    begin(position: number, playing: boolean, drawn: number): void {
+        this.found ??= { position, playing };
+        this.held ??= drawn === drawn ? drawn : this.found.position;
+        this.under++;
+    }
+
+    /**
+     * Where the playback will go on and whether it will play, while a change is under way and the
+     * clock does not say; null when the clock does.
+     */
+    get pending(): Readonly<{ position: number; playing: boolean }> | null {
+        return this.found;
+    }
+
+    /** Moves where the playback will go on, and the picture with it. Without a change under way, nothing. */
+    seek(position: number): void {
+        if (!this.found) return;
+        this.found.position = position;
+        this.held = position;
+    }
+
+    /** Sets whether the playback will play once the sound is there. Without a change under way, nothing. */
+    play(playing: boolean): void {
+        if (this.found) this.found.playing = playing;
+    }
+
+    /** The new sound is in use: where the playback goes on, and whether it plays. */
+    taken(): { position: number; playing: boolean } {
+        const found = this.found ?? { position: 0, playing: false };
+        this.found = null;
+        return found;
+    }
+
+    /**
+     * A change ends, with its sound in use or not. When it was the last under way and none of
+     * them got that far, returns the position to put the playback back to; null otherwise.
+     */
+    end(): number | null {
+        if (--this.under > 0) return null;
+        const found = this.found;
+        this.found = null;
+        this.held = null;
+        return found ? found.position : null;
+    }
+
+    /** The video the changes were for is gone: nothing of it is kept. Changes under way still end. */
+    reset(): void {
+        this.found = null;
+        this.held = null;
+    }
+}

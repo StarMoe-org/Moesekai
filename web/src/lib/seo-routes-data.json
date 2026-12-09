@@ -58,6 +58,7 @@
   { "path": "/story-maker/play/", "pageKey": "story_maker_play", "priority": 0.3, "changefreq": "monthly", "indexable": false, "excludeReason": "Browser-local story player for local drafts or imported JSON files" },
   { "path": "/story-search/", "pageKey": "story_search", "priority": 0.7, "changefreq": "weekly", "indexable": true },
   { "path": "/costume-3d/", "pageKey": "costume_3d", "priority": 0.6, "changefreq": "monthly", "indexable": true },
+  { "path": "/mv/", "pageKey": "mv", "priority": 0.0, "changefreq": "never", "indexable": false, "excludeReason": "Experimental 3D music video player, not linked from the navigation yet; what it shows depends on the query string" },
   { "path": "/live2d/", "pageKey": "live2d_viewer", "priority": 0.6, "changefreq": "monthly", "indexable": true },
   { "path": "/chart-image/", "pageKey": "chart_image", "priority": 0.0, "changefreq": "never", "indexable": false, "excludeReason": "Parameter-driven chart image renderer; content depends entirely on query string" },
   { "path": "/mysekai-preview/", "pageKey": "mysekai_preview", "priority": 0.6, "changefreq": "daily", "indexable": true },
