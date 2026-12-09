@@ -53,7 +53,8 @@ import { crc32 } from "./core/hash.ts";
 import { mvSettle } from "./core/settle.ts";
 import { MV_EFFECT_DRAW_CAMERA_SELECT } from "./core/scripts.ts";
 import { MV_SCENE_TREE, mvWithin, nameGameObject } from "./hierarchy.ts";
-import { MV_LOOP_USE_SOURCE } from "./core/timeline.ts";
+import { MV_LOOP_USE_SOURCE, type MvTimelineClip } from "./core/timeline.ts";
+import { MV_PARTICLE_CURVE_STEP, MV_PARTICLE_FIELDS, MvParticleCurves } from "./core/particleCurves.ts";
 import { MV_VIEW_ALL, MV_VIEW_MAIN, mvViewsOf } from "./core/view.ts";
 import type { MvDrawable, MvDrawRenderer } from "./draw.ts";
 import { MvParticleSystems } from "./particles.ts";
@@ -106,6 +107,8 @@ interface Animator {
 export class MvEffectInstance {
     /** The track and the clip, for the notes. */
     readonly label: string;
+    /** The clip of the timeline that shows it. */
+    readonly clip: MvTimelineClip;
     readonly template: MvEffectTemplate;
     readonly model: MvScenery;
     /** Every component of the scene the effects' document lists, the scripts and the particle systems. */
@@ -124,10 +127,11 @@ export class MvEffectInstance {
     time = 0;
 
     constructor(
-        label: string, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>,
+        label: string, clip: MvTimelineClip, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>,
         particles: MvParticleSystems, trails: MvTrailRenderers,
     ) {
         this.label = label;
+        this.clip = clip;
         this.template = template;
         this.model = model;
         this.components = components;
@@ -195,13 +199,14 @@ export class MvEffects {
         const { values, failure } = await mvSettle(templates.flatMap((track, t) => track.map(async (template, input): Promise<MvEffectInstance | null> => {
             const state = states[t];
             if (!template) return null;
-            const label = `${state.name} #${state.layers[0].clips[input].index}`;
+            const clip = state.layers[0].clips[input];
+            const label = `${state.name} #${clip.index}`;
             const source = file.gltf.scenes[template.scene];
             if (!source) {
                 stats.note(MV_NOTE_EFFECT, `${label}: no scene ${template.scene}`);
                 return null;
             }
-            return instantiate(renderer, publication, file, source, label, componentsOf.get(template.scene) ?? [], template, signal);
+            return instantiate(renderer, publication, file, source, label, clip, componentsOf.get(template.scene) ?? [], template, signal);
         })));
         if (failure) {
             for (const instance of values) {
@@ -255,7 +260,10 @@ export class MvEffects {
             }
         }
         await Promise.all(pending);
-        for (const instance of this.instances) instance.cameras = camerasOf(instance);
+        for (const instance of this.instances) {
+            instance.cameras = camerasOf(instance);
+            animateParticles(instance);
+        }
     }
 
     /**
@@ -279,6 +287,10 @@ export class MvEffects {
                 // Trails that do not go on from the last frame are made anew from the clips at the times before.
                 if (instance.trails.stale(time)) {
                     instance.trails.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
+                }
+                // So are the places of the nodes whose systems emit over the distance they go.
+                if (instance.particles.stale(time)) {
+                    instance.particles.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
                 }
                 animateInstance(instance, time, videoTime);
                 for (const select of instance.cameras) select.apply(time, videoTime);
@@ -345,8 +357,8 @@ function animateInstance(instance: MvEffectInstance, time: number, videoTime: nu
  * instance is only drawn while its clip plays.
  */
 async function instantiate(
-    renderer: MvRenderer, publication: MvPublication, file: MvModelFile, source: THREE.Object3D, label: string, components: readonly Costume3dComponent[],
-    template: MvEffectTemplate, signal?: AbortSignal,
+    renderer: MvRenderer, publication: MvPublication, file: MvModelFile, source: THREE.Object3D, label: string, clip: MvTimelineClip,
+    components: readonly Costume3dComponent[], template: MvEffectTemplate, signal?: AbortSignal,
 ): Promise<MvEffectInstance> {
     const copy = cloneSkeletal(source);
     const original = new Map<THREE.Object3D, THREE.Object3D>();
@@ -372,7 +384,7 @@ async function instantiate(
     try {
         particles = await MvParticleSystems.build(renderer, file, model, components, collected, label);
         const trails = await MvTrailRenderers.build(renderer, model, components);
-        return new MvEffectInstance(label, template, model, components, collected, particles, trails);
+        return new MvEffectInstance(label, clip, template, model, components, collected, particles, trails);
     } catch (error) {
         particles?.dispose();
         model.dispose();
@@ -422,12 +434,82 @@ function rigsOf(instance: MvEffectInstance, stats: MvStats): void {
             const below = path === undefined ? null : path === base ? "" : relative(path);
             if (below !== null) rig.renderer(below, drawn);
         }
-        for (const { path, component } of [...(instance.scripts?.attached ?? []), ...instance.trails.attached]) {
+        for (const { path, component } of [...(instance.scripts?.attached ?? []), ...instance.trails.attached, ...instance.particles.attached]) {
             const below = path === base ? "" : relative(path);
             if (below !== null) rig.attach(below, component);
         }
         instance.animators.push({ rig, base, controllerClip, ownClip, controller: null, own: null });
     }
+}
+
+/** The fields of a particle system the player works out the clips animating, by the hashes the clips name them by. */
+let particleFields: Map<number, string> | null = null;
+
+/** A curve of a bound clip that gives one field of a particle system. */
+interface ParticleCurve {
+    readonly name: string;
+    readonly curve: number;
+    readonly integer: boolean;
+    /** The values at the frames of the grid, written as the clip is sampled. */
+    readonly column: Float32Array;
+}
+
+/**
+ * Gives the particle systems of `instance` the values its clips give their fields
+ * (`MvParticleSystems.animate`): for each field of each system, the curve of the clip's own clip
+ * that drives it, or that of a controller, the first animator that has one deciding, as the clip's
+ * own clip plays over its controllers (`animateInstance`). Each is taken on the grid of frames from
+ * the start of the clip (`MV_PARTICLE_CURVE_STEP`) up to its end: the clip's own clip at the time
+ * since the clip started, a controller's at the time of the video then. Each clip is sampled once
+ * for all the fields it gives.
+ */
+function animateParticles(instance: MvEffectInstance): void {
+    const paths = instance.particles.paths;
+    if (paths.length === 0) return;
+    particleFields ??= new Map(MV_PARTICLE_FIELDS.map(name => [crc32(name), name]));
+    const fields = particleFields;
+    const { clip } = instance;
+    const step = MV_PARTICLE_CURVE_STEP;
+    const frames = Math.max(Math.ceil((clip.clipIn + clip.duration * clip.timeScale) / step - 1e-6), 0) + 2;
+    const scale = clip.timeScale > 0 ? clip.timeScale : 1;
+    // The curves each bound clip gives, and those each system takes.
+    const sampled = new Map<MvBoundClip, { own: boolean; curves: ParticleCurve[] }>();
+    const bySystem = new Map<string, Map<string, Float32Array>>();
+    for (const path of paths) {
+        const taken = new Map<string, Float32Array>();
+        for (const animator of instance.animators) {
+            const below = animator.base === "" ? path : path === animator.base ? "" : path.startsWith(`${animator.base}/`) ? path.slice(animator.base.length + 1) : null;
+            if (below === null) continue;
+            const hash = below === "" ? 0 : crc32(below);
+            for (const [bound, own] of [[animator.own, true], [animator.controller, false]] as const) {
+                if (!bound) continue;
+                for (const binding of bound.clip.bindings) {
+                    if (binding.classId !== 198 || binding.path !== hash || binding.script !== null) continue;
+                    const name = fields.get(binding.attribute >>> 0);
+                    if (name === undefined || taken.has(name)) continue;
+                    let entry = sampled.get(bound);
+                    if (!entry) sampled.set(bound, entry = { own, curves: [] });
+                    const column = new Float32Array(frames);
+                    entry.curves.push({ name, curve: binding.curve, integer: binding.valueType === MV_VALUE_INTEGER, column });
+                    taken.set(name, column);
+                }
+            }
+        }
+        if (taken.size > 0) bySystem.set(path, taken);
+    }
+    if (bySystem.size === 0) return;
+    for (const [bound, { own, curves }] of sampled) {
+        const sampler = new MvClipSampler(bound.clip);
+        for (let k = 0; k < frames; k++) {
+            const at = k * step;
+            sampler.sample(bound.clip.timeAt(own ? at : clip.start + (at - clip.clipIn) / scale, bound.loop));
+            for (const curve of curves) curve.column[k] = curve.integer ? sampler.ints[curve.curve] : sampler.floats[curve.curve];
+        }
+    }
+    instance.particles.animate(path => {
+        const columns = bySystem.get(path);
+        return columns ? new MvParticleCurves(columns, step) : null;
+    });
 }
 
 /** The name of the field of `EffectDrawCameraSelectController` the clips change, as they name it. */
