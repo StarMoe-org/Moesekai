@@ -5,7 +5,8 @@
  *
  * A part the video can be shown without (the timelines of the stage, the penlights and the
  * effects, and the models of the effects) is left out with a note where it cannot be read, for
- * whatever reason; only a load that was given up on (its signal aborted) is not.
+ * whatever reason; only a load that was given up on (its signal aborted), or one whose request
+ * stalled (`fetchUnlessStalled`), is not.
  */
 import { MvFormatError } from "./config.ts";
 
