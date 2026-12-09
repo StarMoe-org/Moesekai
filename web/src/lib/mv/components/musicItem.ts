@@ -218,6 +218,8 @@ export class MvMusicItem implements MvDrawable, MvMusicItemScripted {
      * position is left out of the mirror image on the floor.
      */
     lateUpdate(reflectionHidden: boolean): void {
+        // A switched-off script keeps what it set last: after a seek into such a span, that of the frame drawn before the seek, as
+        // the game keeps it while one scrubs.
         if (!this.script.enabled) return;
         const renderers = this.model.renderers;
         if (this.entry.ownShaders) {
