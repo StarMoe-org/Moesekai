@@ -5,9 +5,11 @@
  */
 import { materialType, type MvMaterialType } from "./core/material.ts";
 import type { MvUniformSource, MvValue } from "./gl/program.ts";
+import { logicalBlend } from "./gl/state.ts";
 import type { MvSampler, MvTexture } from "./gl/texture.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
+import type { MvShaderStateValue } from "@/types/mv";
 
 /** The Unity side of a material of a model file (`extras.unity`). */
 export interface MvStoredMaterial {
@@ -130,6 +132,11 @@ export class MvMaterial implements MvUniformSource {
                 texture: slot.texture == null ? null : textures[slot.texture] ?? null,
                 tiling: [...(slot.scale ?? [1, 1]), ...(slot.offset ?? [0, 0])],
             });
+        }
+        // A blend operation a property gives is known here; one OpenGL ES does not have is drawn as an addition.
+        const number = (value: MvShaderStateValue): number => (typeof value === "object" ? this.number(value.property) : value);
+        for (const pass of shader.passes) {
+            if (logicalBlend(pass.state, number)) renderer.stats.note("pass state", `${shader.name}/${pass.name}: blend operation`);
         }
     }
 

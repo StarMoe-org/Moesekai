@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MvPassState, unsupportedState } from "../src/lib/mv/gl/state.ts";
+import { MvPassState, logicalBlend, unsupportedState } from "../src/lib/mv/gl/state.ts";
 import { passState, recordingContext } from "./mv-helpers.mjs";
 
 /** The calls that set `state`, with the properties a state names read from `properties`. */
@@ -105,7 +105,14 @@ test("what a state asks for that is not applied", () => {
     assert.deepEqual(unsupportedState(passState({ blend: [blend, blend] })), ["blending by target"]);
     assert.deepEqual(unsupportedState(passState({ blend: [{ ...blend, op: 4 }] })), []);
     assert.deepEqual(unsupportedState(passState({ blend: [{ ...blend, op: 5 }] })), ["blend operation"]);
-    assert.deepEqual(unsupportedState(passState({ blend: [{ ...blend, op: { property: "_BlendOp", value: 0 } }] })), ["blend operation"]);
+    // One a property gives is the material's to tell.
+    const named = { property: "_BlendOp", value: 0 };
+    assert.deepEqual(unsupportedState(passState({ blend: [{ ...blend, op: named }] })), []);
+    const of = properties => value => (typeof value === "object" ? properties[value.property] ?? 0 : value);
+    assert.equal(logicalBlend(passState({ blend: [{ ...blend, op: named }] }), of({ _BlendOp: 0 })), false);
+    assert.equal(logicalBlend(passState({ blend: [{ ...blend, op: named }] }), of({ _BlendOp: 4 })), false);
+    assert.equal(logicalBlend(passState({ blend: [{ ...blend, op: named }] }), of({ _BlendOp: 5 })), true);
+    assert.equal(logicalBlend(passState({ blend: [{ ...blend, op: 5 }] }), of({})), false);
     const stencil = passState().stencil;
     assert.deepEqual(unsupportedState(passState({ stencil: { ...stencil, front: { comp: 3, pass: 0, fail: 0, z_fail: 0 } } })), ["stencil by face"]);
     assert.deepEqual(unsupportedState(passState({ stencil: { ...stencil, back: { comp: 8, pass: { property: "_Op", value: 0 }, fail: 0, z_fail: 0 } } })), ["stencil by face"]);

@@ -243,3 +243,16 @@ test("a UI shader's depth test is Unity's own for meshes off a canvas: less or e
     new MvPassState(gl).apply(shader.passes[0].state, value => (typeof value === "object" ? material.number(value.property) : value));
     assert.ok(gl.calls.some(call => call[0] === "depthFunc" && call[1] === "LEQUAL"), JSON.stringify(gl.calls));
 });
+
+test("URP's blend operation from a property is noted only where it is one OpenGL ES does not have", async () => {
+    const { shaders } = library();
+    const document = urpUnlit();
+    const forward = document.sub_shaders[0].passes[0];
+    forward.state = passState();
+    forward.state.blend = [{ ...forward.state.blend[0], op: { property: "_BlendOp", value: 0 } }];
+    const { file } = holding(EFFECT, { 0: document });
+    const shader = await mvMaterialShader(shaders, { shader: URP_UNLIT, shaderProgram: 0 }, file);
+    assert.deepEqual(materialOf(shader, { floats: { _BlendOp: 0 } }).stats.all(), {});
+    assert.deepEqual(materialOf(shader).stats.all(), {});
+    assert.deepEqual(materialOf(shader, { floats: { _BlendOp: 6 } }).stats.list("pass state"), [`${URP_UNLIT}/ForwardLit: blend operation`]);
+});
