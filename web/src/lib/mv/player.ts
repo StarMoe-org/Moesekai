@@ -50,6 +50,7 @@
 import * as THREE from "three";
 import type { Costume3dAssetDocument } from "@/types/costume3d";
 import type { Costume3dPublication } from "../costume3d/publication.ts";
+import { isStalled } from "../costume3d/request.ts";
 import { MV_NOTE_IGNORED, MvRig, mvModelRig } from "./binding.ts";
 import { MV_FACE_SHADOW_LIMIT_KEYWORD, MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
 import { MV_MAIN_CAMERA, MvCameraRig } from "./components/camera.ts";
@@ -524,10 +525,13 @@ export class MvPlayer {
         const progress = options.onProgress ?? (() => {});
         let timelines = 0;
         // The shaders of post-processing are read beside everything else; a video is shown without it where they cannot be.
-        const post = renderer.post?.load().catch(() => {
+        const post = renderer.post?.load().catch(error => {
+            // A request that stalled fails the load, which may be tried again.
+            if (isStalled(error)) throw error;
             stats.note(MV_NOTE_POST, "shaders not read");
             return false;
         });
+        post?.catch(() => {});
         // The timelines of the stage and of the penlights are played where the stage is put up; that of penlights that
         // are not published is not read, which is asked beside the timelines (where it cannot be told, it is read).
         const penlightAsset = options.stage?.penlight ?? null;

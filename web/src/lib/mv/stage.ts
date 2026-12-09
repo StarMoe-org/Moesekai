@@ -8,6 +8,7 @@
  * and once after anything else changed.
  */
 import type { Costume3dPublication } from "../costume3d/publication.ts";
+import { fetchUnlessStalled } from "../costume3d/request.ts";
 import { MV_NOTE_CURVE, MV_NOTE_IGNORED } from "./binding.ts";
 import { MvClock } from "./clock.ts";
 import { resolveCast } from "./core/cast.ts";
@@ -303,7 +304,7 @@ export class MvStage {
     /** The bytes of the sound at `address`; null without one. */
     private async sound(address: string | null, signal?: AbortSignal): Promise<ArrayBuffer | null> {
         if (address === null) return null;
-        const response = await fetch(address, { signal });
+        const response = await fetchUnlessStalled(address, { signal });
         if (!response.ok) throw new Error(`${response.status} ${address}`);
         return response.arrayBuffer();
     }
@@ -356,8 +357,24 @@ export class MvStage {
         if (this.lost) throw new MvStageError("lost");
         // A video that failed to be drawn is read anew.
         if (this.player && this.failure === null && this.video?.models === load.models && this.video.mvId === load.mvId) return this.revoice(this.player, load, options);
-        const { signal } = options;
-        const progress = options.onProgress ?? (() => {});
+        // A part of the load that fails, a request that stalled say, stops the others: what they would read serves nothing.
+        const own = new AbortController();
+        const outer = options.signal;
+        const forward = () => own.abort(outer?.reason);
+        if (outer?.aborted) forward();
+        else outer?.addEventListener("abort", forward, { once: true });
+        try {
+            await this.put(load, own.signal, options.onProgress ?? (() => {}));
+        } catch (error) {
+            own.abort(error);
+            throw error;
+        } finally {
+            outer?.removeEventListener("abort", forward);
+        }
+    }
+
+    /** Puts a video on the stage that is not on it yet (`show`). */
+    private async put(load: MvStageLoad, signal: AbortSignal, progress: NonNullable<MvStageShowOptions["onProgress"]>): Promise<void> {
         this.clear();
         const { publication, renderer } = this.rendererFor(load.models, load.client);
         for (const kind of VIDEO_NOTES) renderer.stats.clear(kind);
@@ -372,7 +389,7 @@ export class MvStage {
         const data = await publication.data(load.mvId, { signal });
         if (!data) throw new MvStageError("unpublished", String(load.mvId));
         const cast = await resolveCast(data, { role: name => load.models.role(name), hasModel: asset => publication.hasModel(asset), height: load.height });
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         for (const note of cast.notes) renderer.stats.note(MV_NOTE_CAST, note);
         if (cast.members.length === 0) throw new Error(`mv_stage:video ${load.mvId} has no performer that can be staged`);
 

@@ -29,11 +29,13 @@ export async function mvSettle<T extends readonly unknown[]>(loads: readonly [..
  * Why a part the video can be shown without was not read, for its note: the `reason` the
  * readers of the published output give, `format` for a document this player cannot read, and
  * `not read` for a request that failed or anything else. A load whose `signal` was aborted is
- * not left out: its error is thrown again.
+ * not left out, nor one whose request stalled, which may pass: its error is thrown again.
  */
 export function mvUnreadReason(error: unknown, signal?: AbortSignal): string {
     if (signal?.aborted) throw error;
     const reason = (error as { reason?: unknown } | null)?.reason;
+    // A request that stalled (`fetchUnlessStalled`) may pass: the load fails, to be tried again, rather than leave the part out.
+    if (reason === "stalled") throw error;
     if (typeof reason === "string") return reason;
     if (error instanceof MvFormatError) return "format";
     return "not read";

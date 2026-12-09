@@ -30,6 +30,7 @@ export const mvMessages = {
         "notPublished": "The 3D MV data of this song hasn't been published yet.",
         "incompatible": "The published data doesn't match this version of the page. It will play once the site is updated.",
         "loadFailed": "Couldn't load",
+        "stalled": "The asset site sent nothing for {seconds} seconds. The connection may be unstable.",
         "contextLost": "The browser took back its graphics resources. The MV has to be loaded again.",
         "retry": "Retry",
         "regionUnavailable": "No 3D MV data for this server yet.",
