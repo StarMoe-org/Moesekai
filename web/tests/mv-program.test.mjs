@@ -2,12 +2,14 @@
  * Building a program in two steps (src/lib/mv/gl/program.ts): handing it to the context, and
  * asking how it came out once the context says it is done, which is what lets a context that
  * builds programs on threads of its own (`KHR_parallel_shader_compile`) do so while the page
- * goes on.
+ * goes on; and the first draw with each, made ahead (src/lib/mv/gl/firstDraw.ts).
  * Run with: node --experimental-strip-types --test tests/mv-program.test.mjs
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { MvBindings } from "../src/lib/mv/gl/bindings.ts";
+import { mvDrawOnce } from "../src/lib/mv/gl/firstDraw.ts";
 import { MvProgram, MvProgramError } from "../src/lib/mv/gl/program.ts";
 import { MvStats } from "../src/lib/mv/stats.ts";
 
@@ -89,3 +91,39 @@ test("a program given up unasked leaves nothing behind", () => {
     assert.deepEqual(gl.calls.filter(call => call[0].startsWith("delete")).map(call => call[0]), ["deleteShader", "deleteShader", "deleteProgram"]);
 });
 
+test("each program is drawn with once into a target of its own, and the context is left as the draws of a frame expect", () => {
+    const calls = [];
+    let made = 0;
+    const gl = new Proxy({ VIEWPORT: "VIEWPORT", COLOR_ATTACHMENT0: 0x8ce0, NONE: 0, getParameter: name => (name === "VIEWPORT" ? new Int32Array([0, 0, 640, 360]) : null) }, {
+        get(target, key) {
+            if (key in target) return target[key];
+            if (typeof key !== "string") return undefined;
+            if (/^[A-Z][A-Z0-9_]*$/.test(key)) return key;
+            if (key.startsWith("create")) return () => ({ [key.slice(6)]: ++made });
+            if (key === "fenceSync") return () => ({ fence: true });
+            return (...args) => { calls.push([key, ...args]); };
+        },
+    });
+    const bindings = new MvBindings(gl);
+    const program = outputs => ({ outputs, use: () => calls.push(["use", outputs]), apply: (source, stats) => calls.push(["apply", source.value("_Color"), source.texture("_MainTex", 0), stats]) });
+    assert.equal(mvDrawOnce(gl, [], bindings), null);
+    const drawn = mvDrawOnce(gl, [program([0]), program([0, 1, 2])], bindings);
+    const names = calls.map(call => call[0]);
+    // A texture made for the target is not left on a unit a program may read.
+    assert.deepEqual(calls.filter(call => call[0] === "bindTexture").at(-1), ["bindTexture", "TEXTURE_2D", null]);
+    assert.ok(names.lastIndexOf("bindTexture") < names.indexOf("drawArrays"));
+    // Each draws to the colours it writes, with nothing set and no texture.
+    assert.deepEqual(calls.filter(call => call[0] === "drawBuffers").map(call => call[1]), [[0x8ce0, 0, 0], [0x8ce0, 0x8ce1, 0x8ce2]]);
+    assert.deepEqual(calls.filter(call => call[0] === "apply").map(call => call.slice(1, 3)), [[undefined, null], [undefined, null]]);
+    assert.deepEqual(calls.filter(call => call[0] === "drawArrays"), [["drawArrays", "TRIANGLES", 0, 3], ["drawArrays", "TRIANGLES", 0, 3]]);
+    // What the draws of a frame expect: no framebuffer of this, no vertex array, the viewport as it was.
+    const after = calls.slice(names.lastIndexOf("drawArrays"));
+    assert.deepEqual(after.filter(call => ["bindVertexArray", "bindFramebuffer", "viewport"].includes(call[0])), [
+        ["bindVertexArray", null], ["bindFramebuffer", "FRAMEBUFFER", null], ["viewport", 0, 0, 640, 360],
+    ]);
+    // The target stays until the draws are done.
+    assert.ok(!names.includes("deleteFramebuffer"));
+    calls.length = 0;
+    drawn.release();
+    assert.deepEqual(calls.map(call => call[0]).sort(), ["deleteFramebuffer", "deleteSync", "deleteTexture", "deleteTexture", "deleteTexture", "deleteVertexArray"]);
+});
