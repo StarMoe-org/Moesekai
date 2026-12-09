@@ -13,7 +13,10 @@ import { MvDocumentError, MvPublication } from "../src/lib/mv/publication.ts";
 import { MV_FORMS } from "../src/lib/mv/core/config.ts";
 import { MV_STAGE_BASE, MvShaderLibrary, mvMaterialShader, passOf, pickVariant } from "../src/lib/mv/shaderProgram.ts";
 import { MvStats } from "../src/lib/mv/stats.ts";
-import { passState } from "./mv-helpers.mjs";
+import { MvGlobals } from "../src/lib/mv/globals.ts";
+import { MvMaterial } from "../src/lib/mv/material.ts";
+import { MvPassState } from "../src/lib/mv/gl/state.ts";
+import { passState, recordingContext } from "./mv-helpers.mjs";
 
 const ROOT = "https://assets.example/jp@v1/";
 const EFFECT = "live_pv/timeline/0282/effect/timeline";
@@ -219,4 +222,24 @@ test("a member that could not be read is read again", async () => {
     await assert.rejects(mvMaterialShader(shaders, { shader: URP_UNLIT, shaderProgram: 0 }, file), /offline/);
     assert.equal((await mvMaterialShader(shaders, { shader: URP_UNLIT, shaderProgram: 0 }, file)).name, URP_UNLIT);
     assert.equal(attempts, 2);
+});
+
+/** A material of `shader` with what its file stores, on a renderer that has only what is set for all shaders. */
+function materialOf(shader, stored = {}) {
+    const stats = new MvStats();
+    return { material: new MvMaterial({ globals: new MvGlobals(), stats }, "fx", shader, stored, []), stats };
+}
+
+test("a UI shader's depth test is Unity's own for meshes off a canvas: less or equal", async () => {
+    const { shaders } = library();
+    const ui = shaderDocument("Sekai/RankLive/UI/AlphaClip", [
+        pass("Default", {}, [program([], 0, 1)]),
+    ], { sources: ["v", "f"] });
+    ui.sub_shaders[0].passes[0].state = passState({ z_test: { property: "unity_GUIZTestMode", value: 0 } });
+    const { file } = holding(EFFECT, { 0: ui });
+    const shader = await mvMaterialShader(shaders, { shader: "Sekai/RankLive/UI/AlphaClip", shaderProgram: 0 }, file);
+    const { material } = materialOf(shader);
+    const gl = recordingContext();
+    new MvPassState(gl).apply(shader.passes[0].state, value => (typeof value === "object" ? material.number(value.property) : value));
+    assert.ok(gl.calls.some(call => call[0] === "depthFunc" && call[1] === "LEQUAL"), JSON.stringify(gl.calls));
 });
