@@ -297,3 +297,21 @@ test("a failed load is told by what can be done about it", () => {
     assert.equal(mvFailureOf(null), "loadFailed");
     assert.equal(mvFailureOf("a string"), "loadFailed");
 });
+
+test("what a performer holds is asked of the listing of its directory first, and is not asked for where the listing lacks it", async () => {
+    const item = "live_pv/model/music_item/0002/item";
+    const { publication, lookups } = published({
+        [item]: asset(item, "music-video-item", [["model", "glb"], ["texture/0", "png"]]),
+        "live_pv/model/music_item/0003/sourceimages/tex": asset("live_pv/model/music_item/0003/sourceimages/tex", "texture", [["image", "png"]], { form_version: 3 }),
+        "live_pv/model/music_item/0004/item": asset("live_pv/model/music_item/0004/item", "music-video-stage", [["model", "glb"]]),
+    });
+    const found = await publication.musicItemModel(2);
+    assert.equal(publication.file(found, "model").url, `${ROOT}${item}/model.glb`);
+    assert.deepEqual(lookups, ["live_pv/model/music_item/0002/", item]);
+    // A version that publishes the item's textures and not its model: the listing says so, and the asset is never asked for.
+    lookups.length = 0;
+    assert.equal(await publication.musicItemModel(3), null);
+    assert.equal(await publication.musicItemModel(55), null);
+    assert.deepEqual(lookups, ["live_pv/model/music_item/0003/", "live_pv/model/music_item/0055/"]);
+    await assert.rejects(publication.musicItemModel(4), refused("format", "music-video-stage 1"));
+});

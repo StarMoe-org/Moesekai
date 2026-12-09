@@ -1,9 +1,10 @@
 /**
  * Reading a music video from a published exporter output: the documents of the forms
  * `music-video-data`, `music-video-timeline`, `music-video-effect` and `shader-program`, the clip
- * binaries of a timeline, the models and textures of a stage and of the effects, and the shaders
- * only the effects carry (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`,
- * `shader-program.md`, `music-video-stage.md`, `music-video-effect.md`).
+ * binaries of a timeline, the models and textures of a stage, of the effects and of what the
+ * performers hold, and the shaders only the effects carry (sekai-exporter `docs/spec/music-video.md`,
+ * `clip-binaries.md`, `shader-program.md`, `music-video-stage.md`, `music-video-effect.md`,
+ * `music-video-item.md`).
  *
  * Assets are found through the reader of the costume pages (`Costume3dPublication`), which names
  * the version every file is read from, so a video and the models of its performers are of one
@@ -14,6 +15,7 @@ import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "
 import type { MvData, MvShaderDocument, MvTimelineDocument } from "@/types/mv";
 import { MvClip } from "./core/clipBinary.ts";
 import { MV_FORMATS, MV_FORMS, MV_SCENE_COMPONENTS_VERSION, MvFormatError, mvDataAsset, mvEffectAsset, mvTimelineAsset } from "./core/config.ts";
+import { mvMusicItemAsset, mvMusicItemDirectory } from "./core/musicItem.ts";
 
 /**
  * What this reader needs of a published version; `Costume3dPublication` is one. `asset` rejects
@@ -211,6 +213,18 @@ export class MvPublication {
     /** The `music-video-camera-decoration` asset `name`, what a video hangs before its camera; null when it is not published. */
     cameraDecorationModel(name: string): Promise<Costume3dAssetDocument | null> {
         return this.document(name, "music-video-camera-decoration");
+    }
+
+    /**
+     * The `music-video-item` asset of item `id`, what a performer holds; null when it is not
+     * published. The listing of the item's directory is asked first, which a version publishes
+     * where it has the item's textures, so an item without its model costs no request that fails.
+     */
+    async musicItemModel(id: number): Promise<Costume3dAssetDocument | null> {
+        const name = mvMusicItemAsset(id);
+        const files = await this.source.files(mvMusicItemDirectory(id));
+        if (!files.includes(`${name.slice(name.lastIndexOf("/") + 1)}${ASSET_DOCUMENT}`)) return null;
+        return this.document(name, "music-video-item");
     }
 
     /** The file of the member `role` of an asset; null when it has none. */

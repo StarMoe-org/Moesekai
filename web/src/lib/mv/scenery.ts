@@ -30,6 +30,8 @@ import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "
 import { disposeGroup, imageMembers, loadModel } from "../costume3d/assembly.ts";
 import { MV_CAMERA_DECORATION_NAME } from "./components/cameraDecoration.ts";
 import { MV_PENLIGHT_NAME, MvPenlight } from "./components/penlight.ts";
+import type { MvMusicItemEntry } from "./core/musicItem.ts";
+import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MV_NOTE_SCENERY, MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
 import type { MvBox } from "./core/sort.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
@@ -486,4 +488,40 @@ export async function loadPenlight(renderer: MvRenderer, publication: MvPublicat
         if (!(error instanceof MvDocumentError)) throw error;
         return note(error.reason);
     }
+}
+
+/** The kind of note an item of a performer leaves that is not put up. */
+export const MV_NOTE_MUSIC_ITEM = "music item";
+
+/**
+ * Reads the models of what the performers hold, one for each of `entries`, in their order: each
+ * a model of the stage's kind, named after the item's tracks (`components/musicItem.ts` sets it
+ * up). Two entries of one item read its asset once and have a model each. An item that is not
+ * published, or that cannot be read for whatever reason, is left out with a note, and the video is
+ * played without it; only a load that was given up on is an error, and nothing is kept then.
+ */
+export async function loadMusicItems(
+    renderer: MvRenderer, publication: MvPublication, entries: readonly MvMusicItemEntry[], signal?: AbortSignal,
+): Promise<Array<MvScenery | null>> {
+    const assets = new Map<number, Promise<Costume3dAssetDocument | null>>();
+    const { values, failure } = await mvSettle(entries.map(async (entry): Promise<MvScenery | null> => {
+        let asset = assets.get(entry.id);
+        if (!asset) assets.set(entry.id, asset = publication.musicItemModel(entry.id));
+        try {
+            const document = await asset;
+            if (!document) {
+                renderer.stats.note(MV_NOTE_MUSIC_ITEM, `${entry.tracks.name}: item ${entry.id} missing`);
+                return null;
+            }
+            return await MvScenery.load(renderer, publication, document, entry.tracks.name, { signal });
+        } catch (error) {
+            renderer.stats.note(MV_NOTE_MUSIC_ITEM, `${entry.tracks.name}: item ${entry.id} ${mvUnreadReason(error, signal)}`);
+            return null;
+        }
+    }));
+    if (failure) {
+        for (const model of values) model?.dispose();
+        throw failure.error;
+    }
+    return values.map(model => model ?? null);
 }
