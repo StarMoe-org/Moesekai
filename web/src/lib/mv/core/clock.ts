@@ -12,6 +12,24 @@
  *   that long to be heard, and the picture changes with it.
  */
 
+/** Seconds the game takes to fade the picture of a video out to black once it has shown what follows the song. */
+export const MV_FADE_OUT = 2;
+
+/**
+ * How bright the picture of a video is at `time` seconds into it, for a fade to black that
+ * starts at `from`: 1 as drawn, 0 black. The game shows the picture of the 3D camera, with its
+ * post-processing, on a quad whose colour multiplies it (`FrontMusicVideoView`); at the end it
+ * tweens that colour from white to black over `MV_FADE_OUT` seconds (`Finish`, `DOColor`) with
+ * DOTween's default ease, set to `OutQuad` in the game (`dotweensettings`), in gamma space (the
+ * project's colour space). The timelines go on running meanwhile. A `from` of Infinity never fades.
+ */
+export function mvFade(time: number, from: number): number {
+    if (!(time > from)) return 1;
+    const left = 1 - Math.min((time - from) / MV_FADE_OUT, 1);
+    // OutQuad eases the colour 1 - left² of the way to black.
+    return left * left;
+}
+
 /**
  * Follows a clock that advances in steps on a steady one. What the two differ by is taken as
  * steady too, so each reading moves the estimate of it a little, and a reading that is far off

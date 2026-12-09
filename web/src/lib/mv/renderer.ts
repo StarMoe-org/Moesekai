@@ -38,6 +38,7 @@ import { MV_QUEUE_END, MV_QUEUE_OPAQUE_END, mvBoxInView, mvOpaqueOrder, mvTransp
 import { MV_VIEW_MAIN, MV_VIEW_SUB } from "./core/view.ts";
 import { drawn, type MvDraw, type MvDrawRenderer, type MvDrawable, type MvRendererView } from "./draw.ts";
 import { MvBindings } from "./gl/bindings.ts";
+import { MvFade } from "./gl/fade.ts";
 import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
 import { MvGpuSkinning } from "./gl/skin.ts";
 import { MvPassState } from "./gl/state.ts";
@@ -248,6 +249,11 @@ export class MvRenderer {
     /** Which of the target's colours is shown: 0, the picture. Another is shown as it was drawn. */
     shownColor = 0;
     /**
+     * How bright the frame is shown on the canvas: 1 as it is drawn, 0 black. The game's fade to
+     * black at the end of a video (`mvFade`) darkens the finished picture, post-processing and all.
+     */
+    fade = 1;
+    /**
      * The game's post-processing, for a renderer that was asked to have it. Frames go through it
      * once its shaders are read (`MvPostPipeline.load`) and while it is switched on.
      */
@@ -280,6 +286,7 @@ export class MvRenderer {
     /** What the draws of the frame have bound; nothing is known of it between frames. */
     private readonly bindings: MvBindings;
     private readonly target: MvRenderTarget;
+    private readonly fader: MvFade;
     private readonly colors: number;
     /** The programs built so far, by the variant they were built from; null for one that does not build on this device. */
     private readonly programs = new Map<string, MvProgram | null>();
@@ -317,6 +324,7 @@ export class MvRenderer {
         this.bindings = new MvBindings(gl);
         this.colors = options.colors ?? 1;
         this.target = new MvRenderTarget(gl, width, height, { colors: this.colors });
+        this.fader = new MvFade(gl);
         this.post = options.post
             ? new MvPostPipeline({
                 gl, stats: this.stats, globals: this.globals, shaders: this.shaders, state: this.state, bindings: this.bindings, textures: this.textures,
@@ -517,6 +525,12 @@ export class MvRenderer {
             gl.bindVertexArray(null);
             this.target.present(this.shownColor);
         }
+        if (this.fade < 1) {
+            this.fader.apply(this.fade);
+            // It changed what the draws of the next frame take to be bound and set.
+            this.bindings.forget();
+            this.state.reset();
+        }
     }
 
     /** Draws what `other` sees of `drawables` into its target; the camera of the picture is set on `globals` again after. */
@@ -708,6 +722,7 @@ export class MvRenderer {
         this.skinning.dispose();
         this.post?.dispose();
         this.target.dispose();
+        this.fader.dispose();
         this.mirrorTarget?.dispose();
     }
 }

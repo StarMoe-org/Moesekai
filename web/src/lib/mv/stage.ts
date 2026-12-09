@@ -11,7 +11,7 @@ import type { Costume3dPublication } from "../costume3d/publication.ts";
 import { MV_NOTE_CURVE, MV_NOTE_IGNORED } from "./binding.ts";
 import { MvClock } from "./clock.ts";
 import { resolveCast } from "./core/cast.ts";
-import { MvSoundChanges } from "./core/clock.ts";
+import { MvSoundChanges, mvFade } from "./core/clock.ts";
 import { MV_NOTE_SCENERY, mvStagePlan } from "./core/stagePlan.ts";
 import { MV_NOTE_PERFORMER, MV_NOTE_TRACK, MvPlayer } from "./player.ts";
 import { MV_CLIENT_SHADERS, MvPublication } from "./publication.ts";
@@ -340,6 +340,8 @@ export class MvStage {
         } finally {
             const back = this.changes.end();
             if (back !== null && this.player === player && !this.lost && !this.disposed) this.clock.seek(back);
+            // Another sound may fade the picture elsewhere.
+            this.drawn = NaN;
             this.changed();
         }
     }
@@ -404,6 +406,7 @@ export class MvStage {
             if (!player) {
                 // The empty stage is drawn once.
                 if (this.drawn === this.drawn) return;
+                if (this.rendering) this.rendering.renderer.fade = 1;
                 this.rendering?.renderer.render([]);
                 this.drawn = 0;
                 return;
@@ -414,6 +417,8 @@ export class MvStage {
             const started = performance.now();
             player.evaluate(time);
             const evaluated = performance.now();
+            // The video fades to black at its end, as in the game.
+            player.renderer.fade = mvFade(time, this.clock.fadeFrom);
             player.render();
             this.spentEvaluating = evaluated - started;
             this.spentRendering = performance.now() - evaluated;
