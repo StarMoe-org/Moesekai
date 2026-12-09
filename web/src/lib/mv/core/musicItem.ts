@@ -89,6 +89,35 @@ export function musicItemEntries(performers: Iterable<{ readonly formation: numb
     return entries.sort((a, b) => a.formation - b.formation || a.index - b.index);
 }
 
+/** Which tracks find the items put up, by the tracks' names. */
+export interface MvMusicItemRoutes<T> {
+    /** The item's game object, for the animation and the activation tracks of its name and of its `_MV` name. */
+    readonly objects: ReadonlyMap<string, T>;
+    /**
+     * The item's script, for the tracks that scroll and scale it: only where a timeline has a track
+     * of the item's own name, as the game binds the script with that track alone (CharacterNode.cs:271-284).
+     */
+    readonly scripts: ReadonlyMap<string, T>;
+}
+
+/** The routes of the tracks of `items` to them; the first item of a name keeps it. */
+export function musicItemRoutes<T extends { readonly entry: MvMusicItemEntry }>(items: Iterable<T>): MvMusicItemRoutes<T> {
+    const objects = new Map<string, T>(), scripts = new Map<string, T>();
+    for (const item of items) {
+        const { tracks, named } = item.entry;
+        for (const name of [tracks.name, tracks.mv]) if (!objects.has(name)) objects.set(name, item);
+        if (named) for (const name of [tracks.uvScroll, tracks.scaleOverride]) if (!scripts.has(name)) scripts.set(name, item);
+    }
+    return { objects, scripts };
+}
+
+const MUSIC_ITEM_TRACK = /^MusicItem\d+_\d+(?:_|$)/;
+
+/** Whether a track is one of an item's: where the item is not put up, it finds nothing and is left out, as the game leaves it. */
+export function isMusicItemTrack(name: string): boolean {
+    return MUSIC_ITEM_TRACK.test(name);
+}
+
 /** The directory of the prefab of item `id` in a published version, and the name of its asset. */
 export function mvMusicItemDirectory(id: number): string {
     return `live_pv/model/music_item/${String(id).padStart(4, "0")}/`;

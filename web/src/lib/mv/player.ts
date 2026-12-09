@@ -66,7 +66,7 @@ import type { MvClip } from "./core/clipBinary.ts";
 import { MV_DRIVEN_PARTS, MV_EFFECT_PART, MV_PENLIGHT_PART, MV_STAGE_PART } from "./core/config.ts";
 import {
     MV_MUSIC_ITEM_OPAQUE_SHADER, MV_MUSIC_ITEM_TRANSPARENT_SHADER, MV_TRACK_MUSIC_ITEM_OPACITY, MV_TRACK_MUSIC_ITEM_SCALE_OVERRIDE, MV_TRACK_MUSIC_ITEM_UV_SCROLL,
-    musicItemEntries,
+    isMusicItemTrack, musicItemEntries, musicItemRoutes,
 } from "./core/musicItem.ts";
 import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
@@ -123,7 +123,6 @@ const ACTIVATION_TRACK = "ActivationTrack";
  */
 const UNSTAGED_OBJECTS = ["SubCamera", "CameraDecoration"];
 /** The tracks of what a performer holds (`core/musicItem.ts`): of one that is not put up, for it is not published or its performer is not there, they are known and left out. */
-const MUSIC_ITEM_TRACK = /^MusicItem\d+_\d+(?:_|$)/;
 /** The names the tracks of the models of a stage have. */
 const STAGE_MODEL = new RegExp(`^(?:${MV_STAGE_NAME}|${MV_DECORATION_NAME}\\d+)$`);
 
@@ -421,12 +420,10 @@ export class MvPlayer {
         // What a performer holds stands beside the performers, and its tracks find it by its names; those of its script, by theirs
         // where a track has its own name.
         this.musicItems = items;
-        for (const item of items) {
-            this.scene.add(item.model.group);
-            const { tracks, named } = item.entry;
-            for (const name of [tracks.name, tracks.mv]) if (!this.targets.has(name)) this.targets.set(name, { rig: item.rig, staged: null, item });
-            if (named) for (const name of [tracks.uvScroll, tracks.scaleOverride]) this.scriptedItems.set(name, item);
-        }
+        for (const item of items) this.scene.add(item.model.group);
+        const routes = musicItemRoutes(items);
+        for (const [name, item] of routes.objects) if (!this.targets.has(name)) this.targets.set(name, { rig: item.rig, staged: null, item });
+        for (const [name, item] of routes.scripts) this.scriptedItems.set(name, item);
         this.drawables = [
             ...scenery, ...(penlight ? [penlight.model] : []), ...(effects?.drawables ?? []), ...this.characters, ...items,
             ...this.staged.flatMap(({ shadows }) => (shadows ? [shadows] : [])),
@@ -657,6 +654,8 @@ export class MvPlayer {
                 const model = itemModels[i];
                 const performer = cast.find(candidate => candidate.slot.formation === entry.formation);
                 if (!model || !performer) return [];
+                // The lift is read from the performer's model; one not on the stage is not loaded, and its item stands unlifted. The
+                // game lifts it all the same, which shows only where such an item is drawn while its performer is not (none is, so far).
                 const character = staged.find(loaded => loaded.performer === performer)?.character;
                 const setup = { height: performer.height, heelOffset: character?.heelOffset ?? 0 };
                 return [new MvMusicItem(entry, model, setup, itemShaders, detail => stats.note(MV_NOTE_MUSIC_ITEM, detail))];
@@ -782,7 +781,7 @@ export class MvPlayer {
             const target = this.targets.get(state.name);
             const label = `${part.name}: ${state.name} · ${state.track.type}`;
             // A track of an object that is not on the stage is known and left out; any other that finds nothing is not handled.
-            const unbound = UNSTAGED_OBJECTS.some(prefix => state.name.startsWith(prefix)) || MUSIC_ITEM_TRACK.test(state.name) ? MV_NOTE_IGNORED : MV_NOTE_TRACK;
+            const unbound = UNSTAGED_OBJECTS.some(prefix => state.name.startsWith(prefix)) || isMusicItemTrack(state.name) ? MV_NOTE_IGNORED : MV_NOTE_TRACK;
             // The activation track of an item switches its game object.
             if (!state.animation && target?.item && state.track.type === ACTIVATION_TRACK) {
                 this.others.push(new MvActivationHandler(part.director, state, { group: target.item.root }));

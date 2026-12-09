@@ -13,7 +13,7 @@ import { MvClip } from "../src/lib/mv/core/clipBinary.ts";
 import { MvDirector } from "../src/lib/mv/core/director.ts";
 import { crc32 } from "../src/lib/mv/core/hash.ts";
 import {
-    MV_KEYBOARD_ADJUSTER, MV_MUSIC_ITEM_OPAQUE_SHADER, MV_MUSIC_ITEM_TRANSPARENT_SHADER, keyboardAdjusted, musicItemEntries, musicItemLook, musicItemOverrideScale,
+    MV_KEYBOARD_ADJUSTER, MV_MUSIC_ITEM_OPAQUE_SHADER, MV_MUSIC_ITEM_TRANSPARENT_SHADER, isMusicItemTrack, keyboardAdjusted, musicItemEntries, musicItemRoutes, musicItemLook, musicItemOverrideScale,
     musicItemTracks, mvMusicItemAsset,
 } from "../src/lib/mv/core/musicItem.ts";
 import { parseTimeline } from "../src/lib/mv/core/timeline.ts";
@@ -53,6 +53,19 @@ test("an item is put up where its performer is and a track has its name or its _
     ]);
     // The track of a position without a performer finds nothing.
     assert.ok(!entries.some(entry => entry.formation === 3));
+});
+
+test("the tracks of an item's script find it only where a track has the item's own name, and every track of an item is known", () => {
+    const performers = [{ formation: 0, info: { musicItemInfos: [{ id: 2 }] } }, { formation: 1, info: { musicItemInfos: [{ id: 5 }] } }];
+    const entries = musicItemEntries(performers, new Set(["MusicItem0_0", "MusicItem0_0_MV", "MusicItem1_0_MV"]));
+    const items = entries.map(entry => ({ entry }));
+    const { objects, scripts } = musicItemRoutes(items);
+    assert.deepEqual([...objects].map(([name, item]) => [name, item.entry.id]), [["MusicItem0_0", 2], ["MusicItem0_0_MV", 2], ["MusicItem1_0", 5], ["MusicItem1_0_MV", 5]]);
+    // The item of only an _MV track is moved, but its script is never bound (CharacterNode.cs:271-284).
+    assert.deepEqual([...scripts].map(([name, item]) => [name, item.entry.id]), [["MusicItem0_0_UvScroll", 2], ["MusicItem0_0_ScaleOverride", 2]]);
+    // The tracks of an item that is not put up are left out, and nothing else is taken for one.
+    for (const name of ["MusicItem3_0", "MusicItem3_0_MV", "MusicItem3_0_Opacity", "MusicItem12_1_UvScroll"]) assert.ok(isMusicItemTrack(name), name);
+    for (const name of ["MusicItem", "MusicItem3", "MusicItem3_0x", "Character3_MusicItem0_0"]) assert.ok(!isMusicItemTrack(name), name);
 });
 
 test("the script hides an item of no opacity, draws one of full opacity opaque and any other seen through", () => {
