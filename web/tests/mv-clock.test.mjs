@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MV_FADE_OUT, MvClockSmoother, MvPlayhead, MvSoundChanges, mvFade } from "../src/lib/mv/core/clock.ts";
+import { MV_FADE_OUT, MV_START_COVER_FADE, MV_START_COVER_HOLD, MvClockSmoother, MvPlayhead, MvSoundChanges, mvFade, mvStartCover } from "../src/lib/mv/core/clock.ts";
 import { MV_AFTER_SONG, MvClock } from "../src/lib/mv/clock.ts";
 
 const close = (actual, expected, message, tolerance = 1e-9) => assert.ok(Math.abs(actual - expected) < tolerance, `${message ?? ""} ${actual} != ${expected}`);
@@ -249,6 +249,53 @@ test("a seek into the fade shows the picture as dark as it is there", async t =>
     const time = at(3);
     assert.equal(time, 105);
     close(mvFade(time, clock.fadeFrom), 0.25);
+    clock.dispose();
+});
+
+test("a video starts under a white cover that stays a second and clears over the next, linearly, as the game's transition does", () => {
+    assert.equal(MV_START_COVER_HOLD, 1);
+    assert.equal(MV_START_COVER_FADE, 1);
+    assert.equal(mvStartCover(0), 1, "the first frame is white");
+    assert.equal(mvStartCover(-1), 1);
+    assert.equal(mvStartCover(0.5), 1);
+    assert.equal(mvStartCover(1), 1, "it starts to clear a second in");
+    close(mvStartCover(1.25), 0.75);
+    close(mvStartCover(1.5), 0.5);
+    close(mvStartCover(1.75), 0.25);
+    assert.equal(mvStartCover(2), 0, "and is gone two seconds in");
+    assert.equal(mvStartCover(60), 0);
+    assert.equal(mvStartCover(NaN), 1);
+});
+
+test("the picture itself does not fade in: the game tweens it to white over as long as the song starts late, none at its default timing", () => {
+    for (const time of [0, 0.25, 0.5, 1, 2]) assert.equal(mvFade(time, 104), 1, `at ${time}`);
+});
+
+test("a seek to the start shows the cover as it is there, with sound or without; the fade at the end is another matter", async t => {
+    const { clock, at } = await audible(t, 120);
+    for (const [to, cover] of [[0, 1], [0.5, 1], [1.5, 0.5], [3, 0]]) {
+        clock.seek(to);
+        const time = at(3 + to);
+        assert.equal(time, to);
+        close(mvStartCover(time), cover, `at ${to}`);
+        assert.equal(mvFade(time, clock.fadeFrom), 1);
+    }
+    // A video without sound starts with its timelines, as the game's starts with its song: it starts under the cover too.
+    assert.equal(await clock.load(null, 30), true);
+    clock.seek(1.5);
+    close(mvStartCover(at(10)), 0.5);
+    clock.dispose();
+});
+
+test("playing a video from its end starts it again under the cover", async t => {
+    const { clock, at } = await audible(t, 100);
+    clock.seek(clock.duration);
+    at(8);
+    assert.equal(mvStartCover(at(8)), 0);
+    assert.equal(await clock.play(), true);
+    close(at(8.05), 0);
+    assert.equal(mvStartCover(at(8.05)), 1, "the white again");
+    close(mvStartCover(at(9.55)), 0.5);
     clock.dispose();
 });
 

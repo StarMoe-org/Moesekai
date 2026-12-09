@@ -1,7 +1,9 @@
 /**
  * Darkens what is on the canvas, as the game's fade to black does (`mvFade`): the colour of the
- * picture is multiplied by a brightness. One triangle covers the canvas; the blending does the
- * multiplying, with the brightness as its constant colour.
+ * picture is multiplied by a brightness. Then a white cover may go over it, as the game's screen
+ * transition does at the start of a video (`mvStartCover`). One triangle covers the canvas in the
+ * white of the cover, as opaque as it is; the blending adds what is left of the darkened picture,
+ * with that share as its constant colour.
  */
 const VERTEX = `#version 300 es
 void main() {
@@ -10,9 +12,10 @@ void main() {
 }`;
 const FRAGMENT = `#version 300 es
 precision mediump float;
+uniform float cover;
 out vec4 color;
 void main() {
-    color = vec4(0.0);
+    color = vec4(cover);
 }`;
 
 export class MvFade {
@@ -20,6 +23,7 @@ export class MvFade {
     /** The program, made when first needed; null where it does not link, which leaves the picture as it is. */
     private program: WebGLProgram | null | undefined;
     private array: WebGLVertexArrayObject | null = null;
+    private coverAt: WebGLUniformLocation | null = null;
 
     constructor(gl: WebGL2RenderingContext) {
         this.gl = gl;
@@ -27,14 +31,17 @@ export class MvFade {
 
     /**
      * Multiplies the colour of the canvas by `brightness`, 1 leaving it as it is and 0 making it
-     * black. It leaves blending, the depth, stencil and scissor tests and face culling off, and no
-     * program or vertex array bound.
+     * black, then mixes white over it by `cover`, 0 leaving it and 1 making it white. It leaves
+     * blending, the depth, stencil and scissor tests and face culling off, and no program or
+     * vertex array bound.
      */
-    apply(brightness: number): void {
+    apply(brightness: number, cover = 0): void {
         const gl = this.gl;
         const program = this.program === undefined ? (this.program = this.make()) : this.program;
         if (!program) return;
         const level = Math.min(Math.max(brightness, 0), 1);
+        const white = Math.min(Math.max(cover, 0), 1);
+        const kept = level * (1 - white);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.disable(gl.DEPTH_TEST);
@@ -44,9 +51,11 @@ export class MvFade {
         gl.colorMask(true, true, true, true);
         gl.enable(gl.BLEND);
         gl.blendEquation(gl.FUNC_ADD);
-        gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR);
-        gl.blendColor(level, level, level, 1);
+        // white × cover + canvas × brightness × (1 - cover). WebGL takes no constant alpha beside a constant colour, so the cover comes from the shader.
+        gl.blendFunc(gl.ONE, gl.CONSTANT_COLOR);
+        gl.blendColor(kept, kept, kept, 1);
         gl.useProgram(program);
+        gl.uniform1f(this.coverAt, white);
         gl.bindVertexArray(this.array ??= gl.createVertexArray());
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindVertexArray(null);
@@ -69,7 +78,10 @@ export class MvFade {
         gl.linkProgram(program);
         gl.deleteShader(vertex);
         gl.deleteShader(fragment);
-        if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
+        if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            this.coverAt = gl.getUniformLocation(program, "cover");
+            return program;
+        }
         gl.deleteProgram(program);
         return null;
     }

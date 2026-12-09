@@ -12,7 +12,7 @@ import { fetchUnlessStalled } from "../costume3d/request.ts";
 import { MV_NOTE_CURVE, MV_NOTE_IGNORED } from "./binding.ts";
 import { MvClock } from "./clock.ts";
 import { resolveCast } from "./core/cast.ts";
-import { MvSoundChanges, mvFade } from "./core/clock.ts";
+import { MvSoundChanges, mvFade, mvStartCover } from "./core/clock.ts";
 import { MV_NOTE_SCENERY, mvStagePlan } from "./core/stagePlan.ts";
 import { MV_NOTE_PERFORMER, MV_NOTE_TRACK, MvPlayer } from "./player.ts";
 import { MV_CLIENT_SHADERS, MvPublication } from "./publication.ts";
@@ -113,6 +113,11 @@ export class MvStage {
     /** What stopped the video on the stage from being drawn, as the error said; null while it is drawn. */
     private failure: string | null = null;
     private disposed = false;
+    /**
+     * Whether the video on the stage has been played. Until then its frames are stills that show
+     * what is there to play, and leave out the white the game starts a video under (`mvStartCover`).
+     */
+    private started = false;
     /** Whether the frames are post-processed, where they can be; kept for the renderers made later. */
     private postEnabled = true;
 
@@ -218,10 +223,23 @@ export class MvStage {
      */
     async play(): Promise<boolean> {
         if (this.player === null || this.lost || this.failure !== null) return false;
-        if (!this.changes.pending) return this.clock.play();
+        if (!this.changes.pending) {
+            const player = this.player;
+            const playing = await this.clock.play();
+            if (playing && this.player === player) this.start();
+            return playing;
+        }
         this.changes.play(true);
+        this.start();
         this.changed();
         return true;
+    }
+
+    /** Takes the video on the stage as played: its frames are drawn as the game shows them from then on. */
+    private start(): void {
+        if (this.started) return;
+        this.started = true;
+        this.drawn = NaN;
     }
 
     pause(): void {
@@ -289,6 +307,7 @@ export class MvStage {
         const had = this.player !== null;
         this.player = null;
         this.video = null;
+        this.started = false;
         this.failure = null;
         this.changes.reset();
         if (this.rendering) {
@@ -423,7 +442,10 @@ export class MvStage {
             if (!player) {
                 // The empty stage is drawn once.
                 if (this.drawn === this.drawn) return;
-                if (this.rendering) this.rendering.renderer.fade = 1;
+                if (this.rendering) {
+                    this.rendering.renderer.fade = 1;
+                    this.rendering.renderer.cover = 0;
+                }
                 this.rendering?.renderer.render([]);
                 this.drawn = 0;
                 return;
@@ -434,8 +456,9 @@ export class MvStage {
             const started = performance.now();
             player.evaluate(time);
             const evaluated = performance.now();
-            // The video fades to black at its end, as in the game.
+            // The video fades to black at its end, and starts under a white cover that clears, as in the game.
             player.renderer.fade = mvFade(time, this.clock.fadeFrom);
+            player.renderer.cover = this.started ? mvStartCover(time) : 0;
             player.render();
             this.spentEvaluating = evaluated - started;
             this.spentRendering = performance.now() - evaluated;

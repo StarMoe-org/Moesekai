@@ -30,6 +30,32 @@ export function mvFade(time: number, from: number): number {
     return left * left;
 }
 
+/** Seconds the white cover the game starts a video under stays opaque, from the start of the song. */
+export const MV_START_COVER_HOLD = 1;
+/** Seconds the white cover then takes to clear. */
+export const MV_START_COVER_FADE = 1;
+
+/**
+ * How opaque the white cover over the picture is at `time` seconds into a video: 1 white, 0 not
+ * there. The game loads a video behind its screen transition (`ScreenLayerLiveLoading`,
+ * `LiveTransitioner`), a white cover over everything. When the song starts, which is when the
+ * timelines start too (`BaseLiveController.LiveStart`, `MusicVideoController.OnMusicStart`), it
+ * lets the cover go (`LiveTransitioner.Finish`): opaque for `MV_START_COVER_HOLD` seconds more,
+ * then clear after `MV_START_COVER_FADE` seconds of a linear fade (`ColorFader.Play`, its own
+ * lerp, not DOTween), the colours mixed as stored (gamma space). The particles of the transition
+ * are not drawn.
+ *
+ * That cover is the start the game shows. The quad the picture is shown on also starts black and
+ * is tweened to white at the start of the song (`FrontMusicVideoView.MusicStart`), but over as
+ * many seconds as the song starts into itself, `max(note timing adjustment, 0)`: none at the
+ * game's default timing, and the page has no timing to adjust. So the picture itself does not
+ * fade in, and `mvFade` is 1 from the start.
+ */
+export function mvStartCover(time: number): number {
+    if (!(time > MV_START_COVER_HOLD)) return 1;
+    return Math.max(1 - (time - MV_START_COVER_HOLD) / MV_START_COVER_FADE, 0);
+}
+
 /**
  * Follows a clock that advances in steps on a steady one. What the two differ by is taken as
  * steady too, so each reading moves the estimate of it a little, and a reading that is far off

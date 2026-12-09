@@ -254,6 +254,12 @@ export class MvRenderer {
      */
     fade = 1;
     /**
+     * How opaque a white cover over the frame is: 0 none, 1 white. It goes over the darkened
+     * frame, as the game's screen transition goes over its picture at the start of a video
+     * (`mvStartCover`).
+     */
+    cover = 0;
+    /**
      * The game's post-processing, for a renderer that was asked to have it. Frames go through it
      * once its shaders are read (`MvPostPipeline.load`) and while it is switched on.
      */
@@ -525,8 +531,8 @@ export class MvRenderer {
             gl.bindVertexArray(null);
             this.target.present(this.shownColor);
         }
-        if (this.fade < 1) {
-            this.fader.apply(this.fade);
+        if (this.fade < 1 || this.cover > 0) {
+            this.fader.apply(this.fade, this.cover);
             // It changed what the draws of the next frame take to be bound and set.
             this.bindings.forget();
             this.state.reset();
