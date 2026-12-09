@@ -118,6 +118,13 @@ export const MV_STAGE_OUTLINE = "SEKAIOUTLINE";
 export const MV_STAGE_REFLECTION = "SEKAIREFLECTION";
 export const MV_STAGE_EYELASH = "SEKAIEYELASH";
 export const MV_STAGE_TRANSPARENT_REFLECTION = "SEKAITRANSPARENTREFLECTION";
+/**
+ * The stages of what a performer holds while it is partly seen through (`components/musicItem.ts`):
+ * the game draws them after the transparent picture, of the transparent materials, the picture
+ * of each and then its outline (`SekaiMusicItemRendererFeature`).
+ */
+export const MV_STAGE_TRANSPARENT_BASE = "SEKAITRANSPARENTBASE";
+export const MV_STAGE_TRANSPARENT_OUTLINE = "SEKAITRANSPARENTOUTLINE";
 /** The stage of what a stage's own mirror shows (`MvRenderer.planar`): the passes the game's `PlanarReflectionPass` draws. */
 export const MV_STAGE_REFLECTION_CASTER = "REFLECTIONCASTER";
 
