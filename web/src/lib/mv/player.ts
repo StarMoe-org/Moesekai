@@ -678,15 +678,16 @@ export class MvPlayer {
             await Promise.all(bound);
             await post;
             signal?.throwIfAborted();
-            // Building the programs holds the page up for a moment: it is given the time to say so first.
+            // Building the programs may hold the page up for a moment (where the context cannot build them on threads of its own): it is given the time to say so first.
             progress("shaders", 0, 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null, {
+            await renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null, {
                 global: new Map([[MV_PLANAR_KEYWORD, made.planarReflection]]),
                 toggled: MV_TOGGLED_KEYWORDS,
                 stencil: made.mirrorStencil,
                 materials: [...made.clipMaterials, ...made.musicItems.flatMap(item => item.materials)],
+                signal,
             });
             progress("shaders", 1, 1);
             return made;

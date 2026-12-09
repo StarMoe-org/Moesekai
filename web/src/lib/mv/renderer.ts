@@ -38,7 +38,7 @@ import { MV_QUEUE_END, MV_QUEUE_OPAQUE_END, mvBoxInView, mvOpaqueOrder, mvTransp
 import { MV_VIEW_MAIN, MV_VIEW_SUB } from "./core/view.ts";
 import { drawn, type MvDraw, type MvDrawRenderer, type MvDrawable, type MvRendererView } from "./draw.ts";
 import { MvBindings } from "./gl/bindings.ts";
-import { MvProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
+import { MvProgram, type MvPendingProgram, type MvUniformSource, type MvValue } from "./gl/program.ts";
 import { MvGpuSkinning } from "./gl/skin.ts";
 import { MvPassState } from "./gl/state.ts";
 import { MvRenderTarget } from "./gl/target.ts";
@@ -232,7 +232,12 @@ export interface MvPrepareOptions {
     stencil?: MvShader | null;
     /** Materials no primitive has yet, which clips give some as the video plays (the shadows'). */
     materials?: Iterable<MvMaterial>;
+    /** Stops the waiting for the programs; those not built by then are built when first drawn with. */
+    signal?: AbortSignal;
 }
+
+/** How long building programs on the page's own thread goes on before the page is given a moment, in milliseconds. */
+const BUILD_SLICE = 50;
 
 /** The renderer of one canvas. */
 export class MvRenderer {
@@ -283,6 +288,14 @@ export class MvRenderer {
     private readonly colors: number;
     /** The programs built so far, by the variant they were built from; null for one that does not build on this device. */
     private readonly programs = new Map<string, MvProgram | null>();
+    /**
+     * The programs `prepare` has built ahead and not yet asked for, by their variant: handed to
+     * the context where it builds them on threads of its own, and otherwise only waiting their
+     * turn (null), since asking how the first of many came out would wait for all of them at once.
+     */
+    private readonly pending = new Map<string, { pass: MvPass; variant: MvVariant; started: MvPendingProgram | null }>();
+    /** `KHR_parallel_shader_compile`, where the context builds programs on threads of its own. */
+    private readonly parallel: object | null;
     /** For each material and pass, the variant its keywords choose, with those switched on for all shaders. */
     private readonly chosen = new WeakMap<MvMaterial, Map<MvPass, { revision: number; global: number; variant: MvVariant | null }>>();
     /** The keywords switched on for all shaders (Unity's `Shader.EnableKeyword`), and how often they changed. */
@@ -309,6 +322,7 @@ export class MvRenderer {
     /** The shaders are read from `publication`; the picture is `width` by `height` pixels. */
     constructor(gl: WebGL2RenderingContext, publication: MvPublication, width: number, height: number, options: MvRendererOptions = {}) {
         this.gl = gl;
+        this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         this.source = new DrawSource(this.globals);
         this.textures = new MvTextures(gl);
         this.shaders = new MvShaderLibrary(asset => publication.shader(asset), this.stats);
@@ -368,21 +382,62 @@ export class MvRenderer {
         return choice.variant;
     }
 
-    /** The program of a variant, built the first time it is asked for. One that does not build is noted and skipped from then on. */
+    /**
+     * The program of a variant, built the first time it is asked for, or finished then where
+     * `prepare` started it. One that does not build is noted and skipped from then on.
+     */
     private program(pass: MvPass, variant: MvVariant): MvProgram | null {
-        let program = this.programs.get(variant.id);
-        if (program === undefined) {
-            try {
-                program = MvProgram.build(this.gl, `${pass.shader}/${pass.name}`, variant.vertex, variant.fragment, this.stats);
-            } catch (error) {
-                this.stats.note("program", error instanceof Error ? error.message : String(error));
-                program = null;
-            }
-            // Building a program puts it in use, and may be asked for between two draws.
-            this.bindings.forget();
-            this.programs.set(variant.id, program);
+        const program = this.programs.get(variant.id);
+        if (program !== undefined) return program;
+        const pending = this.pending.get(variant.id);
+        this.pending.delete(variant.id);
+        return this.finish(variant.id, pending?.started ?? this.start(pass, variant));
+    }
+
+    /** Hands the program of a variant to the context to build. */
+    private start(pass: MvPass, variant: MvVariant): MvPendingProgram {
+        return MvProgram.start(this.gl, `${pass.shader}/${pass.name}`, variant.vertex, variant.fragment);
+    }
+
+    /** The program of the variant `id` as the context built it; null, and noted, where it did not. */
+    private finish(id: string, started: MvPendingProgram): MvProgram | null {
+        let program: MvProgram | null;
+        try {
+            program = started.finish(this.stats);
+        } catch (error) {
+            this.stats.note("program", error instanceof Error ? error.message : String(error));
+            program = null;
         }
+        // Building a program puts it in use, and may be asked for between two draws.
+        this.bindings.forget();
+        this.programs.set(id, program);
         return program;
+    }
+
+    /** Hands the program of a variant to the context to build, unless it is built or being built already. */
+    private warm(pass: MvPass, variant: MvVariant): void {
+        if (this.programs.has(variant.id) || this.pending.has(variant.id)) return;
+        this.pending.set(variant.id, { pass, variant, started: this.parallel ? this.start(pass, variant) : null });
+    }
+
+    /**
+     * Finishes the programs `prepare` built ahead. Where the context builds them on threads of
+     * its own, each is finished once it is built, and the page goes on in between; elsewhere they
+     * are built one after another, with a moment for the page every `BUILD_SLICE` milliseconds.
+     * What is left when `signal` stops it is finished when first asked for.
+     */
+    private async settle(signal?: AbortSignal): Promise<void> {
+        while (this.pending.size > 0) {
+            signal?.throwIfAborted();
+            const from = performance.now();
+            for (const [id, { pass, variant, started }] of this.pending) {
+                if (started && !started.done(this.parallel)) continue;
+                this.pending.delete(id);
+                this.finish(id, started ?? this.start(pass, variant));
+                if (performance.now() - from > BUILD_SLICE) break;
+            }
+            if (this.pending.size > 0) await new Promise(resolve => setTimeout(resolve, this.parallel ? 4 : 0));
+        }
     }
 
     /**
@@ -394,8 +449,11 @@ export class MvRenderer {
      * on or off, chooses are built too, so that a keyword that changes mid-video does not hold
      * up the frame it changes in. So are those of `options.materials`, which clips give to
      * primitives later.
+     *
+     * All are handed to the context at once, and resolves once they are built (`settle`): where
+     * the context builds them on threads of its own, the page goes on meanwhile.
      */
-    prepare(drawables: Iterable<MvDrawable>, mirrored = false, options: MvPrepareOptions = {}): void {
+    prepare(drawables: Iterable<MvDrawable>, mirrored = false, options: MvPrepareOptions = {}): Promise<void> {
         const stages = mirrored ? [...STAGES, ...MIRROR_STAGES] : STAGES;
         const global = new Set(this.globalKeywords);
         for (const [name, on] of options.global ?? []) {
@@ -405,7 +463,7 @@ export class MvRenderer {
         const toggled = [...(options.toggled ?? [])];
         const stencil = mirrored && options.stencil ? passOf(options.stencil, MV_STAGE_BASE) : null;
         const stencilVariant = stencil && pickVariant(stencil, NO_KEYWORDS);
-        if (stencil && stencilVariant) this.program(stencil, stencilVariant);
+        if (stencil && stencilVariant) this.warm(stencil, stencilVariant);
         const built = new Set<MvMaterial>();
         const build = (material: MvMaterial): void => {
             if (built.has(material)) return;
@@ -423,7 +481,7 @@ export class MvRenderer {
                         else set.delete(name);
                     });
                     const variant = pickVariant(pass, set);
-                    if (variant) this.program(pass, variant);
+                    if (variant) this.warm(pass, variant);
                 }
             }
         };
@@ -433,6 +491,7 @@ export class MvRenderer {
         }
         for (const material of options.materials ?? []) build(material);
         this.post?.prepare();
+        return this.settle(options.signal);
     }
 
     /**
@@ -704,6 +763,8 @@ export class MvRenderer {
     dispose(): void {
         for (const program of this.programs.values()) program?.dispose();
         this.programs.clear();
+        for (const { started } of this.pending.values()) started?.dispose();
+        this.pending.clear();
         this.textures.dispose();
         this.skinning.dispose();
         this.post?.dispose();
