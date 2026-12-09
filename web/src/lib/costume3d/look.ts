@@ -23,6 +23,7 @@
  * would bring that character's face.
  */
 import type { Costume3dCatalog, Costume3dCostume, Costume3dPart, Costume3dPartModel, Costume3dRole, Costume3dVariant } from "@/types/costume3d";
+import { DEFAULT_HAIR_SWAP_CONFIG, type ForeheadMode, type HairSwapConfig } from "./hairSwap/types";
 
 /** A costume of one role: its colours and when it was first worn by this role. */
 export interface RoleCostume {
@@ -541,6 +542,94 @@ export function costume3dHref(target: { characterId?: number; unit?: string; cos
     if (target.colorId) params.set("col", String(target.colorId));
     const query = params.toString();
     return query ? `/costume-3d?${query}` : "/costume-3d";
+}
+
+/** Male gameCharacter IDs (Akito, Toya, Tsukasa, Rui, Len, KAITO) for body-group filtering before a donor catalog loads. */
+export const MALE_CHARACTER_IDS = new Set([11, 12, 13, 16, 23, 26]);
+
+export function bodyGroupOfCharacterId(characterId: number): "female" | "male" {
+    return MALE_CHARACTER_IDS.has(characterId) ? "male" : "female";
+}
+
+/** Finds a donor's matching dedicated `head_and_hair` headwear for `hair` (same costumeNumber), if any. */
+export function matchingDedicatedHead(catalog: Costume3dCatalog | null | undefined, hair: Costume3dPart | null | undefined): Costume3dPart | null {
+    if (!catalog || !hair || hair.costumeNumber == null || hair.costumeNumber <= 0) return null;
+    return catalog.parts.find(
+        part => part.slot === "head"
+            && part.headType === "head_and_hair"
+            && part.costumeNumber === hair.costumeNumber
+            && Boolean(part.model),
+    ) ?? null;
+}
+
+/** Resolves the donor face `costume-model` asset name for an active `HairSwapConfig`. */
+export function resolveDonorFaceAsset(
+    donorCatalog: Costume3dCatalog | null | undefined,
+    config: HairSwapConfig,
+): { asset: string | null; hairPart: Costume3dPart | null; headPart: Costume3dPart | null } {
+    if (!donorCatalog || !config.enabled) return { asset: null, hairPart: null, headPart: null };
+    const hairs = hairOptions(donorCatalog);
+    const hairPart = (config.donorHairId != null
+        ? hairs.find(p => p.costume3dId === config.donorHairId)
+        : null)
+        ?? hairs.find(p => p.costume3dId === donorCatalog.role.defaultHair)
+        ?? hairs[0]
+        ?? null;
+    const headPart = config.donorHeadId != null
+        ? donorCatalog.parts.find(
+            p => p.slot === "head" && p.headType === "head_and_hair" && p.costume3dId === config.donorHeadId && Boolean(p.model),
+        ) ?? null
+        : null;
+    return {
+        asset: headPart?.model?.asset ?? hairPart?.model?.asset ?? null,
+        hairPart,
+        headPart,
+    };
+}
+
+/** Parses hair-swap URL parameters (`hs`, `hsCh`, `hsU`, `hsHair`, `hsHead`, `hsDye`, `hsFh`, `hsAcc`). */
+export function parseHairSwapParams(params: URLSearchParams): HairSwapConfig {
+    const enabled = params.get("hs") === "1";
+    const id = (name: string): number | null => {
+        const raw = params.get(name);
+        if (raw == null || !/^\d+$/.test(raw)) return null;
+        const n = Number(raw);
+        return Number.isSafeInteger(n) && n > 0 ? n : null;
+    };
+    const donorCharacterId = id("hsCh") ?? 0;
+    const rawUnit = params.get("hsU") ?? "";
+    const donorUnit = /^[a-z_]+$/.test(rawUnit) ? rawUnit : "";
+    const donorHairId = id("hsHair");
+    const donorHeadId = id("hsHead");
+    const dyeEnabled = params.get("hsDye") !== "0";
+    const rawFh = params.get("hsFh");
+    const foreheadMode: ForeheadMode = rawFh === "clean" || rawFh === "raw" || rawFh === "rebake" ? rawFh : "rebake";
+    const stripDonorAcc = params.get("hsAcc") !== "0";
+    return {
+        ...DEFAULT_HAIR_SWAP_CONFIG,
+        enabled: enabled && donorCharacterId > 0,
+        donorCharacterId,
+        donorUnit,
+        donorHairId,
+        donorHeadId,
+        dyeEnabled,
+        foreheadMode,
+        stripDonorAcc: donorHeadId != null ? false : stripDonorAcc,
+        tweaks: { ...DEFAULT_HAIR_SWAP_CONFIG.tweaks },
+    };
+}
+
+/** Appends hair-swap URL parameters onto `params` when hair swap is enabled. */
+export function appendHairSwapParams(params: URLSearchParams, config: HairSwapConfig): void {
+    if (!config.enabled || config.donorCharacterId <= 0) return;
+    params.set("hs", "1");
+    params.set("hsCh", String(config.donorCharacterId));
+    if (config.donorUnit) params.set("hsU", config.donorUnit);
+    if (config.donorHairId != null) params.set("hsHair", String(config.donorHairId));
+    if (config.donorHeadId != null) params.set("hsHead", String(config.donorHeadId));
+    if (!config.dyeEnabled) params.set("hsDye", "0");
+    if (config.foreheadMode !== "rebake") params.set("hsFh", config.foreheadMode);
+    if (!config.stripDonorAcc && config.donorHeadId == null) params.set("hsAcc", "0");
 }
 
 

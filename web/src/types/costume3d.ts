@@ -4,6 +4,7 @@
  * the model and clip documents they carry.
  */
 import type { Costume3dPublication } from "@/lib/costume3d/publication";
+import type { ForeheadMode, HairSwapSummary, HairSwapTweaks } from "@/lib/costume3d/hairSwap/types";
 
 /** A directory of a view, as the resolver lists it: the files right under it. */
 export interface Costume3dDirectoryListing {
@@ -174,6 +175,35 @@ export interface Costume3dComponents {
     components: Costume3dComponent[];
 }
 
+/** One per-face Unity local transform stored in `costume-optional-transform`. */
+export interface Costume3dAccessoryTransform {
+    pos: [number, number, number];
+    rot: [number, number, number];
+    scale: [number, number, number];
+}
+
+export interface Costume3dOptionalTransformController {
+    node: string;
+    enabled: boolean;
+    transforms: Record<string, Costume3dAccessoryTransform>;
+}
+
+/** `costume-optional-transform`: per-face offsets of a `head_optional` accessory. */
+export interface Costume3dOptionalTransformDocument {
+    format: "costume-optional-transform";
+    version: number;
+    controllers: Costume3dOptionalTransformController[];
+}
+
+/** Options controlling the browser 3D hair-swap engine when `hair` is grafted onto `face`. */
+export interface StageHairSwapOptions {
+    dyeEnabled: boolean;
+    foreheadMode: ForeheadMode;
+    stripDonorAcc: boolean;
+    tweaks: HairSwapTweaks;
+    onSummary?: (summary: HairSwapSummary | null) => void;
+}
+
 /** What the stage shows: the files of one look and what colours them. */
 export interface StageLoad {
     publication: Costume3dPublication;
@@ -188,4 +218,6 @@ export interface StageLoad {
     /** Clip name (`motion`, `face`, `motion_loop`, `face_loop`) → the name of its `costume-motion` asset. */
     motions: Record<string, string>;
     skin: { default: string; shadow1: string };
+    /** Optional cross-character hair swap settings (dyeing, forehead shadow, Acc stripping, live tweaks). */
+    hairSwap?: StageHairSwapOptions | null;
 }
