@@ -13,16 +13,20 @@ export const MV_FORMATS: Readonly<Record<string, number>> = {
     components: 1,
 };
 
-/** The `form_version` of each asset form the player reads. */
-export const MV_FORMS: Readonly<Record<string, number>> = {
-    "music-video-data": 1,
-    "music-video-timeline": 1,
-    "shader-program": 1,
-    "music-video-stage": 1,
-    "music-video-penlight": 1,
-    "music-video-camera-decoration": 1,
-    "music-video-effect": 1,
-    texture: 3,
+/**
+ * The `form_version`s of each asset form the player reads. The effects are read in both their
+ * versions: the second adds the documents of the shaders only they carry (`MvPublication.ownShader`),
+ * and a version is still published in the first until it is made again.
+ */
+export const MV_FORMS: Readonly<Record<string, readonly number[]>> = {
+    "music-video-data": [1],
+    "music-video-timeline": [1],
+    "shader-program": [1],
+    "music-video-stage": [1],
+    "music-video-penlight": [1],
+    "music-video-camera-decoration": [1],
+    "music-video-effect": [1, 2],
+    texture: [3],
 };
 
 /**

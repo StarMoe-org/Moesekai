@@ -1,9 +1,9 @@
 /**
  * Reading a music video from a published exporter output: the documents of the forms
  * `music-video-data`, `music-video-timeline`, `music-video-effect` and `shader-program`, the clip
- * binaries of a timeline, and the models and textures of a stage and of the effects
- * (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`, `shader-program.md`,
- * `music-video-stage.md`, `music-video-effect.md`).
+ * binaries of a timeline, the models and textures of a stage and of the effects, and the shaders
+ * only the effects carry (sekai-exporter `docs/spec/music-video.md`, `clip-binaries.md`,
+ * `shader-program.md`, `music-video-stage.md`, `music-video-effect.md`).
  *
  * Assets are found through the reader of the costume pages (`Costume3dPublication`), which names
  * the version every file is read from, so a video and the models of its performers are of one
@@ -52,6 +52,8 @@ export const MV_CLIENT_ASSETS = "player/";
 /** The directory of the client view the shaders of post-processing are in, which names the version read. */
 export const MV_CLIENT_SHADERS = "player/shaders/";
 const ASSET_DOCUMENT = ".asset.json";
+/** The members of an asset of the effects that hold the documents of the shaders only they carry, `shader/<n>`. */
+const MV_OWN_SHADER = "shader/";
 
 /** The music video documents of one published version. */
 export class MvPublication {
@@ -102,7 +104,7 @@ export class MvPublication {
         const asset = await this.find(name);
         if (!asset) return null;
         if (asset.error) throw new MvDocumentError("failed", `${name} ${asset.error.code}`);
-        if (asset.form !== form || asset.form_version !== MV_FORMS[form]) {
+        if (asset.form !== form || !MV_FORMS[form]?.includes(asset.form_version)) {
             throw new MvDocumentError("format", `${name} ${asset.form} ${asset.form_version}`);
         }
         return asset;
@@ -238,6 +240,17 @@ export class MvPublication {
     async image(name: string): Promise<Costume3dFile | null> {
         const asset = await this.document(name, "texture");
         return asset && ((await this.view(asset.name))?.file(asset, "image") ?? null);
+    }
+
+    /**
+     * The `shader-program` document asset `asset` holds as its member `shader/<n>`: that of a
+     * shader only the effects carry, which their materials name in `shaderProgram` (form
+     * `music-video-effect` of version 2). Null for an asset without that member.
+     */
+    async ownShader(asset: Costume3dAssetDocument, n: number, options: MvReadOptions = {}): Promise<MvShaderDocument | null> {
+        const role = `${MV_OWN_SHADER}${n}`;
+        if (!(await this.view(asset.name))?.file(asset, role)) return null;
+        return this.readDocument<MvShaderDocument>(asset, role, "shader-program", options);
     }
 
     /** The document of the `shader-program` asset `name`; null when it is not published. */
