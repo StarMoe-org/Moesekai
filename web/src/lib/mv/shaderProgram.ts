@@ -27,8 +27,14 @@ import type { MvStats } from "./stats.ts";
  * come with the game itself and not in a bundle it downloads, and their assets are named after
  * the paths the game loads them by.
  *
- * The particle shaders also have a pass of the stage `SekaiBlend`, which the player does not draw:
- * what the game draws in it is not known. The shaders of the engine and of Unity's pipeline that
+ * The particle shaders also have a pass of the stage `SekaiBlend`, which the player does not draw,
+ * nor does the game in its videos: that stage is one of the game's other renderer
+ * (`Sekai.Core.Rendering.SekaiRenderLoop.DrawBlend`, of its `SekaiRenderPipeline`, which draws
+ * its tutorial and the shows outside the live videos), and the renderer of the live videos
+ * (`Sekai.Rendering.SekaiRenderer`, with the features `OpaqueForward`, `Outline`,
+ * `TransparentForward`, `MusicItem`, `Eyelash`, `SekaiCharacterOutlineFeature` and
+ * `AfterPostProcess`, and the sub camera's with the reflections besides) draws only the stages
+ * `SekaiShaderTag` names, `SekaiBlend` not among them. The shaders of the engine and of Unity's pipeline that
  * the effects' bundle carries compiled (`Universal Render Pipeline/Particles/Unlit`,
  * `Particles/Standard Unlit`, …) have no asset: where the effects' asset holds their documents,
  * they are read from there (`MvShaderLibrary.loadOwn`), and where it does not, as in its first

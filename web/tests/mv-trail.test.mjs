@@ -12,8 +12,8 @@ import {
     MV_TRAIL_SAMPLES, particleTrailCache, particleTrailRoom, readParticleSystem,
 } from "../src/lib/mv/core/particles.ts";
 import {
-    MV_TRAIL_COLOR, MV_TRAIL_DISTRIBUTE, MV_TRAIL_POINT, MV_TRAIL_REPEAT, MV_TRAIL_STRETCH, MV_TRAIL_TILE, MV_TRAIL_U, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, MvTrailHistory,
-    trailAlong, trailMesh, trailSeekTimes, trailStrip,
+    MV_TRAIL_COLOR, MV_TRAIL_DISTRIBUTE, MV_TRAIL_POINT, MV_TRAIL_REPEAT, MV_TRAIL_STRETCH, MV_TRAIL_TILE, MV_TRAIL_TRANSFORM_Z, MV_TRAIL_U, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, MvTrailHistory,
+    trailAlong, trailMesh, trailSeekTimes, trailStrip, trailStripRounded,
 } from "../src/lib/mv/core/trail.ts";
 
 const close = (actual, expected, tolerance = 1e-6, message = "") => assert.ok(Math.abs(actual - expected) <= tolerance, `${message} ${actual} is not ${expected}`);
@@ -219,6 +219,26 @@ test("ribbons join the particles one to the next, the youngest first, in as many
     close(data[MV_TRAIL_WIDTH], 0.5, 1e-12);
 });
 
+test("ribbons that hang from the system's node start at its place, before the youngest, and one particle is enough", () => {
+    const spec = single({ TrailModule: TRAIL({ mode: 1, ribbonCount: 2, attachRibbonsToTransform: true }) });
+    assert.equal(spec.trail.attachToTransform, true);
+    const places = new Float64Array(3 * MV_TRAIL_POINT);
+    for (let i = 0; i < 3; i++) {
+        places[i * MV_TRAIL_POINT] = i + 1;
+        places[i * MV_TRAIL_POINT + MV_TRAIL_WIDTH] = 0.5;
+        places.fill(1, i * MV_TRAIL_POINT + MV_TRAIL_COLOR, i * MV_TRAIL_POINT + MV_TRAIL_COLOR + 4);
+    }
+    const data = new Float64Array(5 * MV_TRAIL_POINT), ribbons = [];
+    assert.equal(particleRibbons(spec.trail, places, 3, new Float64Array(3), new Float64Array(3), data, 0, ribbons, [0, 7, 0]), 5);
+    // The first ribbon of the particles 2 and 0, the second of 1 alone: each from the node.
+    assert.deepEqual(ribbons, [0, 3, 3, 2]);
+    assert.deepEqual([0, 1, 2, 3, 4].map(i => [data[i * MV_TRAIL_POINT], data[i * MV_TRAIL_POINT + 1]]), [[0, 7], [3, 0], [1, 0], [0, 7], [2, 0]]);
+    close(data[MV_TRAIL_WIDTH], 0.5, 1e-12);
+    // Without the node's place, as ribbons that do not hang from it.
+    assert.equal(particleRibbons(spec.trail, places, 3, new Float64Array(3), new Float64Array(3), data, 0, ribbons), 2);
+    assert.deepEqual(ribbons, [0, 2]);
+});
+
 test("a texture is stretched along a trail, tiled by its length, spread over its places or repeated at each", () => {
     const data = new Float64Array(3 * MV_TRAIL_POINT), along = new Float64Array(3);
     data[MV_TRAIL_POINT] = 1;
@@ -261,6 +281,71 @@ test("a trail's band is as wide as its places say, across the way it goes and th
     const none = trailMesh(0, 0);
     trailStrip(data, 0, 1, MV_TRAIL_VIEW, [0, 0, -10], 1, none, () => {});
     assert.equal(none.vertices, 0);
+});
+
+test("a trail renderer's rounded corners fill the outer side of a turn on an arc, and its caps are half discs beyond the ends", () => {
+    // Along +x, then turning a right angle to +y at x = 2: half a width of 0.5, facing along z.
+    const places = [[0, 0], [2, 0], [2, 2]];
+    const data = new Float64Array(3 * MV_TRAIL_POINT);
+    places.forEach(([x, y], i) => {
+        data[i * MV_TRAIL_POINT] = x;
+        data[i * MV_TRAIL_POINT + 1] = y;
+        data[i * MV_TRAIL_POINT + MV_TRAIL_WIDTH] = 1;
+        data[i * MV_TRAIL_POINT + MV_TRAIL_COLOR + 3] = 1;
+    });
+    const p = (mesh, i) => [mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]];
+    const windsAsTheBand = mesh => {
+        for (let t = 0; t < mesh.indexCount; t += 3) {
+            const [a, b, c] = [0, 1, 2].map(k => p(mesh, mesh.indices[t + k]));
+            const e1 = [b[0] - a[0], b[1] - a[1]], e2 = [c[0] - b[0], c[1] - b[1]];
+            assert.ok(e1[0] * e2[1] - e1[1] * e2[0] >= -1e-12, `triangle ${t / 3}`);
+        }
+    };
+    // Nothing rounded: the band of trailStrip, vertex for vertex.
+    const plain = trailMesh(0, 0), same = trailMesh(0, 0);
+    trailStrip(data, 0, 3, MV_TRAIL_TRANSFORM_Z, [0, 0, 1], 1, plain, () => {});
+    trailStripRounded(data, 0, 3, MV_TRAIL_TRANSFORM_Z, [0, 0, 1], 1, 0, 0, same, () => {});
+    assert.equal(same.vertices, plain.vertices);
+    assert.deepEqual([...same.positions.subarray(0, same.vertices * 3)], [...plain.positions.subarray(0, plain.vertices * 3)]);
+    assert.deepEqual([...same.indices.subarray(0, same.indexCount)], [...plain.indices.subarray(0, plain.indexCount)]);
+
+    const corner = trailMesh(0, 0);
+    trailStripRounded(data, 0, 3, MV_TRAIL_TRANSFORM_Z, [0, 0, 1], 1, 4, 0, corner, () => {});
+    // Two at each end, at the turn one inside and six on the arc; the band's four triangles and the corner's five.
+    assert.equal(corner.vertices, 2 + 7 + 2);
+    assert.equal(corner.indexCount, (4 + 5) * 3);
+    // The arc lies half the width from the turn, on its outer side (+x, -y), from across the piece before to across the one after.
+    for (let v = 3; v < 9; v++) {
+        const [x, y] = p(corner, v);
+        close(Math.hypot(x - 2, y), 0.5, 1e-6);
+        assert.ok(x >= 2 - 1e-6 && y <= 1e-6);
+    }
+    close(p(corner, 3)[0], 2, 1e-6);
+    close(p(corner, 3)[1], -0.5, 1e-6);
+    close(p(corner, 8)[0], 2.5, 1e-6);
+    close(p(corner, 8)[1], 0, 1e-6);
+    windsAsTheBand(corner);
+
+    const capped = trailMesh(0, 0);
+    trailStripRounded(data, 0, 3, MV_TRAIL_TRANSFORM_Z, [0, 0, 1], 1, 0, 3, capped, () => {});
+    // At each end the middle and three on the half disc.
+    assert.equal(capped.vertices, 6 + 2 * 4);
+    assert.equal(capped.indexCount, (4 + 2 * 4) * 3);
+    let behind = 0, beyond = 0;
+    for (let v = 0; v < capped.vertices; v++) {
+        const [x, y] = p(capped, v);
+        if (x < -1e-6) {
+            behind++;
+            close(Math.hypot(x, y), 0.5, 1e-6);
+        }
+        if (y > 2 + 1e-6) {
+            beyond++;
+            close(Math.hypot(x - 2, y - 2), 0.5, 1e-6);
+        }
+    }
+    assert.equal(behind, 3);
+    assert.equal(beyond, 3);
+    windsAsTheBand(capped);
 });
 
 test("a trail renderer keeps where its node has been, drops what is older than it lasts, and ends between two places", () => {

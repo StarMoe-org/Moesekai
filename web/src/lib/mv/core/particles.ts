@@ -64,7 +64,10 @@
  * one worked out from its start, the places of its steps for one stepped), so that a trail played
  * and sought is the same; one that does not die with its particle keeps the particle in the list
  * for as long as it outlasts it. Or its system's particles alive are joined into ribbons by their
- * age (`particleRibbons`).
+ * age (`particleRibbons`), which may hang from the system's node (`attachToTransform`).
+ *
+ * A system's collision planes may be nodes of another scene of the effects' bundle, a prefab no clip
+ * places: they stand where that prefab puts them (`MvCollisionPlane`).
  *
  * The other modules a system may have do nothing that is drawn in the game's videos: no shader of
  * their particles reads the custom data (`CustomDataModule`), and nothing of the game's effects or
@@ -88,6 +91,9 @@
  * A system may also emit over the distance its node goes in the world (`particlesByOwnDistance`),
  * on the same grid of frames; where its node was at each is what the caller tells.
  *
+ * A shape may be the mesh of a renderer of the scene (`MvParticleShape.rendererRef`): its particles
+ * start on that mesh as on the mesh of a shape of a mesh.
+ *
  * A texture sheet may be of sprites rather than of a grid (`MvParticleSheet.sprites`,
  * `sheetSpriteObjects`): its frames go by as those of a grid of one row, and each is the part of
  * the texture its sprite covers.
@@ -95,13 +101,19 @@
  * Left out, and noted: the lights module (no system of the game's effects has it on), a trigger
  * module that would act (none does), collision with the world, the pivot and the size of a sprite
  * of a full rect in a texture sheet (none of the game's sprites is of one), a sheet of sprites the
- * caller could not read, and the shapes of a renderer or a sprite; and the fields the clips animate
- * of a sub emitter's system, which emits for its parents as it is stored (no clip of the game's
- * effects that plays on an instance animates one, so it is noted and nothing more). A system below
- * a node a clip switches on some time after the clip starts plays from the clip's start all the
- * same, its particles of the time before where the node was then; Unity would, it is taken, start
- * it as the node is switched on (`playOnAwake`), with none of those (as in 0489's `tr_sub_b`, whose
- * `B012`/`B013` are switched on 3 seconds in).
+ * caller could not read, the shapes of a skinned renderer (none of the game's effects has one) or
+ * of a sprite (nor of one), and a shape of a renderer that names no renderer (three systems of
+ * 0536), or one of another scene of the file (none), which starts its particles at the middle; a
+ * shape of a renderer that stands, or that a clip moves, apart from its system (none:
+ * `particles.ts` takes the mesh where the system is); ribbons of a sub emitter split by their
+ * parents (no such sub emitter in the game's effects, `MvParticleTrail.splitByParent`); a stretched
+ * particle's stretch by the camera's velocity (`m_CameraVelocityScale`, drawn by `particles.ts`
+ * without it); and the fields the clips animate of a sub emitter's system, which emits for its
+ * parents as it is stored (no clip of the game's effects that plays on an instance animates one, so
+ * it is noted and nothing more). A system below a node a clip switches on some time after the clip
+ * starts plays from the clip's start all the same, its particles of the time before where the node
+ * was then; Unity would, it is taken, start it as the node is switched on (`playOnAwake`), with
+ * none of those (as in 0489's `tr_sub_b`, whose `B012`/`B013` are switched on 3 seconds in).
  */
 import { documentNumber } from "./curve.ts";
 import {
@@ -113,7 +125,7 @@ import {
 } from "./particleCurves.ts";
 import { noise1, noise2, noise3Times3 } from "./noise.ts";
 import { MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_WIDTH, trailAlong } from "./trail.ts";
-import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
+import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rendererPath, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
 
 /** Unity's simulation spaces (`moveWithTransform`): the system's own, or the world's. */
 const SPACE_WORLD = 1;
@@ -259,10 +271,21 @@ export interface MvParticleBySpeed<T> {
  * own where `inheritParticleColor`; its texture is stretched along it once, tiled by the length,
  * spread over its places evenly or repeated at each (`textureMode`), as many times as the scale
  * says. It is drawn with the second material of the renderer, facing the camera.
+ *
+ * Ribbons may hang from the system's node (`attachToTransform`, Unity's
+ * `attachRibbonsToTransform`): Unity's manual says each gets a place more, at the node. Which end
+ * it goes to and how wide and of which colour the ribbon is there it does not say; the player puts
+ * it before the youngest particle, where a system that emits from its node has its newest, as wide
+ * and of the colour of the youngest. Ribbons of a sub emitter's particles split by their parents
+ * (`splitSubEmitterRibbons`) are not: of the game's effects only one system asks for it, and it is
+ * no sub emitter, which is where alone it means anything.
  */
 export interface MvParticleTrail {
     readonly ribbon: boolean;
     readonly ribbonCount: number;
+    readonly attachToTransform: boolean;
+    /** Whether the ribbons of a sub emitter's particles would join those of each parent apart (`splitSubEmitterRibbons`): noted where it is one, and not done. */
+    readonly splitByParent: boolean;
     readonly ratio: number;
     readonly lifetime: MvMinMaxCurve;
     readonly minVertexDistance: number;
@@ -316,9 +339,24 @@ export interface MvSubEmitter {
  * `dampen` of itself; it loses `lifetimeLoss` of its whole lifetime; and it dies where it is slower
  * than `minKillSpeed` or faster than `maxKillSpeed` after, or has no life left. The three are curves
  * over its lifetime. `planes` are the nodes, by their paths in the scene; null for none.
+ *
+ * A plane may also be a node of another scene of the effects' bundle (`MvCollisionPlane.scene`):
+ * the game's prefabs can only refer to another prefab as the asset it is, never to an instance of
+ * it, so the plane is that prefab's node where the prefab itself stands, which is where its
+ * nodes are put in their own scene, whatever instances of it the clips place. The two scenes of
+ * this kind in the game's effects (0127 and 101270, four systems) are the prefab `Plane_z_01`,
+ * which no clip places, at the origin and not turned: the floor. That Unity collides with the
+ * transform of a prefab asset as it would with one in the scene is an assumption.
  */
+export interface MvCollisionPlane {
+    /** The path of the node in its scene, `""` for the scene's root. */
+    readonly node: string;
+    /** The scene of the effects' model file it is of; null for the system's own. */
+    readonly scene: number | null;
+}
+
 export interface MvParticleCollision {
-    readonly planes: readonly (string | null)[];
+    readonly planes: readonly (MvCollisionPlane | null)[];
     readonly dampen: MvMinMaxCurve;
     readonly bounce: MvMinMaxCurve;
     readonly lifetimeLoss: MvMinMaxCurve;
@@ -572,7 +610,13 @@ export function readParticleSystem(
     const shapeModule = on(fields.ShapeModule) ? fields.ShapeModule : null;
     const shapeType = shapeModule ? (shapeModule.type as number | undefined) ?? 4 : -1;
     if (shapeType === 6 && !shapeModule!.m_Mesh) note("a shape of no mesh");
-    if (shapeType === 13 || shapeType === 14) note("the shape of a renderer");
+    // A shape of a mesh renderer is that renderer's mesh, which the player gives it (`MvParticleShape.rendererRef`).
+    // One that names no renderer starts its particles at the middle, as one of a shape of no mesh does: what Unity does then is not known.
+    if ((shapeType === 13 || shapeType === 14) && !(shapeModule!.type === 13 ? shapeModule!.m_MeshRenderer : shapeModule!.m_SkinnedMeshRenderer)) note("a shape of a renderer that names none");
+    else if (shapeType === 14) note("the shape of a skinned renderer");
+    // One that names a renderer of another scene of the file (as a collision plane may name one), or names it in a way the
+    // player does not read, is not given its mesh, and starts its particles at the middle too. None of the game's effects has one.
+    else if (shapeType === 13 && rendererPath(shapeModule!.m_MeshRenderer) === null) note("a shape of a renderer of another scene");
     if (shapeType === 19 || shapeType === 20) note("the shape of a sprite");
 
     // A module a clip switches on and off is read whatever it stores, and is on at the frames the clip says.
@@ -685,7 +729,7 @@ export function readParticleSystem(
     };
     const maxLifetime = Math.max(longest("InitialModule.startLifetime", startLifetime) * (lifetimeBySpeed ? Math.max(maxOfMinMax(lifetimeBySpeed.value), 0) : 1), 0);
     // A trail is as long as a part of its particle's lifetime, times its size where the size says.
-    const trail = readTrail(fields.TrailModule, worldSpace, note);
+    const trail = readTrail(fields.TrailModule, worldSpace);
     const trailSeconds = trail && !trail.ribbon
         ? Math.max(maxOfMinMax(trail.lifetime), 0) * maxLifetime * (trail.sizeAffectsLifetime ? Math.max(longest("InitialModule.startSize", startSize), 1) : 1)
         : 0;
@@ -822,12 +866,9 @@ function readCollision(module: unknown, note: (what: string) => void): MvParticl
     const planes = ((module.m_Planes ?? []) as Array<{ $ref?: { node?: unknown; scene?: unknown } } | null>).map(plane => {
         const ref = plane?.$ref;
         if (!ref || typeof ref.node !== "string") return null;
-        // A plane of another scene than the system's is not looked for.
-        if (ref.scene !== undefined) {
-            note("collision planes of another scene");
-            return null;
-        }
-        return ref.node;
+        // A plane of another scene than the system's is that scene's node where it stands in its own (`MvCollisionPlane`).
+        if (ref.scene !== undefined && typeof ref.scene !== "number") return null;
+        return { node: ref.node, scene: typeof ref.scene === "number" ? ref.scene : null };
     });
     if (planes.every(plane => plane === null)) return null;
     return {
@@ -842,15 +883,11 @@ function readCollision(module: unknown, note: (what: string) => void): MvParticl
 }
 
 /** The trails module of the stored fields; null where it is off, or leaves no trail. */
-function readTrail(module: unknown, worldSpace: boolean, note: (what: string) => void): MvParticleTrail | null {
+function readTrail(module: unknown, worldSpace: boolean): MvParticleTrail | null {
     if (!on(module)) return null;
     const ribbon = module.mode === 1;
     const ratio = Math.min(Math.max(number(module.ratio, 1), 0), 1);
     if (!ribbon && ratio === 0) return null;
-    // Ribbons that hang from the system's node (`attachRibbonsToTransform`) are not worked out.
-    if (ribbon && module.attachRibbonsToTransform === true) note("ribbons from the system's node");
-    // Nor ribbons of a sub emitter's particles that join those of each parent apart: they join all its particles.
-    if (ribbon && module.splitSubEmitterRibbons === true) note("ribbons split by their parents");
     // In Unity the places of a trail may stay in the world (`worldSpace`) while its system moves
     // its particles with its node: each is placed by how the system stood as it was left
     // (`particleTrail`). A ribbon joins the particles as they are, which this does not change.
@@ -859,6 +896,8 @@ function readTrail(module: unknown, worldSpace: boolean, note: (what: string) =>
     return {
         ribbon,
         ribbonCount: Math.max((module.ribbonCount as number | undefined) ?? 1, 1),
+        attachToTransform: ribbon && module.attachRibbonsToTransform === true,
+        splitByParent: ribbon && module.splitSubEmitterRibbons === true,
         ratio,
         lifetime: readMinMaxCurve(module.lifetime, 1),
         minVertexDistance: Math.max(number(module.minVertexDistance, 0.2), 0),
@@ -2871,16 +2910,21 @@ export function finishTrail(trail: MvParticleTrail, data: Float64Array, start: n
  * (`MV_TRAIL_POINT` numbers each, in Unity's world, with each particle's size as the width and its
  * colour, the oldest first), as `ribbonCount` ribbons, each from its youngest particle to its
  * oldest; `lifetimes` gives each particle's part of its lifetime gone, and `randoms` its random
- * number. Says where each ribbon starts and how many places it has, into `ribbons`, two numbers a
- * ribbon; returns how many places it wrote.
+ * number. Where the ribbons hang from the system's node (`MvParticleTrail.attachToTransform`),
+ * each starts at `origin`, the node's place in Unity's world, before its youngest particle, and is
+ * as wide and of the colour as that is. Says where each ribbon starts and how many places it has,
+ * into `ribbons`, two numbers a ribbon; returns how many places it wrote: up to `count` and one
+ * more for each ribbon.
  */
 export function particleRibbons(
     trail: MvParticleTrail, places: Float64Array, count: number, lifetimes: Float64Array, randoms: Float64Array, data: Float64Array, start: number, ribbons: number[],
+    origin: ArrayLike<number> | null = null,
 ): number {
     ribbons.length = 0;
     let written = 0;
+    const attached = trail.attachToTransform && origin !== null;
     for (let r = 0; r < trail.ribbonCount; r++) {
-        const first = start + written;
+        const first = start + written + (attached ? 1 : 0);
         let n = 0, youngest = 0;
         // The youngest of the ribbon first.
         for (let i = count - 1; i >= 0; i--) {
@@ -2893,6 +2937,16 @@ export function particleRibbons(
             evaluateMinMaxGradient(trail.colorOverLifetime, lifetimes[i], randoms[i], scratch);
             for (let c = 0; c < 4; c++) data[at + MV_TRAIL_COLOR + c] *= scratch[c];
             n++;
+        }
+        if (attached && n > 0) {
+            // The node's place before the youngest, as wide and of its colour.
+            const at = (first - 1) * MV_TRAIL_POINT, young = first * MV_TRAIL_POINT;
+            for (let k = 0; k < MV_TRAIL_POINT; k++) data[at + k] = data[young + k];
+            for (let k = 0; k < 3; k++) data[at + k] = origin[k];
+            finishTrail(trail, data, first - 1, n + 1, randoms[youngest]);
+            ribbons.push(first - 1, n + 1);
+            written += n + 1;
+            continue;
         }
         if (n < 2) continue;
         finishTrail(trail, data, first, n, randoms[youngest]);

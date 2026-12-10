@@ -800,6 +800,27 @@ test("a shape of a mesh has particles start at its vertices, along its edges or 
     // Until the mesh is read, from the middle in any direction.
     const unread = readParticleShape({ enabled: true, type: 6, m_Mesh: { $ref: { mesh: 0 } } });
     assert.deepEqual(emit(unread, 1).position, [0, 0, 0]);
+    // A shape of a mesh renderer names the renderer's node, whose mesh it starts its particles on once given.
+    const renderer = readParticleShape({ enabled: true, type: 13, m_MeshRenderer: { $ref: { node: "root/item", class: "MeshRenderer" } }, placementMode: 0, m_MeshSpawn: spread(1, 0) });
+    assert.equal(renderer.rendererRef, "root/item");
+    assert.equal(renderer.meshRef, null);
+    assert.deepEqual(emit(renderer, 1).position, [0, 0, 0]);
+    renderer.mesh = mesh;
+    assert.ok(corners.some(([x, y]) => x === emit(renderer, 1).position[0] && y === emit(renderer, 1).position[1]));
+    // One that names none, from the middle.
+    assert.equal(readParticleShape({ enabled: true, type: 13, m_MeshRenderer: null }).rendererRef, null);
+    // One of a renderer of another scene of the file is given no mesh, from the middle too, and is noted; one of its own is not.
+    const elsewhere = { $ref: { scene: 1, node: "root/item", class: "MeshRenderer" } };
+    assert.equal(readParticleShape({ enabled: true, type: 13, m_MeshRenderer: elsewhere }).rendererRef, null);
+    const notes = [];
+    system({ ShapeModule: { enabled: true, type: 13, m_MeshRenderer: elsewhere } }, {}, notes);
+    assert.deepEqual(notes, ["a shape of a renderer of another scene"]);
+    const own = [];
+    system({ ShapeModule: { enabled: true, type: 13, m_MeshRenderer: { $ref: { node: "root/item", class: "MeshRenderer" } } } }, {}, own);
+    assert.deepEqual(own, []);
+    const none = [];
+    system({ ShapeModule: { enabled: true, type: 13, m_MeshRenderer: null } }, {}, none);
+    assert.deepEqual(none, ["a shape of a renderer that names none"]);
 });
 
 test("Unity's Euler angles turn about z, then x, then y", () => {
