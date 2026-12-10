@@ -80,6 +80,10 @@ export interface MvDrawRenderer {
     fudge: number;
     /** How the camera being drawn for sees the mesh; the renderer's to keep (`renderer.ts`). */
     view: MvRendererView;
+    /** Unity's `maskInteraction` (`core/spriteMask.ts`): whether it is drawn only inside the sprite masks (1), only outside them (2), or wherever (0). */
+    mask: number;
+    /** Whether it is a sprite mask (`spriteMasks.ts`): it marks the stencil before the transparent picture instead of being drawn in it. */
+    writesMask: boolean;
 }
 
 /** A mesh as one camera sees it in one frame. */
@@ -96,7 +100,7 @@ export interface MvRendererView {
 export function drawRenderer(node: THREE.Object3D, skinned: boolean, enabled = true): MvDrawRenderer {
     return {
         node, meshes: [], materials: [], skinned, enabled, enabledAnimated: false, cameras: MV_VIEW_ALL, overrides: null, layer: 0, order: 0, bounds: null, frame: node,
-        fudge: 0, view: { stamp: 0, inView: true, distance: 0 },
+        fudge: 0, view: { stamp: 0, inView: true, distance: 0 }, mask: 0, writesMask: false,
     };
 }
 

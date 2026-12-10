@@ -61,6 +61,10 @@
  * stages is a wind zone or a force field, which the external forces (`ExternalForcesModule`) are
  * those of.
  *
+ * The trigger module of the game's effects lists no collider to test its particles against, so it
+ * does nothing (`triggerActs`). A shape may turn each particle to the way it starts to go
+ * (`alignedTurn`).
+ *
  * The clips of an effect may animate the fields of its systems (`MvParticleAnimation`,
  * `core/particleCurves.ts`): the values they give are taken on a grid of frames from the start of
  * the clip, as the game's animator writes them each frame before the system plays it. How fast a
@@ -74,13 +78,11 @@
  * A system may also emit over the distance its node goes in the world (`particlesByOwnDistance`),
  * on the same grid of frames; where its node was at each is what the caller tells.
  *
- * Left out, and noted: the lights module (no system of the game's effects has it on), the trigger
- * module (123 systems of 0662, which kill the particles that enter their box colliders: a particle
- * would have to be stepped against the colliders), collision with the world, the sprites of a
- * texture sheet, the start direction a shape aligns particles to, and the shapes of a renderer
- * or a sprite. A particle that takes on its emitter's velocity, or lives by its emitter's speed, is
- * given what the emitter does at the frame it is worked out at rather than at its birth, so it may
- * differ between playing and seeking.
+ * Left out, and noted: the lights module (no system of the game's effects has it on), a trigger
+ * module that would act (none does), collision with the world, the sprites of a texture sheet, and
+ * the shapes of a renderer or a sprite. A particle that takes on its emitter's velocity, or lives by
+ * its emitter's speed, is given what the emitter does at the frame it is worked out at rather than
+ * at its birth, so it may differ between playing and seeking.
  */
 import { documentNumber } from "./curve.ts";
 import {
@@ -307,6 +309,12 @@ export interface MvParticleSystem {
     /** The start rotation about x, y and z, in radians; about z alone where it is not given by axis. */
     readonly startRotation: readonly [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve];
     readonly rotation3D: boolean;
+    /**
+     * Whether each particle starts turned to the way it is emitted in, the start rotation added
+     * (`ShapeModule.alignToDirection`, `alignedTurn`); it is then drawn turned about all three
+     * axes, as one of a start rotation by axis is.
+     */
+    readonly aligned: boolean;
     /** The part of the particles that turn the other way. */
     readonly flipRotation: number;
     readonly startColor: MvMinMaxGradient;
@@ -440,7 +448,25 @@ export interface MvEmissionCells {
 }
 
 /** The modules a component document may store that the player does not work out, by what the notes call them. */
-const UNWORKED: ReadonlyArray<readonly [string, string]> = [["LightsModule", "lights"], ["TriggerModule", "triggers"]];
+const UNWORKED: ReadonlyArray<readonly [string, string]> = [["LightsModule", "lights"]];
+
+/** Unity's `ParticleSystemOverlapAction`: what the trigger module does with a particle inside, outside, entering or leaving its colliders. */
+const OVERLAP_IGNORE = 0;
+
+/**
+ * Whether the trigger module (`TriggerModule`) of the stored fields does anything to a particle:
+ * it tests its particles against the colliders it lists (`primitives`), each step, and does what
+ * its actions say to those inside them, outside all of them, entering one or leaving one. With no
+ * collider listed none is ever inside, enters or leaves one; one outside them all is all of them,
+ * so it is only an action on those outside that acts. Every trigger module of the game's effects
+ * (123 systems, all of 0662) lists no collider and kills only those inside: it does nothing.
+ * One that does act, against colliders or on those outside, is not worked out.
+ */
+export function triggerActs(module: unknown): boolean {
+    if (!on(module)) return false;
+    const colliders = ((module.primitives ?? []) as unknown[]).filter(collider => collider != null);
+    return colliders.length > 0 || ((module.outside as number | undefined) ?? OVERLAP_IGNORE) !== OVERLAP_IGNORE;
+}
 
 type Fields = Record<string, unknown>;
 
@@ -474,8 +500,8 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void,
     const zero = (path: string, value: MvMinMaxCurve): boolean => !animated(path) && isZeroMinMax(value);
     const initial = (fields.InitialModule ?? {}) as Fields;
     for (const [module, what] of UNWORKED) if (on(fields[module])) note(what);
+    if (triggerActs(fields.TriggerModule)) note("triggers");
     const shapeModule = on(fields.ShapeModule) ? fields.ShapeModule : null;
-    if (shapeModule?.alignToDirection === true) note("particles aligned to their start direction");
     const shapeType = shapeModule ? (shapeModule.type as number | undefined) ?? 4 : -1;
     if (shapeType === 6 && !shapeModule!.m_Mesh) note("a shape of no mesh");
     if (shapeType === 13 || shapeType === 14) note("the shape of a renderer");
@@ -613,6 +639,7 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void,
             ? [readNamed(named, "InitialModule.startRotationX", initial.startRotationX), readNamed(named, "InitialModule.startRotationY", initial.startRotationY), startRotation]
             : [constantMinMax(0), constantMinMax(0), startRotation],
         rotation3D,
+        aligned: shapeModule?.alignToDirection === true,
         flipRotation: number(initial.randomizeRotationDirection, 0),
         startColor,
         gravityModifier: readNamed(named, "InitialModule.gravityModifier", initial.gravityModifier),
@@ -1372,7 +1399,29 @@ const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 
     B_R_OFFSET = 46, B_INHERIT = 47, B_R_INHERIT = 50, B_R_SPEED_SPIN = 51,
     B_TRAIL = 54, B_R_TRAIL = 55, B_R_COLLISION = 56, B_R_SPEED_MODIFIER = 59, B_DELAY = 60;
 
-const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4);
+const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4), turnScratch = new Float64Array(3);
+
+/**
+ * The turn that aligns a particle to the way `direction` (3 numbers, times `sign`) it is emitted
+ * in (`ShapeModule.alignToDirection`), as the Euler angles of a particle (`MvParticleState.rotation`,
+ * radians) into `out`: Unity's `Quaternion.LookRotation` of that way, with the up of the space the
+ * particle is simulated in, so that its z points along the way and its x stays level. That is a
+ * turn about x, then about y, with none about z. Unity's manual says only that the particle is
+ * oriented by its initial direction of travel and that the start rotation is added on top; that
+ * the up is that of the space simulated in (and so that it is the look rotation, not the shortest
+ * turn from z) is an assumption. A way straight up or down turns it about x alone.
+ */
+export function alignedTurn(direction: ArrayLike<number>, sign: number, out: Float64Array): void {
+    const x = direction[0] * sign, y = direction[1] * sign, z = direction[2] * sign;
+    const length = Math.sqrt(x * x + y * y + z * z);
+    if (!(length > 1e-12)) {
+        out.fill(0);
+        return;
+    }
+    out[0] = Math.asin(Math.min(Math.max(-y / length, -1), 1));
+    out[1] = Math.abs(x) + Math.abs(z) > 1e-12 * length ? Math.atan2(x, z) : 0;
+    out[2] = 0;
+}
 
 /**
  * What the particle `particle` of the system of seed `seed` is given as it is emitted, into `out`
@@ -1401,6 +1450,11 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     for (let i = 0; i < 3; i++) out[B_SIZE + i] = valueOf(system.startSize[i], loopTime, particleRandom(seed, key, R_SIZE + (system.size3D ? i : 0)));
     const flip = particleRandom(seed, key, R_FLIP_ROTATION) < system.flipRotation ? -1 : 1;
     for (let i = 0; i < 3; i++) out[B_ROTATION + i] = valueOf(system.startRotation[i], loopTime, particleRandom(seed, key, R_ROTATION + i)) * flip;
+    if (system.aligned) {
+        // The way it goes, which a start speed below 0 turns round.
+        alignedTurn(emittedTo, out[B_SPEED] < 0 ? -1 : 1, turnScratch);
+        for (let i = 0; i < 3; i++) out[B_ROTATION + i] += turnScratch[i];
+    }
     evaluateMinMaxGradient(gradientAt(system, system.startColor, k), loopTime, particleRandom(seed, key, R_COLOR), out, B_COLOR);
     // For the frames of its steps, which the clips may animate what moves it of.
     out[B_DELAY] = delay;
