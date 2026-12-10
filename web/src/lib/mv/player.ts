@@ -69,7 +69,7 @@ import {
     MV_MUSIC_ITEM_OPAQUE_SHADER, MV_MUSIC_ITEM_TRANSPARENT_SHADER, MV_TRACK_MUSIC_ITEM_OPACITY, MV_TRACK_MUSIC_ITEM_SCALE_OVERRIDE, MV_TRACK_MUSIC_ITEM_UV_SCROLL,
     isMusicItemTrack, musicItemEntries, musicItemRoutes,
 } from "./core/musicItem.ts";
-import { mvSettle, mvUnreadReason } from "./core/settle.ts";
+import { mvSettle, mvUnlessUnread, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
@@ -609,14 +609,16 @@ export class MvPlayer {
         // And what the performers hold, with the shaders its script draws it with where one is published.
         const holding = (itemEntries.length > 0 ? loadMusicItems(renderer, publication, itemEntries, signal) : Promise.resolve([])).then(async models => {
             const swapped = models.some((model, i) => model !== null && !itemEntries[i].ownShaders);
-            const read = (name: string): Promise<MvShader | null> => renderer.shaders.load(name).catch(() => null);
+            const read = (name: string): Promise<MvShader | null> => mvUnlessUnread(renderer.shaders.load(name), signal);
             const [opaque, transparent] = swapped ? await Promise.all([read(MV_MUSIC_ITEM_OPAQUE_SHADER), read(MV_MUSIC_ITEM_TRANSPARENT_SHADER)]) : [null, null];
             if (itemEntries.length > 0) progress("models", ++modelled, modelCount);
             return { models, shaders: { opaque, transparent } satisfies MvMusicItemShaders };
         });
         holding.catch(() => {});
         // The shader that marks where a stage's mirror is, which the game keeps in its client package; without it the mirror shows nothing.
-        const mirrorStencil = options.stage?.planarReflection ? renderer.shaders.load(MV_MIRROR_STENCIL_SHADER).catch(() => null) : Promise.resolve(null);
+        // A request for it that stalled fails the load, where the mirror is drawn.
+        const mirrorStencil = options.stage?.planarReflection ? mvUnlessUnread(renderer.shaders.load(MV_MIRROR_STENCIL_SHADER), signal) : Promise.resolve(null);
+        mirrorStencil.catch(() => {});
         // The material of the shadows below the toes, which the game keeps in its client package.
         const crossShadow = options.stage ? loadCrossShadowMaterial(renderer, publication, signal) : Promise.resolve(null);
         crossShadow.catch(() => {});

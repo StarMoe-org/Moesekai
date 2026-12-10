@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { FetchStalledError, STALL_SECONDS, fetchUnlessStalled, isStalled } from "../src/lib/costume3d/request.ts";
-import { mvUnreadReason } from "../src/lib/mv/core/settle.ts";
+import { mvUnlessUnread, mvUnreadReason } from "../src/lib/mv/core/settle.ts";
 
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
@@ -117,4 +117,14 @@ test("a part the video can be shown without fails the load where its request sta
     assert.throws(() => mvUnreadReason(stalled), error => error === stalled);
     assert.equal(mvUnreadReason(new Error("404")), "not read");
     assert.equal(mvUnreadReason({ reason: "missing" }), "missing");
+});
+
+test("a shader or texture read from the client package is left out where it cannot be read, but not where its request stalled", async () => {
+    const stalled = new FetchStalledError("https://example.test/h", 30);
+    assert.equal(await mvUnlessUnread(Promise.reject(new Error("404"))), null);
+    assert.equal(await mvUnlessUnread(Promise.resolve("shader")), "shader");
+    await assert.rejects(mvUnlessUnread(Promise.reject(stalled)), error => error === stalled);
+    const aborted = new AbortController();
+    aborted.abort(new Error("another video"));
+    await assert.rejects(mvUnlessUnread(Promise.reject(new Error("aborted")), aborted.signal), /aborted/);
 });
