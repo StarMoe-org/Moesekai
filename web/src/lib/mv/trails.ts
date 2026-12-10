@@ -189,7 +189,8 @@ export class MvTrailRenderers implements MvDrawable {
      * time of its clip, from which each node's place is taken; the caller poses it at `time` again
      * after. Each trail is sought on the grid of its own length (`trailSeekTimes`), so that a short
      * one beside a long one comes back as fine as it is played; the instance is posed once at each
-     * time any of them takes. The world matrices above the instance are taken as they stand.
+     * time any of them takes. What the instance hangs from is posed by `poseAt` too, where it hangs
+     * below something that moves (`MvEffects.animate`).
      */
     seek(time: number, poseAt: (time: number) => void): void {
         for (const trail of this.trails) trail.history.clear();
