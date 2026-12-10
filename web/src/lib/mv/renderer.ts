@@ -14,7 +14,9 @@
  *    between the face's and the hair's take part;
  * 5. the transparent picture: the materials whose queue lies past the opaque ones, from the
  *    farthest to the nearest. The floor that shows the mirror image is among them, and covers
- *    it partly;
+ *    it partly. Before it the sprite masks mark their bit of the stencil (`spriteMasks.ts`), and
+ *    the renderers they act on, of this stage and those after, test it in place of what their
+ *    passes say (`core/spriteMask.ts`);
  * 6. what the performers hold while it is partly seen through, its picture and then its outline,
  *    in the order of 5;
  * 7. the mirror image of what the performers hold, as for 3.
@@ -53,6 +55,8 @@ import {
     passOf, pickVariant, type MvPass, type MvShader, type MvVariant,
 } from "./shaderProgram.ts";
 import { MvStats } from "./stats.ts";
+import { MV_MASK_BIT, MV_MASK_INSIDE, MV_MASK_NONE, maskTest } from "./core/spriteMask.ts";
+import { MV_SPRITE_MASK_PASS } from "./spriteMasks.ts";
 
 /**
  * A stage of the frame: the passes it draws, the queues of the materials that take part, whether
@@ -201,6 +205,10 @@ export interface MvPlanarMirror {
 interface Listed {
     opaque: MvDraw[];
     transparent: MvDraw[];
+    /** The sprite masks that mark the stencil before the transparent picture (`spriteMasks.ts`). */
+    masks: MvDraw[];
+    /** Whether any primitive listed is of a renderer the masks act on, or any mask is: the masks' bit is then cleared and marked. */
+    masked: boolean;
 }
 
 /** One draw as it was made, for a debugging view. */
@@ -289,14 +297,14 @@ export class MvRenderer {
     private readonly globalKeywords = new Set<string>();
     private globalRevision = 0;
     /** The primitives of the frame being drawn, in the order they are drawn in: of the picture, and of another camera's. */
-    private readonly listed: Listed = { opaque: [], transparent: [] };
-    private readonly otherListed: Listed = { opaque: [], transparent: [] };
-    private readonly mirrorListed: Listed = { opaque: [], transparent: [] };
+    private readonly listed: Listed = { opaque: [], transparent: [], masks: [], masked: false };
+    private readonly otherListed: Listed = { opaque: [], transparent: [], masks: [], masked: false };
+    private readonly mirrorListed: Listed = { opaque: [], transparent: [], masks: [], masked: false };
     private readonly mirrorView = new THREE.Matrix4();
     private readonly mirrorProjection = new THREE.Matrix4();
     private readonly mirrorPlane = new THREE.Vector3();
     private readonly mirrorPoint = new THREE.Vector3();
-    private readonly overlayListed: Listed = { opaque: [], transparent: [] };
+    private readonly overlayListed: Listed = { opaque: [], transparent: [], masks: [], masked: false };
     /** Counts the pictures drawn, one for each camera of a frame, so that a mesh is looked at once for each. */
     private frame = 0;
     private readonly box = new Float64Array(6);
@@ -429,7 +437,10 @@ export class MvRenderer {
         };
         for (const drawable of drawables) {
             // A primitive may wait for its material, as a shadow does for a clip to give it one.
-            for (const draw of drawable.draws) if (draw.material) build(draw.material);
+            for (const draw of drawable.draws) {
+                if (draw.renderer.writesMask) this.program(MV_SPRITE_MASK_PASS, MV_SPRITE_MASK_PASS.variants[0]);
+                else if (draw.material) build(draw.material);
+            }
         }
         for (const material of options.materials ?? []) build(material);
         this.post?.prepare();
@@ -605,7 +616,8 @@ export class MvRenderer {
      */
     private collectCasters(drawables: Iterable<MvDrawable>, views: number, listed: Listed): void {
         const { opaque } = listed;
-        opaque.length = listed.transparent.length = 0;
+        opaque.length = listed.transparent.length = listed.masks.length = 0;
+        listed.masked = false;
         const stamp = ++this.frame;
         for (const drawable of drawables) {
             if (!drawable.shownIn(views)) continue;
@@ -639,8 +651,9 @@ export class MvRenderer {
      * left out for being out of sight.
      */
     private collect(drawables: Iterable<MvDrawable>, views: number, listed: Listed): number {
-        const { opaque, transparent } = listed;
-        opaque.length = transparent.length = 0;
+        const { opaque, transparent, masks } = listed;
+        opaque.length = transparent.length = masks.length = 0;
+        listed.masked = false;
         const stamp = ++this.frame;
         let culled = 0;
         for (const drawable of drawables) {
@@ -649,6 +662,12 @@ export class MvRenderer {
             for (const draw of drawable.draws) {
                 // A primitive whose buffers hold nothing now, as a particle system without a particle, has nothing to draw.
                 if (draw.buffers.triangles === 0 || !drawn(draw, views)) continue;
+                // A mask marks the stencil wherever it is, before the transparent picture; nothing else of it is drawn.
+                if (draw.renderer.writesMask) {
+                    masks.push(draw);
+                    listed.masked = true;
+                    continue;
+                }
                 const view = this.see(draw.renderer, stamp);
                 if (!view.inView) {
                     culled++;
@@ -659,6 +678,7 @@ export class MvRenderer {
                 place.order = draw.renderer.order;
                 place.queue = draw.material.queue;
                 place.distance = view.distance;
+                if (draw.renderer.mask !== MV_MASK_NONE) listed.masked = true;
                 (mvTransparent(place.queue) ? transparent : opaque).push(draw);
             }
         }
@@ -674,14 +694,25 @@ export class MvRenderer {
      * `turned` does (`drawMirror`).
      */
     private drawStages(stages: readonly Stage[], target: MvRenderTarget, listed: Listed, picture = false, turned = false): void {
-        const { opaque, transparent } = listed;
+        const { opaque, transparent, masked } = listed;
         // From here to the last draw nothing but the draws binds a program, a texture or a uniform buffer.
         this.bindings.forget();
+        let marked = false;
         for (const stage of stages) {
             if (stage.reflection && !this.reflections) continue;
+            // The sprite masks mark their bit before the transparent picture, which the characters' bits are done with by then.
+            if (masked && !marked && stage.transparent) {
+                this.drawMasks(target, listed.masks, picture, turned);
+                marked = true;
+            }
             for (const draw of stage.transparent ? transparent : opaque) {
                 const material = draw.material;
                 if (material.queue < stage.from || material.queue > stage.to) continue;
+                // Before the masks mark (an opaque queue, or a mirror image, which has no transparent
+                // picture of its own) the bit holds what the characters left in it: a renderer drawn
+                // inside the masks is drawn nowhere then, one drawn outside them everywhere.
+                const mask = masked ? draw.renderer.mask : MV_MASK_NONE;
+                if (mask === MV_MASK_INSIDE && !marked) continue;
                 const pass = passOf(material.shader, stage.tag);
                 const variant = pass && this.variant(material, pass);
                 const program = pass && variant ? this.program(pass, variant) : null;
@@ -690,6 +721,8 @@ export class MvRenderer {
                 target.select(picture ? PICTURE_ONLY : program.outputs);
                 this.stateMaterial = material;
                 this.state.apply(pass.state, this.stateNumber);
+                const test = marked ? maskTest(mask) : null;
+                if (test) this.state.overrideStencil(test);
                 this.state.winding(draw.mirrored !== turned);
                 this.source.draw = draw;
                 program.apply(this.source, this.stats, this.bindings);
@@ -698,6 +731,25 @@ export class MvRenderer {
             }
         }
         this.source.draw = null;
+    }
+
+    /** Clears the sprite masks' bit of the stencil of `target`, and has each of `masks` mark it where it is (`core/spriteMask.ts`). */
+    private drawMasks(target: MvRenderTarget, masks: readonly MvDraw[], picture: boolean, turned: boolean): void {
+        this.state.clearStencil(MV_MASK_BIT);
+        const pass = MV_SPRITE_MASK_PASS, variant = pass.variants[0];
+        const program = this.program(pass, variant);
+        if (!program) return;
+        for (const draw of masks) {
+            program.use(this.bindings);
+            target.select(picture ? PICTURE_ONLY : program.outputs);
+            this.stateMaterial = draw.material;
+            this.state.apply(pass.state, this.stateNumber);
+            this.state.winding(draw.mirrored !== turned);
+            this.source.draw = draw;
+            program.apply(this.source, this.stats, this.bindings);
+            draw.buffers.draw(program);
+            this.record?.({ stage: "SPRITEMASK", material: draw.material, pass, variant, triangles: draw.buffers.triangles });
+        }
     }
 
     /** Releases everything the renderer made on the context. */

@@ -126,6 +126,32 @@ export class MvPassState {
         else this.gl.disable(capability);
     }
 
+    /**
+     * Sets the stencil bits `bits` to 0 all over the target, leaving the others as they are: for
+     * the sprite masks (`core/spriteMask.ts`), before they mark theirs.
+     */
+    clearStencil(bits: number): void {
+        const gl = this.gl;
+        this.test(gl.SCISSOR_TEST, false);
+        if (bits !== this.stencilMask) gl.stencilMask(this.stencilMask = bits);
+        gl.clearStencil(0);
+        gl.clear(gl.STENCIL_BUFFER_BIT);
+    }
+
+    /**
+     * Tests the stencil as `stencil` says, whatever the pass set, as Unity does for a renderer the
+     * sprite masks act on (`maskInteraction`): the masks' test takes the place of the pass's own.
+     */
+    overrideStencil(stencil: { readonly reference: number; readonly readMask: number; readonly writeMask: number; readonly comparison: number; readonly pass: number }): void {
+        const gl = this.gl;
+        this.test(gl.STENCIL_TEST, true);
+        if (changes(this.stencilFunc, stencil.comparison, stencil.reference, stencil.readMask)) {
+            gl.stencilFunc(this.compare[stencil.comparison] ?? gl.ALWAYS, stencil.reference, stencil.readMask);
+        }
+        if (stencil.writeMask !== this.stencilMask) gl.stencilMask(this.stencilMask = stencil.writeMask);
+        if (changes(this.stencilOp, 0, 0, stencil.pass)) gl.stencilOp(gl.KEEP, gl.KEEP, this.operation[stencil.pass] ?? gl.KEEP);
+    }
+
     /** Sets the state of a pass; `number` gives the value of a state that names a property. */
     apply(state: MvShaderState, number: (value: MvShaderStateValue) => number): void {
         const gl = this.gl;

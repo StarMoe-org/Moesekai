@@ -362,8 +362,9 @@ export class MvParticleSystems implements MvDrawable {
             const spec = readParticleSystem(component.fields as Record<string, unknown>, note);
             const mode = stored.m_RenderMode ?? MODE_BILLBOARD;
             if (mode === MODE_STRETCH && (stored.m_CameraVelocityScale ?? 0) !== 0) note("stretched by the camera's velocity");
-            if (stored.m_MaskInteraction) note("masked by sprites");
             const drawn = drawRenderer(node, false, true);
+            // Drawn inside or outside the sprite masks (`core/spriteMask.ts`), its trails with it.
+            drawn.mask = stored.m_MaskInteraction ?? 0;
             drawn.frame = WORLD;
             drawn.bounds = null;
             drawn.order = stored.m_SortingOrder ?? 0;
