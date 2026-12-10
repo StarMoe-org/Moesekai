@@ -104,7 +104,7 @@ interface Animator {
     own: MvBoundClip | null;
 }
 
-/** The effects' asset and the objects of its document, which the sprite masks take their sprites from. */
+/** The effects' asset and the objects of its document, which the sprite masks and the texture sheets of sprites take their sprites from. */
 interface EffectsDocument {
     readonly asset: Costume3dAssetDocument;
     readonly objects: readonly MvObject[];
@@ -394,8 +394,9 @@ async function instantiate(
     const collected = new Set(collectedNodes(root, MV_SCENE_TREE, node => extrasOf(node).active !== false));
     for (const drawn of model.renderers) if (collected.has(drawn.node)) drawn.enabled = true;
     let particles: MvParticleSystems | null = null, masks: MvSpriteMasks | null = null;
+    const objects = { publication, asset: effects.asset, objects: effects.objects, signal };
     try {
-        particles = await MvParticleSystems.build(renderer, file, model, components, collected, label);
+        particles = await MvParticleSystems.build(renderer, file, model, components, collected, label, objects);
         masks = await MvSpriteMasks.build(renderer, publication, effects.asset, effects.objects, model, components, collected, signal);
         const trails = await MvTrailRenderers.build(renderer, model, components);
         return new MvEffectInstance(label, clip, template, model, components, collected, particles, trails, masks);

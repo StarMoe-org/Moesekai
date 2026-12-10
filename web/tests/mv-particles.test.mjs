@@ -14,7 +14,7 @@ import {
 import { emitFromShape, particleMesh, readParticleShape, rotateByQuaternion, unityEuler } from "../src/lib/mv/core/particleShape.ts";
 import {
     alignedTurn, evaluateParticle, MV_PARTICLE_BIRTH, particleRotation, MV_PARTICLE_LIFE_STEPS, MV_PARTICLE_PREWARM_STEPS, MV_PARTICLE_STEP, particleAt, particleBirth, particleList, particlePath, particlePathPlace, particleRandom, particlesAlive,
-    particleState, readParticleSystem,
+    particleState, readParticleSystem, sheetSpriteObjects,
 } from "../src/lib/mv/core/particles.ts";
 import { noise1, noise2, noise3, noise3Times3 } from "../src/lib/mv/core/noise.ts";
 import * as THREE from "three";
@@ -83,7 +83,7 @@ test("a gradient blends its colours and its alphas apart, or holds each until th
 });
 
 /** A particle system as a component document stores it, of the fields given: one particle a second, living a second, by default. */
-function system(fields = {}, initial = {}, notes = []) {
+function system(fields = {}, initial = {}, notes = [], sprites = null) {
     return readParticleSystem({
         lengthInSec: 5, simulationSpeed: 1, looping: true, prewarm: false, startDelay: constant(0), moveWithTransform: 0, scalingMode: 1,
         autoRandomSeed: true,
@@ -93,7 +93,7 @@ function system(fields = {}, initial = {}, notes = []) {
         },
         EmissionModule: { enabled: true, rateOverTime: constant(1), m_BurstCount: 0, m_Bursts: [] },
         ...fields,
-    }, what => notes.push(what));
+    }, what => notes.push(what), null, sprites);
 }
 
 const alive = (spec, time, seed = 7, list = particleList()) => {
@@ -177,8 +177,8 @@ const IDENTITY = { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], matrix: [1, 0, 0, 0, 0
 const TURNED = { rotation: [0, 0, -1, 0, 1, 0, 1, 0, 0], matrix: [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 3, 0, 0, 1] };
 
 /** The state of the single particle a system of `fields` and `initial` has alive at `time`. */
-function stateAt(fields, initial, time, frame = IDENTITY) {
-    const spec = system({ EmissionModule: { enabled: true, rateOverTime: constant(0), m_BurstCount: 1, m_Bursts: [{ time: 0, countCurve: constant(1), cycleCount: 1, repeatInterval: 1, probability: 1 }] }, ...fields }, { startLifetime: constant(4), ...initial });
+function stateAt(fields, initial, time, frame = IDENTITY, sprites = null) {
+    const spec = system({ EmissionModule: { enabled: true, rateOverTime: constant(0), m_BurstCount: 1, m_Bursts: [{ time: 0, countCurve: constant(1), cycleCount: 1, repeatInterval: 1, probability: 1 }] }, ...fields }, { startLifetime: constant(4), ...initial }, [], sprites);
     const [particle] = alive(spec, time);
     const state = particleState();
     evaluateParticle(spec, 7, particle, frame, state);
@@ -293,6 +293,38 @@ test("a particle shows the frame of its texture sheet its time says, the frames 
         state = stateAt({ UVModule: { ...bySpeed, cycles: 0.0001, startFrame: constant(0.25) } }, { startSpeed: constant(speed) }, 3);
         assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
     }
+});
+
+test("a texture sheet of sprites goes through its sprites as a grid of one row, each frame the part of the texture its sprite covers", () => {
+    // As 0260's: over the lifetime, the curve falling from the last frame to the first, three cycles; the sprites as the module lists them.
+    const sheet = {
+        enabled: true, mode: 1, timeMode: 0, tilesX: 1, tilesY: 1, animationType: 0, rowMode: 1, frameOverTime: curved(0.9999, curve([0, 1, -1], [1, 0, -1])),
+        startFrame: constant(0), cycles: 3, flipU: 0, flipV: 0,
+        sprites: [{ sprite: { $ref: { object: 53 } } }, { sprite: { $ref: { object: 54 } } }, { sprite: null }],
+    };
+    assert.deepEqual(sheetSpriteObjects({ UVModule: sheet }), [53, 54, -1]);
+    assert.equal(sheetSpriteObjects({ UVModule: { ...sheet, mode: 0 } }), null);
+    assert.equal(sheetSpriteObjects({ UVModule: { ...sheet, enabled: false } }), null);
+    const rects = [[0, 0.5, 0.5, 1], [0.5, 0.5, 1, 1], [0, 0, 0.5, 0.5]];
+    // A third into the first cycle (lifetime 4): the curve gives 1 - 1/3 of the frames, the second of three.
+    let state = stateAt({ UVModule: sheet }, {}, 4 / 9, IDENTITY, rects);
+    assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
+    // Early in the second cycle, the last sprite again.
+    state = stateAt({ UVModule: sheet }, {}, 4 / 3 + 0.05, IDENTITY, rects);
+    assert.deepEqual([...state.uv], [0, 0, 0.5, 0.5]);
+    // Flipped along u, the sprite's corners swap.
+    state = stateAt({ UVModule: { ...sheet, flipU: 1 } }, {}, 4 / 9, IDENTITY, rects);
+    assert.deepEqual([...state.uv], [1, 0.5, 0.5, 1]);
+    // By speed, as 0423's: 0.5 of the range 0 to 1 is the middle sprite.
+    state = stateAt({ UVModule: { ...sheet, timeMode: 1, cycles: 1, speedRange: { x: 0, y: 1 }, frameOverTime: curved(0.9999, RISING) } }, { startSpeed: constant(0.5) }, 1, IDENTITY, rects);
+    assert.deepEqual([...state.uv], [0.5, 0.5, 1, 1]);
+    // Without the sprites read, the whole texture, and a note.
+    const notes = [];
+    const spec = system({ UVModule: sheet }, {}, notes);
+    assert.equal(spec.sheet.sprites, null);
+    assert.ok(notes.includes("texture sheet of sprites not read"));
+    state = stateAt({ UVModule: sheet }, {}, 4 / 9);
+    assert.deepEqual([...state.uv], [0, 0, 1, 1]);
 });
 
 test("the noise is smooth, about -1 to 1, 0 at whole-numbered places, and the same each time", () => {
