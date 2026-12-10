@@ -13,7 +13,7 @@ import {
 } from "../src/lib/mv/core/minMax.ts";
 import { emitFromShape, particleMesh, readParticleShape, rotateByQuaternion, unityEuler } from "../src/lib/mv/core/particleShape.ts";
 import {
-    evaluateParticle, MV_PARTICLE_BIRTH, MV_PARTICLE_LIFE_STEPS, MV_PARTICLE_PREWARM_STEPS, MV_PARTICLE_STEP, particleAt, particleBirth, particleList, particlePath, particlePathPlace, particleRandom, particlesAlive,
+    alignedTurn, evaluateParticle, MV_PARTICLE_BIRTH, particleRotation, MV_PARTICLE_LIFE_STEPS, MV_PARTICLE_PREWARM_STEPS, MV_PARTICLE_STEP, particleAt, particleBirth, particleList, particlePath, particlePathPlace, particleRandom, particlesAlive,
     particleState, readParticleSystem,
 } from "../src/lib/mv/core/particles.ts";
 import { noise1, noise2, noise3, noise3Times3 } from "../src/lib/mv/core/noise.ts";
@@ -217,6 +217,52 @@ test("a particle's size, colour and turn follow its modules over its lifetime", 
     close(state.rotation[2], 2.5);
     state = stateAt({}, { startRotation: constant(0.5), randomizeRotationDirection: 1 }, 2);
     close(state.rotation[2], -0.5);
+});
+
+test("a shape aligns its particles to the way they go, z along it and x level, the start rotation added", () => {
+    const turned = (rotation) => {
+        const v = [0, 0, 1];
+        rotateByQuaternion(particleRotation([rotation[0], rotation[1], -rotation[2]]), v);
+        return v;
+    };
+    const out = new Float64Array(3);
+    for (const way of [[1, 0, 0], [0, 0, -1], [0.3, -0.5, 0.8], [0, 1, 0], [0, -2, 0]]) {
+        alignedTurn(way, 1, out);
+        const length = Math.hypot(...way);
+        turned(out).forEach((v, i) => close(v, way[i] / length, 1e-9, `${way}`));
+        // Its x stays level: the turn has none about z.
+        assert.equal(out[2], 0);
+        // A start speed below 0 sends it the other way.
+        alignedTurn(way, -1, out);
+        turned(out).forEach((v, i) => close(v, -way[i] / length, 1e-9, `${way} reversed`));
+    }
+    // From a circle in its plane, each particle turned to the way out from the middle; the note is gone.
+    const notes = [];
+    const circle = { enabled: true, type: 10, radius: { value: 1, mode: 0, spread: 0, speed: constant(1) }, arc: { value: 360, mode: 0, spread: 0, speed: constant(1) }, alignToDirection: true };
+    const spec = system({ ShapeModule: circle }, { startSpeed: constant(1), startLifetime: constant(4) }, notes);
+    assert.equal(spec.aligned, true);
+    assert.deepEqual(notes, []);
+    const list = particleList();
+    const count = particlesAlive(spec, 7, 3.5, list);
+    assert.equal(count, 3);
+    const state = particleState();
+    for (const particle of list.all.slice(0, count)) {
+        evaluateParticle(spec, 7, particle, IDENTITY, state);
+        const length = Math.hypot(...state.velocity);
+        turned(state.rotation).forEach((v, i) => close(v, state.velocity[i] / length, 1e-9));
+    }
+    // The start rotation is added to the turn, angle by angle.
+    const rotated = system({ ShapeModule: { ...circle, type: 12 } }, { startSpeed: constant(1), startRotation: constant(0.5) });
+    const birth = new Float64Array(MV_PARTICLE_BIRTH);
+    particlesAlive(rotated, 7, 1.5, list);
+    particleBirth(rotated, 7, list.all[0], IDENTITY, birth);
+    particleAt(rotated, birth, 0, IDENTITY, state);
+    alignedTurn([0, 1, 0], 1, out);
+    close(state.rotation[0], out[0]);
+    close(state.rotation[1], out[1]);
+    close(state.rotation[2], 0.5);
+    // Not aligned, a particle keeps its start rotation alone.
+    assert.equal(system({ ShapeModule: { ...circle, alignToDirection: false } }).aligned, false);
 });
 
 test("a particle shows the frame of its texture sheet its time says, the frames running from the top left", () => {
@@ -489,6 +535,15 @@ test("what a system does that is not worked out is noted", () => {
     const notes = [];
     system({ CollisionModule: { enabled: true, type: 1 }, TrailModule: { enabled: true }, SubModule: { enabled: false }, LightsModule: { enabled: true } }, {}, notes);
     assert.deepEqual(notes, ["lights", "collision with the world"]);
+    // A trigger module that lists no collider kills nothing inside one, as all of the game's do; one that lists one, or acts on what is
+    // outside them all, is noted.
+    notes.length = 0;
+    system({ TriggerModule: { enabled: true, inside: 1, outside: 0, enter: 0, exit: 0, radiusScale: 1, primitives: [] } }, {}, notes);
+    assert.deepEqual(notes, []);
+    system({ TriggerModule: { enabled: true, inside: 1, outside: 0, enter: 0, exit: 0, primitives: [{ $ref: { node: "box", class: "BoxCollider" } }] } }, {}, notes);
+    system({ TriggerModule: { enabled: true, inside: 0, outside: 1, primitives: [] } }, {}, notes);
+    system({ TriggerModule: { enabled: false, inside: 0, outside: 1, primitives: [] } }, {}, notes);
+    assert.deepEqual(notes, ["triggers", "triggers"]);
     // Custom data no shader reads, and external forces with nothing to give them, do nothing drawn.
     notes.length = 0;
     system({ CustomDataModule: { enabled: true, mode0: 1 }, ExternalForcesModule: { enabled: true, multiplierCurve: constant(1) } }, {}, notes);

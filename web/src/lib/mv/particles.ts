@@ -845,7 +845,7 @@ export class MvParticleSystems implements MvDrawable {
                 y1 = (0.5 + system.pivot[1]) * height;
                 // About the axis that faces the camera Unity turns a square the other way.
                 const rx = worked[at + W_ROTATION], ry = worked[at + W_ROTATION + 1], rz = worked[at + W_ROTATION + 2];
-                if (spec.rotation3D) rotation = particleRotation([rx, ry, -rz]);
+                if (spec.rotation3D || spec.aligned) rotation = particleRotation([rx, ry, -rz]);
                 cos = Math.cos(-rz);
                 sin = Math.sin(-rz);
             }
