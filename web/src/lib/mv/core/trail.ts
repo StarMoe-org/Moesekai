@@ -9,9 +9,9 @@
  * (`TransformZ`). The texture runs along the band from the head (Unity's u of 0) and across it
  * (v from 0 to 1, times the scale of the texture); along it, it is stretched over the whole length
  * once, tiled by the length in units of the world, spread over the places as though they were
- * evenly apart, or repeated at each (`MV_TRAIL_STRETCH`…). Unity's rounded corners and caps
- * (`numCornerVertices`, `numCapVertices`) are not made: the band bends sharply at each place and
- * ends square.
+ * evenly apart, or repeated at each (`MV_TRAIL_STRETCH`…). The band bends sharply at each place
+ * and ends square, unless a trail renderer asks for rounded corners and caps
+ * (`numCornerVertices`, `numCapVertices`, `trailStripRounded`).
  *
  * Where a thing has been is kept as it goes (`MvTrailHistory`): a new place each time it has gone
  * the least distance on from the last one kept, the places dropped as they grow older than the
@@ -155,6 +155,181 @@ export function trailStrip(
     }
     mesh.vertices = base + count * 2;
     mesh.indexCount = next;
+}
+
+const roundSeen = new Float64Array(3), roundBefore = new Float64Array(3), roundAfter = new Float64Array(3), roundSide = new Float64Array(3);
+const roundOut = new Float64Array(3), roundDirection = new Float64Array(3);
+let roundSegments = new Float64Array(64 * 3);
+/** The vertices, for each place, that the band before it ends at and the band after it starts at: the one on the side `+`, then the one on `-`. */
+let roundEnds = new Int32Array(64 * 4);
+const roundRing: number[] = [];
+const UP = [0, 1, 0];
+
+/**
+ * Adds to `mesh` the band of a trail as `trailStrip` does, with Unity's rounded corners and caps
+ * (`LineRenderer.numCornerVertices`, `numCapVertices`) where `corners` or `caps` is more than 0.
+ *
+ * Unity's own way of making them is not published; what is made here follows what its manual
+ * says they look like, and every choice of it is an assumption:
+ * - at each place between two others where the line turns, the band before the place ends across
+ *   its own way and the band after starts across its own, both on the outer side of the turn, and
+ *   the gap between them is filled by a fan of `corners` vertices more on an arc of half the
+ *   width about the place, from the vertex on the inner side, which the two bands share and which
+ *   lies where `trailStrip` puts it. A place where the line does not turn (less than about a
+ *   hundredth of a degree) gets no corner, nor one where it turns right back. The vertices of the arc take the place's colour and its
+ *   u, and the v of the outer side;
+ * - at the head and at the tail, a half disc of half the width about the end, out beyond it, of
+ *   `caps` vertices on its arc between the band's two vertices there, fanned from a vertex at the
+ *   end itself. They take the end's colour and its u; across the band, the v of the place they
+ *   are across from (the middle of the texture at the end itself).
+ * Each triangle faces the way those of the band do.
+ */
+export function trailStripRounded(
+    data: Float64Array, start: number, count: number, alignment: number, facing: ArrayLike<number>, scaleV: number, corners: number, caps: number,
+    mesh: MvTrailMesh, widen: (x: number, y: number, z: number) => void,
+): void {
+    if (count < 2) return;
+    corners = Math.max(Math.floor(corners), 0);
+    caps = Math.max(Math.floor(caps), 0);
+    growTrailMesh(mesh, count * 2 + Math.max(count - 2, 0) * (corners + 1) + 2 * (caps + 1), (count - 1) * 6 + Math.max(count - 2, 0) * (corners + 1) * 3 + 2 * (caps + 1) * 3);
+    if (roundSegments.length < count * 3) roundSegments = new Float64Array(count * 6);
+    if (roundEnds.length < count * 4) roundEnds = new Int32Array(count * 8);
+    const segments = roundSegments, ends = roundEnds;
+    // The way each piece of the line goes, from one place to the next; a piece of no length goes the way of the nearest that has one.
+    let found = -1;
+    for (let j = 0; j < count - 1; j++) {
+        const a = (start + j) * MV_TRAIL_POINT, b = a + MV_TRAIL_POINT;
+        const x = data[b] - data[a], y = data[b + 1] - data[a + 1], z = data[b + 2] - data[a + 2];
+        const length = Math.hypot(x, y, z);
+        if (length > 1e-12) {
+            segments[j * 3] = x / length;
+            segments[j * 3 + 1] = y / length;
+            segments[j * 3 + 2] = z / length;
+            if (found < 0) for (let k = 0; k < j; k++) segments.copyWithin(k * 3, j * 3, j * 3 + 3);
+            found = j;
+        } else if (found >= 0) {
+            segments.copyWithin(j * 3, found * 3, found * 3 + 3);
+        }
+    }
+    const { positions, colors, uvs, indices } = mesh;
+    let vertex = mesh.vertices, next = mesh.indexCount;
+    const put = (place: number, x: number, y: number, z: number, v: number): number => {
+        const at = (start + place) * MV_TRAIL_POINT;
+        positions[vertex * 3] = x;
+        positions[vertex * 3 + 1] = y;
+        positions[vertex * 3 + 2] = z;
+        widen(x, y, z);
+        for (let c = 0; c < 4; c++) colors[vertex * 4 + c] = Math.min(Math.max(data[at + MV_TRAIL_COLOR + c], 0), 1);
+        uvs[vertex * 2] = data[at + MV_TRAIL_U];
+        uvs[vertex * 2 + 1] = v;
+        return vertex++;
+    };
+    // A triangle wound as the band's are: (b - a) × (c - b) along the way the place is seen.
+    const triangle = (a: number, b: number, c: number): void => {
+        const ax = positions[a * 3], ay = positions[a * 3 + 1], az = positions[a * 3 + 2];
+        const ux = positions[b * 3] - ax, uy = positions[b * 3 + 1] - ay, uz = positions[b * 3 + 2] - az;
+        const wx = positions[c * 3] - positions[b * 3], wy = positions[c * 3 + 1] - positions[b * 3 + 1], wz = positions[c * 3 + 2] - positions[b * 3 + 2];
+        const along = (uy * wz - uz * wy) * roundSeen[0] + (uz * wx - ux * wz) * roundSeen[1] + (ux * wy - uy * wx) * roundSeen[2];
+        indices[next++] = a;
+        indices[next++] = along < 0 ? c : b;
+        indices[next++] = along < 0 ? b : c;
+    };
+    const fan = (centre: number, ring: readonly number[]): void => {
+        for (let k = 0; k + 1 < ring.length; k++) triangle(centre, ring[k], ring[k + 1]);
+    };
+    let sided = false;
+    for (let i = 0; i < count; i++) {
+        const at = (start + i) * MV_TRAIL_POINT;
+        const px = data[at], py = data[at + 1], pz = data[at + 2], half = data[at + MV_TRAIL_WIDTH] / 2;
+        for (let k = 0; k < 3; k++) roundSeen[k] = alignment === MV_TRAIL_VIEW ? data[at + k] - facing[k] : facing[k];
+        // Across the way the line goes about the place and the way it is seen, as `trailStrip` has it.
+        const before = (start + Math.max(i - 1, 0)) * MV_TRAIL_POINT, after = (start + Math.min(i + 1, count - 1)) * MV_TRAIL_POINT;
+        for (let k = 0; k < 3; k++) roundDirection[k] = data[after + k] - data[before + k];
+        // Where those are one, as at the place before.
+        if (across(roundSeen, roundDirection, roundSide)) sided = true;
+        else if (!sided) roundSide.set(UP);
+        let turned = false;
+        if (corners > 0 && i > 0 && i < count - 1 && found >= 0) {
+            roundDirection.set(segments.subarray((i - 1) * 3, i * 3));
+            const hasBefore = across(roundSeen, roundDirection, roundBefore);
+            roundDirection.set(segments.subarray(i * 3, i * 3 + 3));
+            const hasAfter = across(roundSeen, roundDirection, roundAfter);
+            const cos = roundBefore[0] * roundAfter[0] + roundBefore[1] * roundAfter[1] + roundBefore[2] * roundAfter[2];
+            const angle = Math.acos(Math.min(Math.max(cos, -1), 1));
+            // A line that turns right back has no outer side to round.
+            if (hasBefore && hasAfter && angle > 2e-4 && angle < Math.PI - 2e-4) {
+                turned = true;
+                // The line turns towards the side its piece after goes along: the outer side is the other.
+                const towards = roundDirection[0] * roundBefore[0] + roundDirection[1] * roundBefore[1] + roundDirection[2] * roundBefore[2];
+                const outer = towards > 0 ? -1 : 1;
+                const inner = put(i, px - roundSide[0] * half * outer, py - roundSide[1] * half * outer, pz - roundSide[2] * half * outer, outer > 0 ? 0 : scaleV);
+                const v = outer > 0 ? scaleV : 0;
+                roundRing.length = 0;
+                const sin = Math.sin(angle);
+                for (let k = 0; k <= corners + 1; k++) {
+                    const s = k / (corners + 1);
+                    const wb = Math.sin((1 - s) * angle) / sin, wa = Math.sin(s * angle) / sin;
+                    const dx = (roundBefore[0] * wb + roundAfter[0] * wa) * outer, dy = (roundBefore[1] * wb + roundAfter[1] * wa) * outer, dz = (roundBefore[2] * wb + roundAfter[2] * wa) * outer;
+                    roundRing.push(put(i, px + dx * half, py + dy * half, pz + dz * half, v));
+                }
+                fan(inner, roundRing);
+                const plusBefore = outer > 0 ? roundRing[0] : inner, minusBefore = outer > 0 ? inner : roundRing[0];
+                const plusAfter = outer > 0 ? roundRing[corners + 1] : inner, minusAfter = outer > 0 ? inner : roundRing[corners + 1];
+                ends[i * 4] = plusBefore;
+                ends[i * 4 + 1] = minusBefore;
+                ends[i * 4 + 2] = plusAfter;
+                ends[i * 4 + 3] = minusAfter;
+            }
+        }
+        if (!turned) {
+            const plus = put(i, px + roundSide[0] * half, py + roundSide[1] * half, pz + roundSide[2] * half, scaleV);
+            const minus = put(i, px - roundSide[0] * half, py - roundSide[1] * half, pz - roundSide[2] * half, 0);
+            ends[i * 4] = ends[i * 4 + 2] = plus;
+            ends[i * 4 + 1] = ends[i * 4 + 3] = minus;
+        }
+        if (caps > 0 && (i === 0 || i === count - 1) && half !== 0 && found >= 0) {
+            // Out beyond the end, across the band in the plane it is seen in.
+            const piece = (i === 0 ? 0 : count - 2) * 3, sign = i === 0 ? -1 : 1;
+            across(roundSide, roundSeen, roundOut);
+            const outwards = (roundOut[0] * segments[piece] + roundOut[1] * segments[piece + 1] + roundOut[2] * segments[piece + 2]) * sign;
+            if (outwards < 0) for (let k = 0; k < 3; k++) roundOut[k] = -roundOut[k];
+            const centre = put(i, px, py, pz, scaleV / 2);
+            roundRing.length = 0;
+            roundRing.push(ends[i * 4]);
+            for (let k = 1; k <= caps; k++) {
+                const phi = Math.PI * k / (caps + 1), c = Math.cos(phi), s = Math.sin(phi);
+                roundRing.push(put(
+                    i, px + (roundSide[0] * c + roundOut[0] * s) * half, py + (roundSide[1] * c + roundOut[1] * s) * half, pz + (roundSide[2] * c + roundOut[2] * s) * half,
+                    scaleV * (1 + c) / 2,
+                ));
+            }
+            roundRing.push(ends[i * 4 + 1]);
+            fan(centre, roundRing);
+        }
+    }
+    for (let i = 0; i < count - 1; i++) {
+        // From one side of a place along to the next and across, as `trailStrip` winds them.
+        const plus = ends[i * 4 + 2], minus = ends[i * 4 + 3], nextPlus = ends[(i + 1) * 4], nextMinus = ends[(i + 1) * 4 + 1];
+        indices[next++] = minus;
+        indices[next++] = nextMinus;
+        indices[next++] = nextPlus;
+        indices[next++] = minus;
+        indices[next++] = nextPlus;
+        indices[next++] = plus;
+    }
+    mesh.vertices = vertex;
+    mesh.indexCount = next;
+}
+
+/** The unit vector across `seen` and `direction` (`seen` × `direction`), into `out`; false, leaving `out` as it was, where they are one. */
+function across(seen: ArrayLike<number>, direction: ArrayLike<number>, out: Float64Array): boolean {
+    const x = seen[1] * direction[2] - seen[2] * direction[1], y = seen[2] * direction[0] - seen[0] * direction[2], z = seen[0] * direction[1] - seen[1] * direction[0];
+    const length = Math.hypot(x, y, z);
+    if (!(length > 1e-12)) return false;
+    out[0] = x / length;
+    out[1] = y / length;
+    out[2] = z / length;
+    return true;
 }
 
 /** The longest a time may go on from one frame to the next for a trail to go on from where it was; a longer jump is a seek. */

@@ -21,6 +21,9 @@
  * its texture an image of the document. Unity works the texture's coordinates out from the places
  * and the sprite's `uvTransform` (the pixels a unit, and where its pivot lies in the texture, along
  * each axis), whatever the vertex data stores of them.
+ *
+ * The same sprites are the frames of a particle system's texture sheet in its mode of sprites
+ * (`spriteTextureRect`, `core/particles.ts`) and what a `SpriteRenderer` draws (`spriteRenderers.ts`).
  */
 
 /** Unity's `SpriteMaskInteraction`. */
@@ -155,4 +158,28 @@ export function readSpriteMesh(sprite: Fields, width: number, height: number): M
         indices[i] = index;
     }
     return { positions, uvs, indices };
+}
+
+/** Unity's `SpriteMeshType` of a sprite's settings (`m_RD.settingsRaw`, bit 6): a quad of its whole rect, or a mesh tight round its pixels. */
+export const MV_SPRITE_FULL_RECT = 0;
+export const MV_SPRITE_TIGHT = 1;
+
+/** The `SpriteMeshType` of the sprite whose stored fields are `sprite`. */
+export function spriteMeshType(sprite: Fields): number {
+    // Unity's `SpriteSettings`: packed (bit 0), packing mode (1), packing rotation (2 to 5), mesh type (6).
+    return (numberOf(((sprite.m_RD ?? {}) as Fields).settingsRaw) >> 6) & 1;
+}
+
+/**
+ * The part of its texture the sprite whose stored fields are `sprite` covers, its texture being
+ * `width` by `height` texels: `[u0, v0, u1, v1]`, v upwards as Unity's. It is its render data's
+ * `textureRect`, which for a sprite of a tight mesh is the box round its pixels rather than the
+ * whole of its rect (`m_Rect`), and for one of a full rect is that rect.
+ */
+export function spriteTextureRect(sprite: Fields, width: number, height: number): [number, number, number, number] {
+    const rd = (sprite.m_RD ?? {}) as Fields;
+    const rect = (rd.textureRect ?? sprite.m_Rect ?? {}) as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+    const x = numberOf(rect.x), y = numberOf(rect.y);
+    const w = Math.max(width, 1), h = Math.max(height, 1);
+    return [x / w, y / h, (x + numberOf(rect.width)) / w, (y + numberOf(rect.height)) / h];
 }

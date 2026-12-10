@@ -35,6 +35,7 @@ import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MV_NOTE_SCENERY, MV_RETEXTURED_PROPERTIES, type MvStageModel, type MvStagePlan } from "./core/stagePlan.ts";
 import type { MvBox } from "./core/sort.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
+import { mvNodePaths } from "./hierarchy.ts";
 import { MV_IDENTITY, MvPoser, boxOf, buffersOf, drawPlace, drawRenderer, type MvDraw, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
 import type { MvGpuSkinning } from "./gl/skin.ts";
@@ -222,20 +223,7 @@ export class MvScenery implements MvDrawable {
         // A game object that is not active is not there, with what hangs from it; whether a renderer draws is its own matter.
         scene.traverse(object => { if (extrasOf(object).active === false) object.visible = false; });
 
-        const paths = new Map<string, THREE.Object3D>();
-        const walk = (object: THREE.Object3D, prefix: string): void => {
-            for (const child of object.children) {
-                const childName = extrasOf(child).name;
-                if (childName === undefined) {
-                    walk(child, prefix);
-                    continue;
-                }
-                const path = prefix ? `${prefix}/${childName}` : childName;
-                if (!paths.has(path)) paths.set(path, child);
-                walk(child, path);
-            }
-        };
-        walk(root, "");
+        const paths = mvNodePaths(root);
 
         // The primitives of the file, and those of the meshes of the engine that are made here.
         const primitives: Primitive[] = [];

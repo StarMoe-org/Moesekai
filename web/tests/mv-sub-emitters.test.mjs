@@ -77,10 +77,10 @@ test("the modules of sub emitters and collision are read; what is not worked out
         { component: 3, type: MV_SUB_BIRTH, inherit: 31, probability: 0.5 },
         { component: 4, type: MV_SUB_DEATH, inherit: 3, probability: 1 },
     ]);
-    assert.deepEqual(spec.collision.planes, [null, "Floor", null]);
+    assert.deepEqual(spec.collision.planes, [null, { node: "Floor", scene: null }, { node: "Elsewhere", scene: 1 }]);
     assert.equal(spec.collision.radiusScale, 0.5);
     assert.equal(spec.stepped, true);
-    assert.deepEqual(notes, ["collision planes of another scene", "sub emitters on a trigger or by hand"]);
+    assert.deepEqual(notes, ["sub emitters on a trigger or by hand"]);
     // With the world, or with no plane, it collides with nothing the player has.
     assert.equal(system({ CollisionModule: { ...COLLISION, type: 1 } }).collision, null);
     assert.equal(system({ CollisionModule: { ...COLLISION, m_Planes: [null] } }).collision, null);

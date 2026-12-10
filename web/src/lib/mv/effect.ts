@@ -22,7 +22,11 @@
  * The particle systems the game collects play from the start of the clip, restarted each time it
  * starts (`particles.ts`), with the trails their particles leave; the trail renderers of the
  * nodes (`trails.ts`) keep where their nodes have been as the video plays, and after a seek play
- * the instance's clips over the time of the trail before to find it again. The scripts of the instances are those of a stage
+ * the instance's clips over the time of the trail before to find it again; so do the particle
+ * systems whose particles take something of where their nodes have been. Where the instance hangs
+ * below something else than the node of the effects (a performer's bone, a camera, a part of the
+ * stage), the player poses that too at those times (`MvStagePose`), so that what follows a
+ * performer's hand is found sought as it is played. The scripts of the instances are those of a stage
  * (`components/stage.ts`), and the effects' own: `BrightnessMaterial` gives the renderer of a
  * particle system its strength, `ParticleShaderSettings` changes nothing that is drawn, and
  * `EffectDrawCameraSelectController` chooses the cameras that draw its node and all below it.
@@ -61,11 +65,25 @@ import type { MvDrawable, MvDrawRenderer } from "./draw.ts";
 import { MvParticleSystems } from "./particles.ts";
 import { MvTrailRenderers } from "./trails.ts";
 import { MvSpriteMasks } from "./spriteMasks.ts";
+import { MvSpriteRenderers } from "./spriteRenderers.ts";
 import { MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { MvScenery, readModelFile, type MvModelFile } from "./scenery.ts";
 import type { MvStats } from "./stats.ts";
+
+/**
+ * What poses the stage the instances of effects hang from at another time of the video, for what
+ * an instance makes anew of the times before (`MvEffects.animate`): the performers, the cameras and
+ * the stage as the timelines have them then (the world matrices are not brought up to date); and
+ * back as they are in the frame being evaluated. What the physics swings is posed as the
+ * animation leaves it.
+ */
+export interface MvStagePose {
+    /** Poses, at `videoTime`, what `below` (the node an instance hangs from) moves with. */
+    pose(videoTime: number, below: THREE.Object3D): void;
+    restore(): void;
+}
 
 /** The kind of note of the effects. */
 export const MV_NOTE_EFFECT = "effect";
@@ -74,12 +92,12 @@ export const MV_TRACK_LIVE_EFFECT = "LiveEffectTrack";
 
 /**
  * The classes of the components the effects' documents list that the player does not run, noted:
- * the sprites (two, in 0457, of an engine shader no shader program carries). The sprite masks are
- * run (`spriteMasks.ts`). The colliders (`BoxCollider`, `MeshCollider`) draw nothing and
+ * none now. The sprite masks are run (`spriteMasks.ts`), and the sprite renderers
+ * (`spriteRenderers.ts`). The colliders (`BoxCollider`, `MeshCollider`) draw nothing and
  * are left over in the prefabs: no trigger module of the effects lists one, and the systems that
  * collide with the world, which would need them, are noted as such (`core/particles.ts`).
  */
-const NOT_RUN = new Set(["SpriteRenderer"]);
+const NOT_RUN = new Set<string>();
 
 /** What a node of the effects' model file says of its animator (`extras`). */
 interface AnimatorExtras {
@@ -104,7 +122,7 @@ interface Animator {
     own: MvBoundClip | null;
 }
 
-/** The effects' asset and the objects of its document, which the sprite masks take their sprites from. */
+/** The effects' asset and the objects of its document, which the sprite masks, the texture sheets of sprites and the sprite renderers take their sprites from. */
 interface EffectsDocument {
     readonly asset: Costume3dAssetDocument;
     readonly objects: readonly MvObject[];
@@ -129,6 +147,8 @@ export class MvEffectInstance {
     readonly trails: MvTrailRenderers;
     /** Its sprite masks (`SpriteMask`), which the particles of some of its renderers, or of others, are drawn inside or outside of. */
     readonly masks: MvSpriteMasks;
+    /** Its sprites (`SpriteRenderer`). */
+    readonly sprites: MvSpriteRenderers;
     scripts: MvStageScripts | null = null;
     /** Its scripts that choose the cameras of their nodes, a node before what hangs from it; made as its clips are bound. */
     cameras: CameraSelect[] = [];
@@ -137,7 +157,7 @@ export class MvEffectInstance {
 
     constructor(
         label: string, clip: MvTimelineClip, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>,
-        particles: MvParticleSystems, trails: MvTrailRenderers, masks: MvSpriteMasks,
+        particles: MvParticleSystems, trails: MvTrailRenderers, masks: MvSpriteMasks, sprites: MvSpriteRenderers,
     ) {
         this.label = label;
         this.clip = clip;
@@ -148,6 +168,7 @@ export class MvEffectInstance {
         this.particles = particles;
         this.trails = trails;
         this.masks = masks;
+        this.sprites = sprites;
     }
 
     /** Whether the instance is shown: its clip plays. */
@@ -166,6 +187,8 @@ interface Track {
 export class MvEffects {
     /** The node `Effect` below the root of the video, where the tracks that name nothing else place their effects. */
     readonly root = new THREE.Group();
+    /** The instances shown in the frame being animated (`animate`). */
+    private readonly shown: MvEffectInstance[] = [];
     readonly instances: readonly MvEffectInstance[];
     /** What the renderer draws of the effects: the models of the instances, and their particles. */
     readonly drawables: readonly MvDrawable[];
@@ -176,7 +199,7 @@ export class MvEffects {
         this.tracks = tracks;
         this.director = director;
         this.instances = tracks.flatMap(track => track.instances.filter((instance): instance is MvEffectInstance => instance !== null));
-        this.drawables = this.instances.flatMap(instance => [instance.model, instance.particles, instance.trails, instance.masks]);
+        this.drawables = this.instances.flatMap(instance => [instance.model, instance.particles, instance.trails, instance.masks, instance.sprites]);
         nameGameObject(this.root, "Effect");
     }
 
@@ -224,6 +247,7 @@ export class MvEffects {
                 instance.particles.dispose();
                 instance.trails.dispose();
                 instance.masks.dispose();
+                instance.sprites.dispose();
                 instance.model.dispose();
             }
             throw failure.error;
@@ -279,10 +303,18 @@ export class MvEffects {
 
     /**
      * Shows the instances whose clips play as the timeline was last evaluated, and writes their
-     * animation; hides the others. Before the world matrices are brought up to date.
+     * animation; hides the others. Before the world matrices are brought up to date. Where the
+     * trails of an instance, or what its particle systems keep of where their nodes have been, do
+     * not go on from the last frame, they are made anew from the clips at the times before
+     * (`MvTrailRenderers.seek`, `MvParticleSystems.seek`); `stage` poses what an instance that hangs
+     * below something else than the node of the effects hangs from (a performer's hand, a camera,
+     * a part of the stage) at those times, and poses it back after.
      */
-    animate(): void {
+    animate(stage: MvStagePose | null = null): void {
         const { ended, time: videoTime } = this.director;
+        // The instances shown, each at its time, gathered before any is sought: posing the stage evaluates the timelines again.
+        const shown = this.shown;
+        shown.length = 0;
         for (const { state, instances } of this.tracks) {
             for (const instance of instances) if (instance) instance.model.group.visible = false;
             if (ended) continue;
@@ -293,20 +325,33 @@ export class MvEffects {
                 if (!instance) continue;
                 instance.model.group.visible = true;
                 // The clip's own clip at the time since the clip started, the controllers' at that of the video.
-                const time = mixer.times[input];
-                instance.time = time;
-                // Trails that do not go on from the last frame are made anew from the clips at the times before.
-                if (instance.trails.stale(time)) {
-                    instance.trails.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
-                }
-                // So are the places of the nodes whose systems emit over the distance they go.
-                if (instance.particles.stale(time)) {
-                    instance.particles.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
-                }
-                animateInstance(instance, time, videoTime);
-                for (const select of instance.cameras) select.apply(time, videoTime);
+                instance.time = mixer.times[input];
+                shown.push(instance);
             }
         }
+        let posed = false;
+        for (const instance of shown) {
+            const time = instance.time;
+            const trails = instance.trails.stale(time), particles = instance.particles.stale(time);
+            if (trails || particles) {
+                const parent = instance.model.group.parent;
+                const outside = stage !== null && parent !== null && parent !== this.root;
+                const poseAt = (at: number): void => {
+                    const then = videoTime - (time - at);
+                    if (outside) {
+                        stage.pose(then, parent);
+                        posed = true;
+                    }
+                    animateInstance(instance, at, then);
+                };
+                if (trails) instance.trails.seek(time, poseAt);
+                if (particles) instance.particles.seek(time, poseAt);
+            }
+            animateInstance(instance, time, videoTime);
+            for (const select of instance.cameras) select.apply(time, videoTime);
+        }
+        if (posed) stage!.restore();
+        shown.length = 0;
     }
 
     /** What the scripts of the instances shown do after the animation of the frame of `time` (`MvStageScripts.update`). */
@@ -335,6 +380,7 @@ export class MvEffects {
             instance.particles.draw(instance.time, camera, views, sub);
             instance.trails.draw(instance.time, camera, views, sub);
             instance.masks.pose(views);
+            instance.sprites.pose(views);
         }
     }
 
@@ -343,6 +389,7 @@ export class MvEffects {
             instance.particles.dispose();
             instance.trails.dispose();
             instance.masks.dispose();
+            instance.sprites.dispose();
             instance.model.dispose();
         }
         this.root.removeFromParent();
@@ -396,15 +443,18 @@ async function instantiate(
     root.visible = true;
     const collected = new Set(collectedNodes(root, MV_SCENE_TREE, node => extrasOf(node).active !== false));
     for (const drawn of model.renderers) if (collected.has(drawn.node)) drawn.enabled = true;
-    let particles: MvParticleSystems | null = null, masks: MvSpriteMasks | null = null;
+    let particles: MvParticleSystems | null = null, masks: MvSpriteMasks | null = null, sprites: MvSpriteRenderers | null = null;
+    const objects = { publication, asset: effects.asset, objects: effects.objects, signal };
     try {
-        particles = await MvParticleSystems.build(renderer, file, model, components, collected, label);
+        particles = await MvParticleSystems.build(renderer, file, model, components, collected, label, objects);
         masks = await MvSpriteMasks.build(renderer, publication, effects.asset, effects.objects, model, components, collected, signal);
+        sprites = await MvSpriteRenderers.build(renderer, objects, file, model, components, collected);
         const trails = await MvTrailRenderers.build(renderer, model, components);
-        return new MvEffectInstance(label, clip, template, model, components, collected, particles, trails, masks);
+        return new MvEffectInstance(label, clip, template, model, components, collected, particles, trails, masks, sprites);
     } catch (error) {
         particles?.dispose();
         masks?.dispose();
+        sprites?.dispose();
         model.dispose();
         throw error;
     }
@@ -447,7 +497,7 @@ function rigsOf(instance: MvEffectInstance, stats: MvStats): void {
             rig.shapes(below, drawn.meshes);
             rig.renderer(below, drawn);
         }
-        for (const drawn of [...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers]) {
+        for (const drawn of [...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers, ...instance.sprites.renderers]) {
             const path = pathOf.get(drawn.node);
             const below = path === undefined ? null : path === base ? "" : relative(path);
             if (below !== null) rig.renderer(below, drawn);
@@ -602,7 +652,7 @@ function camerasOf(instance: MvEffectInstance): CameraSelect[] {
     const scripts = (instance.scripts?.effectCameras ?? []).filter(script => script.component.enabled);
     if (scripts.length === 0) return [];
     const { model } = instance;
-    const all = [...model.renderers, ...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers];
+    const all = [...model.renderers, ...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers, ...instance.sprites.renderers];
     const made = scripts.map(({ path, node, component }) => {
         let own: FieldCurve | null = null, controller: FieldCurve | null = null;
         for (const animator of instance.animators) {
