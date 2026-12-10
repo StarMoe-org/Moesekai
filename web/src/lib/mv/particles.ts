@@ -63,20 +63,24 @@ import {
     distanceEmission, forgetLiveParticleValues, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
     MV_OWN_SEEK_SECONDS, ownDistance, ownDistanceSeekTimes, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
     particleRotation, particlesAlive, particlesByDistance, particlesByOwnDistance, particlePlace, particleState, particleSystemTime, particleTrail,
-    particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, subEmission,
+    particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, sheetSpriteObjects, subEmission,
     subEmits, subParent, subParticleBirth, subSeed, subSystem,
     type MvDistanceEmission, type MvEmitterMotion, type MvEmitterSpeed, type MvOwnDistance, type MvParticle, type MvParticleList, type MvParticleState, type MvParticlePath, type MvParticleSystem, type MvSubEmission,
-    type MvSubEmitter, type MvSubParent, type MvTrailCache,
+    type MvSheetSprite, type MvSubEmitter, type MvSubParent, type MvTrailCache,
 } from "./core/particles.ts";
 import { MvEmitterPath } from "./core/emitterPath.ts";
-import { MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailStrip, type MvTrailMesh } from "./core/trail.ts";
+import { MV_SPRITE_TIGHT, spriteMeshType, spriteTextureRect } from "./core/spriteMask.ts";
+import { MV_TRAIL_COLOR, MV_TRAIL_GAP, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailStrip, type MvTrailMesh } from "./core/trail.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
 import { MvMeshBuffers } from "./gl/mesh.ts";
+import type { MvTexture } from "./gl/texture.ts";
+import { MvMaterialOverrides } from "./material.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvModelFile, MvScenery } from "./scenery.ts";
 import { readChannel } from "./skinCpu.ts";
+import { spriteAt, spriteTexture, textureSampler, textureSize, type MvEffectObjects } from "./sprites.ts";
 
 /** The kind of note of the particles. */
 export const MV_NOTE_PARTICLES = "particles";
@@ -364,6 +368,39 @@ function meshOfGeometries(geometries: readonly THREE.BufferGeometry[]): MvPartic
     return particleMesh(positions, indices, normals, uvs, colors);
 }
 
+/**
+ * The frames of the texture sheet of sprites of the system of the stored fields `fields`, each the
+ * part of the sprites' texture it covers, and that texture, as it is read (`core/particles.ts`
+ * `sheetSpriteObjects` says how Unity draws them); null for a system whose sheet is not of sprites,
+ * or whose sprites or their texture the effects' document does not have, which is noted (and the
+ * system's sheet drawn as one frame of its material's texture).
+ */
+function sheetSprites(
+    renderer: MvRenderer, effects: MvEffectObjects, fields: Record<string, unknown>, note: (what: string) => void,
+): { sprites: MvSheetSprite[]; texture: Promise<MvTexture | null> } | null {
+    const listed = sheetSpriteObjects(fields);
+    if (!listed) return null;
+    const sprites: MvSheetSprite[] = [];
+    let shared: ReturnType<typeof spriteTexture> = null;
+    for (const at of listed) {
+        const sprite = spriteAt(effects.objects, at);
+        const found = sprite ? spriteTexture(effects, sprite) : null;
+        if (!sprite || !found) return null;
+        // Unity's sprites of a sheet must share a texture; one of another is drawn of the first's.
+        if (shared && found.at !== shared.at) note("sprites of a sheet of more than one texture");
+        shared ??= found;
+        if (spriteMeshType(sprite.fields!) !== MV_SPRITE_TIGHT) note("the pivot and the size of a sprite of a full rect in a sheet");
+        const { width, height } = textureSize(shared.texture);
+        sprites.push(spriteTextureRect(sprite.fields!, width, height));
+    }
+    if (!shared) return null;
+    const texture = renderer.textures.load(shared.image, textureSampler(shared.texture), effects.signal).catch(() => {
+        note("the texture of a sheet of sprites not read");
+        return null;
+    });
+    return { sprites, texture };
+}
+
 /** The particle systems of one instance of an effect. */
 export class MvParticleSystems implements MvDrawable {
     readonly draws: MvDraw[] = [];
@@ -421,7 +458,7 @@ export class MvParticleSystems implements MvDrawable {
             }
             const old = system.spec;
             // Read again with what the clips animate; the notes were made as it was read the first time.
-            const spec = readParticleSystem(system.fields, () => {}, curves);
+            const spec = readParticleSystem(system.fields, () => {}, curves, old.sheet?.sprites ?? null);
             if (spec.shape && old.shape) spec.shape.mesh = old.shape.mesh;
             system.spec = spec;
             forgetAll(system);
@@ -435,10 +472,13 @@ export class MvParticleSystems implements MvDrawable {
     /**
      * The systems of `model`, the instance of an effect clip `label` places, that `components`
      * list on the nodes the game collects (`collected`): each with its renderer, which draws with
-     * the materials and the meshes of the model file `file`.
+     * the materials and the meshes of the model file `file`, and the sprites of its texture sheets
+     * of the objects of `effects` (`sheetSprites`); without them, a sheet of sprites is drawn as
+     * one frame of its material's texture, as before the player read them.
      */
     static async build(
         renderer: MvRenderer, file: MvModelFile, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>, label: string,
+        effects: MvEffectObjects | null = null,
     ): Promise<MvParticleSystems> {
         const stats = renderer.stats;
         const note = (what: string): void => stats.note(MV_NOTE_PARTICLES, `${model.name}: ${what}`);
@@ -460,7 +500,8 @@ export class MvParticleSystems implements MvDrawable {
             if (node) attached.push({ path: component.node, component: mvParticleSystemComponent(component.fields) });
             const stored = renderers.get(component.node);
             if (!node || !stored || !collected.has(node)) return;
-            const spec = readParticleSystem(component.fields as Record<string, unknown>, note);
+            const sheet = effects ? sheetSprites(renderer, effects, component.fields as Record<string, unknown>, note) : null;
+            const spec = readParticleSystem(component.fields as Record<string, unknown>, note, null, sheet?.sprites ?? null);
             const mode = stored.m_RenderMode ?? MODE_BILLBOARD;
             if (mode === MODE_STRETCH && (stored.m_CameraVelocityScale ?? 0) !== 0) note("stretched by the camera's velocity");
             const drawn = drawRenderer(node, false, true);
@@ -470,6 +511,14 @@ export class MvParticleSystems implements MvDrawable {
             drawn.bounds = null;
             drawn.order = stored.m_SortingOrder ?? 0;
             drawn.fudge = stored.m_SortingFudge ?? 0;
+            if (sheet) {
+                // The sprites' texture in place of the material's `_MainTex`, through the renderer's property block, so for its
+                // trails as well; none of the game's systems of sprites has trails, and that Unity gives them the sprites' texture too is an assumption.
+                const overrides = drawn.overrides ??= new MvMaterialOverrides();
+                pending.push(sheet.texture.then(read => {
+                    if (read) overrides.setTexture("_MainTex", () => read.handle);
+                }));
+            }
             // The renderer's own place in the scene, under its node, for whether it is drawn.
             const anchor = new THREE.Object3D();
             node.add(anchor);

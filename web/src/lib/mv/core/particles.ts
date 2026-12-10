@@ -88,15 +88,20 @@
  * A system may also emit over the distance its node goes in the world (`particlesByOwnDistance`),
  * on the same grid of frames; where its node was at each is what the caller tells.
  *
+ * A texture sheet may be of sprites rather than of a grid (`MvParticleSheet.sprites`,
+ * `sheetSpriteObjects`): its frames go by as those of a grid of one row, and each is the part of
+ * the texture its sprite covers.
+ *
  * Left out, and noted: the lights module (no system of the game's effects has it on), a trigger
- * module that would act (none does), collision with the world, the sprites of a texture sheet, and
- * the shapes of a renderer or a sprite; and the fields the clips animate of a sub emitter's system,
- * which emits for its parents as it is stored (no clip of the game's effects that plays on an
- * instance animates one, so it is noted and nothing more). A system below a node a clip switches
- * on some time after the clip starts plays from the clip's start all the same, its particles of
- * the time before where the node was then; Unity would, it is taken, start it as the node is
- * switched on (`playOnAwake`), with none of those (as in 0489's `tr_sub_b`, whose `B012`/`B013`
- * are switched on 3 seconds in).
+ * module that would act (none does), collision with the world, the pivot and the size of a sprite
+ * of a full rect in a texture sheet (none of the game's sprites is of one), a sheet of sprites the
+ * caller could not read, and the shapes of a renderer or a sprite; and the fields the clips animate
+ * of a sub emitter's system, which emits for its parents as it is stored (no clip of the game's
+ * effects that plays on an instance animates one, so it is noted and nothing more). A system below
+ * a node a clip switches on some time after the clip starts plays from the clip's start all the
+ * same, its particles of the time before where the node was then; Unity would, it is taken, start
+ * it as the node is switched on (`playOnAwake`), with none of those (as in 0489's `tr_sub_b`, whose
+ * `B012`/`B013` are switched on 3 seconds in).
  */
 import { documentNumber } from "./curve.ts";
 import {
@@ -129,7 +134,16 @@ interface Burst {
     readonly probability: number;
 }
 
-/** The texture sheet animation module (`UVModule`), with a grid of frames. */
+/**
+ * One frame of a texture sheet of sprites: the part of the sprites' texture it covers,
+ * `[u0, v0, u1, v1]`, v upwards as Unity's (`spriteTextureRect`).
+ */
+export type MvSheetSprite = readonly [number, number, number, number];
+
+/**
+ * The texture sheet animation module (`UVModule`): a grid of frames (`mode` 0), or a list of
+ * sprites (`mode` 1, `sprites`), which go by as the frames of a grid of one row do.
+ */
 export interface MvParticleSheet {
     readonly tilesX: number;
     readonly tilesY: number;
@@ -150,6 +164,11 @@ export interface MvParticleSheet {
     readonly bySpeed: MvParticleBySpeed<null> | null;
     readonly flipU: number;
     readonly flipV: number;
+    /**
+     * The sprites of a sheet of sprites, a frame each, in the order the module lists them; null
+     * for a grid, or for sprites the caller could not read (the whole texture is drawn as one frame then, the grid the module stores not used).
+     */
+    readonly sprites: readonly MvSheetSprite[] | null;
 }
 
 /**
@@ -509,12 +528,41 @@ function axes(module: Fields, prefix: string, names: readonly [string, string, s
 }
 
 /**
+ * The objects of the effects' document a particle system of the stored fields `fields` names as the
+ * sprites of its texture sheet (`UVModule.sprites`, `{"$ref": {"object": k}}` each), in order; -1
+ * for one that names none. Null for a system whose sheet is not one of sprites.
+ *
+ * What the caller makes of them (`MvSheetSprite`, `particles.ts`) follows Unity's manual: the
+ * sprites must all share one texture, which the renderer draws its material with in place of the
+ * material's own `_MainTex` (0423's material is of a white texture of 2 by 2, and its sprites are of
+ * a texture of fire; that it is `_MainTex` is an assumption); and a particle system takes a
+ * sprite's pivot and size only from a sprite of a full rect, "the tight mesh type is not
+ * supported". Every sprite of the game's sheets (0260, 0423) is of a tight mesh: a particle is
+ * drawn as its usual quad round its centre, the part of the texture the sprite's render data
+ * covers (`textureRect`, the box round its pixels) stretched over it. That a tight sprite is drawn
+ * so is an assumption. A sprite of a full rect, which none of the game's sheets has, is drawn the
+ * same, without its pivot and its size, and noted.
+ */
+export function sheetSpriteObjects(fields: Fields): number[] | null {
+    const sheet = on(fields.UVModule) ? fields.UVModule : null;
+    if (!sheet || sheet.mode !== 1 || !Array.isArray(sheet.sprites)) return null;
+    return (sheet.sprites as Array<{ sprite?: { $ref?: { object?: unknown } } | null } | null>).map(entry => {
+        const at = entry?.sprite?.$ref?.object;
+        return typeof at === "number" ? at : -1;
+    });
+}
+
+/**
  * The particle system of the stored fields `fields`. What it does that the player does not work
  * out is told to `note`, once for each thing. `curves` are the fields of it the clips of its effect
  * animate (`MvParticleAnimation`); a value a clip animates is not taken to do nothing for being 0
- * as stored, and a module a clip switches on is read though it is stored off.
+ * as stored, and a module a clip switches on is read though it is stored off. `sprites` are the
+ * frames of a texture sheet of sprites, which the module names as objects of the effects' document
+ * (`sheetSpriteObjects`): what the caller found of them, null where it found none.
  */
-export function readParticleSystem(fields: Fields, note: (what: string) => void, curves: MvParticleCurves | null = null): MvParticleSystem {
+export function readParticleSystem(
+    fields: Fields, note: (what: string) => void, curves: MvParticleCurves | null = null, sprites: readonly MvSheetSprite[] | null = null,
+): MvParticleSystem {
     const named: Named | null = curves ? new Map() : null;
     const animated = (path: string): boolean => curves !== null && (curves.has(`${path}.scalar`) || curves.has(`${path}.minScalar`));
     const zero = (path: string, value: MvMinMaxCurve): boolean => !animated(path) && isZeroMinMax(value);
@@ -567,11 +615,15 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void,
     const sheetModule = on(fields.UVModule) ? fields.UVModule : null;
     let sheet: MvParticleSheet | null = null;
     if (sheetModule) {
-        // Sprites rather than a grid (`mode` 1) are not worked out.
-        if (sheetModule.mode === 1) note("texture sheet of sprites");
+        // Sprites rather than a grid (`mode` 1) whose sprites the caller could not read are drawn as one frame of the whole texture.
+        // Unity's Sprites mode does not use the stored `tilesX`/`tilesY` (the game's keep values of a grid in them, 0423's 5×5,
+        // 0260's 2×2), so the grid is one tile then, not the stored one.
+        const ofSprites = sheetModule.mode === 1;
+        const unread = ofSprites && !sprites?.length;
+        if (unread) note("texture sheet of sprites not read");
         sheet = {
-            tilesX: Math.max((sheetModule.tilesX as number | undefined) ?? 1, 1),
-            tilesY: Math.max((sheetModule.tilesY as number | undefined) ?? 1, 1),
+            tilesX: unread ? 1 : Math.max((sheetModule.tilesX as number | undefined) ?? 1, 1),
+            tilesY: unread ? 1 : Math.max((sheetModule.tilesY as number | undefined) ?? 1, 1),
             wholeSheet: (sheetModule.animationType ?? 0) === 0,
             row: sheetModule.rowMode === 1 ? -1 : sheetModule.rowMode === 0 ? (sheetModule.rowIndex as number | undefined) ?? 0 : 0,
             frameOverTime: readMinMaxCurve(sheetModule.frameOverTime),
@@ -581,8 +633,9 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void,
             bySpeed: sheetModule.timeMode === 1 ? bySpeed(sheetModule, "speedRange", null) : null,
             flipU: number(sheetModule.flipU, 0),
             flipV: number(sheetModule.flipV, 0),
+            sprites: ofSprites && sprites?.length ? sprites : null,
         };
-        if (sheet.tilesX * sheet.tilesY <= 1 && sheetModule.mode !== 1) sheet = null;
+        if (sheet.tilesX * sheet.tilesY <= 1 && !ofSprites) sheet = null;
     }
 
     const noise = readNoise(fields.NoiseModule, named, animated);
@@ -2535,7 +2588,9 @@ export function particleAt(
     uv[3] = 1;
     const sheet = system.sheet;
     if (sheet) {
-        const frames = sheet.wholeSheet ? sheet.tilesX * sheet.tilesY : sheet.tilesX;
+        // A sheet of sprites goes through them as a grid of one row through its columns.
+        const sprites = sheet.sprites;
+        const frames = sprites ? sprites.length : sheet.wholeSheet ? sheet.tilesX * sheet.tilesY : sheet.tilesX;
         const startFrame = birth[B_SHEET_START];
         let at: number;
         if (sheet.fps > 0) {
@@ -2553,10 +2608,19 @@ export function particleAt(
             at = Math.floor((startFrame + evaluateMinMax(sheet.frameOverTime, cycled - Math.floor(cycled), birth[B_R_SHEET])) * frames);
         }
         at = ((at % frames) + frames) % frames;
+        const flipU = birth[B_FLIP_U] !== 0, flipV = birth[B_FLIP_V] !== 0;
+        if (sprites) {
+            // The part of the texture the sprite covers, on the particle's whole quad (see `sheetSpriteObjects`).
+            const rect = sprites[at];
+            uv[flipU ? 2 : 0] = rect[0];
+            uv[flipU ? 0 : 2] = rect[2];
+            uv[flipV ? 3 : 1] = rect[1];
+            uv[flipV ? 1 : 3] = rect[3];
+            return;
+        }
         const row = sheet.wholeSheet ? Math.floor(at / sheet.tilesX) : birth[B_SHEET_ROW];
         const column = sheet.wholeSheet ? at % sheet.tilesX : at;
         // The frames run from the top left of the sheet, and Unity's v from the bottom.
-        const flipU = birth[B_FLIP_U] !== 0, flipV = birth[B_FLIP_V] !== 0;
         uv[flipU ? 2 : 0] = column / sheet.tilesX;
         uv[flipU ? 0 : 2] = (column + 1) / sheet.tilesX;
         uv[flipV ? 3 : 1] = 1 - (row + 1) / sheet.tilesY;

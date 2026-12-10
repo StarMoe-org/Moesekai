@@ -19,13 +19,13 @@ import { MV_MASK_WRITE, readSpriteMesh } from "./core/spriteMask.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import { drawPlace, drawRenderer, drawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
 import { MvMeshBuffers } from "./gl/mesh.ts";
-import type { MvSampler } from "./gl/texture.ts";
 import { MvMaterial } from "./material.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvScenery } from "./scenery.ts";
 import type { MvShader } from "./shaderProgram.ts";
 import { setUnityMatrix } from "./space.ts";
+import { spriteNamed, spriteTexture, textureSampler, textureSize } from "./sprites.ts";
 
 /** The kind of note of the masks. */
 export const MV_NOTE_SPRITE_MASK = "sprite mask";
@@ -90,14 +90,6 @@ export const MV_SPRITE_MASK_SHADER: MvShader = {
 /** The pass the masks are drawn with. */
 export const MV_SPRITE_MASK_PASS = MV_SPRITE_MASK_SHADER.passes[0];
 
-/** Unity's `TextureWrapMode` and `FilterMode` as a sampler of a model file has them. */
-function samplerOf(texture: MvObject): MvSampler {
-    const settings = (texture.fields?.m_TextureSettings ?? {}) as { m_FilterMode?: number; m_WrapU?: number; m_WrapV?: number };
-    const wrap = (mode: number | undefined): number => (mode === 1 ? 33071 : mode === 2 ? 33648 : 10497);
-    const nearest = settings.m_FilterMode === 0;
-    return { magFilter: nearest ? 9728 : 9729, minFilter: nearest ? 9728 : 9729, wrapS: wrap(settings.m_WrapU), wrapT: wrap(settings.m_WrapV) };
-}
-
 /** The masks of one instance of an effect. */
 export class MvSpriteMasks implements MvDrawable {
     readonly draws: MvDraw[] = [];
@@ -128,30 +120,29 @@ export class MvSpriteMasks implements MvDrawable {
             const fields = component.fields as { m_Sprite?: { $ref?: { object?: unknown } } | null; m_MaskAlphaCutoff?: number; m_IsCustomRangeActive?: boolean };
             if (fields.m_IsCustomRangeActive) note("a custom range");
             const at = fields.m_Sprite?.$ref?.object;
-            const sprite = typeof at === "number" ? objects[at] : undefined;
-            if (!sprite || sprite.class !== "Sprite" || !sprite.fields) {
+            const sprite = spriteNamed(objects, fields.m_Sprite);
+            if (!sprite) {
                 note("no sprite");
                 continue;
             }
-            const textureAt = ((sprite.fields.m_RD as { texture?: { $ref?: unknown } } | undefined)?.texture)?.$ref;
-            const texture = typeof textureAt === "number" ? objects[textureAt] : undefined;
-            const image = texture?.member ? publication.file(asset, texture.member) : null;
-            if (!texture || !image) {
+            const found = spriteTexture({ publication, asset, objects }, sprite);
+            if (!found) {
                 note(`sprite ${sprite.name ?? at}: no image`);
                 continue;
             }
-            const width = (texture.fields?.m_Width as number | undefined) ?? 1, height = (texture.fields?.m_Height as number | undefined) ?? 1;
-            const mesh = readSpriteMesh(sprite.fields, width, height);
+            const { width, height } = textureSize(found.texture);
+            const mesh = readSpriteMesh(sprite.fields!, width, height);
             if (typeof mesh === "string") {
                 note(`sprite ${sprite.name ?? at}: ${mesh}`);
                 continue;
             }
-            pending.push(renderer.textures.load(image, samplerOf(texture), signal).then(read => {
+            pending.push(renderer.textures.load(found.image, textureSampler(found.texture), signal).then(read => {
                 const material = new MvMaterial(renderer, "Sprites-Mask", MV_SPRITE_MASK_SHADER, { floats: { _Cutoff: fields.m_MaskAlphaCutoff ?? 0 } }, []);
                 material.setTexture("_MainTex", read);
                 const anchor = new THREE.Object3D();
                 node.add(anchor);
-                const drawnBy = drawRenderer(node, false, true);
+                // A mask the prefab stores disabled does not mask, as Unity's disabled SpriteMask does not, until a clip switches it on.
+                const drawnBy = drawRenderer(node, false, component.enabled !== false);
                 drawnBy.writesMask = true;
                 drawnBy.meshes.push(anchor as THREE.Mesh);
                 drawnBy.materials.push(material);
