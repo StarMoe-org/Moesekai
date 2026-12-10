@@ -8,7 +8,8 @@
  * their birth where time goes back), and drawn as one primitive with the first material of the
  * renderer (the second is that of the trails), made here in Unity's space (`MvDraw.unitySpace`).
  * The vertices carry the streams Unity gives a particle by default: the place, the colour, and
- * the texture's coordinates; and the normal, for a mesh. A renderer that asks for streams of its
+ * the texture's coordinates; and the normal, for a mesh; one after another for each vertex, in one
+ * buffer written with one call a frame (`Picture.vertices`). A renderer that asks for streams of its
  * own asks, in the game's videos, for normals and for more numbers after the texture's
  * coordinates (the frame of the sheet, or three of custom data): the shaders it draws with read
  * two of the texture's coordinates alone, but for the smoke's (`ColorMap-Smoke`), which takes those
