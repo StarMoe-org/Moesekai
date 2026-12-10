@@ -57,7 +57,8 @@ function watch(limit: number, stalled: () => void): { arrived(): void; stop(): v
 /**
  * `fetch`, aborted when nothing arrives for `seconds` (see above): neither the answer nor, while
  * the body is read, a piece of it. It then fails, as reading its body does, with a
- * `FetchStalledError`. `init.signal` aborts it as it aborts `fetch`.
+ * `FetchStalledError`. `init.signal` aborts it as it aborts `fetch`. The body of an answer that
+ * is not ok is not watched, and is given as it came.
  */
 export async function fetchUnlessStalled(url: string, init: RequestInit = {}, seconds = STALL_SECONDS): Promise<Response> {
     const controller = new AbortController();
@@ -84,7 +85,8 @@ export async function fetchUnlessStalled(url: string, init: RequestInit = {}, se
     }
     watcher.arrived();
     const body = response.body;
-    if (!body) {
+    // A body that is not watched is read whole or not at all: that of a failed answer, which its readers do not read.
+    if (!body || !response.ok) {
         settle();
         return response;
     }

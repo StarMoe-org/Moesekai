@@ -112,6 +112,15 @@ test("an answer without a body, or a stand-in that is not a Response, is given a
     await sleep(80);
 });
 
+test("a failed answer, whose body is not read, is given as it came and is not aborted later", async t => {
+    const asked = serve(t, () => new Response("missing", { status: 404 }));
+    const response = await fetchUnlessStalled("https://example.test/i", {}, 0.05);
+    assert.equal(response.status, 404);
+    await sleep(100);
+    assert.equal(asked[0].signal.aborted, false, "its timer is gone");
+    assert.equal(await response.text(), "missing");
+});
+
 test("a part the video can be shown without fails the load where its request stalled, rather than being left out", () => {
     const stalled = new FetchStalledError("https://example.test/g", 30);
     assert.throws(() => mvUnreadReason(stalled), error => error === stalled);
