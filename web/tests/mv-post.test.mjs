@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MvPostEffect } from "../src/lib/mv/core/postEffect.ts";
+import { MV_BLUR_RADIAL, MV_SATURATION_BLUR_V2, MvPostEffect } from "../src/lib/mv/core/postEffect.ts";
 import { MvBindings } from "../src/lib/mv/gl/bindings.ts";
 import { MvPassState } from "../src/lib/mv/gl/state.ts";
 import { MvSurface, mvTexelSize } from "../src/lib/mv/gl/surface.ts";
@@ -135,12 +135,13 @@ function published(changes = {}) {
 /** Post-processing over a made-up context, with the shaders `documents` gives by asset and programs that keep what they were applied with. */
 function pipeline(documents = published()) {
     const { gl, calls } = context();
-    const stats = new MvStats(), globals = new MvGlobals(), applied = [];
+    const stats = new MvStats(), globals = new MvGlobals(), applied = [], warmed = [];
     const shaders = new MvShaderLibrary(async asset => documents[asset] ?? null, stats);
     const bindings = new MvBindings(gl);
     const gray = { texture: "gray" };
     const host = {
         gl, stats, globals, shaders, bindings, state: new MvPassState(gl), textures: { named: name => (name === "gray" ? gray : null) },
+        warm: (pass, variant) => warmed.push([`${pass.shader}/${pass.name}`, variant.keywords]),
         program: (pass, variant) => ({
             attributes: new Map([["in_POSITION0", 0], ["in_TEXCOORD0", 1], ["in_TEXCOORD1", 2]]),
             use() { calls.push(["use", variant.id]); },
@@ -155,7 +156,7 @@ function pipeline(documents = published()) {
             },
         }),
     };
-    return { gl, calls, stats, applied, gray, post: new MvPostPipeline(host, 64, 32) };
+    return { gl, calls, stats, applied, warmed, gray, post: new MvPostPipeline(host, 64, 32) };
 }
 
 test("the size of a picture as a program is told it", () => {
@@ -785,4 +786,53 @@ test("a ripple that wants the noise of its video's data says that it has none", 
     effect.distortionNoise = true;
     post.render(target);
     assert.deepEqual(stats.list("post"), ["screen distortion: noise texture not read"]);
+});
+
+test("the composite built ahead for some settings is the one a frame with them draws", async () => {
+    const { applied, warmed, post } = pipeline(published({ [UBER]: smearUberDocument() }));
+    assert.equal(await post.load(), true);
+    const target = new MvRenderTarget(context().gl, 64, 32, { colors: 3 });
+    const settings = [
+        () => {},
+        () => { post.effect.satAlpha = 0.5; },
+        () => { post.effect.satAlpha = 0.5; post.effect.saturationBlurType = MV_SATURATION_BLUR_V2; post.effect.blurStrength = 0.25; },
+        () => { post.effect.blurStrength = 0.25; post.effect.blurType = MV_BLUR_RADIAL; post.effect.bloomIntensity = 1; },
+    ];
+    const composite = ([pass]) => pass.startsWith(UBER) && !pass.endsWith("SaturationBlur");
+    for (const set of settings) {
+        post.effect.reset();
+        set();
+        applied.length = warmed.length = 0;
+        post.prepare([MvUber.keywordsOf(post.effect)]);
+        post.render(target);
+        assert.deepEqual(warmed.filter(composite), applied.map(drawn => [drawn.pass, drawn.keywords]).filter(composite));
+    }
+    // The glow's keyword is among them unless asked not to be, as the composite is told before the glow is made.
+    post.effect.reset();
+    post.effect.bloomIntensity = 1;
+    assert.deepEqual([[...MvUber.keywordsOf(post.effect)], [...MvUber.keywordsOf(post.effect, new Set(), false)]], [["_BLOOM"], []]);
+});
+
+test("post-processing has the composites a video asks for built ahead, and no others", async () => {
+    const { warmed, post } = pipeline(published({ [UBER]: smearUberDocument() }));
+    // Before its shaders are read there is nothing to build.
+    post.prepare();
+    assert.deepEqual(warmed, []);
+    assert.equal(await post.load(), true);
+    const others = [`${COPY}/BASE`, `${FADE}/FadeOutBlend`];
+    post.prepare([new Set(["_SATURATION_BLUR_V1"]), new Set(["_SATURATION_BLUR_V2", "_DIRECTIONAL_BLUR"])]);
+    const composites = warmed.filter(([pass]) => pass.startsWith(UBER) && !pass.endsWith("SaturationBlur"));
+    assert.deepEqual(composites, [
+        [`${UBER}/Final`, ["_SATURATION_BLUR_V1"]],
+        [`${UBER}/PreDrectionalBlur`, ["_SATURATION_BLUR_V2"]],
+        [`${UBER}/DirectionalBlur`, ["_DIRECTIONAL_BLUR"]],
+    ]);
+    // The passes before the composite have one variant each, and are all built.
+    for (const pass of others) assert.ok(warmed.some(([name]) => name === pass), pass);
+    assert.ok(warmed.some(([name]) => name === `${UBER}/SaturationBlur`));
+    assert.equal(warmed.filter(([name]) => name.startsWith(DOF)).length, DOF_PASSES.length);
+    // Asked for nothing in particular: the composite of no effect.
+    warmed.length = 0;
+    post.prepare();
+    assert.deepEqual(warmed.filter(([pass]) => pass.startsWith(UBER) && !pass.endsWith("SaturationBlur")), [[`${UBER}/Final`, []]]);
 });

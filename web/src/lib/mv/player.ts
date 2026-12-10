@@ -98,7 +98,7 @@ import { mvWithin } from "./hierarchy.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler,
     MvMusicItemScaleOverrideHandler, MvMusicItemUvScrollHandler, MvOverrideHandler, MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
-    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, type MvTrackHandler,
+    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, mvPostVariants, type MvPostOutput, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The keyword with which the game's floors show what the stage's own mirror shows (`PlanarReflectionPass.SetShaderEnableKeyword`). */
@@ -319,6 +319,8 @@ export class MvPlayer {
     /** The tracks that set the game's post-processing, in the order of the tracks, and the tracks of its colour look-ups. */
     private readonly post: MvPostTrackHandler[] = [];
     private readonly luts: MvLutHandler[] = [];
+    /** The same tracks, by the timeline and the output they are of, for `postVariants`. */
+    private readonly postOutputs: MvPostOutput[] = [];
     private readonly coc = new Float32Array(4);
     /** The outputs that play in the frame that is made, and the animators they play on. */
     private readonly playing: MvBoundOutput[] = [];
@@ -684,15 +686,17 @@ export class MvPlayer {
             await Promise.all(bound);
             await post;
             signal?.throwIfAborted();
-            // Building the programs holds the page up for a moment: it is given the time to say so first.
+            // Building the programs may hold the page up for a moment (where the context cannot build them on threads of its own): it is given the time to say so first.
             progress("shaders", 0, 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null, {
+            await renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null, {
                 global: new Map([[MV_PLANAR_KEYWORD, made.planarReflection]]),
                 toggled: MV_TOGGLED_KEYWORDS,
                 stencil: made.mirrorStencil,
                 materials: [...made.clipMaterials, ...made.musicItems.flatMap(item => item.materials)],
+                post: await made.postVariants(60, signal),
+                signal,
             });
             progress("shaders", 1, 1);
             return made;
@@ -915,8 +919,11 @@ export class MvPlayer {
                 const handler = new MvLutHandler(director, mixer, effect);
                 handler.clips.forEach(readLut);
                 this.luts.push(handler);
+                this.postOutputs.push({ director, state, track: null, lut: handler.clips });
             } else {
-                this.post.push(new MvPostTrackHandler(director, mixer, new MvPostTrack(state.track, mixer.clips), effect));
+                const track = new MvPostTrack(state.track, mixer.clips);
+                this.post.push(new MvPostTrackHandler(director, mixer, track, effect));
+                this.postOutputs.push({ director, state, track, lut: null });
             }
         } else {
             stats.note(UNSTAGED_TRACKS.has(type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
@@ -1027,6 +1034,17 @@ export class MvPlayer {
         }
         return null;
     };
+
+    /**
+     * The sets of keywords the composite of post-processing is drawn with over the whole video
+     * (`MvUber.keywordsOf`), each once, as its tracks make them at every frame of `fps`
+     * (`mvSweepPostSliced`), the page going on meanwhile. None where post-processing cannot run;
+     * without any tracks, the one the effect has as it stands (the glow it starts with).
+     */
+    async postVariants(fps = 60, signal?: AbortSignal): Promise<Array<Set<string>>> {
+        if (!this.renderer.post?.available) return [];
+        return mvPostVariants(this.postOutputs, fps, signal);
+    }
 
     /** Brings the stage to `time`, in seconds from the start of the video. */
     evaluate(time: number): void {
