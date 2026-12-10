@@ -47,7 +47,17 @@
  * which adds up as the turn over its lifetime does, or a curve of its speed, which is stepped; and
  * the frame of its texture sheet may follow its speed as it is drawn (`MvParticleSheet.bySpeed`). Its
  * lifetime may follow the speed of its emitter as it is emitted, and in the world's space it may
- * take on a part of the emitter's velocity (`MvParticleFrame.velocity`).
+ * take on a part of the emitter's velocity.
+ *
+ * What a particle takes of its emitter is taken from where the emitter has been
+ * (`MvParticleFrame.emitter`, `core/emitterPath.ts`), at the particle's birth, not as the emitter
+ * stands when the particle is first worked out: a particle of the world's space starts where, and
+ * turned as, its system stood as it was born, between the frames kept; it inherits the velocity
+ * of the frame it was born in (or, as it goes, that of the frame ending at the start of each of
+ * its steps), and lives by the speed of that frame; and the places of the trail a system of its
+ * own space leaves in the world (`MvParticleTrail.leftInWorld`) are each where the system stood as
+ * it was left. Played to a time
+ * or sought to it, the path is that of the same frames, so the particles are the same.
  *
  * A particle may leave a trail (`MvParticleTrail`, `particleTrail`): where it has been over the
  * last part of its lifetime, sought again each frame from its path (on a grid from its birth for
@@ -84,18 +94,26 @@
  * A shape may be the mesh of a renderer of the scene (`MvParticleShape.rendererRef`): its particles
  * start on that mesh as on the mesh of a shape of a mesh.
  *
+ * A texture sheet may be of sprites rather than of a grid (`MvParticleSheet.sprites`,
+ * `sheetSpriteObjects`): its frames go by as those of a grid of one row, and each is the part of
+ * the texture its sprite covers.
+ *
  * Left out, and noted: the lights module (no system of the game's effects has it on), a trigger
- * module that would act (none does), collision with the world, the sprites of a texture sheet, the
- * shapes of a skinned renderer (none of the game's effects has one) or of a sprite (nor of one), and
- * a shape of a renderer that names no renderer (three systems of 0536), or one of another scene of
- * the file (none), which starts its particles at the middle; a shape of a renderer that stands, or
- * that a clip moves, apart from its system (none: `particles.ts` takes the mesh where the system
- * is); ribbons of a sub emitter split by their parents (no such sub emitter in the game's effects,
- * `MvParticleTrail.splitByParent`); and a stretched particle's stretch by the
- * camera's velocity (`m_CameraVelocityScale`, drawn by `particles.ts` without it). A particle that
- * takes on its emitter's velocity, or lives by its emitter's speed, is given what the emitter does
- * at the frame it is worked out at rather than at its birth, so it may differ between playing and
- * seeking.
+ * module that would act (none does), collision with the world, the pivot and the size of a sprite
+ * of a full rect in a texture sheet (none of the game's sprites is of one), a sheet of sprites the
+ * caller could not read, the shapes of a skinned renderer (none of the game's effects has one) or
+ * of a sprite (nor of one), and a shape of a renderer that names no renderer (three systems of
+ * 0536), or one of another scene of the file (none), which starts its particles at the middle; a
+ * shape of a renderer that stands, or that a clip moves, apart from its system (none:
+ * `particles.ts` takes the mesh where the system is); ribbons of a sub emitter split by their
+ * parents (no such sub emitter in the game's effects, `MvParticleTrail.splitByParent`); a stretched
+ * particle's stretch by the camera's velocity (`m_CameraVelocityScale`, drawn by `particles.ts`
+ * without it); and the fields the clips animate of a sub emitter's system, which emits for its
+ * parents as it is stored (no clip of the game's effects that plays on an instance animates one, so
+ * it is noted and nothing more). A system below a node a clip switches on some time after the clip
+ * starts plays from the clip's start all the same, its particles of the time before where the node
+ * was then; Unity would, it is taken, start it as the node is switched on (`playOnAwake`), with
+ * none of those (as in 0489's `tr_sub_b`, whose `B012`/`B013` are switched on 3 seconds in).
  */
 import { documentNumber } from "./curve.ts";
 import {
@@ -128,7 +146,16 @@ interface Burst {
     readonly probability: number;
 }
 
-/** The texture sheet animation module (`UVModule`), with a grid of frames. */
+/**
+ * One frame of a texture sheet of sprites: the part of the sprites' texture it covers,
+ * `[u0, v0, u1, v1]`, v upwards as Unity's (`spriteTextureRect`).
+ */
+export type MvSheetSprite = readonly [number, number, number, number];
+
+/**
+ * The texture sheet animation module (`UVModule`): a grid of frames (`mode` 0), or a list of
+ * sprites (`mode` 1, `sprites`), which go by as the frames of a grid of one row do.
+ */
 export interface MvParticleSheet {
     readonly tilesX: number;
     readonly tilesY: number;
@@ -149,6 +176,11 @@ export interface MvParticleSheet {
     readonly bySpeed: MvParticleBySpeed<null> | null;
     readonly flipU: number;
     readonly flipV: number;
+    /**
+     * The sprites of a sheet of sprites, a frame each, in the order the module lists them; null
+     * for a grid, or for sprites the caller could not read (the whole texture is drawn as one frame then, the grid the module stores not used).
+     */
+    readonly sprites: readonly MvSheetSprite[] | null;
 }
 
 /**
@@ -267,6 +299,12 @@ export interface MvParticleTrail {
     readonly colorOverLifetime: MvMinMaxGradient;
     readonly widthOverTrail: MvMinMaxCurve;
     readonly colorOverTrail: MvMinMaxGradient;
+    /**
+     * Whether the places of the trails of a system of its own space stay where they were left in
+     * the world (`worldSpace`) rather than going with the system: each is taken to the world by how
+     * the system stood as it was left (`MvParticleFrame.emitter`).
+     */
+    readonly leftInWorld: boolean;
 }
 
 /** Unity's events a sub emitter emits on (`ParticleSystemSubEmitterType`): a parent's birth, its collision, its death. */
@@ -528,12 +566,41 @@ function axes(module: Fields, prefix: string, names: readonly [string, string, s
 }
 
 /**
+ * The objects of the effects' document a particle system of the stored fields `fields` names as the
+ * sprites of its texture sheet (`UVModule.sprites`, `{"$ref": {"object": k}}` each), in order; -1
+ * for one that names none. Null for a system whose sheet is not one of sprites.
+ *
+ * What the caller makes of them (`MvSheetSprite`, `particles.ts`) follows Unity's manual: the
+ * sprites must all share one texture, which the renderer draws its material with in place of the
+ * material's own `_MainTex` (0423's material is of a white texture of 2 by 2, and its sprites are of
+ * a texture of fire; that it is `_MainTex` is an assumption); and a particle system takes a
+ * sprite's pivot and size only from a sprite of a full rect, "the tight mesh type is not
+ * supported". Every sprite of the game's sheets (0260, 0423) is of a tight mesh: a particle is
+ * drawn as its usual quad round its centre, the part of the texture the sprite's render data
+ * covers (`textureRect`, the box round its pixels) stretched over it. That a tight sprite is drawn
+ * so is an assumption. A sprite of a full rect, which none of the game's sheets has, is drawn the
+ * same, without its pivot and its size, and noted.
+ */
+export function sheetSpriteObjects(fields: Fields): number[] | null {
+    const sheet = on(fields.UVModule) ? fields.UVModule : null;
+    if (!sheet || sheet.mode !== 1 || !Array.isArray(sheet.sprites)) return null;
+    return (sheet.sprites as Array<{ sprite?: { $ref?: { object?: unknown } } | null } | null>).map(entry => {
+        const at = entry?.sprite?.$ref?.object;
+        return typeof at === "number" ? at : -1;
+    });
+}
+
+/**
  * The particle system of the stored fields `fields`. What it does that the player does not work
  * out is told to `note`, once for each thing. `curves` are the fields of it the clips of its effect
  * animate (`MvParticleAnimation`); a value a clip animates is not taken to do nothing for being 0
- * as stored, and a module a clip switches on is read though it is stored off.
+ * as stored, and a module a clip switches on is read though it is stored off. `sprites` are the
+ * frames of a texture sheet of sprites, which the module names as objects of the effects' document
+ * (`sheetSpriteObjects`): what the caller found of them, null where it found none.
  */
-export function readParticleSystem(fields: Fields, note: (what: string) => void, curves: MvParticleCurves | null = null): MvParticleSystem {
+export function readParticleSystem(
+    fields: Fields, note: (what: string) => void, curves: MvParticleCurves | null = null, sprites: readonly MvSheetSprite[] | null = null,
+): MvParticleSystem {
     const named: Named | null = curves ? new Map() : null;
     const animated = (path: string): boolean => curves !== null && (curves.has(`${path}.scalar`) || curves.has(`${path}.minScalar`));
     const zero = (path: string, value: MvMinMaxCurve): boolean => !animated(path) && isZeroMinMax(value);
@@ -592,11 +659,15 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void,
     const sheetModule = on(fields.UVModule) ? fields.UVModule : null;
     let sheet: MvParticleSheet | null = null;
     if (sheetModule) {
-        // Sprites rather than a grid (`mode` 1) are not worked out.
-        if (sheetModule.mode === 1) note("texture sheet of sprites");
+        // Sprites rather than a grid (`mode` 1) whose sprites the caller could not read are drawn as one frame of the whole texture.
+        // Unity's Sprites mode does not use the stored `tilesX`/`tilesY` (the game's keep values of a grid in them, 0423's 5×5,
+        // 0260's 2×2), so the grid is one tile then, not the stored one.
+        const ofSprites = sheetModule.mode === 1;
+        const unread = ofSprites && !sprites?.length;
+        if (unread) note("texture sheet of sprites not read");
         sheet = {
-            tilesX: Math.max((sheetModule.tilesX as number | undefined) ?? 1, 1),
-            tilesY: Math.max((sheetModule.tilesY as number | undefined) ?? 1, 1),
+            tilesX: unread ? 1 : Math.max((sheetModule.tilesX as number | undefined) ?? 1, 1),
+            tilesY: unread ? 1 : Math.max((sheetModule.tilesY as number | undefined) ?? 1, 1),
             wholeSheet: (sheetModule.animationType ?? 0) === 0,
             row: sheetModule.rowMode === 1 ? -1 : sheetModule.rowMode === 0 ? (sheetModule.rowIndex as number | undefined) ?? 0 : 0,
             frameOverTime: readMinMaxCurve(sheetModule.frameOverTime),
@@ -606,8 +677,9 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void,
             bySpeed: sheetModule.timeMode === 1 ? bySpeed(sheetModule, "speedRange", null) : null,
             flipU: number(sheetModule.flipU, 0),
             flipV: number(sheetModule.flipV, 0),
+            sprites: ofSprites && sprites?.length ? sprites : null,
         };
-        if (sheet.tilesX * sheet.tilesY <= 1 && sheetModule.mode !== 1) sheet = null;
+        if (sheet.tilesX * sheet.tilesY <= 1 && !ofSprites) sheet = null;
     }
 
     const noise = readNoise(fields.NoiseModule, named, animated);
@@ -817,9 +889,9 @@ function readTrail(module: unknown, worldSpace: boolean, note: (what: string) =>
     const ratio = Math.min(Math.max(number(module.ratio, 1), 0), 1);
     if (!ribbon && ratio === 0) return null;
     // In Unity the places of a trail may stay in the world (`worldSpace`) while its system moves
-    // its particles with its node; here the places follow the system as its particles do, kept in
-    // the system's space and placed with its pose of the time drawn.
-    if (!ribbon && module.worldSpace === true && !worldSpace) note("trails left in the world by a system of its own space");
+    // its particles with its node: each is placed by how the system stood as it was left
+    // (`particleTrail`). A ribbon joins the particles as they are, which this does not change.
+    const leftInWorld = !ribbon && module.worldSpace === true && !worldSpace;
     const scale = (module.textureScale ?? {}) as { x?: unknown; y?: unknown };
     return {
         ribbon,
@@ -838,6 +910,7 @@ function readTrail(module: unknown, worldSpace: boolean, note: (what: string) =>
         colorOverLifetime: readMinMaxGradient(module.colorOverLifetime),
         widthOverTrail: readMinMaxCurve(module.widthOverTrail, 1),
         colorOverTrail: readMinMaxGradient(module.colorOverTrail),
+        leftInWorld,
     };
 }
 
@@ -1002,11 +1075,18 @@ function parentLoopTime(emission: MvSubEmission, birth: number): number {
     return at - Math.floor(at);
 }
 
+/**
+ * How fast a system's node goes, for a lifetime by its speed (`LifetimeByEmitterSpeedModule`): one
+ * speed for all, or the speed at each particle's birth, the system's own time.
+ */
+export type MvEmitterSpeed = number | ((birth: number) => number);
+
 /** The lifetime the particle of `key`, born `birth` seconds into the system's time at `loopTime` through its loop, is given; `emitterSpeed` is how fast its emitter went. */
-function lifetimeOf(system: MvParticleSystem, seed: number, key: number, loopTime: number, birth: number, emitterSpeed: number, emission: MvSubEmission | null): number {
+function lifetimeOf(system: MvParticleSystem, seed: number, key: number, loopTime: number, birth: number, emitterSpeed: MvEmitterSpeed, emission: MvSubEmission | null): number {
     const bySpeed = system.lifetimeBySpeed;
+    const speed = bySpeed ? (typeof emitterSpeed === "number" ? emitterSpeed : emitterSpeed(birth)) : 0;
     let lifetime = valueOf(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
-        * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, emitterSpeed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
+        * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, speed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
     // Unity: the closer the parent is to its death, the shorter the life; the part of its lifetime left, from 1 at its birth to 0 at its death.
     if (emission?.inheritLifetime && emission.lifetime > 0) lifetime *= Math.min(Math.max((emission.lifetime - emission.age - birth * emission.ratio) / emission.lifetime, 0), 1);
     return lifetime;
@@ -1232,14 +1312,15 @@ const MAX_WORKED = 20000;
  * started playing, the earliest emitted first, and says how many of them the system shows: where
  * it holds fewer, the latest emitted are left out, as it would not have emitted them. A list of
  * an earlier time keeps those still alive and adds those emitted since; one of a later time is
- * worked out anew. `emitterSpeed` is how fast the system's node goes, for a lifetime by it: those
- * added are given the lifetime of that speed, those kept keep theirs. A system whose trails outlast
+ * worked out anew. `emitterSpeed` is how fast the system's node goes, for a lifetime by it: one
+ * speed, or the speed at a particle's birth (`MvEmitterSpeed`); those added are given the lifetime
+ * of that speed, those kept keep theirs. A system whose trails outlast
  * their particles (`MvParticleSystem.linger`) keeps the dead in the list as long as a trail may,
  * and says how many the list holds; of those alive among them the system shows as many as it holds.
  * `emission` bounds the emission of a sub emitter from one event of its parent (`MvSubEmission`).
  */
 export function particlesAlive(
-    system: MvParticleSystem, seed: number, time: number, list: MvParticleList, emitterSpeed = 0, emission: MvSubEmission | null = null,
+    system: MvParticleSystem, seed: number, time: number, list: MvParticleList, emitterSpeed: MvEmitterSpeed = 0, emission: MvSubEmission | null = null,
 ): number {
     const delay = delayOf(system, seed);
     const now = clockAt(system, time) - delay;
@@ -1407,6 +1488,13 @@ export interface MvParticleFrame {
      */
     readonly velocity?: ArrayLike<number>;
     /**
+     * Where the system's node has been (`core/emitterPath.ts`), for what a particle takes of how
+     * it stood or went at a time before now: the velocity it inherits as it is emitted, or as it
+     * goes, the speed its lifetime goes by, and how the system stood as a place of a trail left in
+     * the world was left. Where it is given, `velocity` is not read. Absent for one that keeps none.
+     */
+    readonly emitter?: MvEmitterMotion;
+    /**
      * The planes of the system's collision module as they stand now, in the space its particles
      * are simulated in, four numbers each: the way their up points, of length 1, and how far along
      * it from the space's origin they lie. Absent for none.
@@ -1416,8 +1504,51 @@ export interface MvParticleFrame {
     readonly clipTime?: number;
 }
 
+/** How a system's node stood and went at its own times (`MvParticleFrame.emitter`; `MvEmitterPath`). */
+export interface MvEmitterMotion {
+    /** How fast it went at the system's own time `own`, and which way, in Unity's world, in units a second of the system, into `out`. */
+    velocityAt(own: number, out: Float64Array): void;
+    /** How fast it went at the system's own time `own`, in units a second of the system. */
+    speedAt(own: number): number;
+    /** How the system stood at its own time `own` (`MvParticleFrame.matrix`), into `out` (16 numbers). */
+    matrixAt(own: number, out: Float64Array): void;
+}
+
 const scratch = new Float64Array(4);
 const moved = new Float64Array(3);
+const emitterScratch = new Float64Array(3);
+const trailMatrix = new Float64Array(16);
+const birthMatrix = new Float64Array(16), birthRotation = new Float64Array(9);
+
+/** The rotation of the matrix `m` (16 numbers, a column after another), each of its first three columns of length 1, into `out` (9 numbers). */
+function rotationOf(m: ArrayLike<number>, out: Float64Array): void {
+    for (let column = 0; column < 3; column++) {
+        const length = Math.hypot(m[column * 4], m[column * 4 + 1], m[column * 4 + 2]) || 1;
+        for (let row = 0; row < 3; row++) out[column * 3 + row] = m[column * 4 + row] / length;
+    }
+}
+
+/** Whether a step of a particle of `system` (given `birth`) turns with how the system stands (`step`). */
+function stepTurns(system: MvParticleSystem, birth: Float64Array): boolean {
+    const world = system.worldSpace;
+    return system.orbit !== null || (!world && birth[B_GRAVITY] !== 0) || (system.velocity !== null && system.velocity.worldSpace !== world)
+        || (system.force !== null && system.force.worldSpace !== world) || (system.limit !== null && system.limit.worldSpace !== world);
+}
+
+const standing: { rotation: Float64Array; matrix: Float64Array; velocity?: ArrayLike<number>; planes?: ArrayLike<number>; clipTime?: number; emitter?: MvEmitterMotion } = {
+    rotation: new Float64Array(9), matrix: new Float64Array(16),
+};
+
+/** `frame` as the system stood at its own time `own` (`MvParticleFrame.emitter`): its matrix and rotation then, the rest as now. */
+function standingAt(frame: MvParticleFrame, own: number): MvParticleFrame {
+    frame.emitter!.matrixAt(own, standing.matrix);
+    rotationOf(standing.matrix, standing.rotation);
+    standing.velocity = frame.velocity;
+    standing.planes = frame.planes;
+    standing.clipTime = frame.clipTime;
+    standing.emitter = frame.emitter;
+    return standing;
+}
 
 /** `v` (3 numbers from `offset`) turned by the rotation `r` (9 numbers), or by its inverse. */
 function turn(r: ArrayLike<number>, v: Float64Array, inverse: boolean, offset = 0): void {
@@ -1477,10 +1608,17 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     emittedColor.fill(1);
     emitFromShape(shapeAt(system, k), purpose => particleRandom(seed, key, purpose), { time: particle.birth, spread: particle.spread }, emittedAt, emittedTo, emittedColor);
     if (system.worldSpace) {
-        const m = frame.matrix;
+        // From where the system stood as it was born, where its node's path says (whenever it is worked out); otherwise as it stands now.
+        let m: ArrayLike<number> = frame.matrix, r: ArrayLike<number> = frame.rotation;
+        if (frame.emitter) {
+            frame.emitter.matrixAt(particle.birth, birthMatrix);
+            rotationOf(birthMatrix, birthRotation);
+            m = birthMatrix;
+            r = birthRotation;
+        }
         const [x, y, z] = emittedAt;
         for (let row = 0; row < 3; row++) emittedAt[row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row];
-        turn(frame.rotation, emittedTo, false);
+        turn(r, emittedTo, false);
     }
     out.set(emittedAt, B_POSITION);
     out.set(emittedTo, B_DIRECTION);
@@ -1535,17 +1673,12 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     // Of its bounce, dampen and lifetime loss, each a random number of its own.
     for (let i = 0; i < 3; i++) out[B_R_COLLISION + i] = particleRandom(seed, key, R_COLLISION + i);
     out[B_R_SPEED_MODIFIER] = particleRandom(seed, key, R_SPEED_MODIFIER);
-    // The part of its emitter's velocity it takes on as it is emitted, in the world's space, the only one Unity gives it in.
-    const inherit = system.inherit, emitter = frame.velocity;
+    // The part of its emitter's velocity it takes on as it is emitted, in the world's space, the only one Unity gives it in:
+    // the velocity of the frame it is born in, as the node's path has it, whenever it is worked out.
+    const inherit = system.inherit;
+    const emitter = frame.emitter ? (frame.emitter.velocityAt(particle.birth, emitterScratch), emitterScratch) : frame.velocity;
     const part = inherit && !inherit.current && emitter ? evaluateMinMax(inherit.curve, 0, out[B_R_INHERIT]) : 0;
     for (let i = 0; i < 3; i++) out[B_INHERIT + i] = part === 0 ? 0 : emitter![i] * part;
-}
-
-/** Moves where the particle of the record `out` (`particleBirth`) starts by `dx`, `dy`, `dz`, in the space it is simulated in. */
-export function moveParticleBirth(out: Float64Array, dx: number, dy: number, dz: number): void {
-    out[B_POSITION] += dx;
-    out[B_POSITION + 1] += dy;
-    out[B_POSITION + 2] += dz;
 }
 
 /** A parent particle as a sub emitter takes it at an event: where it is and how fast it goes in Unity's world, its colour, its size and its turn. */
@@ -1562,6 +1695,7 @@ export function subParent(): MvSubParent {
 }
 
 const subFrame: { rotation: ArrayLike<number>; matrix: ArrayLike<number>; velocity: ArrayLike<number> } = { rotation: [], matrix: [], velocity: [] };
+const subMatrix = new Float64Array(16), subRotation = new Float64Array(9);
 
 /**
  * What the particle `particle` of the system `system` of a sub emitter is given as it is emitted
@@ -1575,11 +1709,18 @@ const subFrame: { rotation: ArrayLike<number>; matrix: ArrayLike<number>; veloci
 export function subParticleBirth(
     system: MvParticleSystem, seed: number, particle: MvParticle, frame: MvParticleFrame, parent: MvSubParent, inherit: number, out: Float64Array,
 ): void {
-    subFrame.rotation = frame.rotation;
-    subFrame.matrix = frame.matrix;
+    // As the system stood as the particle was born, where its node's path is kept; otherwise as it stands now.
+    let m: ArrayLike<number> = frame.matrix, r: ArrayLike<number> = frame.rotation;
+    if (frame.emitter) {
+        frame.emitter.matrixAt(particle.birth, subMatrix);
+        rotationOf(subMatrix, subRotation);
+        m = subMatrix;
+        r = subRotation;
+    }
+    subFrame.rotation = r;
+    subFrame.matrix = m;
     subFrame.velocity = parent.velocity;
     particleBirth(system, seed, particle, subFrame, out);
-    const m = frame.matrix;
     const dx = parent.place[0] - m[12], dy = parent.place[1] - m[13], dz = parent.place[2] - m[14];
     if (system.worldSpace) {
         out[B_POSITION] += dx;
@@ -1744,10 +1885,10 @@ export function ownDistance(): MvOwnDistance {
  * middle of its time through the loop, the middle of its random choice, and none while its emission
  * is off, before its delay, or after the duration of one that does not loop. A particle is born
  * where the count reaches a whole one, at that part of the frame's time. Time gone back is worked
- * out anew from the start.
+ * out anew from the start. `emitterSpeed` is how fast the node goes, for a lifetime by it.
  */
 export function particlesByOwnDistance(
-    system: MvParticleSystem, seed: number, time: number, emission: MvOwnDistance, placeAt: (time: number, out: Float64Array) => void,
+    system: MvParticleSystem, seed: number, time: number, emission: MvOwnDistance, placeAt: (time: number, out: Float64Array) => void, emitterSpeed: MvEmitterSpeed = 0,
 ): number {
     const rate = system.rateOverDistance;
     if (!rate) return 0;
@@ -1794,7 +1935,7 @@ export function particlesByOwnDistance(
             const at = birth / duration;
             const loopTime = system.looping ? at - Math.floor(at) : Math.min(at, 1);
             live(system, frame);
-            const lifetime = lifetimeOf(system, seed, key, loopTime, birth, 0, null);
+            const lifetime = lifetimeOf(system, seed, key, loopTime, birth, emitterSpeed, null);
             if (!(now - birth < lifetime + linger)) continue;
             const particle = slot(all, count++);
             particle.key = key;
@@ -1815,14 +1956,16 @@ export const MV_OWN_SEEK_SECONDS = 10;
 /**
  * The times since a system started playing at which a seek to `time` poses its node, for the
  * emission over the distance it goes (`particlesByOwnDistance`), each worked out in turn as it is
- * played: on the grid of frames (`MV_PARTICLE_STEP`), before `time`. Those after `after`, where the
- * emission went on to it (a frame that came late); otherwise from the start, or, where that was
- * more than `MV_OWN_SEEK_SECONDS` ago, from then, with what was emitted before counted anew.
+ * played, and for the rest of what its particles take of where it has been (`MvEmitterPath`): on
+ * the grid of frames (`MV_PARTICLE_STEP`), before `time`. Those after `after`, where the emission
+ * and the path went on to it (a frame that came late); otherwise from the start, or, where that
+ * was more than `back` seconds ago (`MV_OWN_SEEK_SECONDS`, or as long as a path is kept for), from
+ * then, with what was emitted before counted anew.
  */
-export function ownDistanceSeekTimes(time: number, after = NaN): number[] {
+export function ownDistanceSeekTimes(time: number, after = NaN, back = MV_OWN_SEEK_SECONDS): number[] {
     const out: number[] = [];
-    const kept = after < time && time - after <= MV_OWN_SEEK_SECONDS;
-    const first = kept ? Math.floor(after / MV_PARTICLE_STEP + 1e-6) + 1 : Math.max(Math.ceil((time - MV_OWN_SEEK_SECONDS) / MV_PARTICLE_STEP - 1e-6), 0);
+    const kept = after < time && time - after <= back;
+    const first = kept ? Math.floor(after / MV_PARTICLE_STEP + 1e-6) + 1 : Math.max(Math.ceil((time - back) / MV_PARTICLE_STEP - 1e-6), 0);
     for (let k = first; k * MV_PARTICLE_STEP < time - 1e-9; k++) out.push(k * MV_PARTICLE_STEP);
     return out;
 }
@@ -2135,7 +2278,7 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
  * the middle of the step and where it is at its start, its own velocity times the speed modifier; the limit of velocity and the drag
  * take off what they take, of all it moves at, from its own velocity.
  */
-function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFrame, path: MvParticlePath): void {
+function step(system: MvParticleSystem, birth: Float64Array, current: MvParticleFrame, path: MvParticlePath): void {
     const { now, before } = path;
     before.set(now);
     const next = ageAfter(path, path.steps + 1);
@@ -2151,6 +2294,11 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     const middle = path.age + h / 2;
     const u = lifetime > 0 ? Math.min(middle / lifetime, 1) : 0;
     const world = system.worldSpace;
+    // What turns with the system (a module of the other space, the orbit, gravity in its own space) turns as it stood at the start
+    // of the step, where its node's path is kept, as Unity turns it each frame by the system as it stands then; otherwise as now.
+    // The start, not the middle: a step is worked out as soon as the particle's age passes its start, before the path goes on to
+    // its middle, and must turn alike whenever it is worked out.
+    const frame = current.emitter && stepTurns(system, birth) ? standingAt(current, birth[B_BIRTH] + path.age) : current;
     // What the clips animate of the modules is that of the frame of the middle of the step.
     const animation = system.animation;
     const k = animation ? frameAtOwn(system, birth[B_BIRTH] + middle + birth[B_DELAY]) : 0;
@@ -2172,8 +2320,15 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     const modifier = speedModifierAt(system, birth, u);
     if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, modifier, animated);
     if (system.orbit) addOrbit(system.orbit, birth, u, h, modifier, world, frame, now, animated);
-    // The emitter's velocity as it goes now, of a system in the world's space.
-    const inherit = system.inherit, emitter = frame.velocity;
+    // The emitter's velocity as it goes at the time of the step, of a system in the world's space. Assumed of Unity: the Current
+    // mode adds the emitter's velocity of the frame being simulated. Here that of the frame kept that ends at the start of the
+    // step exactly (the start, not the middle, nor a hair after it: a step is worked out as soon as the particle's age passes its
+    // start, when the path's newest place is the start or just after it, and a velocity asked for after the newest place is none;
+    // played and sought alike then). A frame late against Unity's, and none for the first step of a particle born at the first
+    // place the path keeps.
+    const inherit = system.inherit;
+    const emitter = !inherit?.current ? null
+        : frame.emitter ? (frame.emitter.velocityAt(birth[B_BIRTH] + path.age, emitterScratch), emitterScratch) : frame.velocity;
     if (inherit?.current && emitter) {
         const part = evaluateMinMax(inherit.curve, u, birth[B_R_INHERIT]);
         for (let i = 0; i < 3; i++) animated[i] += emitter[i] * part;
@@ -2472,7 +2627,9 @@ export function particleAt(
     uv[3] = 1;
     const sheet = system.sheet;
     if (sheet) {
-        const frames = sheet.wholeSheet ? sheet.tilesX * sheet.tilesY : sheet.tilesX;
+        // A sheet of sprites goes through them as a grid of one row through its columns.
+        const sprites = sheet.sprites;
+        const frames = sprites ? sprites.length : sheet.wholeSheet ? sheet.tilesX * sheet.tilesY : sheet.tilesX;
         const startFrame = birth[B_SHEET_START];
         let at: number;
         if (sheet.fps > 0) {
@@ -2490,10 +2647,19 @@ export function particleAt(
             at = Math.floor((startFrame + evaluateMinMax(sheet.frameOverTime, cycled - Math.floor(cycled), birth[B_R_SHEET])) * frames);
         }
         at = ((at % frames) + frames) % frames;
+        const flipU = birth[B_FLIP_U] !== 0, flipV = birth[B_FLIP_V] !== 0;
+        if (sprites) {
+            // The part of the texture the sprite covers, on the particle's whole quad (see `sheetSpriteObjects`).
+            const rect = sprites[at];
+            uv[flipU ? 2 : 0] = rect[0];
+            uv[flipU ? 0 : 2] = rect[2];
+            uv[flipV ? 3 : 1] = rect[1];
+            uv[flipV ? 1 : 3] = rect[3];
+            return;
+        }
         const row = sheet.wholeSheet ? Math.floor(at / sheet.tilesX) : birth[B_SHEET_ROW];
         const column = sheet.wholeSheet ? at % sheet.tilesX : at;
         // The frames run from the top left of the sheet, and Unity's v from the bottom.
-        const flipU = birth[B_FLIP_U] !== 0, flipV = birth[B_FLIP_V] !== 0;
         uv[flipU ? 2 : 0] = column / sheet.tilesX;
         uv[flipU ? 0 : 2] = (column + 1) / sheet.tilesX;
         uv[flipV ? 3 : 1] = 1 - (row + 1) / sheet.tilesY;
@@ -2656,8 +2822,15 @@ export function particleTrail(
     const n = soughtCount;
     if (n < 2) return 0;
     if (!system.worldSpace) {
-        const m = frame.matrix;
+        // A trail left in the world has each place where the system stood as it was left (the particle's own, where it lives, as
+        // it stands now); any other goes with the system as it stands now.
+        const past = trail.leftInWorld ? frame.emitter : undefined;
         for (let i = 0; i < n; i++) {
+            let m = frame.matrix;
+            if (past && sought[i * 4 + 3] < age) {
+                past.matrixAt(birth[B_BIRTH] + sought[i * 4 + 3], trailMatrix);
+                m = trailMatrix;
+            }
             const x = sought[i * 4], y = sought[i * 4 + 1], z = sought[i * 4 + 2];
             for (let row = 0; row < 3; row++) sought[i * 4 + row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row];
         }

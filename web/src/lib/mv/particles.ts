@@ -14,8 +14,10 @@
  * two of the texture's coordinates alone, but for the smoke's (`ColorMap-Smoke`), which takes those
  * of its colour map from the next set, where the third number of the custom data would go; the
  * game's custom data has one number, the others 0, as the default stream has them. So the default
- * streams stand for them all. How fast the system's node goes, which its particles may take a part
- * of, is told by where it was the last frame it was drawn (`emitterVelocity`).
+ * streams stand for them all. Where the node of a system whose particles take something of it has
+ * been (`needsPath`) is kept each frame its instance is posed (`MvEmitterPath`), and after a seek
+ * made again on the grid of a sixtieth of a second from the instance, and what it hangs from,
+ * posed at the times before (`seek`).
  *
  * A particle drawn as a square faces the camera of the picture (`View`), lies along the axes of
  * the world or of the system (`World`, `Local`), faces the camera's place (`Facing`) or the way
@@ -60,22 +62,27 @@ import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
 import { mvUnityBox } from "./core/sort.ts";
 import {
     distanceEmission, forgetLiveParticleValues, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
-    moveParticleBirth, MV_OWN_SEEK_SECONDS, ownDistance, ownDistanceSeekTimes, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
+    MV_OWN_SEEK_SECONDS, ownDistance, ownDistanceSeekTimes, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
     particleRotation, particlesAlive, particlesByDistance, particlesByOwnDistance, particlePlace, particleState, particleSystemTime, particleTrail,
-    particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, subEmission,
+    particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, sheetSpriteObjects, subEmission,
     subEmits, subParent, subParticleBirth, subSeed, subSystem,
-    type MvDistanceEmission, type MvOwnDistance, type MvParticle, type MvParticleList, type MvParticleState, type MvParticlePath, type MvParticleSystem, type MvSubEmission,
-    type MvSubEmitter, type MvSubParent, type MvTrailCache,
+    type MvDistanceEmission, type MvEmitterMotion, type MvEmitterSpeed, type MvOwnDistance, type MvParticle, type MvParticleList, type MvParticleState, type MvParticlePath, type MvParticleSystem, type MvSubEmission,
+    type MvSheetSprite, type MvSubEmitter, type MvSubParent, type MvTrailCache,
 } from "./core/particles.ts";
+import { MvEmitterPath } from "./core/emitterPath.ts";
+import { MV_SPRITE_TIGHT, spriteMeshType, spriteTextureRect } from "./core/spriteMask.ts";
 import { MV_TRAIL_COLOR, MV_TRAIL_GAP, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailStrip, type MvTrailMesh } from "./core/trail.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
 import { MvMeshBuffers } from "./gl/mesh.ts";
+import type { MvTexture } from "./gl/texture.ts";
+import { MvMaterialOverrides } from "./material.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { mvNodePaths } from "./hierarchy.ts";
 import type { MvModelFile, MvScenery } from "./scenery.ts";
 import { readChannel } from "./skinCpu.ts";
+import { spriteAt, spriteTexture, textureSampler, textureSize, type MvEffectObjects } from "./sprites.ts";
 
 /** The kind of note of the particles. */
 export const MV_NOTE_PARTICLES = "particles";
@@ -176,68 +183,42 @@ interface SubSource {
     readonly parent: MvSubParent;
     /** For a birth, the parent's record while it is the parent's (`Birth.generation`); null for an event, which keeps the parent as it was. */
     readonly parentBirth: Birth | null;
+    /** The parent's system's own time the parent was born at, for how its node stood as it went (`parentOf`). */
+    readonly born: number;
     readonly generation: number;
     placeAt: ((time: number, out: Float64Array) => void) | null;
+    /** How the sub emitter's system stood by the time since the event, where its node's path is kept (`SourceMotion`); made as it is first needed. */
+    motion: SourceMotion | null;
 }
 
 /**
- * Where the node of a system that emits over the distance it goes (`particlesByOwnDistance`) has
- * been in Unity's world, at times since the effect's clip started: kept as the effect plays, and
- * made anew after a seek (`MvParticleSystems.seek`), as long ago as its particles may live.
+ * How a sub emitter's system stood at a time of its own since the event of a parent
+ * (`MvParticleFrame.emitter`), from its node's path (`MvEmitterPath`), kept by the effect's time:
+ * for where, and turned as, its particles start, and what turns them as they go. It gives no
+ * velocity of its node: a particle of a sub emitter inherits its parent's (`subParticleBirth`), and
+ * no system of the game's effects inherits its node's as it goes (an assumption, from the data).
  */
-class NodePath {
-    readonly times: number[] = [];
-    readonly places: number[] = [];
-    /** The last time kept; NaN for none. */
-    time = NaN;
-    /** How long ago a place is kept for. */
-    readonly seconds: number;
+class SourceMotion implements MvEmitterMotion {
+    private readonly path: MvEmitterPath;
+    private readonly start: number;
+    private readonly speed: number;
 
-    constructor(seconds: number) {
-        this.seconds = seconds;
+    constructor(path: MvEmitterPath, start: number, speed: number) {
+        this.path = path;
+        this.start = start;
+        this.speed = speed > 0 ? speed : 1;
     }
 
-    /** Whether the path does not go on to `time`: there is none, or time went back, or on too far at once. */
-    stale(time: number): boolean {
-        return Number.isNaN(this.time) || time < this.time || time - this.time > MV_TRAIL_GAP;
+    matrixAt(own: number, out: Float64Array): void {
+        this.path.matrixAtTime(this.start + own / this.speed, out);
     }
 
-    clear(): void {
-        this.times.length = 0;
-        this.places.length = 0;
-        this.time = NaN;
+    velocityAt(_own: number, out: Float64Array): void {
+        out[0] = out[1] = out[2] = 0;
     }
 
-    record(time: number, x: number, y: number, z: number): void {
-        if (time <= this.time) return;
-        this.times.push(time);
-        this.places.push(x, y, z);
-        this.time = time;
-        // The places older than any particle may live, but for the last of them.
-        let drop = 0;
-        while (drop + 1 < this.times.length && this.times[drop + 1] < time - this.seconds) drop++;
-        if (drop > 64 || drop * 2 > this.times.length) {
-            this.times.splice(0, drop);
-            this.places.splice(0, drop * 3);
-        }
-    }
-
-    /** Where the node was at `time`, into `out`: between the places kept on either side, along a straight line; the first before them, the last after. */
-    at(time: number, out: Float64Array): void {
-        const { times, places } = this;
-        const n = times.length;
-        if (n === 0) return;
-        let low = 0, high = n - 1;
-        if (time <= times[0]) high = 0;
-        else if (time >= times[n - 1]) low = high = n - 1;
-        while (high - low > 1) {
-            const middle = (low + high) >> 1;
-            if (times[middle] <= time) low = middle;
-            else high = middle;
-        }
-        const span = times[high] - times[low];
-        const s = span > 0 ? (time - times[low]) / span : 0;
-        for (let i = 0; i < 3; i++) out[i] = places[low * 3 + i] + (places[high * 3 + i] - places[low * 3 + i]) * s;
+    speedAt(): number {
+        return 0;
     }
 }
 
@@ -253,9 +234,12 @@ interface System {
     readonly fields: Record<string, unknown>;
     /** What it does; where it emits the particles of sub emitters, its particles stay in its list as long as those may live (`MvParticleSystem.linger`). */
     spec: MvParticleSystem;
-    /** Where it emits over the distance its own node goes: the particles it emits so, and where its node has been; null otherwise. */
+    /** Where it emits over the distance its own node goes, the particles it emits so; null otherwise. */
     own: MvOwnDistance | null;
-    nodePath: NodePath | null;
+    /** Where its node has been (`MvEmitterPath`), for one whose particles take something of it (`needsPath`); null otherwise. */
+    emitterPath: MvEmitterPath | null;
+    /** How fast its node went at a particle's birth, for a lifetime by its speed (`MvEmitterSpeed`): of its path, 0 without one. */
+    speedAt: MvEmitterSpeed;
     readonly seed: number;
     readonly mode: number;
     readonly alignment: number;
@@ -287,9 +271,6 @@ interface System {
     stamp: number;
     /** The time the particles were last worked out at. */
     time: number;
-    /** Where the system's node was in Unity's world when they were, and how fast it went, in units a second of the system (`MvParticleFrame.velocity`). */
-    readonly place: Float64Array;
-    readonly velocity: Float64Array;
     /** How the system stood as its particles were last worked out. */
     readonly frame: Frame;
     /** The planes of its collision module, the nodes found, null for one not found. */
@@ -429,6 +410,39 @@ function meshOfGeometries(geometries: readonly THREE.BufferGeometry[]): MvPartic
     return particleMesh(positions, indices, normals, uvs, colors);
 }
 
+/**
+ * The frames of the texture sheet of sprites of the system of the stored fields `fields`, each the
+ * part of the sprites' texture it covers, and that texture, as it is read (`core/particles.ts`
+ * `sheetSpriteObjects` says how Unity draws them); null for a system whose sheet is not of sprites,
+ * or whose sprites or their texture the effects' document does not have, which is noted (and the
+ * system's sheet drawn as one frame of its material's texture).
+ */
+function sheetSprites(
+    renderer: MvRenderer, effects: MvEffectObjects, fields: Record<string, unknown>, note: (what: string) => void,
+): { sprites: MvSheetSprite[]; texture: Promise<MvTexture | null> } | null {
+    const listed = sheetSpriteObjects(fields);
+    if (!listed) return null;
+    const sprites: MvSheetSprite[] = [];
+    let shared: ReturnType<typeof spriteTexture> = null;
+    for (const at of listed) {
+        const sprite = spriteAt(effects.objects, at);
+        const found = sprite ? spriteTexture(effects, sprite) : null;
+        if (!sprite || !found) return null;
+        // Unity's sprites of a sheet must share a texture; one of another is drawn of the first's.
+        if (shared && found.at !== shared.at) note("sprites of a sheet of more than one texture");
+        shared ??= found;
+        if (spriteMeshType(sprite.fields!) !== MV_SPRITE_TIGHT) note("the pivot and the size of a sprite of a full rect in a sheet");
+        const { width, height } = textureSize(shared.texture);
+        sprites.push(spriteTextureRect(sprite.fields!, width, height));
+    }
+    if (!shared) return null;
+    const texture = renderer.textures.load(shared.image, textureSampler(shared.texture), effects.signal).catch(() => {
+        note("the texture of a sheet of sprites not read");
+        return null;
+    });
+    return { sprites, texture };
+}
+
 /** The particle systems of one instance of an effect. */
 export class MvParticleSystems implements MvDrawable {
     readonly draws: MvDraw[] = [];
@@ -459,7 +473,7 @@ export class MvParticleSystems implements MvDrawable {
         this.renderers = systems.map(system => system.renderer);
         this.attached = attached;
         this.note = note;
-        for (const system of systems) ownPathOf(system);
+        for (const system of systems) pathOf(system);
     }
 
     /** The paths of the nodes of the systems drawn, for the clips that animate them (`animate`). */
@@ -477,14 +491,16 @@ export class MvParticleSystems implements MvDrawable {
         for (const system of this.systems) {
             const curves = curvesOf(system.path);
             if (!curves) continue;
-            // A sub emitter's system emits, and draws, for its parents what it would without the clips (`subSystem`).
+            // A sub emitter's system emits, and draws, for its parents what it would without the clips (`subSystem`). No clip of the
+            // game's effects that plays on an instance animates one (checked over every jp effect, 2026-12-10: the clips of 0431
+            // that animate the colour of systems of that name play on other instances), so this is noted rather than worked out.
             if (system.sources) {
                 this.note("fields a clip animates of the system of a sub emitter");
                 continue;
             }
             const old = system.spec;
             // Read again with what the clips animate; the notes were made as it was read the first time.
-            const spec = readParticleSystem(system.fields, () => {}, curves);
+            const spec = readParticleSystem(system.fields, () => {}, curves, old.sheet?.sprites ?? null);
             if (spec.shape && old.shape) spec.shape.mesh = old.shape.mesh;
             system.spec = spec;
             forgetAll(system);
@@ -492,16 +508,19 @@ export class MvParticleSystems implements MvDrawable {
         }
         if (!changed) return;
         settleLinks(this.systems);
-        for (const system of this.systems) ownPathOf(system);
+        for (const system of this.systems) pathOf(system);
     }
 
     /**
      * The systems of `model`, the instance of an effect clip `label` places, that `components`
      * list on the nodes the game collects (`collected`): each with its renderer, which draws with
-     * the materials and the meshes of the model file `file`.
+     * the materials and the meshes of the model file `file`, and the sprites of its texture sheets
+     * of the objects of `effects` (`sheetSprites`); without them, a sheet of sprites is drawn as
+     * one frame of its material's texture, as before the player read them.
      */
     static async build(
         renderer: MvRenderer, file: MvModelFile, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>, label: string,
+        effects: MvEffectObjects | null = null,
     ): Promise<MvParticleSystems> {
         const stats = renderer.stats;
         const note = (what: string): void => stats.note(MV_NOTE_PARTICLES, `${model.name}: ${what}`);
@@ -523,7 +542,8 @@ export class MvParticleSystems implements MvDrawable {
             if (node) attached.push({ path: component.node, component: mvParticleSystemComponent(component.fields) });
             const stored = renderers.get(component.node);
             if (!node || !stored || !collected.has(node)) return;
-            const spec = readParticleSystem(component.fields as Record<string, unknown>, note);
+            const sheet = effects ? sheetSprites(renderer, effects, component.fields as Record<string, unknown>, note) : null;
+            const spec = readParticleSystem(component.fields as Record<string, unknown>, note, null, sheet?.sprites ?? null);
             const mode = stored.m_RenderMode ?? MODE_BILLBOARD;
             // How Unity stretches a particle by the camera's velocity is not published (its manual says no more than that a faster
             // camera stretches it more), nor is the camera's velocity at hand (it would be told from frame to frame, which a seek
@@ -538,12 +558,20 @@ export class MvParticleSystems implements MvDrawable {
             drawn.bounds = null;
             drawn.order = stored.m_SortingOrder ?? 0;
             drawn.fudge = stored.m_SortingFudge ?? 0;
+            if (sheet) {
+                // The sprites' texture in place of the material's `_MainTex`, through the renderer's property block, so for its
+                // trails as well; none of the game's systems of sprites has trails, and that Unity gives them the sprites' texture too is an assumption.
+                const overrides = drawn.overrides ??= new MvMaterialOverrides();
+                pending.push(sheet.texture.then(read => {
+                    if (read) overrides.setTexture("_MainTex", () => read.handle);
+                }));
+            }
             // The renderer's own place in the scene, under its node, for whether it is drawn.
             const anchor = new THREE.Object3D();
             node.add(anchor);
             drawn.meshes.push(anchor as THREE.Mesh);
             const system: System = {
-                node, path: component.node, fields: component.fields as Record<string, unknown>, spec, own: null, nodePath: null,
+                node, path: component.node, fields: component.fields as Record<string, unknown>, spec, own: null, emitterPath: null, speedAt: 0,
                 // A system that takes a new seed each time it plays takes one of its own here, the same each time.
                 seed: spec.seed ?? particleKey(crc32(label), index),
                 mode,
@@ -556,9 +584,9 @@ export class MvParticleSystems implements MvDrawable {
                 velocityScale: stored.m_VelocityScale ?? 0,
                 freeform: stored.m_FreeformStretching === true,
                 meshes: [], meshWeights: [],
-                renderer: drawn, draw: null, trailDraw: null, trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, place: new Float64Array(3), velocity: new Float64Array(3), vertexRoom: 0, indexRoom: 0,
+                renderer: drawn, draw: null, trailDraw: null, trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, vertexRoom: 0, indexRoom: 0,
                 positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
-                frame: { clipTime: 0, matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), velocity: new Float64Array(3), planes: undefined },
+                frame: { clipTime: 0, matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), planes: undefined, emitter: undefined },
                 planes: (spec.collision?.planes ?? []).map(plane => {
                     const found = plane === null ? null : plane.scene === null ? nodeAt(plane.node) ?? null : otherPlane(file, plane.scene, plane.node);
                     if (plane !== null && !found) note("collision planes not found");
@@ -631,45 +659,52 @@ export class MvParticleSystems implements MvDrawable {
         return made;
     }
 
-    /** Whether a system that emits over the distance its node goes does not go on to `time`, the time since the effect's clip started, and must be sought (`seek`). */
+    /** Whether a system that keeps where its node has been (`System.emitterPath`) does not go on to `time`, the time since the effect's clip started, and must be sought (`seek`). */
     stale(time: number): boolean {
-        return this.systems.some(system => system.nodePath !== null && system.nodePath.stale(time));
+        return this.systems.some(system => system.emitterPath !== null && system.emitterPath.stale(time));
     }
 
     /**
-     * Finds again where the nodes of the systems that emit over the distance they go have been,
-     * for `time`, and what they emitted: `poseAt` poses the instance at each earlier time of its
-     * clip (`ownDistanceSeekTimes`), and the emission is worked out at each as it is played, so that
+     * Finds again where the nodes of the systems that keep where they have been (`needsPath`) have
+     * been, for `time`, and what those that emit over the distance they go emitted: `poseAt` poses
+     * the instance, and what it hangs from, at each earlier time of its clip
+     * (`ownDistanceSeekTimes`), and the emission is worked out at each as it is played, so that
      * its particles are those played into the same moment; the caller poses it at `time` again
      * after. Where the last frame was not long before (a frame that came late), it goes on from
-     * there; otherwise from the start of the clip, or from `MV_OWN_SEEK_SECONDS` before, with what
-     * was emitted before counted anew. The world matrices above the instance are taken as they
-     * stand, so a node that goes with something outside the effect (a performer's hand) is found
-     * standing still before; played on from there, it goes as it does.
+     * there; otherwise from the start of the clip, or from as long before as the particles may live
+     * (`MV_OWN_SEEK_SECONDS` for one that emits over its distance, with what was emitted before
+     * counted anew), what the particles were given forgotten. Where `poseAt` leaves what the instance
+     * hangs from as it stands, a node that goes with something outside the effect (a performer's
+     * hand) is found standing still before.
      */
     seek(time: number, poseAt: (time: number) => void): void {
-        const sought = this.systems.filter(system => system.nodePath !== null);
+        const sought = this.systems.filter(system => system.emitterPath !== null);
         if (sought.length === 0) return;
         // Every path is kept at the same frames (`draw`): one that may go on, all do.
-        const after = sought.every(system => system.own!.frames >= 0 && system.nodePath!.time < time) ? Math.min(...sought.map(system => system.nodePath!.time)) : NaN;
-        const times = ownDistanceSeekTimes(time, after);
-        if (!(time - after <= MV_OWN_SEEK_SECONDS)) {
+        const after = sought.every(system => (!system.own || system.own.frames >= 0) && system.emitterPath!.time < time)
+            ? Math.min(...sought.map(system => system.emitterPath!.time)) : NaN;
+        // Back as far as any of them needs its node's way: the emission over distance, from the start or 10 seconds, the others as long as they keep it for.
+        const back = Math.max(...sought.map(system => (system.own ? MV_OWN_SEEK_SECONDS : system.emitterPath!.seconds)));
+        const times = ownDistanceSeekTimes(time, after, back);
+        if (!(time - after <= back)) {
             for (const system of sought) {
-                const own = system.own!;
-                // What those emitted were given goes with them: the ones counted anew are others.
-                for (let i = 0; i < own.count; i++) forgetBirth(system, own.all[i].key);
-                own.count = 0;
-                own.frames = -1;
-                system.nodePath!.clear();
+                const own = system.own;
+                // What its particles were given goes with them: those it emits over distance are counted anew, the others take their emitter's way anew.
+                forgetAll(system);
+                if (own) {
+                    own.count = 0;
+                    own.frames = -1;
+                }
+                system.emitterPath!.clear();
             }
         }
         for (const at of times) {
             poseAt(at);
             for (const system of sought) {
-                const nodePath = system.nodePath!;
                 system.node.updateWorldMatrix(true, false);
-                recordPlace(system.node, nodePath, at);
-                particlesByOwnDistance(system.spec, system.seed, at, system.own!, (place, out) => nodePath.at(place, out));
+                recordPath(system, at);
+                const path = system.emitterPath!;
+                if (system.own) particlesByOwnDistance(system.spec, system.seed, at, system.own, (place, out) => path.placeAt(place, out), system.speedAt);
             }
         }
     }
@@ -753,8 +788,8 @@ export class MvParticleSystems implements MvDrawable {
      */
     draw(time: number, camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
         const eye = eyeOf(camera);
-        // Where the nodes of those that emit over the distance they go are, drawn or not.
-        for (const system of this.systems) if (system.nodePath) recordPlace(system.node, system.nodePath, time);
+        // Where the nodes of those that keep their way are (`needsPath`), drawn or not.
+        for (const system of this.systems) if (system.emitterPath) recordPath(system, time);
         // Those that draw, and those that emit the particles of one that does, from the last emitted up.
         const order = this.order;
         for (let i = order.length - 1; i >= 0; i--) {
@@ -794,9 +829,9 @@ export class MvParticleSystems implements MvDrawable {
             system.shapeRenderer = null;
         }
         planesOf(system, frame);
-        emitterVelocity(system, time, frame);
+        // How its node stood and went before now, where its particles take something of it; a sub emitter's system, by each event (`SourceMotion`).
+        frame.emitter = (!system.sources && system.emitterPath) || undefined;
         system.time = time;
-        const v = system.velocity;
         // The particles to work out, each with the seed of its random numbers, its key among the system's, and the effect's time its system's time starts at.
         let listed = 0;
         if (system.sources) {
@@ -816,13 +851,13 @@ export class MvParticleSystems implements MvDrawable {
                 }
             }
         } else {
-            const count = particlesAlive(spec, system.seed, time, system.alive, Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+            const count = particlesAlive(spec, system.seed, time, system.alive, system.speedAt);
             for (let i = 0; i < count; i++) listed = enlist(listed, system.alive.all[i], system.seed, system.alive.all[i].key, null);
             // And those it emits over the distance its node has gone, along the places it has been at.
-            const { own, nodePath } = system;
-            if (own && nodePath) {
-                const byDistance = particlesByOwnDistance(spec, system.seed, time, own, (at, out) => nodePath.at(at, out));
-                for (let i = 0; i < byDistance; i++) listed = enlist(listed, own.all[i], system.seed, own.all[i].key, null, true);
+            const { own, emitterPath } = system;
+            if (own && emitterPath) {
+                const byDistance = particlesByOwnDistance(spec, system.seed, time, own, (at, out) => emitterPath.placeAt(at, out), system.speedAt);
+                for (let i = 0; i < byDistance; i++) listed = enlist(listed, own.all[i], system.seed, own.all[i].key, null);
             }
         }
         // The effect's time of the start of the system's own time, for the events of its particles.
@@ -844,6 +879,8 @@ export class MvParticleSystems implements MvDrawable {
         const weights = system.meshWeights;
         for (let n = 0; n < listed; n++) {
             const particle = enlisted[n], seed = enlistedSeeds[n], key = enlistedKeys[n], source = enlistedSources[n];
+            // A sub emitter's particle takes how its system stood by the time since its parent's event.
+            if (source && system.emitterPath) frame.emitter = source.motion ??= new SourceMotion(system.emitterPath, source.start, spec.simulationSpeed);
             const over = !(particle.age < particle.lifetime);
             // The dead are worked out for the trails that outlast them, and for the sub emitters of their death.
             if (over ? !outlasts && !parents : living++ >= most) continue;
@@ -858,13 +895,8 @@ export class MvParticleSystems implements MvDrawable {
                     }
                     subParticleBirth(source.link.spec, seed, particle, frame, source.parent, source.link.emitter.inherit, birth.record);
                 } else {
+                    // One of a system in the world starts where its node was as it was born (`MvParticleFrame.emitter`), and stays there.
                     particleBirth(spec, seed, particle, frame, birth.record);
-                    // One emitted over the distance its node went starts where the node was then, where it stays in the world.
-                    if (enlistedOwn[n] && spec.worldSpace && system.nodePath) {
-                        system.nodePath.at(particleClipTime(spec, seed, particle.birth), ownPlace);
-                        const m = frame.matrix;
-                        moveParticleBirth(birth.record, ownPlace[0] - m[12], ownPlace[1] - m[13], ownPlace[2] - m[14]);
-                    }
                 }
                 birth.generation++;
                 // A path, and the places of a trail, kept for another particle start again.
@@ -994,7 +1026,7 @@ export class MvParticleSystems implements MvDrawable {
                 const at = particleKey(link.index, key, -2);
                 if (sources.has(at) || subDone(link, eventTime(system, from, particle.birth + end), link.spec.duration, system.time) || !subEmits(link.child.seed, key, link.index, -2, probability)) continue;
                 const source = newSource(link, key, -2, eventTime(system, from, particle.birth + end), end, particle, end, null);
-                parentOf(spec, frame, state.position, state.velocity, state, source.parent);
+                parentOf(spec, frame, state.position, state.velocity, state, source.parent, particle.birth + end);
                 sources.set(at, source);
             } else if (path) {
                 for (let c = 0; c < path.collisions; c++) {
@@ -1002,7 +1034,10 @@ export class MvParticleSystems implements MvDrawable {
                     const age = path.collided[c * MV_COLLISION];
                     if (sources.has(at) || subDone(link, eventTime(system, from, particle.birth + age), link.spec.duration, system.time) || !subEmits(link.child.seed, key, link.index, c, probability)) continue;
                     const source = newSource(link, key, c, eventTime(system, from, particle.birth + age), age, particle, end, null);
-                    parentOf(spec, frame, path.collided.subarray(c * MV_COLLISION + 1, c * MV_COLLISION + 4), path.collided.subarray(c * MV_COLLISION + 4, c * MV_COLLISION + 7), state, source.parent);
+                    parentOf(
+                        spec, frame, path.collided.subarray(c * MV_COLLISION + 1, c * MV_COLLISION + 4), path.collided.subarray(c * MV_COLLISION + 4, c * MV_COLLISION + 7), state,
+                        source.parent, particle.birth + age,
+                    );
                     sources.set(at, source);
                 }
             }
@@ -1271,31 +1306,54 @@ function settleLinks(systems: readonly System[]): void {
 }
 
 /**
- * Makes what a system that emits over the distance its own node goes keeps (`System.own`): one
- * that emits on its own, at a rate over distance. Its node's places are kept for as long as its
- * particles may live, at the slowest the clips play it.
+ * Whether the particles of a system take something of where its node has been, which a system
+ * keeps (`System.emitterPath`): its particles stay in the world where it emitted them (and so
+ * inherit its velocity, the only space Unity gives that in), its particles' sub emitters emit
+ * where they were in the world at their events, it emits over the distance its node goes, its
+ * particles live by its speed, or the trails of a system of its own space stay in the world. A sub
+ * emitter's system keeps one for how it stood as each of its particles went (`SourceMotion`); the
+ * rest it takes of its parent's particles.
  */
-function ownPathOf(system: System): void {
+function needsPath(system: System): boolean {
     const spec = system.spec;
-    if (system.sources !== null || !spec.rateOverDistance) {
+    if (system.sources !== null) return true;
+    return spec.worldSpace || system.links.length > 0 || spec.rateOverDistance !== null || spec.lifetimeBySpeed !== null || spec.trail?.leftInWorld === true;
+}
+
+/**
+ * Makes what a system keeps of where its node has been (`System.own`, `System.emitterPath`): its
+ * node's poses for as long as its particles may live, at the slowest the clips play it, and, for
+ * one that emits on its own at a rate over distance, what it emits so.
+ */
+function pathOf(system: System): void {
+    const spec = system.spec;
+    if (!needsPath(system)) {
         system.own = null;
-        system.nodePath = null;
+        system.emitterPath = null;
+        system.speedAt = 0;
         return;
     }
-    system.own = ownDistance();
+    // A sub emitter's system emits over the distance of its parents', not its own node's.
+    system.own = system.sources === null && spec.rateOverDistance ? ownDistance() : null;
     const speed = spec.animation?.speed;
     let slowest = spec.simulationSpeed;
     if (speed) for (const value of speed) slowest = Math.min(slowest, value);
-    system.nodePath = new NodePath(Math.min((spec.maxLifetime + spec.linger) / Math.max(slowest, 0.05), OWN_PATH_SECONDS) + MV_PARTICLE_CURVE_STEP * 2);
+    const path = new MvEmitterPath(Math.min((spec.maxLifetime + spec.linger) / Math.max(slowest, 0.05), OWN_PATH_SECONDS) + MV_PARTICLE_CURVE_STEP * 2);
+    system.emitterPath = path;
+    system.speedAt = spec.lifetimeBySpeed ? (birth: number) => path.speedAt(birth) : 0;
 }
 
-/** Keeps where `node` is now in Unity's world, at `time`, in `path`. The world matrices must be current. */
-function recordPlace(node: THREE.Object3D, path: NodePath, time: number): void {
-    const e = node.matrixWorld.elements;
-    path.record(time, -e[12], e[13], e[14]);
+/** How a system stands, for its path (`recordPath`). */
+const pathFrame: Frame = { clipTime: 0, matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), planes: undefined, emitter: undefined };
+
+/** Keeps how the node of `system` stands now in Unity's world, at `time` since the clip started, in its path. The world matrices must be current. */
+function recordPath(system: System, time: number): void {
+    const { spec, seed } = system;
+    frameOf(system.node, spec.scalingMode, pathFrame);
+    system.emitterPath!.record(time, particleSystemTime(spec, seed, time), pathFrame.matrix);
 }
 
-/** The longest a node's places are kept for, and sought back over (`NodePath`). */
+/** The longest a node's places are kept for, and sought back over (`MvEmitterPath`). */
 const OWN_PATH_SECONDS = 10;
 
 /** The component a clip animates the fields of a particle system through, with the values `fields` stores. */
@@ -1429,17 +1487,13 @@ function forgetAll(system: System): void {
 
 /** The particles a system works out in a frame (`MvParticleSystems.write`), with the seed of each one's random numbers, its key among the system's, and the event of a parent it was emitted at. */
 const enlisted: MvParticle[] = [], enlistedSeeds: number[] = [], enlistedKeys: number[] = [], enlistedSources: (SubSource | null)[] = [];
-/** Whether each was emitted over the distance its system's own node went (`System.own`). */
-const enlistedOwn: boolean[] = [];
-const ownPlace = new Float64Array(3);
 
 /** Adds a particle to those of the frame, the `n`th; says how many there are then. */
-function enlist(n: number, particle: MvParticle, seed: number, key: number, source: SubSource | null, own = false): number {
+function enlist(n: number, particle: MvParticle, seed: number, key: number, source: SubSource | null): number {
     enlisted[n] = particle;
     enlistedSeeds[n] = seed;
     enlistedKeys[n] = key;
     enlistedSources[n] = source;
-    enlistedOwn[n] = own;
     return n + 1;
 }
 
@@ -1485,13 +1539,14 @@ function newSource(link: SubLink, parent: number, event: number, start: number, 
     bounds.loopLength = link.parent.spec.duration;
     const source: SubSource = {
         link, seed: subSeed(link.child.seed, parent, link.index, event), start, bounds, list: particleList(),
-        distance: over && sub.rateOverDistance ? distanceEmission() : null, parent: subParent(), parentBirth: birth, generation: birth?.generation ?? 0, placeAt: null,
+        distance: over && sub.rateOverDistance ? distanceEmission() : null, parent: subParent(), parentBirth: birth, born: particle.birth, generation: birth?.generation ?? 0, placeAt: null, motion: null,
     };
     if (source.distance) source.placeAt = (time, out) => { if (sourceParent(source, time, true)) out.set(source.parent.place); };
     return source;
 }
 
 const parentState = particleState();
+const parentMatrix = new Float64Array(16);
 
 /**
  * Brings the parent of `source` to how it was `time` seconds of the sub emitter's system after the
@@ -1509,19 +1564,33 @@ function sourceParent(source: SubSource, time: number, distance = false): boolea
     const whole = !distance && (source.link.emitter.inherit & (MV_INHERIT_COLOR | MV_INHERIT_SIZE | MV_INHERIT_ROTATION)) !== 0;
     if (whole) particleAt(spec, birth.record, time * source.link.ratio, parent.frame, parentState, path);
     else particlePlace(spec, birth.record, time * source.link.ratio, parent.frame, parentState, path);
-    parentOf(spec, parent.frame, parentState.position, parentState.velocity, parentState, source.parent);
+    // A parent that is itself a sub emitter's particle is taken as its system stands now: what its frame holds of its node's path is that of another event.
+    parentOf(spec, parent.frame, parentState.position, parentState.velocity, parentState, source.parent, parent.sources ? null : source.born + time * source.link.ratio);
     return true;
 }
 
-/** A parent particle of `spec`, standing as `frame` says, at `position` going at `velocity` in the space it is simulated in, and otherwise as `state`, into `out`, in Unity's world. */
-function parentOf(spec: MvParticleSystem, frame: Frame, position: ArrayLike<number>, velocity: ArrayLike<number>, state: MvParticleState, out: MvSubParent): void {
+/**
+ * A parent particle of `spec` at `position` going at `velocity` in the space it is simulated in,
+ * and otherwise as `state`, into `out`, in Unity's world. One of the system's own space is taken
+ * to the world by how the system stood at its own time `own`, the time of the event, where its
+ * node's path is kept (`MvParticleFrame.emitter`), so that what it emits is where it was then,
+ * played or sought; otherwise (or for `own` null) as `frame` stands now.
+ */
+function parentOf(
+    spec: MvParticleSystem, frame: Frame, position: ArrayLike<number>, velocity: ArrayLike<number>, state: MvParticleState, out: MvSubParent, own: number | null,
+): void {
     for (let i = 0; i < 3; i++) {
         out.place[i] = position[i];
         out.velocity[i] = velocity[i];
     }
     if (!spec.worldSpace) {
-        transform(frame.matrix, out.place, true);
-        transform(frame.matrix, out.velocity, false);
+        let m = frame.matrix;
+        if (frame.emitter && own !== null) {
+            frame.emitter.matrixAt(own, parentMatrix);
+            m = parentMatrix;
+        }
+        transform(m, out.place, true);
+        transform(m, out.velocity, false);
     }
     out.color.set(state.color);
     out.size.set(state.size);
@@ -1593,14 +1662,6 @@ function planesOf(system: System, frame: Frame): void {
     });
 }
 
-/** Forgets what the particle of key `key` of a system was given, keeping the record for one it emits next. */
-function forgetBirth(system: System, key: number): void {
-    const birth = system.births.get(key);
-    if (!birth) return;
-    system.births.delete(key);
-    system.free.push(birth);
-}
-
 /** Forgets what the particles a system no longer has were given, keeping the records for those it emits next. */
 function forget(system: System, stamp: number): void {
     for (const [key, birth] of system.births) {
@@ -1610,45 +1671,17 @@ function forget(system: System, stamp: number): void {
     }
 }
 
-/** How a system stands in Unity's world as its scaling mode has it: the matrix of its space, its rotation, the scale of its particles' sizes, and how fast its node goes. */
+/** How a system stands in Unity's world as its scaling mode has it: the matrix of its space, its rotation, the scale of its particles' sizes, and where its node has been. */
 interface Frame {
     /** The time since the effect's clip started, for what the clips animate of the system (`MvParticleFrame.clipTime`). */
     clipTime: number;
     matrix: Float64Array;
     rotation: Float64Array;
     scale: Float64Array;
-    velocity: Float64Array;
     /** The planes of its collision module (`MvParticleFrame.planes`); undefined for none. */
     planes: Float64Array | undefined;
-}
-
-/** The longest time between two frames a system is drawn in over which how fast its node went is told by where it was in each. */
-const EMITTER_GAP = 0.25;
-
-/**
- * Works out how fast the node of `system` goes, now at `time`, standing as `frame` says, into the
- * system and the frame: from where it was the last time the system was drawn, where that was a
- * moment before. After a seek, the first frame, and a frame long after the last, the node is taken
- * to stand still until the next frame tells; the game knows its emitter's velocity from frame to
- * frame, as this does in play. So what a particle takes of it as it is born (`InheritVelocityModule`
- * once, and a lifetime by its emitter's speed) is what the frame it was first drawn in told: every
- * particle a seek finds alive was born of a node standing still, and keeps that while it lives,
- * where in play each had the velocity of the frame it came in, over that frame's time. Those systems
- * are not the same played and sought to over a lifetime of their particles; telling the node's
- * velocity at each particle's birth would take posing the whole scene at that time.
- */
-function emitterVelocity(system: System, time: number, frame: Frame): void {
-    const { place, velocity } = system;
-    const m = frame.matrix;
-    const gap = time - system.time;
-    const seconds = particleSystemTime(system.spec, system.seed, time) - particleSystemTime(system.spec, system.seed, system.time);
-    if (gap > 0 && gap <= EMITTER_GAP && seconds > 0 && !Number.isNaN(system.alive.time)) {
-        for (let i = 0; i < 3; i++) velocity[i] = (m[12 + i] - place[i]) / seconds;
-    } else if (gap !== 0) {
-        velocity.fill(0);
-    }
-    for (let i = 0; i < 3; i++) place[i] = m[12 + i];
-    frame.velocity.set(velocity);
+    /** Where its node has been (`MvParticleFrame.emitter`); undefined for one that keeps none. */
+    emitter: MvEmitterMotion | undefined;
 }
 
 /** `v` (3 numbers) taken by the matrix `m` (16 numbers), in place: a place, or a direction, which does not move. */

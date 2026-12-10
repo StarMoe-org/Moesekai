@@ -6,7 +6,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { inlineBytes, maskTest, MV_MASK_BIT, MV_MASK_INSIDE, MV_MASK_NONE, MV_MASK_OUTSIDE, MV_MASK_WRITE, readSpriteMesh } from "../src/lib/mv/core/spriteMask.ts";
+import {
+    inlineBytes, maskTest, MV_MASK_BIT, MV_MASK_INSIDE, MV_MASK_NONE, MV_MASK_OUTSIDE, MV_MASK_WRITE, MV_SPRITE_FULL_RECT, MV_SPRITE_TIGHT, readSpriteMesh, spriteMeshType, spriteTextureRect,
+} from "../src/lib/mv/core/spriteMask.ts";
 
 const bytes = (buffer) => ({ $bytes: { size: buffer.byteLength, base64: Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength).toString("base64") } });
 
@@ -84,4 +86,19 @@ test("a sprite the player cannot read says why", () => {
     assert.equal(readSpriteMesh(short, 1, 1), "vertex data too short");
     assert.equal(readSpriteMesh(sprite({ ...good, sub: { indexCount: 6 } }), 1, 1), "index buffer too short");
     assert.equal(readSpriteMesh(sprite({ ...good, indices: [0, 1, 3] }), 1, 1), "an index past the vertices");
+});
+
+test("a sprite's mesh type is bit 6 of its settings, and the part of its texture it covers its render data's texture rect", () => {
+    // 0423's fire_12_00000_10: a tight mesh, its rect a cell of 256 of a texture of 1280, its texture rect the box round its pixels.
+    const fire = {
+        m_Rect: { x: 768, y: 512, width: 256, height: 256 },
+        m_RD: { settingsRaw: 64, textureRect: { x: 820.0761, y: 560.0429, width: 164.84775, height: 137.93034 } },
+    };
+    assert.equal(spriteMeshType(fire), MV_SPRITE_TIGHT);
+    assert.equal(spriteMeshType({ m_RD: { settingsRaw: 1 } }), MV_SPRITE_FULL_RECT);
+    const rect = spriteTextureRect(fire, 1280, 1280);
+    const expected = [820.0761 / 1280, 560.0429 / 1280, (820.0761 + 164.84775) / 1280, (560.0429 + 137.93034) / 1280];
+    rect.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-9));
+    // Without a texture rect, the sprite's rect.
+    assert.deepEqual(spriteTextureRect({ m_Rect: { x: 0, y: 512, width: 512, height: 512 }, m_RD: {} }, 1024, 1024), [0, 0.5, 0.5, 1]);
 });

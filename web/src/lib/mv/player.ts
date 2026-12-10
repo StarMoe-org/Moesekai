@@ -93,7 +93,7 @@ import { MvRenderTarget } from "./gl/target.ts";
 import { MV_SUB_CAMERA_BACKGROUND, MV_SUB_CAMERA_NAME, MvSubCameraRig } from "./components/subCamera.ts";
 import { MV_NOTE_MUSIC_ITEM, loadCameraDecoration, loadMusicItems, loadPenlight, loadStage, type MvScenery } from "./scenery.ts";
 import { MV_NOTE_SHADOW, MvCharacterShadows, loadCrossShadowMaterial, loadTimelineMaterial } from "./shadow.ts";
-import { MV_NOTE_EFFECT, MV_TRACK_LIVE_EFFECT, MvEffects } from "./effect.ts";
+import { MV_NOTE_EFFECT, MV_TRACK_LIVE_EFFECT, MvEffects, type MvStagePose } from "./effect.ts";
 import { mvWithin } from "./hierarchy.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler,
@@ -325,6 +325,10 @@ export class MvPlayer {
     /** The outputs that play in the frame that is made, and the animators they play on. */
     private readonly playing: MvBoundOutput[] = [];
     private readonly driven = new Set<MvAnimator>();
+    /** The node each animator an output plays on animates from, for what poses what an effect hangs from (`poseAt`). */
+    private readonly rigRoots = new Map<MvAnimator, THREE.Object3D>();
+    /** The animators that move each node an effect hangs from: those whose node is it or above it. */
+    private readonly movers = new WeakMap<THREE.Object3D, Set<MvAnimator>>();
 
     private constructor(
         renderer: MvRenderer, parts: readonly Part[], loaded: readonly Loaded[], cast: readonly MvPerformer[], scenery: readonly MvScenery[], stage: MvStagePlan | null,
@@ -777,6 +781,7 @@ export class MvPlayer {
                     layers[layer][input] = rig.bind(data, animation.loop, stats, options.bind);
                 }));
             }));
+            this.rigRoots.set(rig.animator, rig.root);
             return new MvBoundOutput(state, rig.animator, layers);
         };
         // The tracks that fill a position hand its motion tracks to whom they put there: those are bound to each such performer as well.
@@ -961,6 +966,12 @@ export class MvPlayer {
      * given a position back keeps the pose it had there.
      */
     private animate(): void {
+        this.applyMotions();
+        this.effects?.animate(this.stagePose);
+    }
+
+    /** Writes the animation of the timelines to the objects (`animate`), but for the effects' own; to those `only` has, where it is given. */
+    private applyMotions(only: ReadonlySet<MvAnimator> | null = null): void {
         const { playing, driven } = this;
         const holders = this.positions.holders;
         playing.length = 0;
@@ -968,14 +979,55 @@ export class MvPlayer {
         for (const motion of this.motions) {
             const holder = motion.guests ? holders[motion.formation] : null;
             const output = (holder && motion.guests?.get(holder)) ?? motion.own;
-            if (!output) continue;
+            if (!output || (only && !only.has(output.animator))) continue;
             playing.push(output);
             driven.add(output.animator);
         }
         for (const animator of driven) animator.begin();
         for (const output of playing) output.apply();
         for (const animator of driven) animator.write();
-        this.effects?.animate();
+    }
+
+    /**
+     * Poses what the effects hang from at an earlier time of the video, for what an instance makes
+     * anew of the times before a seek (`MvEffects.animate`), and back at the time being evaluated
+     * (`restore`): the timelines evaluated then, the game's tracks (which place the performers and
+     * scale them), the animation of the animators that move the node the instance hangs from
+     * written, and the cameras placed as their scripts place them. The world matrices are left to
+     * those who read them. What the physics swings is left as the animation poses it, and the
+     * scripts of the performers and of the stage do not run: nothing the effects hang from in the
+     * game's videos is moved by them (an assumption). An object no output plays on then keeps the
+     * pose it has, as in playing.
+     */
+    private readonly stagePose: MvStagePose = {
+        pose: (time: number, below: THREE.Object3D): void => this.poseAt(time, this.moversOf(below)),
+        restore: (): void => this.poseAt(this.evaluating, null),
+    };
+
+    /** The time `evaluate` brings the stage to. */
+    private evaluating = 0;
+
+    /** Poses the stage at `time` (`stagePose`), the animation of those of `only` alone where it is given. */
+    private poseAt(time: number, only: ReadonlySet<MvAnimator> | null): void {
+        for (const director of this.directors) director.evaluate(time);
+        this.tracks();
+        this.applyMotions(only);
+        const renderer = this.renderer;
+        this.camera.lateUpdate(renderer.width / renderer.height);
+        const sub = this.subCamera;
+        if (sub) sub.rig.lateUpdate(sub.view.target.width / sub.view.target.height);
+    }
+
+    /** The animators that move `node`: those of an output whose node is it or above it. */
+    private moversOf(node: THREE.Object3D): Set<MvAnimator> {
+        let found = this.movers.get(node);
+        if (found) return found;
+        found = new Set();
+        const above = new Set<THREE.Object3D>();
+        for (let at: THREE.Object3D | null = node; at; at = at.parent) above.add(at);
+        for (const [animator, root] of this.rigRoots) if (above.has(root)) found.add(animator);
+        this.movers.set(node, found);
+        return found;
     }
 
     /**
@@ -1049,6 +1101,7 @@ export class MvPlayer {
     /** Brings the stage to `time`, in seconds from the start of the video. */
     evaluate(time: number): void {
         const renderer = this.renderer;
+        this.evaluating = time;
         if (this.scriptsFirst && this.time === this.time) this.scripts(time);
         for (const director of this.directors) director.evaluate(time);
         this.tracks();
