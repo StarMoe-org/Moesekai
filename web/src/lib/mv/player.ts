@@ -1034,10 +1034,11 @@ export class MvPlayer {
     /**
      * The sets of keywords the composite of post-processing is drawn with over the whole video
      * (`MvUber.keywordsOf`), each once, as its tracks make them at every frame of `fps`
-     * (`mvSweepPost`). None where post-processing cannot run.
+     * (`mvSweepPost`). None where post-processing cannot run; without any tracks, the one the
+     * effect has as it stands (the glow it starts with).
      */
     postVariants(fps = 60): Array<Set<string>> {
-        if (!this.renderer.post?.available || this.postOutputs.length === 0) return [];
+        if (!this.renderer.post?.available) return [];
         const found = new Map<string, Set<string>>();
         mvSweepPost(this.postOutputs, new MvPostEffect(), fps, effect => {
             const keywords = MvUber.keywordsOf(effect);

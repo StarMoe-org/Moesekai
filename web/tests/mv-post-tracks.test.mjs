@@ -12,6 +12,7 @@ import { MvDirector } from "../src/lib/mv/core/director.ts";
 import { MvPostEffect } from "../src/lib/mv/core/postEffect.ts";
 import { MV_TRACK_LUT, MvPostTrack, applyLutTrack, isPostTrack, readLutClip, readLutImage } from "../src/lib/mv/core/postTracks.ts";
 import { parseTimeline } from "../src/lib/mv/core/timeline.ts";
+import { MvUber } from "../src/lib/mv/post/uber.ts";
 import { MvLutHandler, MvPostTrackHandler, mvSweepPost } from "../src/lib/mv/tracks.ts";
 import { MESH_OFF_CLIP, MESH_OFF_TRACK, TimelineBuilder, easeCurve } from "./mv-helpers.mjs";
 
@@ -349,4 +350,10 @@ test("a sweep over the tracks sees what post-processing does at every moment, a 
     assert.deepEqual([...seen].sort(), ["000", "001", "011", "100", "101"]);
     // The timeline that is played was not evaluated.
     assert.ok(Number.isNaN(director.time));
+});
+
+test("a sweep over no tracks sees the effect as it stands once, the glow it starts with drawn by the composite", () => {
+    const seen = [];
+    mvSweepPost([], new MvPostEffect(), 60, effect => seen.push([...MvUber.keywordsOf(effect)].sort()));
+    assert.deepEqual(seen, [["_BLOOM"]]);
 });
