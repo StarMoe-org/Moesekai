@@ -1,7 +1,8 @@
 /**
  * Trails (src/lib/mv/core/trail.ts, and the trails module of src/lib/mv/core/particles.ts): the
  * places a particle's trail is made of, played and sought, the ribbons that join particles, how a
- * texture lies along a trail, the band drawn along it, and where a node's trail renderer has been.
+ * texture lies along a trail, the band drawn along it, where a node's trail renderer has been,
+ * and its band for each camera.
  * Run with: node --experimental-strip-types --test tests/mv-trail.test.mjs
  */
 import test from "node:test";
@@ -405,4 +406,62 @@ test("a trail sought to is made from the times before on a grid, and goes on as 
     const na = sought.points(5.5, 5.5, 0, 0, a, 0, ages), nb = played.points(5.5, 5.5, 0, 0, b, 0, ages);
     assert.equal(na, nb);
     for (let i = 0; i < na; i++) close(a[i * MV_TRAIL_POINT], b[i * MV_TRAIL_POINT], 1e-9);
+});
+
+test("a trail renderer that faces the camera has a band of its own for the camera of the screens, one that faces its node's z shares the picture's", async () => {
+    const { MvTrailRenderers } = await import("../src/lib/mv/trails.ts");
+    const { drawn, insertDraw } = await import("../src/lib/mv/draw.ts");
+    const { MV_VIEW_ALL, MV_VIEW_MAIN, MV_VIEW_SUB } = await import("../src/lib/mv/core/view.ts");
+    const THREE = await import("three");
+    const { recordingContext } = await import("./mv-helpers.mjs");
+    const root = new THREE.Group();
+    const viewed = new THREE.Object3D(), along = new THREE.Object3D();
+    root.add(viewed, along);
+    const model = { name: "m", root, group: root, paths: new Map([["View", viewed], ["Z", along]]), material: async () => ({}) };
+    const trail = (node, alignment) => ({ class: "TrailRenderer", node, enabled: true, fields: { m_Time: 5, m_MinVertexDistance: 0.01, m_Materials: [{ $ref: { material: 0 } }], m_Parameters: { widthMultiplier: 1, alignment } } });
+    const trails = await MvTrailRenderers.build({ gl: recordingContext(), stats: { note() {} } }, model, [trail("View", 0), trail("Z", 1)]);
+    const camera = (x, z) => {
+        const made = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+        made.position.set(x, 0.5, z);
+        made.lookAt(0, 0.5, 0);
+        made.updateMatrixWorld(true);
+        return made;
+    };
+    // The picture's camera looks along the scene's -z, the screens' along its -x; the nodes go up.
+    const main = camera(0, 10), sub = camera(10, 0);
+    for (const [time, y] of [[0, 0], [0.1, 1]]) {
+        for (const node of [viewed, along]) node.position.set(0, y, 0);
+        root.updateMatrixWorld(true);
+        trails.draw(time, main, MV_VIEW_ALL, sub);
+    }
+    const [viewTrail, zTrail] = trails.trails;
+    assert.ok(viewTrail.sub, "the band for the screens");
+    assert.equal(zTrail.sub, null);
+    assert.deepEqual(trails.draws.map(draw => draw.views), [MV_VIEW_MAIN, MV_VIEW_SUB, undefined]);
+    assert.equal(trails.draws[1], viewTrail.sub.draw);
+    // Each band lies across the way the trail goes and the way its camera looks at it.
+    const spread = (mesh, axis) => {
+        let low = Infinity, high = -Infinity;
+        for (let v = 0; v < mesh.vertices; v++) {
+            low = Math.min(low, mesh.positions[v * 3 + axis]);
+            high = Math.max(high, mesh.positions[v * 3 + axis]);
+        }
+        return high - low;
+    };
+    close(spread(viewTrail.mesh, 0), 1, 1e-6, "the picture's band across x");
+    close(spread(viewTrail.mesh, 2), 0, 1e-6, "the picture's band along z");
+    close(spread(viewTrail.sub.mesh, 2), 1, 1e-6, "the screens' band across z");
+    close(spread(viewTrail.sub.mesh, 0), 0, 1e-6, "the screens' band along x");
+    // Each camera draws its own band alone.
+    assert.equal(drawn(trails.draws[0], MV_VIEW_SUB), false);
+    assert.equal(drawn(trails.draws[1], MV_VIEW_MAIN), false);
+    assert.equal(drawn(trails.draws[1], MV_VIEW_ALL), true);
+    assert.equal(drawn(trails.draws[2], MV_VIEW_SUB), true);
+    // Where the screens' camera does not draw, its band holds nothing.
+    trails.draw(0.2, main, MV_VIEW_MAIN, null);
+    assert.equal(viewTrail.sub.draw.buffers.triangles, 0);
+    const draws = ["a", "b", "c"];
+    insertDraw(draws, "x", "a");
+    insertDraw(draws, "y", null);
+    assert.deepEqual(draws, ["a", "x", "b", "c", "y"]);
 });

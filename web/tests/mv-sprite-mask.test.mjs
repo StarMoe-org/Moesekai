@@ -7,7 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-    inlineBytes, maskTest, MV_MASK_BIT, MV_MASK_INSIDE, MV_MASK_NONE, MV_MASK_OUTSIDE, MV_MASK_WRITE, MV_SPRITE_FULL_RECT, MV_SPRITE_TIGHT, readSpriteMesh, spriteMeshType, spriteTextureRect,
+    inlineBytes, maskShownInMirror, maskTest, MV_MASK_BIT, MV_MASK_INSIDE, MV_MASK_NONE, MV_MASK_OUTSIDE, MV_MASK_WRITE, MV_SPRITE_FULL_RECT, MV_SPRITE_TIGHT, readSpriteMesh, spriteMeshType,
+    spriteTextureRect,
 } from "../src/lib/mv/core/spriteMask.ts";
 
 const bytes = (buffer) => ({ $bytes: { size: buffer.byteLength, base64: Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength).toString("base64") } });
@@ -46,6 +47,12 @@ test("a mask sets its bit wherever it is drawn; a renderer inside the masks is d
     assert.deepEqual(maskTest(MV_MASK_INSIDE), { reference: 0x80, readMask: 0x80, writeMask: 0, comparison: 3, pass: 0 });
     assert.deepEqual(maskTest(MV_MASK_OUTSIDE), { reference: 0, readMask: 0x80, writeMask: 0, comparison: 3, pass: 0 });
     assert.equal(maskTest(MV_MASK_NONE), null);
+});
+
+test("in a stage's mirror no mask marks: a renderer drawn inside the masks is drawn where the mirror is, one drawn outside them nowhere", () => {
+    assert.equal(maskShownInMirror(MV_MASK_NONE), true);
+    assert.equal(maskShownInMirror(MV_MASK_INSIDE), true);
+    assert.equal(maskShownInMirror(MV_MASK_OUTSIDE), false);
 });
 
 test("the bytes of a field written inline are read; any other field gives none", () => {

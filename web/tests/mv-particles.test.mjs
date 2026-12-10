@@ -918,3 +918,62 @@ test("a speed modifier moves a particle alike, fixed or random between two of th
         close(Math.hypot(...held.velocity), 1, 1e-6);
     }
 });
+
+test("the squares of a system the camera of the screens draws face that camera, from the same particles, in a primitive of their own", async () => {
+    const { MvParticleSystems } = await import("../src/lib/mv/particles.ts");
+    const { drawn } = await import("../src/lib/mv/draw.ts");
+    const { MV_VIEW_ALL, MV_VIEW_MAIN, MV_VIEW_SUB } = await import("../src/lib/mv/core/view.ts");
+    const { recordingContext } = await import("./mv-helpers.mjs");
+    const root = new THREE.Group(), node = new THREE.Object3D();
+    root.add(node);
+    const model = { name: "m", root, group: root, paths: new Map([["P", node]]), material: async () => ({}) };
+    const fields = {
+        lengthInSec: 5, simulationSpeed: 1, looping: true, prewarm: false, startDelay: constant(0), moveWithTransform: 0, scalingMode: 1, autoRandomSeed: true,
+        InitialModule: {
+            enabled: true, startLifetime: constant(1), startSpeed: constant(0), startColor: { minMaxState: 0, maxColor: { r: 1, g: 1, b: 1, a: 1 } },
+            startSize: constant(1), startRotation: constant(0), gravityModifier: constant(0), maxNumParticles: 1000,
+        },
+        EmissionModule: { enabled: true, rateOverTime: constant(10), m_BurstCount: 0, m_Bursts: [] },
+    };
+    const components = [
+        { class: "ParticleSystem", node: "P", enabled: true, fields },
+        { class: "ParticleSystemRenderer", node: "P", enabled: true, fields: { m_RenderMode: 0, m_MaxParticleSize: 100, m_Materials: [{ $ref: { material: 0 } }] } },
+    ];
+    const systems = await MvParticleSystems.build({ gl: recordingContext(), stats: { note() {} } }, {}, model, components, new Set([node]), "test");
+    const camera = (x, z) => {
+        const made = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+        made.position.set(x, 0, z);
+        made.lookAt(0, 0, 0);
+        made.updateMatrixWorld(true);
+        return made;
+    };
+    root.updateMatrixWorld(true);
+    const main = camera(0, 10), sub = camera(10, 0);
+    // Drawn by the picture alone, one primitive serves.
+    systems.draw(0.5, main, MV_VIEW_MAIN, sub);
+    const [system] = systems.systems;
+    assert.equal(system.sub, null);
+    assert.deepEqual(systems.draws.map(draw => draw.views), [undefined]);
+    systems.draw(0.55, main, MV_VIEW_ALL, sub);
+    assert.ok(system.sub, "the screens' vertices");
+    assert.deepEqual(systems.draws.map(draw => draw.views), [MV_VIEW_MAIN, MV_VIEW_SUB]);
+    const count = system.draw.buffers.triangles / 2;
+    assert.ok(count >= 5);
+    assert.equal(system.sub.draw.buffers.triangles, count * 2);
+    const spread = (positions, axis) => {
+        let most = 0;
+        for (let n = 0; n < count; n++) for (let corner = 1; corner < 4; corner++) most = Math.max(most, Math.abs(positions[(n * 4 + corner) * 3 + axis] - positions[n * 12 + axis]));
+        return most;
+    };
+    // Squares across the way each camera looks: the picture's along the scene's z, the screens' along its x.
+    close(spread(system.positions, 2), 0, 1e-6, "the picture's squares along z");
+    close(spread(system.positions, 0), 1, 1e-6, "the picture's squares across x");
+    close(spread(system.sub.positions, 0), 0, 1e-6, "the screens' squares along x");
+    close(spread(system.sub.positions, 2), 1, 1e-6, "the screens' squares across z");
+    assert.equal(drawn(system.draw, MV_VIEW_SUB), false);
+    assert.equal(drawn(system.sub.draw, MV_VIEW_MAIN), false);
+    // The camera of the screens no longer drawing, its primitive holds nothing.
+    systems.draw(0.6, main, MV_VIEW_MAIN, null);
+    assert.equal(system.sub.draw.buffers.triangles, 0);
+    assert.ok(system.draw.buffers.triangles > 0);
+});
