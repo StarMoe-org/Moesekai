@@ -58,7 +58,7 @@ import { MV_PARTICLE_CURVE_STEP, MV_PARTICLE_FIELDS, storedParticleField, type M
 import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
 import { mvUnityBox } from "./core/sort.ts";
 import {
-    distanceEmission, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
+    distanceEmission, forgetLiveParticleValues, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
     moveParticleBirth, ownDistance, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
     particleRotation, particlesAlive, particlesByDistance, particlesByOwnDistance, particlePlace, particleState, particleSystemTime, particleTrail,
     particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, subEmission,
@@ -1139,6 +1139,8 @@ export class MvParticleSystems implements MvDrawable {
     dispose(): void {
         for (const draw of this.draws) draw.buffers.dispose();
         this.draws.length = 0;
+        // What the clips give the last system worked out, whichever it was, is read again before it is used.
+        forgetLiveParticleValues();
     }
 }
 

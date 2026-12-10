@@ -1012,6 +1012,12 @@ function live(system: MvParticleSystem, frame: number): void {
     liveFrame = frame;
 }
 
+/** Lets go of the values of the clips of the system last worked out (`live`), as the systems are disposed of. */
+export function forgetLiveParticleValues(): void {
+    liveScalars = null;
+    liveFrame = 0;
+}
+
 /** `value` at `t` for the random number `random`, with the scalars the clips give it at the live frame (`live`). */
 function valueOf(value: MvMinMaxCurve, t: number, random: number): number {
     const animated = liveScalars?.get(value);
