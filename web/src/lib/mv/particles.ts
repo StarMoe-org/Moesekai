@@ -304,10 +304,13 @@ interface Picture {
     /** How many vertices and indices the buffers hold room for. */
     vertexRoom: number;
     indexRoom: number;
-    positions: Float32Array;
-    normals: Float32Array;
-    colors: Float32Array;
-    uvs: Float32Array;
+    /**
+     * The vertices, their numbers one after another as the buffers hold them (`MvMeshBuffers`,
+     * interleaved): of a square, where it is, its colour and its texture's coordinates
+     * (`QUAD_FLOATS`); of a mesh, where it is, its normal, its colour and its texture's coordinates
+     * (`MESH_FLOATS`).
+     */
+    vertices: Float32Array;
     indices: Uint32Array;
     trailDraw: MvDraw | null;
     readonly trailMesh: MvTrailMesh;
@@ -605,7 +608,7 @@ export class MvParticleSystems implements MvDrawable {
                 freeform: stored.m_FreeformStretching === true,
                 meshes: [], meshWeights: [],
                 renderer: drawn, draw: null, trailDraw: null, trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, vertexRoom: 0, indexRoom: 0,
-                positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
+                vertices: new Float32Array(0), indices: new Uint32Array(0),
                 frame: { clipTime: 0, matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), planes: undefined, emitter: undefined },
                 planes: (spec.collision?.planes ?? []).map(plane => {
                     const found = plane === null ? null : plane.scene === null ? nodeAt(plane.node) ?? null : otherPlane(file, plane.scene, plane.node);
@@ -741,20 +744,19 @@ export class MvParticleSystems implements MvDrawable {
         old?.dispose();
         picture.vertexRoom = count * 4;
         picture.indexRoom = count * 6;
-        picture.positions = new Float32Array(count * 12);
-        picture.colors = new Float32Array(count * 16);
-        picture.uvs = new Float32Array(count * 8);
+        picture.vertices = new Float32Array(count * 4 * QUAD_FLOATS);
         const index = count * 4 > 65536 ? new Uint32Array(count * 6) : new Uint16Array(count * 6);
         for (let i = 0; i < count; i++) {
             // Each square as two triangles that face the camera here, as Unity's face it there.
             const v = i * 4;
             index.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6);
         }
+        // One buffer of the three channels, written again with one call a frame.
         draw.buffers = new MvMeshBuffers(this.gl, [
-            { name: "in_POSITION0", data: picture.positions, size: 3, changes: true },
-            { name: "in_COLOR0", data: picture.colors, size: 4, changes: true },
-            { name: "in_TEXCOORD0", data: picture.uvs, size: 2, changes: true },
-        ], index);
+            { name: "in_POSITION0", size: 3 },
+            { name: "in_COLOR0", size: 4 },
+            { name: "in_TEXCOORD0", size: 2 },
+        ], index, false, picture.vertices);
         if (!old) insertDraw(this.draws, draw, after);
     }
 
@@ -787,17 +789,14 @@ export class MvParticleSystems implements MvDrawable {
         old?.dispose();
         picture.vertexRoom = vertices;
         picture.indexRoom = indices;
-        picture.positions = new Float32Array(vertices * 3);
-        picture.normals = new Float32Array(vertices * 3);
-        picture.colors = new Float32Array(vertices * 4);
-        picture.uvs = new Float32Array(vertices * 2);
+        picture.vertices = new Float32Array(vertices * MESH_FLOATS);
         picture.indices = new Uint32Array(indices);
         draw.buffers = new MvMeshBuffers(this.gl, [
-            { name: "in_POSITION0", data: picture.positions, size: 3, changes: true },
-            { name: "in_NORMAL0", data: picture.normals, size: 3, changes: true },
-            { name: "in_COLOR0", data: picture.colors, size: 4, changes: true },
-            { name: "in_TEXCOORD0", data: picture.uvs, size: 2, changes: true },
-        ], picture.indices, true);
+            { name: "in_POSITION0", size: 3 },
+            { name: "in_NORMAL0", size: 3 },
+            { name: "in_COLOR0", size: 4 },
+            { name: "in_TEXCOORD0", size: 2 },
+        ], picture.indices, true, picture.vertices);
         if (!old) insertDraw(this.draws, draw, after);
     }
 
@@ -854,7 +853,7 @@ export class MvParticleSystems implements MvDrawable {
         const twin = (draw: MvDraw | null): MvDraw | null => draw && { ...draw, buffers: null as unknown as MvMeshBuffers, place: drawPlace(), views: MV_VIEW_SUB };
         const picture: Picture = {
             draw: twin(system.draw), trailDraw: twin(system.trailDraw), vertexRoom: 0, indexRoom: 0,
-            positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
+            vertices: new Float32Array(0), indices: new Uint32Array(0),
             trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0,
         };
         if (system.draw) system.draw.views = MV_VIEW_MAIN;
@@ -1156,7 +1155,7 @@ export class MvParticleSystems implements MvDrawable {
     private writeQuads(system: System, picture: Picture, count: number, order: readonly number[], eye: Eye, frame: Frame): void {
         const { spec } = system;
         if (count * 4 > picture.vertexRoom) this.growQuads(picture, Math.min(Math.max(count, picture.vertexRoom / 2), MAX_DRAWN));
-        const { positions, colors, uvs } = picture;
+        const vertices = picture.vertices;
         const stretched = system.mode === MODE_STRETCH;
         const turns = spec.rotation3D || spec.aligned;
         // Axes that are the same for every particle (all but those facing the camera's place or the way they move, and the
@@ -1243,29 +1242,24 @@ export class MvParticleSystems implements MvDrawable {
                     c0 = x * cos - y * sin;
                     c1 = x * sin + y * cos;
                 }
-                const vertex = n * 4 + corner;
-                const v = vertex * 3;
+                const v = (n * 4 + corner) * QUAD_FLOATS;
                 const wx = cx0 + r0 * c0 + up0 * c1 + f0 * c2;
                 const wy = cy0 + r1 * c0 + up1 * c1 + f1 * c2;
                 const wz = cz0 + r2 * c0 + up2 * c1 + f2 * c2;
-                positions[v] = wx;
-                positions[v + 1] = wy;
-                positions[v + 2] = wz;
+                vertices[v] = wx;
+                vertices[v + 1] = wy;
+                vertices[v + 2] = wz;
                 widen(wx, wy, wz);
-                const c = vertex * 4;
-                colors[c] = red;
-                colors[c + 1] = green;
-                colors[c + 2] = blue;
-                colors[c + 3] = alpha;
-                const t = vertex * 2;
-                uvs[t] = right !== flipX ? u1 : u0;
-                uvs[t + 1] = top !== flipY ? v1 : v0;
+                vertices[v + 3] = red;
+                vertices[v + 4] = green;
+                vertices[v + 5] = blue;
+                vertices[v + 6] = alpha;
+                vertices[v + 7] = right !== flipX ? u1 : u0;
+                vertices[v + 8] = top !== flipY ? v1 : v0;
             }
         }
         const buffers = picture.draw!.buffers;
-        buffers.update("in_POSITION0", positions, count * 12);
-        buffers.update("in_COLOR0", colors, count * 16);
-        buffers.update("in_TEXCOORD0", uvs, count * 8);
+        buffers.updateInterleaved(vertices, count * 4 * QUAD_FLOATS);
         buffers.drawnTriangles = count * 2;
     }
 
@@ -1283,7 +1277,7 @@ export class MvParticleSystems implements MvDrawable {
             const room = (needed: number, now: number, most: number): number => Math.max(needed, Math.min(now * 2, most));
             this.growMeshes(picture, room(vertices, picture.vertexRoom, MAX_MESH_VERTICES), room(indexCount, picture.indexRoom, MAX_MESH_VERTICES * 3));
         }
-        const { positions, normals, colors, uvs, indices } = picture;
+        const { vertices: written, indices } = picture;
         const [pivotX, pivotY, pivotZ] = system.pivot;
         let base = 0, next = 0;
         for (let n = 0; n < drawn; n++) {
@@ -1317,40 +1311,38 @@ export class MvParticleSystems implements MvDrawable {
             const cx = center[0], cy = center[1], cz = center[2], bx = -f[0], by = -f[1], bz = -f[2];
             for (let i = 0; i < count; i++) {
                 const px = source[i * 3] + pivotX, py = source[i * 3 + 1] + pivotY, pz = source[i * 3 + 2] + pivotZ;
-                const v = (base + i) * 3;
+                const v = (base + i) * MESH_FLOATS;
                 const x = cx + m0 * px + m3 * py + m6 * pz;
                 const y = cy + m1 * px + m4 * py + m7 * pz;
                 const z = cz + m2 * px + m5 * py + m8 * pz;
-                positions[v] = x;
-                positions[v + 1] = y;
-                positions[v + 2] = z;
+                written[v] = x;
+                written[v + 1] = y;
+                written[v + 2] = z;
                 widen(x, y, z);
                 if (sourceNormals) {
                     const nx = sourceNormals[i * 3], ny = sourceNormals[i * 3 + 1], nz = sourceNormals[i * 3 + 2];
-                    normals[v] = n0 * nx + n3 * ny + n6 * nz;
-                    normals[v + 1] = n1 * nx + n4 * ny + n7 * nz;
-                    normals[v + 2] = n2 * nx + n5 * ny + n8 * nz;
+                    written[v + 3] = n0 * nx + n3 * ny + n6 * nz;
+                    written[v + 4] = n1 * nx + n4 * ny + n7 * nz;
+                    written[v + 5] = n2 * nx + n5 * ny + n8 * nz;
                 } else {
-                    normals[v] = bx;
-                    normals[v + 1] = by;
-                    normals[v + 2] = bz;
+                    written[v + 3] = bx;
+                    written[v + 4] = by;
+                    written[v + 5] = bz;
                 }
-                const c = (base + i) * 4;
                 if (sourceColors) {
-                    colors[c] = cr * sourceColors[i * 4];
-                    colors[c + 1] = cg * sourceColors[i * 4 + 1];
-                    colors[c + 2] = cb * sourceColors[i * 4 + 2];
-                    colors[c + 3] = ca * sourceColors[i * 4 + 3];
+                    written[v + 6] = cr * sourceColors[i * 4];
+                    written[v + 7] = cg * sourceColors[i * 4 + 1];
+                    written[v + 8] = cb * sourceColors[i * 4 + 2];
+                    written[v + 9] = ca * sourceColors[i * 4 + 3];
                 } else {
-                    colors[c] = cr;
-                    colors[c + 1] = cg;
-                    colors[c + 2] = cb;
-                    colors[c + 3] = ca;
+                    written[v + 6] = cr;
+                    written[v + 7] = cg;
+                    written[v + 8] = cb;
+                    written[v + 9] = ca;
                 }
                 // The mesh's texture coordinates within the frame of the texture sheet.
-                const t = (base + i) * 2;
-                uvs[t] = u0 + (sourceUvs ? sourceUvs[i * 2] : 0) * du;
-                uvs[t + 1] = v0 + (sourceUvs ? sourceUvs[i * 2 + 1] : 0) * dv;
+                written[v + 10] = u0 + (sourceUvs ? sourceUvs[i * 2] : 0) * du;
+                written[v + 11] = v0 + (sourceUvs ? sourceUvs[i * 2 + 1] : 0) * dv;
             }
             const source3 = mesh.indices;
             for (let i = 0; i < source3.length; i++) indices[next + i] = base + source3[i];
@@ -1358,10 +1350,7 @@ export class MvParticleSystems implements MvDrawable {
             base += count;
         }
         const buffers = picture.draw!.buffers;
-        buffers.update("in_POSITION0", positions, base * 3);
-        buffers.update("in_NORMAL0", normals, base * 3);
-        buffers.update("in_COLOR0", colors, base * 4);
-        buffers.update("in_TEXCOORD0", uvs, base * 2);
+        buffers.updateInterleaved(written, base * MESH_FLOATS);
         buffers.updateIndex(indices, next);
     }
 
@@ -1555,6 +1544,10 @@ function quaternionMatrix(q: readonly number[], out: Float64Array): void {
  * its velocity, size, turn, colour, frame of the texture sheet, flips, and the mesh it is drawn as.
  */
 const STRIDE = 23;
+/** The numbers of a vertex of a square as its buffer holds them (`Picture.vertices`): where it is (3), its colour (4), its texture's coordinates (2). */
+const QUAD_FLOATS = 9;
+/** And of a mesh: where it is (3), its normal (3), its colour (4), its texture's coordinates (2). */
+const MESH_FLOATS = 12;
 const W_CENTER = 0, W_VELOCITY = 3, W_SIZE = 6, W_ROTATION = 9, W_COLOR = 12, W_UV = 16, W_FLIP_X = 20, W_FLIP_Y = 21, W_MESH = 22;
 let worked = new Float64Array(1024 * STRIDE);
 

@@ -2,7 +2,8 @@
  * What the particles' inner loops are made faster with gives the same numbers as what it stands
  * for: the hypotenuse of `core/hypot.ts` and `Math.hypot` (in V8, whose algorithm it follows), and
  * the places an emitter's path finds a time between (`MvEmitterPath.matrixAt`, `matrixAtTime`) by
- * the place it found last and by halves alike, standing still or not, after places are dropped.
+ * the place it found last and by halves alike, standing still or not, after places are dropped;
+ * and the buffers of interleaved channels the particles' vertices are written to (`gl/mesh.ts`).
  * Run with: node --experimental-strip-types --test tests/mv-particle-perf.test.mjs
  */
 import test from "node:test";
@@ -77,4 +78,30 @@ test("a path finds a time between its places as by halves, whatever it found bef
             for (let i = 0; i < 16; i++) assert.ok(Object.is(out[i], byTime[i]), `matrixAtTime(${atTime}) [${i}]`);
         }
     }
+});
+
+test("interleaved channels are one buffer, read a vertex's numbers apart and written with one call", async () => {
+    const { MvMeshBuffers } = await import("../src/lib/mv/gl/mesh.ts");
+    const { recordingContext } = await import("./mv-helpers.mjs");
+    // Buffers and vertex arrays that are objects, as a context makes them.
+    const recorded = recordingContext();
+    const gl = new Proxy(recorded, { get: (target, key) => (key === "createBuffer" || key === "createVertexArray" ? () => ({}) : target[key]) });
+    const data = new Float32Array(4 * 9);
+    const buffers = new MvMeshBuffers(gl, [{ name: "in_POSITION0", size: 3 }, { name: "in_COLOR0", size: 4 }, { name: "in_TEXCOORD0", size: 2 }], new Uint16Array([0, 1, 2, 0, 2, 3]), false, data);
+    assert.equal(gl.calls.filter(([name, target]) => name === "bufferData" && target === "ARRAY_BUFFER").length, 1);
+    const program = { attributes: new Map([["in_POSITION0", 0], ["in_COLOR0", 1], ["in_TEXCOORD0", 2], ["in_NORMAL0", 3]]) };
+    buffers.draw(program);
+    const pointers = gl.calls.filter(([name]) => name === "vertexAttribPointer").map(([, ...args]) => args);
+    assert.deepEqual(pointers, [[0, 3, "FLOAT", false, 36, 0], [1, 4, "FLOAT", false, 36, 12], [2, 2, "FLOAT", false, 36, 28]]);
+    // Without a channel of its own, the normal reads as a constant.
+    assert.ok(gl.calls.some(([name, location]) => name === "vertexAttrib4f" && location === 3));
+    gl.calls.length = 0;
+    buffers.updateInterleaved(data, 2 * 9);
+    assert.deepEqual(gl.calls.map(([name]) => name), ["bindBuffer", "bufferSubData"]);
+    assert.equal(gl.calls[1][5], 18);
+    // A channel of the shared buffer is not written, nor read from elsewhere, alone.
+    gl.calls.length = 0;
+    buffers.update("in_COLOR0", new Float32Array(16));
+    buffers.read("in_COLOR0", {}, 0);
+    assert.deepEqual(gl.calls, []);
 });

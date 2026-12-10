@@ -16,11 +16,12 @@ export interface MvVertexChannel {
     changes?: boolean;
 }
 
-/** Where a channel is read from: a buffer, from this byte on. */
+/** Where a channel is read from: a buffer, from this byte on, a vertex every `stride` bytes (0: one after another). */
 interface Channel {
     buffer: WebGLBuffer | null;
     size: number;
     offset: number;
+    stride: number;
     /** Whether the buffer was made here, and is released here. */
     own: boolean;
 }
@@ -44,21 +45,41 @@ export class MvMeshBuffers {
     /** How many of the indices are drawn: all of them unless fewer are asked for. */
     private drawnCount: number;
     private readonly bindings = new Map<MvProgram, Binding>();
+    /** The one buffer of the channels where they are interleaved; null otherwise. */
+    private readonly shared: WebGLBuffer | null = null;
 
-    /** `changesIndex` says that the indices are written again (`updateIndex`). */
-    constructor(gl: WebGL2RenderingContext, channels: MvVertexChannel[], index: Uint16Array | Uint32Array, changesIndex = false) {
+    /**
+     * `changesIndex` says that the indices are written again (`updateIndex`). Where `interleaved`
+     * is given, the channels (which then hold no data of their own) are of one buffer that it fills,
+     * each vertex's numbers of each channel one after another, in the order of the channels; it is
+     * written again as a whole (`updateInterleaved`), with one call rather than one for each.
+     */
+    constructor(gl: WebGL2RenderingContext, channels: MvVertexChannel[], index: Uint16Array | Uint32Array, changesIndex = false, interleaved: Float32Array | null = null) {
         this.gl = gl;
         // No vertex array may be bound while the buffers are made: the index buffer would become its own.
         gl.bindVertexArray(null);
-        for (const channel of channels) {
-            if (!channel.data) {
-                this.channels.set(channel.name, { buffer: null, size: channel.size, offset: 0, own: false });
-                continue;
-            }
+        if (interleaved) {
             const buffer = gl.createBuffer() as WebGLBuffer;
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, channel.data, channel.changes ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-            this.channels.set(channel.name, { buffer, size: channel.size, offset: 0, own: true });
+            gl.bufferData(gl.ARRAY_BUFFER, interleaved, gl.DYNAMIC_DRAW);
+            const stride = channels.reduce((sum, channel) => sum + channel.size, 0) * 4;
+            let offset = 0;
+            channels.forEach((channel, i) => {
+                this.channels.set(channel.name, { buffer, size: channel.size, offset, stride, own: i === 0 });
+                offset += channel.size * 4;
+            });
+            this.shared = buffer;
+        } else {
+            for (const channel of channels) {
+                if (!channel.data) {
+                    this.channels.set(channel.name, { buffer: null, size: channel.size, offset: 0, stride: 0, own: false });
+                    continue;
+                }
+                const buffer = gl.createBuffer() as WebGLBuffer;
+                gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+                gl.bufferData(gl.ARRAY_BUFFER, channel.data, channel.changes ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+                this.channels.set(channel.name, { buffer, size: channel.size, offset: 0, stride: 0, own: true });
+            }
         }
         this.index = gl.createBuffer() as WebGLBuffer;
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
@@ -86,7 +107,7 @@ export class MvMeshBuffers {
     /** Has a channel without a buffer of its own read `buffer` from the byte `offset` on. */
     read(name: string, buffer: WebGLBuffer, offset: number): void {
         const channel = this.channels.get(name);
-        if (!channel || channel.own) return;
+        if (!channel || channel.own || channel.stride !== 0) return;
         channel.buffer = buffer;
         channel.offset = offset;
         // The vertex arrays made so far read the channel from where it was.
@@ -97,9 +118,18 @@ export class MvMeshBuffers {
     /** Writes a channel of the primitive's own again: the first `length` numbers of `data`, or all of them. */
     update(name: string, data: Float32Array, length = data.length): void {
         const channel = this.channels.get(name);
-        if (!channel || !channel.own) return;
+        if (!channel || !channel.own || channel.stride !== 0) return;
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, channel.buffer);
+        if (length === data.length) gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+        else gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, length);
+    }
+
+    /** Writes the buffer of interleaved channels again: the first `length` numbers of `data`, or all of them. */
+    updateInterleaved(data: Float32Array, length = data.length): void {
+        if (!this.shared) return;
+        const gl = this.gl;
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.shared);
         if (length === data.length) gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
         else gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, length);
     }
@@ -135,7 +165,7 @@ export class MvMeshBuffers {
                 }
                 gl.bindBuffer(gl.ARRAY_BUFFER, channel.buffer);
                 gl.enableVertexAttribArray(location);
-                gl.vertexAttribPointer(location, channel.size, gl.FLOAT, false, 0, channel.offset);
+                gl.vertexAttribPointer(location, channel.size, gl.FLOAT, false, channel.stride, channel.offset);
             }
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
             this.bindings.set(program, binding);
