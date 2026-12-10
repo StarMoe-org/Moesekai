@@ -1226,8 +1226,15 @@ export function particlesAlive(
         // Where the clips animate the rate, the count of what it has emitted is added up frame after frame (`emissionCells`).
         const first = kept && after >= from ? Math.floor(emittedBy(cells, after) + 1e-9) + 1 : Math.floor(emittedBy(cells, from)) + 1;
         const last = Math.floor(emittedBy(cells, Math.min(now, until)) + 1e-9);
-        let j = 0;
-        for (let n = Math.max(first, last - MAX_WORKED * 4); n <= last && count < MAX_WORKED; n++) {
+        const lowest = Math.max(first, last - MAX_WORKED * 4);
+        // The first cell whose count reaches the first number, found by halves; on from there, the cells only go forward.
+        let j = 0, high = cells.length - 1;
+        while (j < high) {
+            const middle = (j + high) >> 1;
+            if (cells.count[middle] < lowest) j = middle + 1;
+            else high = middle;
+        }
+        for (let n = lowest; n <= last && count < MAX_WORKED; n++) {
             while (j < cells.length - 1 && cells.count[j] < n) j++;
             const before = j > 0 ? cells.count[j - 1] : 0;
             const birth = Math.min(cells.rate[j] > 0 ? cells.start[j] + (n - before) / cells.rate[j] : cells.start[j], now);
