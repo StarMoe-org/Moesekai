@@ -29,6 +29,9 @@ export class MvEmitterPath {
     time = NaN;
     /** How long ago a place is kept for. */
     readonly seconds: number;
+    /** The places `matrixAt` and `matrixAtTime` last found their times after (`between`). */
+    private hint = -1;
+    private timeHint = -1;
 
     constructor(seconds: number) {
         this.seconds = seconds;
@@ -76,7 +79,8 @@ export class MvEmitterPath {
     matrixAt(own: number, out: Float64Array): void {
         const n = this.own.length;
         if (n === 0) return;
-        const s = between(this.own, own), low = foundLow, high = foundHigh;
+        const s = between(this.own, own, this.hint), low = foundLow, high = foundHigh;
+        this.hint = low;
         const m = this.matrices;
         const a = low * 16, b = high * 16;
         for (let i = 0; i < 16; i++) out[i] = m[a + i] + (m[b + i] - m[a + i]) * s;
@@ -86,7 +90,8 @@ export class MvEmitterPath {
     matrixAtTime(time: number, out: Float64Array): void {
         const n = this.times.length;
         if (n === 0) return;
-        const s = between(this.times, time), low = foundLow, high = foundHigh;
+        const s = between(this.times, time, this.timeHint), low = foundLow, high = foundHigh;
+        this.timeHint = low;
         const m = this.matrices;
         const a = low * 16, b = high * 16;
         for (let i = 0; i < 16; i++) out[i] = m[a + i] + (m[b + i] - m[a + i]) * s;
@@ -126,12 +131,27 @@ const speedScratch = new Float64Array(3);
 /** The two places `between` found last. */
 let foundLow = 0, foundHigh = 0;
 
-/** How far between the two places of the rising `times` on either side of `time` it is, those two into `foundLow` and `foundHigh`: the first twice before them, the last twice after. */
-function between(times: readonly number[], time: number): number {
+/**
+ * How far between the two places of the rising `times` on either side of `time` it is, those two
+ * into `foundLow` and `foundHigh`: the first twice before them, the last twice after. Between them,
+ * the first is the last place at or before `time`, whichever way it is found: on from the place
+ * `hint` found the last time (the particles of a system ask for times near each other one after
+ * another), then between the last two places (most ask for the time of now), and otherwise by
+ * halves.
+ */
+function between(times: readonly number[], time: number, hint = -1): number {
     const n = times.length;
     let low = 0, high = n - 1;
     if (time <= times[0]) high = 0;
     else if (time >= times[n - 1]) low = high = n - 1;
+    else if (hint >= 0 && hint < n - 1 && times[hint] <= time) {
+        // On from the place found last, a few places at most: a particle stepped on asks for one time after another.
+        let at = hint;
+        while (at < hint + 3 && at + 1 < n - 1 && times[at + 1] <= time) at++;
+        if (time < times[at + 1]) high = (low = at) + 1;
+        else if (times[n - 2] <= time) high = (low = n - 2) + 1;
+        else low = at;
+    } else if (n >= 2 && times[n - 2] <= time) high = (low = n - 2) + 1;
     while (high - low > 1) {
         const middle = (low + high) >> 1;
         if (times[middle] <= time) low = middle;
