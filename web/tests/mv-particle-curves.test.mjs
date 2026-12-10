@@ -16,7 +16,7 @@ import { MvClip } from "../src/lib/mv/core/clipBinary.ts";
 import { crc32 } from "../src/lib/mv/core/hash.ts";
 import { MV_PARTICLE_CURVE_STEP, MV_PARTICLE_FIELDS, MvParticleCurves, storedParticleField } from "../src/lib/mv/core/particleCurves.ts";
 import {
-    distanceEmission, evaluateParticle, ownDistance, particleAt, particleBirth, particleClipTime, particleList, particlePath, particlesAlive, particlesByDistance, particlesByOwnDistance, particleState,
+    distanceEmission, evaluateParticle, MV_OWN_SEEK_SECONDS, ownDistance, ownDistanceSeekTimes, particleAt, particleBirth, particleClipTime, particleList, particlePath, particlesAlive, particlesByDistance, particlesByOwnDistance, particleState,
     particleSystemTime, readParticleSystem, subEmission, subSystem, MV_PARTICLE_BIRTH, MV_SUB_BIRTH,
 } from "../src/lib/mv/core/particles.ts";
 import { mvParticleSystemComponent } from "../src/lib/mv/particles.ts";
@@ -297,6 +297,30 @@ test("a system emits over the distance its own node goes, on the grid of frames,
         curves(3, { "EmissionModule.rateOverDistance.scalar": t => (t <= 1.5 ? 0 : 8) }));
     assert.ok(animated.rateOverDistance);
     close(particlesByOwnDistance(animated, 7, 2, ownDistance(), placeAt), 12, 1);
+});
+
+test("a seek works out the emission over its node's distance frame by frame from the start, or goes on from a frame that came late", () => {
+    const frames = times => times.map(t => Math.round(t * 60));
+    assert.deepEqual(frames(ownDistanceSeekTimes(0.05)), [0, 1, 2]);
+    assert.deepEqual(ownDistanceSeekTimes(0), []);
+    // Long after the start, from as long before as is sought back over.
+    assert.equal(frames(ownDistanceSeekTimes(30))[0], (30 - MV_OWN_SEEK_SECONDS) * 60);
+    // After a frame that came late, on from it; after one too long before, as from nothing.
+    assert.deepEqual(frames(ownDistanceSeekTimes(1, 0.5)).slice(0, 2), [31, 32]);
+    assert.equal(frames(ownDistanceSeekTimes(1, 0.5)).at(-1), 59);
+    assert.deepEqual(ownDistanceSeekTimes(30, 10), ownDistanceSeekTimes(30));
+    assert.deepEqual(ownDistanceSeekTimes(1, 2), ownDistanceSeekTimes(1));
+    // Worked out at each, the particles are those played into the moment, born as they were.
+    const emission = { enabled: true, rateOverTime: constant(0), rateOverDistance: constant(4), m_BurstCount: 0, m_Bursts: [] };
+    const spec = system({ EmissionModule: emission }, { startLifetime: constant(0.7) });
+    const placeAt = (time, out) => out.set([Math.sin(time * 3) * 2, time, 0]);
+    const played = ownDistance();
+    for (let k = 1; k <= 150; k++) particlesByOwnDistance(spec, 7, k / 60, played, placeAt);
+    const sought = ownDistance();
+    for (const at of ownDistanceSeekTimes(2.5)) particlesByOwnDistance(spec, 7, at, sought, placeAt);
+    const count = particlesByOwnDistance(spec, 7, 2.5, sought, placeAt);
+    assert.ok(count > 10);
+    assert.deepEqual(sought.all.slice(0, count).map(p => [p.key, p.birth]), played.all.slice(0, played.count).map(p => [p.key, p.birth]));
 });
 
 test("a clip's curves of a particle system's fields bind to its component; one of a field the player does not know is noted", () => {

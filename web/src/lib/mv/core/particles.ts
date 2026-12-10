@@ -1715,6 +1715,24 @@ export function particlesByOwnDistance(
     return count;
 }
 
+/** The longest a system that emits over the distance its own node goes is sought back over (`ownDistanceSeekTimes`). */
+export const MV_OWN_SEEK_SECONDS = 10;
+
+/**
+ * The times since a system started playing at which a seek to `time` poses its node, for the
+ * emission over the distance it goes (`particlesByOwnDistance`), each worked out in turn as it is
+ * played: on the grid of frames (`MV_PARTICLE_STEP`), before `time`. Those after `after`, where the
+ * emission went on to it (a frame that came late); otherwise from the start, or, where that was
+ * more than `MV_OWN_SEEK_SECONDS` ago, from then, with what was emitted before counted anew.
+ */
+export function ownDistanceSeekTimes(time: number, after = NaN): number[] {
+    const out: number[] = [];
+    const kept = after < time && time - after <= MV_OWN_SEEK_SECONDS;
+    const first = kept ? Math.floor(after / MV_PARTICLE_STEP + 1e-6) + 1 : Math.max(Math.ceil((time - MV_OWN_SEEK_SECONDS) / MV_PARTICLE_STEP - 1e-6), 0);
+    for (let k = first; k * MV_PARTICLE_STEP < time - 1e-9; k++) out.push(k * MV_PARTICLE_STEP);
+    return out;
+}
+
 /** Adds what a module of velocity or of force by axis moves a particle by at the time `u` of its lifetime, into `out`. */
 function addModule(
     module: { readonly axes: readonly MvMinMaxIntegral[]; readonly worldSpace: boolean }, birth: Float64Array, randoms: number, u: number, lifetime: number,

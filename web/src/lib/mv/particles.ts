@@ -59,14 +59,14 @@ import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
 import { mvUnityBox } from "./core/sort.ts";
 import {
     distanceEmission, forgetLiveParticleValues, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
-    moveParticleBirth, ownDistance, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
+    moveParticleBirth, MV_OWN_SEEK_SECONDS, ownDistance, ownDistanceSeekTimes, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
     particleRotation, particlesAlive, particlesByDistance, particlesByOwnDistance, particlePlace, particleState, particleSystemTime, particleTrail,
     particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, subEmission,
     subEmits, subParent, subParticleBirth, subSeed, subSystem,
     type MvDistanceEmission, type MvOwnDistance, type MvParticle, type MvParticleList, type MvParticleState, type MvParticlePath, type MvParticleSystem, type MvSubEmission,
     type MvSubEmitter, type MvSubParent, type MvTrailCache,
 } from "./core/particles.ts";
-import { MV_TRAIL_COLOR, MV_TRAIL_GAP, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailSeekTimes, trailStrip, type MvTrailMesh } from "./core/trail.ts";
+import { MV_TRAIL_COLOR, MV_TRAIL_GAP, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailStrip, type MvTrailMesh } from "./core/trail.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
 import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
@@ -583,27 +583,38 @@ export class MvParticleSystems implements MvDrawable {
 
     /**
      * Finds again where the nodes of the systems that emit over the distance they go have been,
-     * for `time`: `poseAt` poses the instance at each earlier time of its clip, as long ago as their
-     * particles may live, on the grid a trail renderer is sought on (`trailSeekTimes`); the caller
-     * poses it at `time` again after. The world matrices above the instance are taken as they stand,
-     * so a node that goes with something outside the effect (a performer's hand) is found standing
-     * still before; played on from there, it goes as it does. What they emitted is worked out anew
-     * along the places found.
+     * for `time`, and what they emitted: `poseAt` poses the instance at each earlier time of its
+     * clip (`ownDistanceSeekTimes`), and the emission is worked out at each as it is played, so that
+     * its particles are those played into the same moment; the caller poses it at `time` again
+     * after. Where the last frame was not long before (a frame that came late), it goes on from
+     * there; otherwise from the start of the clip, or from `MV_OWN_SEEK_SECONDS` before, with what
+     * was emitted before counted anew. The world matrices above the instance are taken as they
+     * stand, so a node that goes with something outside the effect (a performer's hand) is found
+     * standing still before; played on from there, it goes as it does.
      */
     seek(time: number, poseAt: (time: number) => void): void {
         const sought = this.systems.filter(system => system.nodePath !== null);
         if (sought.length === 0) return;
-        let seconds = 0;
-        for (const system of sought) {
-            system.nodePath!.clear();
-            system.own!.frames = -1;
-            seconds = Math.max(seconds, system.nodePath!.seconds);
+        // Every path is kept at the same frames (`draw`): one that may go on, all do.
+        const after = sought.every(system => system.own!.frames >= 0 && system.nodePath!.time < time) ? Math.min(...sought.map(system => system.nodePath!.time)) : NaN;
+        const times = ownDistanceSeekTimes(time, after);
+        if (!(time - after <= MV_OWN_SEEK_SECONDS)) {
+            for (const system of sought) {
+                const own = system.own!;
+                // What those emitted were given goes with them: the ones counted anew are others.
+                for (let i = 0; i < own.count; i++) forgetBirth(system, own.all[i].key);
+                own.count = 0;
+                own.frames = -1;
+                system.nodePath!.clear();
+            }
         }
-        for (const at of trailSeekTimes(time, seconds)) {
+        for (const at of times) {
             poseAt(at);
             for (const system of sought) {
+                const nodePath = system.nodePath!;
                 system.node.updateWorldMatrix(true, false);
-                recordPlace(system.node, system.nodePath!, at);
+                recordPlace(system.node, nodePath, at);
+                particlesByOwnDistance(system.spec, system.seed, at, system.own!, (place, out) => nodePath.at(place, out));
             }
         }
     }
@@ -1490,6 +1501,14 @@ function planesOf(system: System, frame: Frame): void {
         planes[at + 2] = nz / length;
         planes[at + 3] = d / length;
     });
+}
+
+/** Forgets what the particle of key `key` of a system was given, keeping the record for one it emits next. */
+function forgetBirth(system: System, key: number): void {
+    const birth = system.births.get(key);
+    if (!birth) return;
+    system.births.delete(key);
+    system.free.push(birth);
 }
 
 /** Forgets what the particles a system no longer has were given, keeping the records for those it emits next. */
