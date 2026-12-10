@@ -6,7 +6,9 @@
  * trail lasts its time (`m_Time`), has a new place each time its node has gone its least distance
  * (`m_MinVertexDistance`) on from the last, is as wide as its width curve times its multiplier says
  * along it, from the node (0) to its end (1), and of the colour its gradient says there; it faces
- * the camera (`View`) or the z axis of its node (`TransformZ`).
+ * the camera (`View`) or the z axis of its node (`TransformZ`). Unity builds the band for each
+ * camera that draws it: one that faces the camera is written again for the camera of the screens,
+ * where that camera draws it, into a primitive of its own (`Trail.sub`).
  *
  * As the video plays, where each node is in the world is kept frame after frame, as Unity keeps
  * it. Where the time of the effect jumps (a seek, the first frame, the clip starting again) the
@@ -28,8 +30,8 @@ import {
     MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_TRANSFORM_Z, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, MvTrailHistory, trailAlong, trailMesh, trailSeekTimes, trailStrip,
     type MvTrailMesh,
 } from "./core/trail.ts";
-import { MV_VIEW_MAIN } from "./core/view.ts";
-import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
+import { MV_VIEW_MAIN, MV_VIEW_SUB } from "./core/view.ts";
+import { drawPlace, drawRenderer, insertDraw, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
 import { MvMeshBuffers } from "./gl/mesh.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvScenery } from "./scenery.ts";
@@ -58,7 +60,7 @@ interface StoredTrail {
 }
 
 /** One trail renderer, and what it draws with. */
-interface Trail {
+interface Trail extends TrailPicture {
     readonly node: THREE.Object3D;
     readonly path: string;
     readonly history: MvTrailHistory;
@@ -70,6 +72,16 @@ interface Trail {
     readonly textureMode: number;
     readonly textureScale: readonly [number, number];
     readonly renderer: MvDrawRenderer;
+    /**
+     * Its band as the camera of the screens draws it, for one that faces the camera, once that
+     * camera has drawn it; null until then. Its own is the picture's, and the screens' too for
+     * one that faces the z axis of its node.
+     */
+    sub: TrailPicture | null;
+}
+
+/** The band of a trail as one camera draws it, and the room its buffers hold. Unity builds it for each camera that draws the trail. */
+interface TrailPicture {
     readonly draw: MvDraw;
     readonly mesh: MvTrailMesh;
     /** How many vertices and indices the buffers hold room for. */
@@ -79,7 +91,7 @@ interface Trail {
 
 const placeScratch = new Float64Array(3);
 let points = new Float64Array(256 * MV_TRAIL_POINT), ages = new Float64Array(256), along = new Float64Array(256);
-const color = new Float64Array(4), facing = new Float64Array(3), eye = new Float64Array(3);
+const color = new Float64Array(4), facing = new Float64Array(3), eye = new Float64Array(3), subEye = new Float64Array(3);
 /** The frame the box of a trail is given in: the world, which nothing moves. */
 const WORLD = new THREE.Object3D();
 /** The box of the vertices written, in Unity's world. */
@@ -169,7 +181,7 @@ export class MvTrailRenderers implements MvDrawable {
                     mesh: anchor as THREE.Mesh, renderer: drawn, material, skin: null, buffers: null as unknown as MvMeshBuffers, gpu: null,
                     objectToWorld: MV_IDENTITY, worldToObject: MV_IDENTITY, mirrored: false, unitySpace: true, place: drawPlace(),
                 },
-                mesh: trailMesh(0, 0), room: 0, indexRoom: 0,
+                mesh: trailMesh(0, 0), room: 0, indexRoom: 0, sub: null,
             };
         }));
         return new MvTrailRenderers(renderer.gl, model.group, made.filter((trail): trail is Trail => trail !== null));
@@ -220,35 +232,39 @@ export class MvTrailRenderers implements MvDrawable {
 
     /**
      * Adds where each node is now, at `time` since the clip started, to its trail, once for each
-     * time, and writes the bands that the cameras `views` draw, facing `camera`. The world matrices
-     * must be current.
+     * time, and writes the bands that the cameras `views` draw, facing `camera`; and facing `sub`,
+     * the camera of the screens, where it is given and `views` has it draw, for the trails that
+     * face the camera, which it then draws from bands of their own (`TrailPicture`). The world
+     * matrices must be current.
      */
-    draw(time: number, camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
-        const e = camera.matrixWorld.elements;
-        eye[0] = -e[12];
-        eye[1] = e[13];
-        eye[2] = e[14];
+    draw(time: number, camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN, sub: THREE.PerspectiveCamera | null = null): void {
+        placeOf(camera, eye);
+        const toScreens = sub !== null && (views & MV_VIEW_SUB) !== 0;
+        if (toScreens) placeOf(sub, subEye);
         for (const trail of this.trails) {
             const { history, node } = trail;
             const p = placeOf(node, placeScratch);
             if (history.stale(time)) history.clear();
             if (time !== history.time) history.record(time, p[0], p[1], p[2]);
-            const buffers = trail.draw.buffers;
-            if (!rendererDrawn(trail.renderer, views)) {
-                buffers.drawnTriangles = 0;
-                continue;
-            }
+            const toSub = toScreens && rendererDrawn(trail.renderer, MV_VIEW_SUB);
+            const own = toSub && trail.alignment === MV_TRAIL_VIEW;
+            const toMain = rendererDrawn(trail.renderer, views & MV_VIEW_MAIN) || (toSub && !own);
+            if (!toMain) trail.draw.buffers.drawnTriangles = 0;
+            if (!own && trail.sub) trail.sub.draw.buffers.drawnTriangles = 0;
+            if (!toMain && !own) continue;
             if (points.length < (history.count + 2) * MV_TRAIL_POINT) {
                 points = new Float64Array((history.count + 2) * MV_TRAIL_POINT * 2);
                 ages = new Float64Array((history.count + 2) * 2);
                 along = new Float64Array((history.count + 2) * 2);
             }
             const count = history.points(time, p[0], p[1], p[2], points, 0, ages);
-            const mesh = trail.mesh;
-            mesh.vertices = 0;
-            mesh.indexCount = 0;
             if (count < 2) {
-                buffers.drawnTriangles = 0;
+                for (const picture of [trail, trail.sub]) {
+                    if (!picture) continue;
+                    picture.mesh.vertices = 0;
+                    picture.mesh.indexCount = 0;
+                    picture.draw.buffers.drawnTriangles = 0;
+                }
                 continue;
             }
             trailAlong(points, 0, count, trail.textureMode, trail.textureScale[0], along);
@@ -266,25 +282,47 @@ export class MvTrailRenderers implements MvDrawable {
             }
             low.fill(Infinity);
             high.fill(-Infinity);
-            trailStrip(points, 0, count, trail.alignment, trail.alignment === MV_TRAIL_VIEW ? eye : facing, trail.textureScale[1], mesh, widen);
-            if (mesh.vertices > trail.room || mesh.indexCount > trail.indexRoom) this.grow(trail, mesh.vertices * 2, mesh.indexCount * 2);
-            const written = trail.draw.buffers;
-            written.update("in_POSITION0", mesh.positions, mesh.vertices * 3);
-            written.update("in_COLOR0", mesh.colors, mesh.vertices * 4);
-            written.update("in_TEXCOORD0", mesh.uvs, mesh.vertices * 2);
-            written.updateIndex(mesh.indices, mesh.indexCount);
+            // For each camera that draws it, the same places; the box holds both bands.
+            if (toMain) this.band(trail, trail, count, trail.alignment === MV_TRAIL_VIEW ? eye : facing);
+            if (own) this.band(trail, trail.sub ?? this.subPicture(trail), count, subEye);
             // The box of the band in Unity's world, in the scene's, which nothing moves.
             trail.renderer.bounds = mvUnityBox(low, high, trail.renderer.bounds);
         }
     }
 
-    /** Gives the buffers of a trail room for `vertices` vertices and `indices` indices, keeping the vertices its mesh holds. */
-    private grow(trail: Trail, vertices: number, indices: number): void {
-        const old = trail.draw.buffers as MvMeshBuffers | null;
+    /** Writes into `picture` the band of `trail` along the `count` places `points` holds, facing `toward` (a place, or a way, as its alignment says). */
+    private band(trail: Trail, picture: TrailPicture, count: number, toward: Float64Array): void {
+        const mesh = picture.mesh;
+        mesh.vertices = 0;
+        mesh.indexCount = 0;
+        trailStrip(points, 0, count, trail.alignment, toward, trail.textureScale[1], mesh, widen);
+        if (mesh.vertices > picture.room || mesh.indexCount > picture.indexRoom) this.grow(picture, mesh.vertices * 2, mesh.indexCount * 2);
+        const written = picture.draw.buffers;
+        written.update("in_POSITION0", mesh.positions, mesh.vertices * 3);
+        written.update("in_COLOR0", mesh.colors, mesh.vertices * 4);
+        written.update("in_TEXCOORD0", mesh.uvs, mesh.vertices * 2);
+        written.updateIndex(mesh.indices, mesh.indexCount);
+    }
+
+    /**
+     * The band of `trail` for the camera of the screens (`Trail.sub`), made as that camera first
+     * draws it: a primitive of its own beside the picture's, which that camera no longer draws
+     * (`MvDraw.views`), put among the draws right after it.
+     */
+    private subPicture(trail: Trail): TrailPicture {
+        const picture: TrailPicture = { draw: { ...trail.draw, buffers: null as unknown as MvMeshBuffers, place: drawPlace(), views: MV_VIEW_SUB }, mesh: trailMesh(0, 0), room: 0, indexRoom: 0 };
+        trail.draw.views = MV_VIEW_MAIN;
+        trail.sub = picture;
+        return picture;
+    }
+
+    /** Gives the buffers of a trail's band room for `vertices` vertices and `indices` indices, keeping the vertices its mesh holds. */
+    private grow(picture: TrailPicture, vertices: number, indices: number): void {
+        const old = picture.draw.buffers as MvMeshBuffers | null;
         old?.dispose();
-        trail.room = vertices;
-        trail.indexRoom = indices;
-        const mesh = trail.mesh, room = trailMesh(vertices, indices);
+        picture.room = vertices;
+        picture.indexRoom = indices;
+        const mesh = picture.mesh, room = trailMesh(vertices, indices);
         room.positions.set(mesh.positions.subarray(0, Math.min(mesh.positions.length, room.positions.length)));
         room.colors.set(mesh.colors.subarray(0, Math.min(mesh.colors.length, room.colors.length)));
         room.uvs.set(mesh.uvs.subarray(0, Math.min(mesh.uvs.length, room.uvs.length)));
@@ -293,13 +331,13 @@ export class MvTrailRenderers implements MvDrawable {
         mesh.colors = room.colors;
         mesh.uvs = room.uvs;
         mesh.indices = room.indices;
-        trail.draw.buffers = new MvMeshBuffers(this.gl, [
+        picture.draw.buffers = new MvMeshBuffers(this.gl, [
             { name: "in_POSITION0", data: mesh.positions, size: 3, changes: true },
             { name: "in_COLOR0", data: mesh.colors, size: 4, changes: true },
             { name: "in_TEXCOORD0", data: mesh.uvs, size: 2, changes: true },
         ], mesh.indices, true);
-        trail.draw.buffers.drawnTriangles = 0;
-        if (!old) this.draws.push(trail.draw);
+        picture.draw.buffers.drawnTriangles = 0;
+        if (!old) insertDraw(this.draws, picture.draw, this.trails.find(trail => trail.sub === picture)?.draw ?? null);
     }
 
     dispose(): void {

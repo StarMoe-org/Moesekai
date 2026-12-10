@@ -161,9 +161,22 @@ export class MvSpriteMasks implements MvDrawable {
                     buffers: new MvMeshBuffers(renderer.gl, [{ name: "in_POSITION0", data: mesh.positions, size: 3 }, { name: "in_TEXCOORD0", data: mesh.uvs, size: 2 }], mesh.indices),
                     gpu: null, objectToWorld: new Float32Array(16), worldToObject: new Float32Array(16), mirrored: false, unitySpace: true, place: drawPlace(),
                 });
-            }, () => note(`sprite ${sprite.name ?? at}: image not read`)));
+            }, error => {
+                // A load given up on (another song was chosen) is not an image that could not be read: the build stops with it.
+                if (signal?.aborted) throw error;
+                note(`sprite ${sprite.name ?? at}: image not read`);
+            }));
         }
-        await Promise.all(pending);
+        try {
+            await Promise.all(pending);
+            // One given up on after its images were read stops here all the same.
+            signal?.throwIfAborted();
+        } catch (error) {
+            // The others go on loading; what they made once read is not kept.
+            await Promise.allSettled(pending);
+            masks.dispose();
+            throw error;
+        }
         return masks;
     }
 

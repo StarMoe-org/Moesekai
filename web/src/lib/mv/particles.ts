@@ -25,7 +25,11 @@
  * it moves, as long as its width and its speed say, and as wide as it is; its texture runs along
  * it. A particle drawn as a mesh is the mesh, scaled by its size, turned by its turn, and laid
  * along the axes its alignment says; a renderer of several meshes gives each particle one of
- * them. The screens' camera sees the particles as they face the picture's.
+ * them. Unity builds these vertices for each camera that draws the system: the particles are worked
+ * out once a frame, and where the camera of the screens draws the system too, the vertices that
+ * depend on the camera (`facesCamera`) are written again facing it, into primitives of its own
+ * (`System.sub`, `MvDraw.views`). What a stage's mirror shows is drawn from those of the camera it
+ * is drawn for (`MvParticleSystems.draw`).
  *
  * The trails of the particles (`core/particles.ts`, `core/trail.ts`) are drawn after them with the
  * renderer's second material, as bands that face the camera, in one primitive of their own; a
@@ -63,12 +67,12 @@ import {
     particleRotation, particlesAlive, particlesByDistance, particlesByOwnDistance, particlePlace, particleState, particleSystemTime, particleTrail,
     particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, subEmission,
     subEmits, subParent, subParticleBirth, subSeed, subSystem,
-    type MvDistanceEmission, type MvOwnDistance, type MvParticle, type MvParticleList, type MvParticleState, type MvParticlePath, type MvParticleSystem, type MvSubEmission,
+    type MvDistanceEmission, type MvOwnDistance, type MvParticle, type MvParticleList, type MvParticleState, type MvParticlePath, type MvParticleSystem, type MvParticleTrail, type MvSubEmission,
     type MvSubEmitter, type MvSubParent, type MvTrailCache,
 } from "./core/particles.ts";
 import { MV_TRAIL_COLOR, MV_TRAIL_GAP, MV_TRAIL_POINT, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, trailMesh, trailStrip, type MvTrailMesh } from "./core/trail.ts";
-import { MV_VIEW_MAIN } from "./core/view.ts";
-import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
+import { MV_VIEW_MAIN, MV_VIEW_SUB } from "./core/view.ts";
+import { drawPlace, drawRenderer, insertDraw, MV_IDENTITY, rendererDrawn, type MvDraw, type MvDrawable, type MvDrawRenderer } from "./draw.ts";
 import { engineMesh } from "./engineMesh.ts";
 import { MvMeshBuffers } from "./gl/mesh.ts";
 import type { MvRenderer } from "./renderer.ts";
@@ -243,7 +247,7 @@ class NodePath {
 const PARTICLE_SYSTEM = new MvComponentClass(198, null, "ParticleSystem", Object.fromEntries(MV_PARTICLE_FIELDS.map(name => [name, 0])));
 
 /** One system that draws, and what it draws with. */
-interface System {
+interface System extends Picture {
     readonly node: THREE.Object3D;
     /** The path of its node in the instance's model. */
     readonly path: string;
@@ -269,13 +273,6 @@ interface System {
     readonly meshes: MvParticleMesh[];
     readonly meshWeights: number[];
     readonly renderer: MvDrawRenderer;
-    draw: MvDraw | null;
-    /** What draws the trails of the particles, with the renderer's second material, and their vertices; null for a system without trails. */
-    trailDraw: MvDraw | null;
-    readonly trailMesh: MvTrailMesh;
-    /** How many vertices and indices the trails' buffers hold room for. */
-    trailRoom: number;
-    trailIndexRoom: number;
     /** The particles alive as they were last worked out. */
     readonly alive: MvParticleList;
     /** What each particle alive was given as it was emitted (`particleBirth`), and the way it has come where the system steps it, by its key; the frame it was last drawn in. */
@@ -298,6 +295,21 @@ interface System {
     sources: Map<number, SubSource> | null;
     /** Whether its particles are worked out this frame: it draws, or emits the particles of one that does. */
     worked: boolean;
+    /**
+     * Its vertices as the camera of the screens draws them, where they face a camera
+     * (`facesCamera`) and that camera has drawn it; null until then. Those of the system itself
+     * are the picture's, and also the screens' for one whose vertices face no camera.
+     */
+    sub: Picture | null;
+}
+
+/**
+ * The vertices of a system as one camera draws them: of its particles, drawn with the first material
+ * of its renderer (null where it draws none), and of their trails, with the second (null for none);
+ * each with the room its buffers hold. Unity builds them for each camera that draws the system.
+ */
+interface Picture {
+    draw: MvDraw | null;
     /** How many vertices and indices the buffers hold room for. */
     vertexRoom: number;
     indexRoom: number;
@@ -306,6 +318,11 @@ interface System {
     colors: Float32Array;
     uvs: Float32Array;
     indices: Uint32Array;
+    trailDraw: MvDraw | null;
+    readonly trailMesh: MvTrailMesh;
+    /** How many vertices and indices the trails' buffers hold room for. */
+    trailRoom: number;
+    trailIndexRoom: number;
 }
 
 /** What `MvParticleSystems.draw` needs of the camera, in Unity's world. */
@@ -517,7 +534,7 @@ export class MvParticleSystems implements MvDrawable {
                     if (path !== null && !found) note("collision planes not found");
                     return found;
                 }),
-                links: [], sources: null, worked: false,
+                links: [], sources: null, worked: false, sub: null,
             };
             systems.push(system);
             byComponent.set(index, system);
@@ -626,15 +643,15 @@ export class MvParticleSystems implements MvDrawable {
     }
 
     /** Gives the buffers of a system of squares room for `count` particles. */
-    private growQuads(system: System, count: number): void {
-        const draw = system.draw!;
+    private growQuads(picture: Picture, count: number, after: MvDraw | null = null): void {
+        const draw = picture.draw!;
         const old = draw.buffers as MvMeshBuffers | null;
         old?.dispose();
-        system.vertexRoom = count * 4;
-        system.indexRoom = count * 6;
-        system.positions = new Float32Array(count * 12);
-        system.colors = new Float32Array(count * 16);
-        system.uvs = new Float32Array(count * 8);
+        picture.vertexRoom = count * 4;
+        picture.indexRoom = count * 6;
+        picture.positions = new Float32Array(count * 12);
+        picture.colors = new Float32Array(count * 16);
+        picture.uvs = new Float32Array(count * 8);
         const index = count * 4 > 65536 ? new Uint32Array(count * 6) : new Uint16Array(count * 6);
         for (let i = 0; i < count; i++) {
             // Each square as two triangles that face the camera here, as Unity's face it there.
@@ -642,21 +659,21 @@ export class MvParticleSystems implements MvDrawable {
             index.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6);
         }
         draw.buffers = new MvMeshBuffers(this.gl, [
-            { name: "in_POSITION0", data: system.positions, size: 3, changes: true },
-            { name: "in_COLOR0", data: system.colors, size: 4, changes: true },
-            { name: "in_TEXCOORD0", data: system.uvs, size: 2, changes: true },
+            { name: "in_POSITION0", data: picture.positions, size: 3, changes: true },
+            { name: "in_COLOR0", data: picture.colors, size: 4, changes: true },
+            { name: "in_TEXCOORD0", data: picture.uvs, size: 2, changes: true },
         ], index);
-        if (!old) this.draws.push(draw);
+        if (!old) insertDraw(this.draws, draw, after);
     }
 
     /** Gives the buffers of the trails of a system room for `vertices` vertices and `indices` indices. */
-    private growTrails(system: System, vertices: number, indices: number): void {
-        const draw = system.trailDraw!;
+    private growTrails(picture: Picture, vertices: number, indices: number, after: MvDraw | null = null): void {
+        const draw = picture.trailDraw!;
         const old = draw.buffers as MvMeshBuffers | null;
         old?.dispose();
-        system.trailRoom = vertices;
-        system.trailIndexRoom = indices;
-        const mesh = system.trailMesh;
+        picture.trailRoom = vertices;
+        picture.trailIndexRoom = indices;
+        const mesh = picture.trailMesh;
         const room = trailMesh(vertices, indices);
         mesh.positions = room.positions;
         mesh.colors = room.colors;
@@ -668,37 +685,47 @@ export class MvParticleSystems implements MvDrawable {
             { name: "in_TEXCOORD0", data: mesh.uvs, size: 2, changes: true },
         ], mesh.indices, true);
         draw.buffers.drawnTriangles = 0;
-        if (!old) this.draws.push(draw);
+        if (!old) insertDraw(this.draws, draw, after);
     }
 
     /** Gives the buffers of a system of meshes room for `vertices` vertices and `indices` indices. */
-    private growMeshes(system: System, vertices: number, indices: number): void {
-        const draw = system.draw!;
+    private growMeshes(picture: Picture, vertices: number, indices: number, after: MvDraw | null = null): void {
+        const draw = picture.draw!;
         const old = draw.buffers as MvMeshBuffers | null;
         old?.dispose();
-        system.vertexRoom = vertices;
-        system.indexRoom = indices;
-        system.positions = new Float32Array(vertices * 3);
-        system.normals = new Float32Array(vertices * 3);
-        system.colors = new Float32Array(vertices * 4);
-        system.uvs = new Float32Array(vertices * 2);
-        system.indices = new Uint32Array(indices);
+        picture.vertexRoom = vertices;
+        picture.indexRoom = indices;
+        picture.positions = new Float32Array(vertices * 3);
+        picture.normals = new Float32Array(vertices * 3);
+        picture.colors = new Float32Array(vertices * 4);
+        picture.uvs = new Float32Array(vertices * 2);
+        picture.indices = new Uint32Array(indices);
         draw.buffers = new MvMeshBuffers(this.gl, [
-            { name: "in_POSITION0", data: system.positions, size: 3, changes: true },
-            { name: "in_NORMAL0", data: system.normals, size: 3, changes: true },
-            { name: "in_COLOR0", data: system.colors, size: 4, changes: true },
-            { name: "in_TEXCOORD0", data: system.uvs, size: 2, changes: true },
-        ], system.indices, true);
-        if (!old) this.draws.push(draw);
+            { name: "in_POSITION0", data: picture.positions, size: 3, changes: true },
+            { name: "in_NORMAL0", data: picture.normals, size: 3, changes: true },
+            { name: "in_COLOR0", data: picture.colors, size: 4, changes: true },
+            { name: "in_TEXCOORD0", data: picture.uvs, size: 2, changes: true },
+        ], picture.indices, true);
+        if (!old) insertDraw(this.draws, draw, after);
     }
 
     /**
      * Works out and writes the particles of every system that the cameras `views` draw, at `time`
-     * seconds since the effect started playing, facing `camera`. The world matrices of the scene
-     * must be current.
+     * seconds since the effect started playing, facing `camera`, the camera of the picture; and,
+     * where `views` has the camera of the screens draw and `sub` is that camera, facing it too, for
+     * the systems it draws whose vertices face a camera (`facesCamera`). Unity builds the vertices
+     * of a particle system for each camera that draws it; the particles are worked out once, and
+     * only their vertices written again for the other camera. The world matrices of the scene must
+     * be current.
+     *
+     * What a stage's mirror shows of them is drawn from the vertices of the camera it is drawn for
+     * (`renderer.ts`): the game's mirror is a pass of that camera (`PlanarReflectionPass`), which
+     * culls anew with a matrix turned over about the mirror but draws the renderers as that camera
+     * has them, so a square in the mirror faces the camera turned over, as it faces the camera.
      */
-    draw(time: number, camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
+    draw(time: number, camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN, sub: THREE.PerspectiveCamera | null = null): void {
         const eye = eyeOf(camera);
+        const subEye = sub && (views & MV_VIEW_SUB) !== 0 ? eyeOf(sub) : null;
         // Where the nodes of those that emit over the distance they go are, drawn or not.
         for (const system of this.systems) if (system.nodePath) recordPlace(system.node, system.nodePath, time);
         // Those that draw, and those that emit the particles of one that does, from the last emitted up.
@@ -715,19 +742,47 @@ export class MvParticleSystems implements MvDrawable {
             const shown = (draw !== null || trailDraw !== null) && rendererDrawn(system.renderer, views);
             // One not drawn keeps its particles, and the way stepped ones have come, for when it is drawn again.
             if (!shown) {
-                if (draw) draw.buffers.drawnTriangles = 0;
-                if (trailDraw) trailDraw.buffers.drawnTriangles = 0;
+                clearPicture(system);
+                if (system.sub) clearPicture(system.sub);
             }
-            if (system.worked) this.write(system, time, eye, shown);
+            // The picture's vertices also stand for the screens' where they face no camera.
+            const toSub = shown && subEye !== null && rendererDrawn(system.renderer, MV_VIEW_SUB);
+            const own = toSub && facesCamera(system);
+            const toMain = shown && (rendererDrawn(system.renderer, views & MV_VIEW_MAIN) || (toSub && !own));
+            if (system.worked) this.write(system, time, toMain ? eye : null, own ? subEye : null, shown);
         }
     }
 
     /**
-     * Works out the particles of `system` at `time`, and writes them, where it is `shown`. Those of
-     * a sub emitter's system are those of each event of its parents (`SubSource`); a parent's tell
-     * its children of their events as they are worked out (`feed`).
+     * The vertices of `system` for the camera of the screens (`System.sub`), made as it first draws
+     * the system: primitives of their own beside those of the picture, which that camera no longer
+     * draws (`MvDraw.views`), each put among the draws right after the picture's.
      */
-    private write(system: System, time: number, eye: Eye, shown: boolean): void {
+    private subPicture(system: System): Picture {
+        const twin = (draw: MvDraw | null): MvDraw | null => draw && { ...draw, buffers: null as unknown as MvMeshBuffers, place: drawPlace(), views: MV_VIEW_SUB };
+        const picture: Picture = {
+            draw: twin(system.draw), trailDraw: twin(system.trailDraw), vertexRoom: 0, indexRoom: 0,
+            positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
+            trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0,
+        };
+        if (system.draw) system.draw.views = MV_VIEW_MAIN;
+        if (system.trailDraw) system.trailDraw.views = MV_VIEW_MAIN;
+        if (picture.draw) {
+            if (system.mode === MODE_MESH) this.growMeshes(picture, 256, 384, system.draw);
+            else this.growQuads(picture, 64, system.draw);
+        }
+        if (picture.trailDraw) this.growTrails(picture, 1024, 1536, system.trailDraw);
+        system.sub = picture;
+        return picture;
+    }
+
+    /**
+     * Works out the particles of `system` at `time`, and writes them, where it is `shown`: facing
+     * `eye`, the camera of the picture, where it is given, and `subEye`, that of the screens, where
+     * it is. Those of a sub emitter's system are those of each event of its parents (`SubSource`); a
+     * parent's tell its children of their events as they are worked out (`feed`).
+     */
+    private write(system: System, time: number, eye: Eye | null, subEye: Eye | null, shown: boolean): void {
         const { spec, draw: drawn, trailDraw: trailDrawn } = system;
         const draw = shown ? drawn : null, trailDraw = shown ? trailDrawn : null;
         // What the particles were given as they were emitted is kept while they live, and forgotten where time goes back.
@@ -875,22 +930,15 @@ export class MvParticleSystems implements MvDrawable {
         if (!shown) return;
         bounds.low.fill(Infinity);
         bounds.high.fill(-Infinity);
-        if (draw) {
-            if (count === 0) {
-                draw.buffers.drawnTriangles = 0;
-            } else {
-                const order = orderOf(system.sortMode, count, eye);
-                if (system.mode === MODE_MESH) this.writeMeshes(system, count, order, eye, frame);
-                else this.writeQuads(system, count, order, eye, frame);
-            }
+        if (trail && ribbon && ribbonCount > 1) {
+            growPoints(ribbonCount);
+            points = particleRibbons(trail, ribbonPlaces, ribbonCount, ribbonAges, ribbonRandoms, trailPoints, 0, trailStrips);
         }
-        if (trail) {
-            if (ribbon && ribbonCount > 1) {
-                growPoints(ribbonCount);
-                points = particleRibbons(trail, ribbonPlaces, ribbonCount, ribbonAges, ribbonRandoms, trailPoints, 0, trailStrips);
-            }
-            this.writeTrails(system, eye, trail.textureScale[1]);
-        }
+        // For each camera that draws them, the same particles; the box holds both.
+        if (eye) this.writePicture(system, system, count, eye, frame, trail);
+        else clearPicture(system);
+        if (subEye) this.writePicture(system, system.sub ?? this.subPicture(system), count, subEye, frame, trail);
+        else if (system.sub) clearPicture(system.sub);
         // The box of the particles and their trails in Unity's world, in the scene's.
         const { low, high } = bounds;
         if (!(low[0] <= high[0])) return;
@@ -944,16 +992,31 @@ export class MvParticleSystems implements MvDrawable {
         }
     }
 
+    /** Writes into `picture` the `count` particles of `system` worked out (`worked`), and the trails `trailStrips` says, facing `eye`. */
+    private writePicture(system: System, picture: Picture, count: number, eye: Eye, frame: Frame, trail: MvParticleTrail | null): void {
+        const draw = picture.draw;
+        if (draw) {
+            if (count === 0) {
+                draw.buffers.drawnTriangles = 0;
+            } else {
+                const order = orderOf(system.sortMode, count, eye);
+                if (system.mode === MODE_MESH) this.writeMeshes(system, picture, count, order, eye, frame);
+                else this.writeQuads(system, picture, count, order, eye, frame);
+            }
+        }
+        if (trail) this.writeTrails(picture, eye, trail.textureScale[1]);
+    }
+
     /** Writes the bands of the trails whose places `trailPoints` holds, as `trailStrips` says, facing the camera. */
-    private writeTrails(system: System, eye: Eye, scaleV: number): void {
-        const mesh = system.trailMesh;
+    private writeTrails(picture: Picture, eye: Eye, scaleV: number): void {
+        const mesh = picture.trailMesh;
         mesh.vertices = 0;
         mesh.indexCount = 0;
         for (let i = 0; i < trailStrips.length; i += 2) trailStrip(trailPoints, trailStrips[i], trailStrips[i + 1], MV_TRAIL_VIEW, eye.place, scaleV, mesh, widen);
         // The mesh grows as it is written; the buffers then grow with it.
-        if (mesh.vertices > system.trailRoom || mesh.indexCount > system.trailIndexRoom || mesh.positions.length > system.trailRoom * 3) {
+        if (mesh.vertices > picture.trailRoom || mesh.indexCount > picture.trailIndexRoom || mesh.positions.length > picture.trailRoom * 3) {
             const { positions, colors, uvs, indices, vertices, indexCount } = mesh;
-            this.growTrails(system, Math.max(positions.length / 3, vertices), Math.max(indices.length, indexCount));
+            this.growTrails(picture, Math.max(positions.length / 3, vertices), Math.max(indices.length, indexCount));
             mesh.positions.set(positions.subarray(0, vertices * 3));
             mesh.colors.set(colors.subarray(0, vertices * 4));
             mesh.uvs.set(uvs.subarray(0, vertices * 2));
@@ -961,7 +1024,7 @@ export class MvParticleSystems implements MvDrawable {
             mesh.vertices = vertices;
             mesh.indexCount = indexCount;
         }
-        const buffers = system.trailDraw!.buffers;
+        const buffers = picture.trailDraw!.buffers;
         if (mesh.indexCount === 0) {
             buffers.drawnTriangles = 0;
             return;
@@ -973,10 +1036,10 @@ export class MvParticleSystems implements MvDrawable {
     }
 
     /** Writes the squares of `count` particles worked out, in the order `order`. */
-    private writeQuads(system: System, count: number, order: readonly number[], eye: Eye, frame: Frame): void {
+    private writeQuads(system: System, picture: Picture, count: number, order: readonly number[], eye: Eye, frame: Frame): void {
         const { spec } = system;
-        if (count * 4 > system.vertexRoom) this.growQuads(system, Math.min(Math.max(count, system.vertexRoom / 2), MAX_DRAWN));
-        const { positions, colors, uvs } = system;
+        if (count * 4 > picture.vertexRoom) this.growQuads(picture, Math.min(Math.max(count, picture.vertexRoom / 2), MAX_DRAWN));
+        const { positions, colors, uvs } = picture;
         const stretched = system.mode === MODE_STRETCH;
         for (let n = 0; n < count; n++) {
             const at = order[n] * STRIDE;
@@ -1058,7 +1121,7 @@ export class MvParticleSystems implements MvDrawable {
                 uvs[t + 1] = top !== flipY ? v1 : v0;
             }
         }
-        const buffers = system.draw!.buffers;
+        const buffers = picture.draw!.buffers;
         buffers.update("in_POSITION0", positions, count * 12);
         buffers.update("in_COLOR0", colors, count * 16);
         buffers.update("in_TEXCOORD0", uvs, count * 8);
@@ -1066,7 +1129,7 @@ export class MvParticleSystems implements MvDrawable {
     }
 
     /** Writes the meshes of `count` particles worked out, in the order `order`. */
-    private writeMeshes(system: System, count: number, order: readonly number[], eye: Eye, frame: Frame): void {
+    private writeMeshes(system: System, picture: Picture, count: number, order: readonly number[], eye: Eye, frame: Frame): void {
         const meshes = system.meshes;
         let vertices = 0, indexCount = 0, drawn = 0;
         for (; drawn < count; drawn++) {
@@ -1075,11 +1138,11 @@ export class MvParticleSystems implements MvDrawable {
             vertices += mesh.positions.length / 3;
             indexCount += mesh.indices.length;
         }
-        if (vertices > system.vertexRoom || indexCount > system.indexRoom) {
+        if (vertices > picture.vertexRoom || indexCount > picture.indexRoom) {
             const room = (needed: number, now: number, most: number): number => Math.max(needed, Math.min(now * 2, most));
-            this.growMeshes(system, room(vertices, system.vertexRoom, MAX_MESH_VERTICES), room(indexCount, system.indexRoom, MAX_MESH_VERTICES * 3));
+            this.growMeshes(picture, room(vertices, picture.vertexRoom, MAX_MESH_VERTICES), room(indexCount, picture.indexRoom, MAX_MESH_VERTICES * 3));
         }
-        const { positions, normals, colors, uvs, indices } = system;
+        const { positions, normals, colors, uvs, indices } = picture;
         const pivot = system.pivot;
         let base = 0, next = 0;
         for (let n = 0; n < drawn; n++) {
@@ -1139,7 +1202,7 @@ export class MvParticleSystems implements MvDrawable {
             next += source3.length;
             base += count;
         }
-        const buffers = system.draw!.buffers;
+        const buffers = picture.draw!.buffers;
         buffers.update("in_POSITION0", positions, base * 3);
         buffers.update("in_NORMAL0", normals, base * 3);
         buffers.update("in_COLOR0", colors, base * 4);
@@ -1590,6 +1653,24 @@ function frameOf(node: THREE.Object3D, scalingMode: number, out: Frame): Frame {
         for (let row = 0; row < 3; row++) matrix[column * 4 + row] = rotation[column * 3 + row] * own;
     }
     return out;
+}
+
+/** Takes away what `picture` draws this frame. */
+function clearPicture(picture: Picture): void {
+    if (picture.draw) picture.draw.buffers.drawnTriangles = 0;
+    if (picture.trailDraw) picture.trailDraw.buffers.drawnTriangles = 0;
+}
+
+/**
+ * Whether the vertices of `system` are not the same for every camera that draws it: those of
+ * squares, which face the camera or the way it looks, and are no larger than a part of the height
+ * of its picture; those of trails, whose bands face it; and those of meshes that face it, or are
+ * put in order by their distance from it. Meshes laid along the world, the system or the way they
+ * move, in another order, are the same for all.
+ */
+function facesCamera(system: System): boolean {
+    if (system.trailDraw || system.mode !== MODE_MESH) return true;
+    return system.sortMode === SORT_DISTANCE || system.alignment === ALIGN_VIEW || system.alignment === ALIGN_FACING;
 }
 
 /** The camera in Unity's world. */

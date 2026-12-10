@@ -54,6 +54,21 @@ export function maskTest(interaction: number): MvMaskStencil | null {
     return null;
 }
 
+/**
+ * Whether a renderer of the mask interaction `interaction` is drawn in what a stage's mirror shows
+ * (`PlanarReflectionPass`). That pass draws the renderers' `ReflectionCaster` passes alone, which
+ * the engine's `Sprites-Mask` has none of, so no mask marks the stencil of the mirror's picture:
+ * it holds what the game's `Sekai/Live/DrawStencil` wrote, 1 where the mirror is and 0 elsewhere.
+ * Unity tests a renderer the masks act on against the stencil by a state of its own in place of
+ * the pass's, taken here to be the engine's (reference 1; inside the masks where it is no more than
+ * the stencil, outside them where it is more): in the mirror, one drawn inside the masks is drawn
+ * where the mirror is, as a renderer the masks do not act on is (the casters test that the mirror
+ * is there), and one drawn outside them only where it is not, which the floor never shows.
+ */
+export function maskShownInMirror(interaction: number): boolean {
+    return interaction !== MV_MASK_OUTSIDE;
+}
+
 /** The mesh of a sprite: the places of its vertices in Unity's space (3 numbers each), their texture's coordinates (2, v upwards as Unity's) and its triangles. */
 export interface MvSpriteMesh {
     readonly positions: Float32Array;

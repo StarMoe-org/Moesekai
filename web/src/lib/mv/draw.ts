@@ -44,6 +44,13 @@ export interface MvDraw {
     unitySpace?: boolean;
     /** Where the primitive comes among the draws of the frame being drawn; the renderer's to keep (`renderer.ts`). */
     place: MvPlace;
+    /**
+     * The cameras the primitive is drawn for, of those its renderer is drawn by (`core/view.ts`);
+     * all where not given. Unity builds the vertices of a particle system and of a trail for each
+     * camera that draws it, facing that camera: the player keeps a primitive of its own for the
+     * camera of the screens where they face a camera (`particles.ts`, `trails.ts`).
+     */
+    views?: number;
 }
 
 /** A node that draws a mesh: a renderer of Unity's. */
@@ -109,6 +116,16 @@ export function drawPlace(): MvPlace {
     return { layer: 0, order: 0, queue: 0, distance: 0 };
 }
 
+/**
+ * Puts `draw` into `draws` right after `after` (at the end where it is not there): a primitive
+ * drawn for another camera in place of `after` comes where it does among the others.
+ */
+export function insertDraw(draws: MvDraw[], draw: MvDraw, after: MvDraw | null): void {
+    const at = after ? draws.indexOf(after) : -1;
+    if (at < 0) draws.push(draw);
+    else draws.splice(at + 1, 0, draw);
+}
+
 /** The box that holds the vertices of `meshes` as their files have them, in the space the meshes share; null without a vertex. */
 export function boxOf(meshes: readonly THREE.Mesh[]): MvBox | null {
     const box = new THREE.Box3();
@@ -134,10 +151,11 @@ export const MV_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0,
 
 /**
  * Whether a primitive is drawn by any of the cameras `views` (`core/view.ts`): its renderer is
- * enabled and theirs to draw, and it and every node above it is visible.
+ * enabled and theirs to draw, the primitive is one of theirs (`MvDraw.views`), and it and every
+ * node above it is visible.
  */
 export function drawn(draw: MvDraw, views = MV_VIEW_MAIN): boolean {
-    if (!draw.renderer.enabled || (draw.renderer.cameras & views) === 0) return false;
+    if (!draw.renderer.enabled || (draw.renderer.cameras & views & (draw.views ?? MV_VIEW_ALL)) === 0) return false;
     for (let node: THREE.Object3D | null = draw.mesh; node; node = node.parent) if (!node.visible) return false;
     return true;
 }

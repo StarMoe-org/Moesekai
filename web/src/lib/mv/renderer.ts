@@ -57,7 +57,7 @@ import {
     passOf, pickVariant, type MvPass, type MvShader, type MvVariant,
 } from "./shaderProgram.ts";
 import { MvStats } from "./stats.ts";
-import { MV_MASK_BIT, MV_MASK_INSIDE, MV_MASK_NONE, maskTest } from "./core/spriteMask.ts";
+import { maskShownInMirror, MV_MASK_BIT, MV_MASK_INSIDE, MV_MASK_NONE, maskTest } from "./core/spriteMask.ts";
 import { MV_SPRITE_MASK_PASS } from "./spriteMasks.ts";
 
 /**
@@ -726,7 +726,9 @@ export class MvRenderer {
      * Puts in order into `listed` the primitives of `drawables` that one of the cameras `views`
      * draws, that the view set on `globals` sees, and that have a pass for what a mirror shows:
      * all in one list, by their queues and then, where the video asks for it, from the farthest
-     * to the nearest (`planarSorting`).
+     * to the nearest (`planarSorting`). No sprite mask marks the mirror's picture, so the list is
+     * never masked: a renderer drawn inside the masks is drawn as one they do not act on, and one
+     * drawn outside them is left out (`maskShownInMirror`).
      */
     private collectCasters(drawables: Iterable<MvDrawable>, views: number, listed: Listed): void {
         const { opaque } = listed;
@@ -737,6 +739,7 @@ export class MvRenderer {
             if (!drawable.shownIn(views)) continue;
             for (const draw of drawable.draws) {
                 if (draw.buffers.triangles === 0 || !drawn(draw, views) || !passOf(draw.material.shader, MV_STAGE_REFLECTION_CASTER)) continue;
+                if (!maskShownInMirror(draw.renderer.mask)) continue;
                 const view = this.see(draw.renderer, stamp);
                 if (!view.inView) continue;
                 const place = draw.place;
@@ -822,9 +825,11 @@ export class MvRenderer {
             for (const draw of stage.transparent ? transparent : opaque) {
                 const material = draw.material;
                 if (material.queue < stage.from || material.queue > stage.to) continue;
-                // Before the masks mark (an opaque queue, or a mirror image, which has no transparent
-                // picture of its own) the bit holds what the characters left in it: a renderer drawn
-                // inside the masks is drawn nowhere then, one drawn outside them everywhere.
+                // Before the masks mark (an opaque queue, or the performers' mirror image on the floor,
+                // drawn before the transparent picture) the bit holds what the characters left in it:
+                // a renderer drawn inside the masks is drawn nowhere then, one drawn outside them
+                // everywhere. A list nothing in which the masks act on is drawn as it is; so is what
+                // a stage's mirror shows, which `collectCasters` has already chosen for the masks.
                 const mask = masked ? draw.renderer.mask : MV_MASK_NONE;
                 if (mask === MV_MASK_INSIDE && !marked) continue;
                 const pass = passOf(material.shader, stage.tag);

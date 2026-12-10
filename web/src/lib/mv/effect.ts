@@ -324,13 +324,16 @@ export class MvEffects {
         for (const instance of this.instances) if (instance.shown) instance.model.group.updateMatrixWorld(true);
     }
 
-    /** Poses the instances that the cameras `views` draw, and works out their particles and their trails, facing `camera`. */
-    pose(camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN): void {
+    /**
+     * Poses the instances that the cameras `views` draw, and works out their particles and their
+     * trails, facing `camera`, and `sub`, the camera of the screens, where it draws (`MvParticleSystems.draw`).
+     */
+    pose(camera: THREE.PerspectiveCamera, views = MV_VIEW_MAIN, sub: THREE.PerspectiveCamera | null = null): void {
         for (const instance of this.instances) {
             if (!instance.model.shownIn(views)) continue;
             instance.model.pose(views);
-            instance.particles.draw(instance.time, camera, views);
-            instance.trails.draw(instance.time, camera, views);
+            instance.particles.draw(instance.time, camera, views, sub);
+            instance.trails.draw(instance.time, camera, views, sub);
             instance.masks.pose(views);
         }
     }
