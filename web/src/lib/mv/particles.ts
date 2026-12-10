@@ -435,6 +435,11 @@ export class MvParticleSystems implements MvDrawable {
         for (const system of this.systems) {
             const curves = curvesOf(system.path);
             if (!curves) continue;
+            // A sub emitter's system emits, and draws, for its parents what it would without the clips (`subSystem`).
+            if (system.sources) {
+                this.note("fields a clip animates of the system of a sub emitter");
+                continue;
+            }
             const old = system.spec;
             // Read again with what the clips animate; the notes were made as it was read the first time.
             const spec = readParticleSystem(system.fields, () => {}, curves);
@@ -442,8 +447,6 @@ export class MvParticleSystems implements MvDrawable {
             system.spec = spec;
             forgetAll(system);
             changed = true;
-            // A sub emitter's system emits for its parents what it would without the clips.
-            if (system.sources) this.note("fields a clip animates of the system of a sub emitter");
         }
         if (!changed) return;
         settleLinks(this.systems);

@@ -16,8 +16,8 @@ import { MvClip } from "../src/lib/mv/core/clipBinary.ts";
 import { crc32 } from "../src/lib/mv/core/hash.ts";
 import { MV_PARTICLE_CURVE_STEP, MV_PARTICLE_FIELDS, MvParticleCurves, storedParticleField } from "../src/lib/mv/core/particleCurves.ts";
 import {
-    evaluateParticle, ownDistance, particleAt, particleBirth, particleClipTime, particleList, particlePath, particlesAlive, particlesByOwnDistance, particleState,
-    particleSystemTime, readParticleSystem, subSystem, MV_PARTICLE_BIRTH, MV_SUB_BIRTH,
+    distanceEmission, evaluateParticle, ownDistance, particleAt, particleBirth, particleClipTime, particleList, particlePath, particlesAlive, particlesByDistance, particlesByOwnDistance, particleState,
+    particleSystemTime, readParticleSystem, subEmission, subSystem, MV_PARTICLE_BIRTH, MV_SUB_BIRTH,
 } from "../src/lib/mv/core/particles.ts";
 import { mvParticleSystemComponent } from "../src/lib/mv/particles.ts";
 import { MvStats } from "../src/lib/mv/stats.ts";
@@ -243,6 +243,25 @@ test("the clips animate nothing of a system as it emits for a parent", () => {
     const spec = system({}, {}, curves(2, { "EmissionModule.rateOverTime.scalar": () => 50 }));
     assert.ok(spec.animation);
     assert.equal(subSystem(spec, MV_SUB_BIRTH).animation, null);
+});
+
+test("a system emitting over its parent's distance takes no lifetime the clips give it, whatever was read before", () => {
+    const emission = { enabled: true, rateOverTime: constant(0), rateOverDistance: constant(4), m_BurstCount: 0, m_Bursts: [] };
+    const spec = system({ EmissionModule: emission }, { startLifetime: constant(0.5) }, curves(4, { "InitialModule.startLifetime.scalar": t => (t < 1 ? 0.5 : 3) }));
+    assert.ok(spec.animation);
+    const sub = subSystem(spec, MV_SUB_BIRTH);
+    const placeAt = (time, out) => out.set([3 * time, 0, 0]);
+    const bounds = { ...subEmission(), until: 2 };
+    const lifetimes = () => {
+        const emitted = distanceEmission();
+        const count = particlesByDistance(sub, 9, 1.5, emitted, bounds, placeAt);
+        return emitted.all.slice(0, count).map(p => p.lifetime);
+    };
+    const clean = lifetimes();
+    assert.ok(clean.length > 0 && clean.every(lifetime => lifetime === 0.5));
+    // The animated system read late in its clip, where its lifetime is 3, leaves nothing behind for the one it emits for a parent.
+    particleBirth(spec, 7, { key: 1, birth: 3.5, age: 0, lifetime: 3, loopTime: 0.7, spread: 0 }, IDENTITY, new Float64Array(MV_PARTICLE_BIRTH));
+    assert.deepEqual(lifetimes(), clean);
 });
 
 test("a system emits over the distance its own node goes, on the grid of frames, played as sought", () => {

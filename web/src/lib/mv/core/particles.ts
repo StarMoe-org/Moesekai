@@ -1550,6 +1550,8 @@ export function particlesByDistance(
     const now = time * system.simulationSpeed;
     const rate = system.rateOverDistance;
     if (!rate) return 0;
+    // A sub emitter's system is not animated (`subSystem`): no scalars left by another read apply.
+    live(system, 0);
     const until = Math.min(bounds.until, now);
     // The grid is that of the parent's whole life, which stays as it is where a collision ends the life the sooner.
     const span = bounds.lifetime > 0 ? bounds.lifetime / bounds.ratio : bounds.until;
