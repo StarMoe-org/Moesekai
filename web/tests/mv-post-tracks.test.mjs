@@ -13,7 +13,7 @@ import { MvPostEffect } from "../src/lib/mv/core/postEffect.ts";
 import { MV_TRACK_LUT, MvPostTrack, applyLutTrack, isPostTrack, readLutClip, readLutImage } from "../src/lib/mv/core/postTracks.ts";
 import { parseTimeline } from "../src/lib/mv/core/timeline.ts";
 import { MvUber } from "../src/lib/mv/post/uber.ts";
-import { MvLutHandler, MvPostTrackHandler, mvSweepPost } from "../src/lib/mv/tracks.ts";
+import { MvLutHandler, MvPostTrackHandler, mvPostVariants, mvSweepPost, mvSweepPostSliced } from "../src/lib/mv/tracks.ts";
 import { MESH_OFF_CLIP, MESH_OFF_TRACK, TimelineBuilder, easeCurve } from "./mv-helpers.mjs";
 
 const GAME = "Assembly-CSharp/Sekai.Core.Live.";
@@ -323,7 +323,8 @@ test("a texture of a timeline is a look-up when it is a cube of bytes or half fl
     assert.equal(readLutImage(image({ m_Format: 48 })), "16384 bytes of texels");
 });
 
-test("a sweep over the tracks sees what post-processing does at every moment, a clip shorter than a frame among it, and leaves the timeline as it was", () => {
+/** Tracks of each kind a sweep handles over a minute, a clip shorter than a frame among them, and their outputs as `mvSweepPost` takes them. */
+function sweptTracks() {
     const b = new TimelineBuilder();
     const tracks = [
         track(b, "Saturation", 0, [[10, 10, { saturation: stay(0.25) }]]),
@@ -339,6 +340,11 @@ test("a sweep over the tracks sees what post-processing does at every moment, a 
         if (type === MV_TRACK_LUT) outputs.push({ director, state, track: null, lut: [{ ...readLutClip(mixer.clips[0]), lut: { size: 16 } }] });
         else if (isPostTrack(type)) outputs.push({ director, state, track: new MvPostTrack(state.track, mixer.clips), lut: null });
     }
+    return { director, outputs };
+}
+
+test("a sweep over the tracks sees what post-processing does at every moment, a clip shorter than a frame among it, and leaves the timeline as it was", () => {
+    const { director, outputs } = sweptTracks();
     const seen = new Set();
     let moments = 0;
     mvSweepPost(outputs, new MvPostEffect(), 10, effect => {
@@ -356,4 +362,36 @@ test("a sweep over no tracks sees the effect as it stands once, the glow it star
     const seen = [];
     mvSweepPost([], new MvPostEffect(), 60, effect => seen.push([...MvUber.keywordsOf(effect)].sort()));
     assert.deepEqual(seen, [["_BLOOM"]]);
+});
+
+test("a sweep in slices sees what the one in one go does, gives the page moments between, and stops where it is told to", async () => {
+    const whole = [];
+    mvSweepPost(sweptTracks().outputs, new MvPostEffect(), 10, effect => whole.push(effect.blurActive));
+    const sliced = [];
+    let moments = 0;
+    const page = setInterval(() => moments++, 0);
+    try {
+        await mvSweepPostSliced(sweptTracks().outputs, new MvPostEffect(), 10, effect => sliced.push(effect.blurActive), 0);
+    } finally {
+        clearInterval(page);
+    }
+    assert.deepEqual(sliced, whole);
+    assert.ok(moments > 0);
+    const stop = new AbortController();
+    let after = 0;
+    await assert.rejects(mvSweepPostSliced(sweptTracks().outputs, new MvPostEffect(), 10, () => {
+        after++;
+        stop.abort();
+    }, 0, stop.signal), { name: "AbortError" });
+    assert.equal(after, 1);
+});
+
+test("the variants of the composite are each set of keywords a sweep sees once, and the glow it starts with where there are no tracks", async () => {
+    assert.deepEqual((await mvPostVariants([])).map(keywords => [...keywords].sort()), [["_BLOOM"]]);
+    const keys = new Set();
+    mvSweepPost(sweptTracks().outputs, new MvPostEffect(), 60, effect => keys.add([...MvUber.keywordsOf(effect)].sort().join(" ")));
+    const variants = (await mvPostVariants(sweptTracks().outputs)).map(keywords => [...keywords].sort().join(" "));
+    assert.equal(new Set(variants).size, variants.length);
+    assert.deepEqual(variants.sort(), [...keys].sort());
+    assert.ok(variants.length >= 4, String(variants));
 });

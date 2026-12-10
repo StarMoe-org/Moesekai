@@ -72,7 +72,6 @@ import { mvSettle, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
-import { MvPostEffect } from "./core/postEffect.ts";
 import { MV_TRACK_LUT, MvPostTrack, isPostTrack, readLutImage, type MvLutClip } from "./core/postTracks.ts";
 import { MV_TRACK_CHARACTER_SHADOW, readShadowClip, shadowPaths } from "./core/shadow.ts";
 import { MV_VIEW_ALL, MV_VIEW_MAIN } from "./core/view.ts";
@@ -86,7 +85,6 @@ import {
 import type { MvLutTexture } from "./gl/texture.ts";
 import type { MvMaterial } from "./material.ts";
 import { MV_NOTE_POST } from "./post/pipeline.ts";
-import { MvUber } from "./post/uber.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvOtherView, MvOverlay, MvPlanarMirror, MvRenderer } from "./renderer.ts";
 import type { MvShader } from "./shaderProgram.ts";
@@ -99,7 +97,7 @@ import { mvWithin } from "./hierarchy.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler,
     MvMusicItemScaleOverrideHandler, MvMusicItemUvScrollHandler, MvOverrideHandler, MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
-    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, mvSweepPost, type MvPostOutput, type MvTrackHandler,
+    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, mvPostVariants, type MvPostOutput, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The keyword with which the game's floors show what the stage's own mirror shows (`PlanarReflectionPass.SetShaderEnableKeyword`). */
@@ -691,7 +689,7 @@ export class MvPlayer {
                 toggled: MV_TOGGLED_KEYWORDS,
                 stencil: made.mirrorStencil,
                 materials: [...made.clipMaterials, ...made.musicItems.flatMap(item => item.materials)],
-                post: made.postVariants(),
+                post: await made.postVariants(60, signal),
                 signal,
             });
             progress("shaders", 1, 1);
@@ -1034,18 +1032,12 @@ export class MvPlayer {
     /**
      * The sets of keywords the composite of post-processing is drawn with over the whole video
      * (`MvUber.keywordsOf`), each once, as its tracks make them at every frame of `fps`
-     * (`mvSweepPost`). None where post-processing cannot run; without any tracks, the one the
-     * effect has as it stands (the glow it starts with).
+     * (`mvSweepPostSliced`), the page going on meanwhile. None where post-processing cannot run;
+     * without any tracks, the one the effect has as it stands (the glow it starts with).
      */
-    postVariants(fps = 60): Array<Set<string>> {
+    async postVariants(fps = 60, signal?: AbortSignal): Promise<Array<Set<string>>> {
         if (!this.renderer.post?.available) return [];
-        const found = new Map<string, Set<string>>();
-        mvSweepPost(this.postOutputs, new MvPostEffect(), fps, effect => {
-            const keywords = MvUber.keywordsOf(effect);
-            const key = [...keywords].sort().join(" ");
-            if (!found.has(key)) found.set(key, keywords);
-        });
-        return [...found.values()];
+        return mvPostVariants(this.postOutputs, fps, signal);
     }
 
     /** Brings the stage to `time`, in seconds from the start of the video. */
