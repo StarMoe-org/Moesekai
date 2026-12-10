@@ -6,7 +6,9 @@
  * trail lasts its time (`m_Time`), has a new place each time its node has gone its least distance
  * (`m_MinVertexDistance`) on from the last, is as wide as its width curve times its multiplier says
  * along it, from the node (0) to its end (1), and of the colour its gradient says there; it faces
- * the camera (`View`) or the z axis of its node (`TransformZ`).
+ * the camera (`View`) or the z axis of its node (`TransformZ`). Its corners and its ends may be
+ * rounded (`numCornerVertices`, `numCapVertices`; `trailStripRounded`, whose way of making them
+ * is the player's own: Unity's is not published).
  *
  * As the video plays, where each node is in the world is kept frame after frame, as Unity keeps
  * it. Where the time of the effect jumps (a seek, the first frame, the clip starting again) the
@@ -26,6 +28,7 @@ import { parseCurve, evaluateCurve, type MvCurve } from "./core/curve.ts";
 import { evaluateGradient, readGradient, type MvGradient } from "./core/minMax.ts";
 import {
     MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_TRANSFORM_Z, MV_TRAIL_VIEW, MV_TRAIL_WIDTH, MvTrailHistory, trailAlong, trailMesh, trailSeekTimes, trailStrip,
+    trailStripRounded,
     type MvTrailMesh,
 } from "./core/trail.ts";
 import { MV_VIEW_MAIN } from "./core/view.ts";
@@ -34,9 +37,6 @@ import { MvMeshBuffers } from "./gl/mesh.ts";
 import type { MvRenderer } from "./renderer.ts";
 import type { MvScenery } from "./scenery.ts";
 import type { MvAnimationCurve } from "@/types/mv";
-
-/** The kind of note of the trails. */
-export const MV_NOTE_TRAILS = "trails";
 
 /** The fields of a `TrailRenderer` the player reads. */
 interface StoredTrail {
@@ -69,6 +69,9 @@ interface Trail {
     readonly alignment: number;
     readonly textureMode: number;
     readonly textureScale: readonly [number, number];
+    /** How many vertices more each corner and each end is rounded with (`numCornerVertices`, `numCapVertices`). */
+    readonly corners: number;
+    readonly caps: number;
     readonly renderer: MvDrawRenderer;
     readonly draw: MvDraw;
     readonly mesh: MvTrailMesh;
@@ -131,7 +134,6 @@ export class MvTrailRenderers implements MvDrawable {
      * whenever its node is there, as a clip switches it on and off.
      */
     static async build(renderer: MvRenderer, model: MvScenery, components: readonly Costume3dComponent[]): Promise<MvTrailRenderers> {
-        const note = (what: string): void => renderer.stats.note(MV_NOTE_TRAILS, `${model.name}: ${what}`);
         const made = await Promise.all(components.map(async (component): Promise<Trail | null> => {
             if (component.class !== "TrailRenderer") return null;
             const node = component.node === "" ? model.root : model.paths.get(component.node);
@@ -139,7 +141,6 @@ export class MvTrailRenderers implements MvDrawable {
             const stored = component.fields as StoredTrail;
             const parameters = stored.m_Parameters ?? {};
             if (stored.m_Emitting === false) return null;
-            if ((parameters.numCornerVertices ?? 0) > 0 || (parameters.numCapVertices ?? 0) > 0) note("rounded corners and caps");
             const index = stored.m_Materials?.[0]?.$ref?.material;
             const material = index === undefined ? null : await model.material(index);
             if (!material) return null;
@@ -164,6 +165,8 @@ export class MvTrailRenderers implements MvDrawable {
                 alignment: parameters.alignment === MV_TRAIL_TRANSFORM_Z ? MV_TRAIL_TRANSFORM_Z : MV_TRAIL_VIEW,
                 textureMode: parameters.textureMode ?? 0,
                 textureScale: [scale.x ?? 1, scale.y ?? 1],
+                corners: Math.max(Math.floor(parameters.numCornerVertices ?? 0), 0),
+                caps: Math.max(Math.floor(parameters.numCapVertices ?? 0), 0),
                 renderer: drawn,
                 draw: {
                     mesh: anchor as THREE.Mesh, renderer: drawn, material, skin: null, buffers: null as unknown as MvMeshBuffers, gpu: null,
@@ -266,7 +269,9 @@ export class MvTrailRenderers implements MvDrawable {
             }
             low.fill(Infinity);
             high.fill(-Infinity);
-            trailStrip(points, 0, count, trail.alignment, trail.alignment === MV_TRAIL_VIEW ? eye : facing, trail.textureScale[1], mesh, widen);
+            const seenFrom = trail.alignment === MV_TRAIL_VIEW ? eye : facing;
+            if (trail.corners > 0 || trail.caps > 0) trailStripRounded(points, 0, count, trail.alignment, seenFrom, trail.textureScale[1], trail.corners, trail.caps, mesh, widen);
+            else trailStrip(points, 0, count, trail.alignment, seenFrom, trail.textureScale[1], mesh, widen);
             if (mesh.vertices > trail.room || mesh.indexCount > trail.indexRoom) this.grow(trail, mesh.vertices * 2, mesh.indexCount * 2);
             const written = trail.draw.buffers;
             written.update("in_POSITION0", mesh.positions, mesh.vertices * 3);
