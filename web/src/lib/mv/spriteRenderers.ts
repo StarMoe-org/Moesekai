@@ -189,7 +189,8 @@ export class MvSpriteRenderers implements MvDrawable {
                 const material = new MvMaterial(renderer, stored?.name ?? "Sprites-Default", MV_SPRITES_DEFAULT_SHADER, stored?.extras?.unity ?? {}, []);
                 const anchor = new THREE.Object3D();
                 node.add(anchor);
-                const drawnBy = drawRenderer(node, false, true);
+                // A renderer the prefab stores disabled (`m_Enabled` 0) is not drawn until a clip's `m_Enabled` curve switches it on, as trails' and scenery's are.
+                const drawnBy = drawRenderer(node, false, component.enabled !== false);
                 drawnBy.meshes.push(anchor as THREE.Mesh);
                 drawnBy.materials.push(material);
                 drawnBy.order = fields.m_SortingOrder ?? 0;

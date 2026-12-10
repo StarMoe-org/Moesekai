@@ -325,6 +325,12 @@ test("a texture sheet of sprites goes through its sprites as a grid of one row, 
     assert.ok(notes.includes("texture sheet of sprites not read"));
     state = stateAt({ UVModule: sheet }, {}, 4 / 9);
     assert.deepEqual([...state.uv], [0, 0, 1, 1]);
+    // Not the grid the module stores beside its sprites (0260's 2×2, 0423's 5×5), which Unity's Sprites mode does not use.
+    const gridded = { ...sheet, tilesX: 2, tilesY: 2 };
+    assert.equal(system({ UVModule: gridded }).sheet.tilesX * system({ UVModule: gridded }).sheet.tilesY, 1);
+    for (const time of [4 / 9, 4 / 3 + 0.05, 3]) assert.deepEqual([...stateAt({ UVModule: gridded }, {}, time).uv], [0, 0, 1, 1]);
+    // With them read, the stored grid does not count either: the sprites are the frames.
+    assert.deepEqual([...stateAt({ UVModule: gridded }, {}, 4 / 9, IDENTITY, rects).uv], [0.5, 0.5, 1, 1]);
 });
 
 test("the noise is smooth, about -1 to 1, 0 at whole-numbered places, and the same each time", () => {

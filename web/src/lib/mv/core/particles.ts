@@ -152,7 +152,7 @@ export interface MvParticleSheet {
     readonly flipV: number;
     /**
      * The sprites of a sheet of sprites, a frame each, in the order the module lists them; null
-     * for a grid, or for sprites the caller could not read (the grid of one frame is drawn then).
+     * for a grid, or for sprites the caller could not read (the whole texture is drawn as one frame then, the grid the module stores not used).
      */
     readonly sprites: readonly MvSheetSprite[] | null;
 }
@@ -596,11 +596,14 @@ export function readParticleSystem(
     let sheet: MvParticleSheet | null = null;
     if (sheetModule) {
         // Sprites rather than a grid (`mode` 1) whose sprites the caller could not read are drawn as one frame of the whole texture.
+        // Unity's Sprites mode does not use the stored `tilesX`/`tilesY` (the game's keep values of a grid in them, 0423's 5×5,
+        // 0260's 2×2), so the grid is one tile then, not the stored one.
         const ofSprites = sheetModule.mode === 1;
-        if (ofSprites && !sprites?.length) note("texture sheet of sprites not read");
+        const unread = ofSprites && !sprites?.length;
+        if (unread) note("texture sheet of sprites not read");
         sheet = {
-            tilesX: Math.max((sheetModule.tilesX as number | undefined) ?? 1, 1),
-            tilesY: Math.max((sheetModule.tilesY as number | undefined) ?? 1, 1),
+            tilesX: unread ? 1 : Math.max((sheetModule.tilesX as number | undefined) ?? 1, 1),
+            tilesY: unread ? 1 : Math.max((sheetModule.tilesY as number | undefined) ?? 1, 1),
             wholeSheet: (sheetModule.animationType ?? 0) === 0,
             row: sheetModule.rowMode === 1 ? -1 : sheetModule.rowMode === 0 ? (sheetModule.rowIndex as number | undefined) ?? 0 : 0,
             frameOverTime: readMinMaxCurve(sheetModule.frameOverTime),

@@ -141,7 +141,8 @@ export class MvSpriteMasks implements MvDrawable {
                 material.setTexture("_MainTex", read);
                 const anchor = new THREE.Object3D();
                 node.add(anchor);
-                const drawnBy = drawRenderer(node, false, true);
+                // A mask the prefab stores disabled does not mask, as Unity's disabled SpriteMask does not, until a clip switches it on.
+                const drawnBy = drawRenderer(node, false, component.enabled !== false);
                 drawnBy.writesMask = true;
                 drawnBy.meshes.push(anchor as THREE.Mesh);
                 drawnBy.materials.push(material);
