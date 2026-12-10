@@ -254,3 +254,26 @@ test("a stepped particle that a module of the system's own space moves turns as 
     close(sought[2], Math.cos(2) - 1, 0.02);
     close(sought[1], 0, 1e-9);
 });
+
+test("a stepped particle takes on its emitter's velocity as it goes (the Current mode) alike sought and played", () => {
+    // Taking on all of the node's velocity, step by step, it rises with the node: y = t² = 4 at 2 seconds, to within the frame
+    // it is late by and the steps' worth.
+    const spec = system({ moveWithTransform: 1, ShapeModule: { enabled: false }, InheritVelocityModule: { enabled: true, m_Mode: 1, m_Curve: constant(1) } }, { startLifetime: constant(5) }, 0);
+    assert.equal(spec.stepped, true);
+    const particle = { key: 1, birth: 0, loopTime: 0, spread: 0, age: 0, lifetime: 5 };
+    const record = new Float64Array(MV_PARTICLE_BIRTH);
+    const placeAt = (time, played) => {
+        const path = new MvEmitterPath(6);
+        const steps = particlePath(spec), state = particleState();
+        for (const t of played ? grid(time) : [...ownDistanceSeekTimes(time, NaN, 6), time]) {
+            path.record(t, t, standing(t));
+            if (t === 0) particleBirth(spec, SEED, particle, frameAt(0, path), record);
+            if (played || t === time) particleAt(spec, record, t, frameAt(t, path), state, steps);
+        }
+        return [...state.position];
+    };
+    const sought = placeAt(2, false);
+    assert.deepEqual(sought, placeAt(2, true));
+    close(sought[1], 4, 0.1);
+    close(sought[2], 0, 1e-9);
+});

@@ -53,9 +53,10 @@
  * (`MvParticleFrame.emitter`, `core/emitterPath.ts`), at the particle's birth, not as the emitter
  * stands when the particle is first worked out: a particle of the world's space starts where, and
  * turned as, its system stood as it was born, between the frames kept; it inherits the velocity
- * of the frame it was born in (or, as it goes, that of each of its steps), and lives by the speed
- * of that frame; and the places of the trail a system of its own space leaves in the world
- * (`MvParticleTrail.leftInWorld`) are each where the system stood as it was left. Played to a time
+ * of the frame it was born in (or, as it goes, that of the frame ending at the start of each of
+ * its steps), and lives by the speed of that frame; and the places of the trail a system of its
+ * own space leaves in the world (`MvParticleTrail.leftInWorld`) are each where the system stood as
+ * it was left. Played to a time
  * or sought to it, the path is that of the same frames, so the particles are the same.
  *
  * A particle may leave a trail (`MvParticleTrail`, `particleTrail`): where it has been over the
@@ -2227,10 +2228,15 @@ function step(system: MvParticleSystem, birth: Float64Array, current: MvParticle
     const modifier = speedModifierAt(system, birth, u);
     if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, modifier, animated);
     if (system.orbit) addOrbit(system.orbit, birth, u, h, modifier, world, frame, now, animated);
-    // The emitter's velocity as it goes at the time of the step, of a system in the world's space.
+    // The emitter's velocity as it goes at the time of the step, of a system in the world's space. Assumed of Unity: the Current
+    // mode adds the emitter's velocity of the frame being simulated. Here that of the frame kept that ends at the start of the
+    // step exactly (the start, not the middle, nor a hair after it: a step is worked out as soon as the particle's age passes its
+    // start, when the path's newest place is the start or just after it, and a velocity asked for after the newest place is none;
+    // played and sought alike then). A frame late against Unity's, and none for the first step of a particle born at the first
+    // place the path keeps.
     const inherit = system.inherit;
     const emitter = !inherit?.current ? null
-        : frame.emitter ? (frame.emitter.velocityAt(birth[B_BIRTH] + middle, emitterScratch), emitterScratch) : frame.velocity;
+        : frame.emitter ? (frame.emitter.velocityAt(birth[B_BIRTH] + path.age, emitterScratch), emitterScratch) : frame.velocity;
     if (inherit?.current && emitter) {
         const part = evaluateMinMax(inherit.curve, u, birth[B_R_INHERIT]);
         for (let i = 0; i < 3; i++) animated[i] += emitter[i] * part;
