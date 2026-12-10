@@ -970,7 +970,8 @@ function clipTimeAt(system: MvParticleSystem, own: number): number {
     const animation = system.animation, clock = animation?.clock;
     if (!clock || !animation.speed) return system.simulationSpeed > 0 ? own / system.simulationSpeed : 0;
     const speed = animation.speed, step = animation.curves.step, last = clock.length - 1;
-    if (own <= 0 || last < 0) return 0;
+    // Before it started playing (a prewarmed birth), at the speed of the first frame, as `clockAt` goes back.
+    if (own <= 0 || last < 0) return speed[0] > 0 ? own / speed[0] : 0;
     if (own > clock[last]) return speed[last] > 0 ? last * step + (own - clock[last]) / speed[last] : last * step;
     let low = 0, high = last;
     while (high - low > 1) {

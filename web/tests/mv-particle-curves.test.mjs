@@ -145,6 +145,11 @@ test("a system's speed a clip animates is the sum of the speed of each frame: it
     const delayed = system({ startDelay: constant(0.5) }, {}, curves(4, { simulationSpeed: () => 0.5 }));
     close(particleSystemTime(delayed, 7, 2), 0.5, 1e-6);
     close(particleClipTime(delayed, 7, 0.5), 2, 1e-6);
+    // Before the start, as of a prewarmed system's birth, at the speed of the first frame both ways.
+    const prewarmed = system({ prewarm: true }, {}, curves(4, { simulationSpeed: t => (t < 1 ? 2 : 1) }));
+    close(particleSystemTime(prewarmed, 7, -0.5), -1, 1e-6);
+    close(particleClipTime(prewarmed, 7, -1), -0.5, 1e-6);
+    close(particleClipTime(spec, 7, -0.25), -0.25, 1e-6);
 });
 
 test("a particle takes its start values and its place on its shape at the frame it is born in, and keeps them", () => {
