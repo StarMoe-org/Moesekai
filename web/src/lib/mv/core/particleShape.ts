@@ -6,8 +6,9 @@
  * A shape is worked out at its own size, moved, turned and scaled as the module says
  * (`m_Position`, `m_Rotation`, `m_Scale`); a box is a cube of side 1 before that. A mesh is
  * the player's to read from the model file and give the shape (`MvParticleShape.mesh`): its
- * vertices, its edges or its triangles, each along its normal. Of the shapes that follow a
- * mesh not yet given, a sprite or a renderer the particles start at the middle, in any
+ * vertices, its edges or its triangles, each along its normal. So is the mesh of a renderer for
+ * a shape of a renderer (`rendererRef`). Of the shapes that follow a mesh not yet given, a sprite
+ * or a renderer the player does not give a mesh for, the particles start at the middle, in any
  * direction.
  */
 import { documentNumber } from "./curve.ts";
@@ -26,6 +27,7 @@ export const MV_SHAPE_BOX_SHELL = 15;
 export const MV_SHAPE_BOX_EDGE = 16;
 export const MV_SHAPE_DONUT = 17;
 export const MV_SHAPE_RECTANGLE = 18;
+export const MV_SHAPE_MESH_RENDERER = 13;
 
 const SHAPES = new Set([
     MV_SHAPE_SPHERE, MV_SHAPE_HEMISPHERE, MV_SHAPE_CONE, MV_SHAPE_BOX, MV_SHAPE_CONE_VOLUME, MV_SHAPE_CIRCLE, MV_SHAPE_EDGE, MV_SHAPE_BOX_SHELL,
@@ -109,6 +111,12 @@ export interface MvParticleShape {
     readonly randomPosition: number;
     /** The mesh the module names (`m_Mesh`), as the document stores the reference; null for none. */
     readonly meshRef: unknown;
+    /**
+     * The renderer of a shape of a mesh renderer (`m_MeshRenderer`), by the path of its node in the
+     * scene; null for any other shape, or one that names none. Its mesh is the player's to give the
+     * shape (`mesh`).
+     */
+    readonly rendererRef: string | null;
     /** The mesh particles start on, once the player has read it; null until then. */
     mesh: MvParticleMesh | null;
     /** Where on the mesh (`MV_MESH_*`), and how a vertex or an edge is chosen, as a place along all of them. */
@@ -167,6 +175,12 @@ function readSpread(stored: unknown, scale: number): MvShapeSpread {
     };
 }
 
+/** The path of the node of a renderer a document refers to (`{"$ref": {"node", "class"}}`); null for none. */
+function rendererPath(stored: unknown): string | null {
+    const ref = (stored as { $ref?: { node?: unknown; scene?: unknown } } | null | undefined)?.$ref;
+    return ref && typeof ref.node === "string" && ref.scene === undefined ? ref.node : null;
+}
+
 /** The shape module of a component document; null where it is off, or absent, which is the same. */
 export function readParticleShape(stored: unknown): MvParticleShape | null {
     const value = stored as (Record<string, unknown> & { enabled?: boolean; type?: number }) | null | undefined;
@@ -190,6 +204,7 @@ export function readParticleShape(stored: unknown): MvParticleShape | null {
         sphericalDirection: documentNumber(value.sphericalDirectionAmount ?? 0),
         randomPosition: documentNumber(value.randomPositionAmount ?? 0),
         meshRef: type === MV_SHAPE_MESH ? value.m_Mesh ?? null : null,
+        rendererRef: type === MV_SHAPE_MESH_RENDERER ? rendererPath(value.m_MeshRenderer) : null,
         mesh: null,
         placement: (value.placementMode as number | undefined) ?? MV_MESH_VERTEX,
         meshSpawn: readSpread(value.m_MeshSpawn, 1),

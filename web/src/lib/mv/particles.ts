@@ -40,7 +40,8 @@
  * systems are worked out parents first, and a parent that draws nothing itself is worked out for
  * its children's sake; its particles stay in its list after they die as long as what they emitted
  * may live. The planes a system's particles collide with are its collision module's nodes as they
- * stand each frame (`planesOf`).
+ * stand each frame (`planesOf`); a plane of another scene of the file stands where that scene puts it
+ * (`otherPlane`).
  *
  * The game's soft particles (`Soft-Transparent`, and the `SOFT` of `Uber-Transparent`) read no
  * depth of the picture: their programs fade them by the height of each point in the world, from
@@ -72,6 +73,7 @@ import { drawPlace, drawRenderer, MV_IDENTITY, rendererDrawn, type MvDraw, type 
 import { engineMesh } from "./engineMesh.ts";
 import { MvMeshBuffers } from "./gl/mesh.ts";
 import type { MvRenderer } from "./renderer.ts";
+import { mvNodePaths } from "./hierarchy.ts";
 import type { MvModelFile, MvScenery } from "./scenery.ts";
 import { readChannel } from "./skinCpu.ts";
 
@@ -352,6 +354,31 @@ export function particleMeshOf(file: MvModelFile, stored: unknown): Promise<MvPa
     return found;
 }
 
+/**
+ * The mesh of the renderer of `rendererNode`, for a shape of a mesh renderer of the system of
+ * `systemNode` (`MvParticleShape.rendererRef`): all its primitives as one, in Unity's space of the
+ * mesh; null where the node has no mesh that does not follow a skeleton. The renderer need not draw
+ * (that of 0141 has no material the player draws): its mesh is all the shape takes of it.
+ *
+ * Unity starts the particles on the renderer's mesh where the renderer is. The player takes the
+ * mesh in the system's space instead, as though the renderer stood where the system does: in the
+ * game's effects it does (the four systems of 0141 and the renderer they name are of one place,
+ * turn and scale, and no clip moves them apart). One that does not is noted.
+ */
+function rendererShape(rendererNode: THREE.Object3D | undefined, systemNode: THREE.Object3D, note: (what: string) => void): MvParticleMesh | null {
+    if (!rendererNode) return null;
+    // The node's mesh: the node itself where it has one primitive, those of its own that hang from it where it has more.
+    const own = (object: THREE.Object3D): object is THREE.Mesh => (object as THREE.Mesh).isMesh === true && (object as THREE.SkinnedMesh).isSkinnedMesh !== true;
+    const meshes = own(rendererNode) ? [rendererNode] : rendererNode.children.filter(child => own(child) && child.userData.name === undefined) as THREE.Mesh[];
+    if (meshes.length === 0) return null;
+    rendererNode.updateWorldMatrix(true, false);
+    systemNode.updateWorldMatrix(true, false);
+    const relative = new THREE.Matrix4().copy(systemNode.matrixWorld).invert().multiply(rendererNode.matrixWorld).elements;
+    const identity = new THREE.Matrix4().elements;
+    if (relative.some((value, i) => Math.abs(value - identity[i]) > 1e-5)) note("a shape of a renderer away from its system");
+    return meshOfGeometries(meshes.map(mesh => mesh.geometry));
+}
+
 /** The primitives `geometries` of a model file as one mesh, back in Unity's space: x and the normals turned around, v upwards. */
 function meshOfGeometries(geometries: readonly THREE.BufferGeometry[]): MvParticleMesh | null {
     let vertices = 0, indexCount = 0;
@@ -483,6 +510,11 @@ export class MvParticleSystems implements MvDrawable {
             if (!node || !stored || !collected.has(node)) return;
             const spec = readParticleSystem(component.fields as Record<string, unknown>, note);
             const mode = stored.m_RenderMode ?? MODE_BILLBOARD;
+            // How Unity stretches a particle by the camera's velocity is not published (its manual says no more than that a faster
+            // camera stretches it more), nor is the camera's velocity at hand (it would be told from frame to frame, which a seek
+            // does not have). The six renderers of the game that ask for it (0368, the clip `eff_0368_01_m 4` at 141.47 s) are
+            // seen only while the camera stands still, up to its cut at about 142.37 s, after which they are out of the picture:
+            // without it they look as they would in the game, but at the frame of that cut.
             if (mode === MODE_STRETCH && (stored.m_CameraVelocityScale ?? 0) !== 0) note("stretched by the camera's velocity");
             const drawn = drawRenderer(node, false, true);
             // Drawn inside or outside the sprite masks (`core/spriteMask.ts`), its trails with it.
@@ -512,9 +544,9 @@ export class MvParticleSystems implements MvDrawable {
                 renderer: drawn, draw: null, trailDraw: null, trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, place: new Float64Array(3), velocity: new Float64Array(3), vertexRoom: 0, indexRoom: 0,
                 positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
                 frame: { clipTime: 0, matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), velocity: new Float64Array(3), planes: undefined },
-                planes: (spec.collision?.planes ?? []).map(path => {
-                    const found = path === null ? null : nodeAt(path) ?? null;
-                    if (path !== null && !found) note("collision planes not found");
+                planes: (spec.collision?.planes ?? []).map(plane => {
+                    const found = plane === null ? null : plane.scene === null ? nodeAt(plane.node) ?? null : otherPlane(file, plane.scene, plane.node);
+                    if (plane !== null && !found) note("collision planes not found");
                     return found;
                 }),
                 links: [], sources: null, worked: false,
@@ -528,6 +560,11 @@ export class MvParticleSystems implements MvDrawable {
                     shape.mesh = found;
                     if (!found) note("a shape of a mesh not read");
                 }));
+            }
+            // A shape of a mesh renderer starts them on that renderer's mesh (`rendererShape`).
+            if (shape?.rendererRef !== null && shape?.rendererRef !== undefined) {
+                shape.mesh = rendererShape(nodeAt(shape.rendererRef), node, note);
+                if (!shape.mesh) note("a shape of a renderer not found");
             }
             // The trails draw with the second material, whatever the particles draw as, after them.
             const trailMaterial = spec.trail ? stored.m_Materials?.[1]?.$ref?.material : undefined;
@@ -885,9 +922,15 @@ export class MvParticleSystems implements MvDrawable {
             }
         }
         if (trail) {
-            if (ribbon && ribbonCount > 1) {
-                growPoints(ribbonCount);
-                points = particleRibbons(trail, ribbonPlaces, ribbonCount, ribbonAges, ribbonRandoms, trailPoints, 0, trailStrips);
+            // Ribbons that hang from the node start at its place in the world, and one particle is enough for them.
+            const attached = trail.attachToTransform;
+            if (ribbon && ribbonCount > (attached ? 0 : 1)) {
+                growPoints(ribbonCount + (attached ? trail.ribbonCount : 0));
+                const m = frame.matrix;
+                ribbonOrigin[0] = m[12];
+                ribbonOrigin[1] = m[13];
+                ribbonOrigin[2] = m[14];
+                points = particleRibbons(trail, ribbonPlaces, ribbonCount, ribbonAges, ribbonRandoms, trailPoints, 0, trailStrips, attached ? ribbonOrigin : null);
             }
             this.writeTrails(system, eye, trail.textureScale[1]);
         }
@@ -1174,6 +1217,8 @@ function linkSubEmitters(systems: readonly System[], byComponent: ReadonlyMap<nu
             // Not into a loop: the child may not emit, below it, the parent.
             const below = (system: System): boolean => system === parent || system.links.some(link => below(link.child));
             if (below(child)) return;
+            // Ribbons of each parent's particles apart are not made (`MvParticleTrail.splitByParent`): they join all of the child's.
+            if (child.spec.trail?.splitByParent && !child.sources) note("ribbons split by their parents");
             child.sources ??= new Map();
             parent.links.push({ parent, child, index, emitter, spec: child.spec, ratio: 1 });
         });
@@ -1326,6 +1371,8 @@ let worked = new Float64Array(1024 * STRIDE);
 /** The places of the trails of a system as they are written (`MV_TRAIL_POINT` numbers each), and where each trail starts and how many places it has. */
 let trailPoints = new Float64Array(4096 * MV_TRAIL_POINT);
 const trailStrips: number[] = [];
+/** The place of the node of a system whose ribbons hang from it, in Unity's world. */
+const ribbonOrigin = new Float64Array(3);
 /** The particles a ribbon joins, as places of a trail, with each one's part of its lifetime gone and its random number. */
 let ribbonPlaces = new Float64Array(256 * MV_TRAIL_POINT), ribbonAges = new Float64Array(256), ribbonRandoms = new Float64Array(256);
 
@@ -1463,6 +1510,26 @@ function parentOf(spec: MvParticleSystem, frame: Frame, position: ArrayLike<numb
 function nodeShown(node: THREE.Object3D): boolean {
     for (let at: THREE.Object3D | null = node; at; at = at.parent) if (!at.visible) return false;
     return true;
+}
+
+/**
+ * A collision plane of the scene `scene` of `file` other than the system's (`MvCollisionPlane`):
+ * its node of the path `path` where it stands in that scene, which nothing moves, as a node of
+ * its own that hangs from nothing. Null where the file has no such node.
+ */
+function otherPlane(file: MvModelFile, scene: number, path: string): THREE.Object3D | null {
+    const source = file.gltf.scenes[scene];
+    if (!source) return null;
+    const root = source.children[0] ?? source;
+    const node = path === "" ? root : mvNodePaths(root).get(path);
+    if (!node) return null;
+    const plane = new THREE.Object3D();
+    plane.matrixAutoUpdate = false;
+    plane.matrixWorldAutoUpdate = false;
+    // The scene as the file puts it together, without moving anything of it.
+    const local = new THREE.Matrix4();
+    for (let at: THREE.Object3D | null = node; at; at = at.parent) plane.matrixWorld.premultiply(local.compose(at.position, at.quaternion, at.scale));
+    return plane;
 }
 
 /**
