@@ -729,7 +729,7 @@ export function readParticleSystem(
     };
     const maxLifetime = Math.max(longest("InitialModule.startLifetime", startLifetime) * (lifetimeBySpeed ? Math.max(maxOfMinMax(lifetimeBySpeed.value), 0) : 1), 0);
     // A trail is as long as a part of its particle's lifetime, times its size where the size says.
-    const trail = readTrail(fields.TrailModule, worldSpace, note);
+    const trail = readTrail(fields.TrailModule, worldSpace);
     const trailSeconds = trail && !trail.ribbon
         ? Math.max(maxOfMinMax(trail.lifetime), 0) * maxLifetime * (trail.sizeAffectsLifetime ? Math.max(longest("InitialModule.startSize", startSize), 1) : 1)
         : 0;
@@ -883,7 +883,7 @@ function readCollision(module: unknown, note: (what: string) => void): MvParticl
 }
 
 /** The trails module of the stored fields; null where it is off, or leaves no trail. */
-function readTrail(module: unknown, worldSpace: boolean, note: (what: string) => void): MvParticleTrail | null {
+function readTrail(module: unknown, worldSpace: boolean): MvParticleTrail | null {
     if (!on(module)) return null;
     const ribbon = module.mode === 1;
     const ratio = Math.min(Math.max(number(module.ratio, 1), 0), 1);
