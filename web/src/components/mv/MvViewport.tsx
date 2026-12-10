@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, EmptyState, Icon, IconButton, LinearProgress, Slider, cn } from "@/components/md3";
 import { mdFullscreen, mdFullscreenExit, mdPauseFill, mdPlayArrowFill, mdSmartDisplay, mdWandShine } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { isStalled } from "@/lib/costume3d/request";
 import { MvStage, MvStageError, mvFailureOf, type MvFailure, type MvStageLoad, type MvStageNotes, type MvStagePhase } from "@/lib/mv/stage";
 
 interface MvViewportProps {
@@ -28,7 +29,8 @@ interface LoadState {
     phase: MvStagePhase;
     /** The share of the phase that is done; null when it cannot be told. */
     share: number | null;
-    failure: { kind: MvFailure; detail: string } | null;
+    /** How the load failed; `stalled` is the seconds nothing arrived for, where its requests stalled. */
+    failure: { kind: MvFailure; detail: string; stalled?: number } | null;
     shown: boolean;
 }
 
@@ -158,7 +160,13 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
         }, (error: unknown) => {
             if (controller.signal.aborted) return;
             console.warn("[mv] load failed", error);
-            state({ failure: { kind: mvFailureOf(error), detail: error instanceof Error ? error.message : String(error) } });
+            state({
+                failure: {
+                    kind: mvFailureOf(error),
+                    detail: error instanceof Error ? error.message : String(error),
+                    ...(isStalled(error) ? { stalled: error.seconds } : {}),
+                },
+            });
             notesRef.current?.(stage.notes);
         });
         return () => controller.abort();
@@ -184,7 +192,12 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
         : stopped !== null
             ? { title: t("page.mv.status.loadFailed"), detail: stopped, retry: () => setAttempt(n => n + 1) }
         : failure?.kind === "loadFailed"
-            ? { title: t("page.mv.status.loadFailed"), detail: failure.detail, retry: () => setAttempt(n => n + 1) }
+            ? {
+                title: t("page.mv.status.loadFailed"),
+                // A load whose requests stalled says so, not which request it was.
+                detail: failure.stalled !== undefined ? t("page.mv.status.stalled", { seconds: String(failure.stalled) }) : failure.detail,
+                retry: () => setAttempt(n => n + 1),
+            }
             : failure ? { title: t(`page.mv.status.${failure.kind}`) } : null;
 
     const togglePlay = useCallback(() => {
