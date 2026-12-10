@@ -24,18 +24,19 @@ export class MvClock {
     /** Whether the video is playing. */
     playing = false;
     /**
-     * The length of the video in seconds. With sound it is that of the song, followed by up to
+     * The length of the video in seconds. With sound it is that of the song, followed by
      * `MV_AFTER_SONG` seconds of the timelines and then the `MV_FADE_OUT` seconds of the fade to
      * black: when the song ends the game waits that long with the timelines running, then fades
      * the picture out as they go on, and leaves (`BaseLiveController.CallPreExit`,
-     * `MusicVideoController.LiveExit`). Some timelines run on well past that (the rim lights of
-     * 0074 to 180 s, the song being 84 s), and the game never shows those. Without sound it is
-     * the length of the timelines, with no fade.
+     * `MusicVideoController.LiveExit`). The wait is not shortened for timelines that end before
+     * it, which hold their last pose. Some timelines run on well past it (the rim lights of 0074
+     * to 180 s, the song being 84 s), and the game never shows those. Without sound it is the
+     * length of the timelines, with no fade.
      */
     duration = 0;
     /**
-     * Where the picture starts to fade to black, in seconds (`mvFade`): the end of what is shown
-     * of the timelines after the song, `MV_FADE_OUT` seconds before the end of the video.
+     * Where the picture starts to fade to black, in seconds (`mvFade`): `MV_AFTER_SONG` seconds
+     * after the song, `MV_FADE_OUT` seconds before the end of the video.
      * Infinity for a video without sound, which does not fade.
      */
     fadeFrom = Infinity;
@@ -127,8 +128,9 @@ export class MvClock {
                     throw error;
                 }
                 const song = this.transport.getSnapshot().durationSec;
-                // Timelines that end within the seconds after the song end what is shown of them, and the fade follows.
-                this.fadeFrom = Math.max(song, Math.min(duration, song + MV_AFTER_SONG));
+                // The game waits its seconds after the song however long the timelines are (`CallPreExit`): timelines that end
+                // before then hold their last pose, and those that run on past the fade are not shown.
+                this.fadeFrom = song + MV_AFTER_SONG;
                 this.transport.setDuration(this.fadeFrom + MV_FADE_OUT);
             }
             return turn === this.turn;
