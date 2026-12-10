@@ -13,6 +13,7 @@
  */
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import type { MvData, MvShaderDocument, MvTimelineDocument } from "@/types/mv";
+import { fetchUnlessStalled } from "../costume3d/request.ts";
 import { MvClip } from "./core/clipBinary.ts";
 import { MV_FORMATS, MV_FORMS, MV_SCENE_COMPONENTS_VERSION, MvFormatError, mvDataAsset, mvEffectAsset, mvTimelineAsset } from "./core/config.ts";
 import { mvMusicItemAsset, mvMusicItemDirectory } from "./core/musicItem.ts";
@@ -70,7 +71,7 @@ export class MvPublication {
      * `MV_CLIENT_ASSETS`) from the view `client` opens, once it is first needed; it gives null
      * where the client view is not published, and by default.
      */
-    constructor(source: MvAssetSource, request: Request = (url, init) => fetch(url, init), client: () => Promise<MvAssetSource | null> = async () => null) {
+    constructor(source: MvAssetSource, request: Request = (url, init) => fetchUnlessStalled(url, init), client: () => Promise<MvAssetSource | null> = async () => null) {
         this.source = source;
         this.request = request;
         this.openClient = client;

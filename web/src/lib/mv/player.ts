@@ -50,6 +50,7 @@
 import * as THREE from "three";
 import type { Costume3dAssetDocument } from "@/types/costume3d";
 import type { Costume3dPublication } from "../costume3d/publication.ts";
+import { isStalled } from "../costume3d/request.ts";
 import { MV_NOTE_IGNORED, MvRig, mvModelRig } from "./binding.ts";
 import { MV_FACE_SHADOW_LIMIT_KEYWORD, MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
 import { MV_MAIN_CAMERA, MvCameraRig } from "./components/camera.ts";
@@ -68,7 +69,7 @@ import {
     MV_MUSIC_ITEM_OPAQUE_SHADER, MV_MUSIC_ITEM_TRANSPARENT_SHADER, MV_TRACK_MUSIC_ITEM_OPACITY, MV_TRACK_MUSIC_ITEM_SCALE_OVERRIDE, MV_TRACK_MUSIC_ITEM_UV_SCROLL,
     isMusicItemTrack, musicItemEntries, musicItemRoutes,
 } from "./core/musicItem.ts";
-import { mvSettle, mvUnreadReason } from "./core/settle.ts";
+import { mvSettle, mvUnlessUnread, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
@@ -526,10 +527,13 @@ export class MvPlayer {
         const progress = options.onProgress ?? (() => {});
         let timelines = 0;
         // The shaders of post-processing are read beside everything else; a video is shown without it where they cannot be.
-        const post = renderer.post?.load().catch(() => {
+        const post = renderer.post?.load().catch(error => {
+            // A request that stalled fails the load, which may be tried again.
+            if (isStalled(error)) throw error;
             stats.note(MV_NOTE_POST, "shaders not read");
             return false;
         });
+        post?.catch(() => {});
         // The timelines of the stage and of the penlights are played where the stage is put up; that of penlights that
         // are not published is not read, which is asked beside the timelines (where it cannot be told, it is read).
         const penlightAsset = options.stage?.penlight ?? null;
@@ -607,14 +611,16 @@ export class MvPlayer {
         // And what the performers hold, with the shaders its script draws it with where one is published.
         const holding = (itemEntries.length > 0 ? loadMusicItems(renderer, publication, itemEntries, signal) : Promise.resolve([])).then(async models => {
             const swapped = models.some((model, i) => model !== null && !itemEntries[i].ownShaders);
-            const read = (name: string): Promise<MvShader | null> => renderer.shaders.load(name).catch(() => null);
+            const read = (name: string): Promise<MvShader | null> => mvUnlessUnread(renderer.shaders.load(name), signal);
             const [opaque, transparent] = swapped ? await Promise.all([read(MV_MUSIC_ITEM_OPAQUE_SHADER), read(MV_MUSIC_ITEM_TRANSPARENT_SHADER)]) : [null, null];
             if (itemEntries.length > 0) progress("models", ++modelled, modelCount);
             return { models, shaders: { opaque, transparent } satisfies MvMusicItemShaders };
         });
         holding.catch(() => {});
         // The shader that marks where a stage's mirror is, which the game keeps in its client package; without it the mirror shows nothing.
-        const mirrorStencil = options.stage?.planarReflection ? renderer.shaders.load(MV_MIRROR_STENCIL_SHADER).catch(() => null) : Promise.resolve(null);
+        // A request for it that stalled fails the load, where the mirror is drawn.
+        const mirrorStencil = options.stage?.planarReflection ? mvUnlessUnread(renderer.shaders.load(MV_MIRROR_STENCIL_SHADER), signal) : Promise.resolve(null);
+        mirrorStencil.catch(() => {});
         // The material of the shadows below the toes, which the game keeps in its client package.
         const crossShadow = options.stage ? loadCrossShadowMaterial(renderer, publication, signal) : Promise.resolve(null);
         crossShadow.catch(() => {});

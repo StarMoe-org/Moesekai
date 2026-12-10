@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import type { Costume3dAssetDocument } from "@/types/costume3d";
 import { readTimelineMaterial } from "./core/material.ts";
+import { mvUnreadReason } from "./core/settle.ts";
 import {
     MV_CROSS_SHADOW_FLOOR, MV_DIRECTIONAL_SHADOW_FLOOR, directionalShadowAlpha, directionalShadowPlace, shadowFade, shadowPaths, type MvShadowMix,
 } from "./core/shadow.ts";
@@ -19,7 +20,7 @@ import { buffersOf, drawPlace, drawRenderer, drawn, type MvDraw, type MvDrawable
 import type { MvCharacter } from "./character.ts";
 import { nameGameObject } from "./hierarchy.ts";
 import { MvMaterial, MvMaterialOverrides } from "./material.ts";
-import { MvDocumentError, type MvPublication } from "./publication.ts";
+import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { MvCpuSkin } from "./skinCpu.ts";
 
@@ -225,8 +226,8 @@ export async function loadCrossShadowMaterial(renderer: MvRenderer, publication:
         material.setTexture("_MainTex", await renderer.textures.load(image, {}, signal));
         return material;
     } catch (error) {
-        if (signal?.aborted) throw error;
-        return note(error instanceof MvDocumentError ? `${error.reason}` : "not read");
+        // An aborted load, or a request that stalled, is not left out (`mvUnreadReason` throws again).
+        return note(mvUnreadReason(error, signal));
     }
 }
 
@@ -257,8 +258,7 @@ export async function loadTimelineMaterial(
                 return null;
             }
             return renderer.textures.load(file, {}, signal).catch(error => {
-                if (signal?.aborted) throw error;
-                renderer.stats.note(MV_NOTE_SHADOW, `${label}: texture ${property} not read`);
+                renderer.stats.note(MV_NOTE_SHADOW, `${label}: texture ${property} ${mvUnreadReason(error, signal)}`);
                 return null;
             });
         })),
