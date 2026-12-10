@@ -61,6 +61,7 @@ import type { MvDrawable, MvDrawRenderer } from "./draw.ts";
 import { MvParticleSystems } from "./particles.ts";
 import { MvTrailRenderers } from "./trails.ts";
 import { MvSpriteMasks } from "./spriteMasks.ts";
+import { MvSpriteRenderers } from "./spriteRenderers.ts";
 import { MvStageScripts, type MvStageScreens } from "./components/stage.ts";
 import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
@@ -74,12 +75,12 @@ export const MV_TRACK_LIVE_EFFECT = "LiveEffectTrack";
 
 /**
  * The classes of the components the effects' documents list that the player does not run, noted:
- * the sprites (two, in 0457, of an engine shader no shader program carries). The sprite masks are
- * run (`spriteMasks.ts`). The colliders (`BoxCollider`, `MeshCollider`) draw nothing and
+ * none now. The sprite masks are run (`spriteMasks.ts`), and the sprite renderers
+ * (`spriteRenderers.ts`). The colliders (`BoxCollider`, `MeshCollider`) draw nothing and
  * are left over in the prefabs: no trigger module of the effects lists one, and the systems that
  * collide with the world, which would need them, are noted as such (`core/particles.ts`).
  */
-const NOT_RUN = new Set(["SpriteRenderer"]);
+const NOT_RUN = new Set<string>();
 
 /** What a node of the effects' model file says of its animator (`extras`). */
 interface AnimatorExtras {
@@ -104,7 +105,7 @@ interface Animator {
     own: MvBoundClip | null;
 }
 
-/** The effects' asset and the objects of its document, which the sprite masks and the texture sheets of sprites take their sprites from. */
+/** The effects' asset and the objects of its document, which the sprite masks, the texture sheets of sprites and the sprite renderers take their sprites from. */
 interface EffectsDocument {
     readonly asset: Costume3dAssetDocument;
     readonly objects: readonly MvObject[];
@@ -129,6 +130,8 @@ export class MvEffectInstance {
     readonly trails: MvTrailRenderers;
     /** Its sprite masks (`SpriteMask`), which the particles of some of its renderers, or of others, are drawn inside or outside of. */
     readonly masks: MvSpriteMasks;
+    /** Its sprites (`SpriteRenderer`). */
+    readonly sprites: MvSpriteRenderers;
     scripts: MvStageScripts | null = null;
     /** Its scripts that choose the cameras of their nodes, a node before what hangs from it; made as its clips are bound. */
     cameras: CameraSelect[] = [];
@@ -137,7 +140,7 @@ export class MvEffectInstance {
 
     constructor(
         label: string, clip: MvTimelineClip, template: MvEffectTemplate, model: MvScenery, components: readonly Costume3dComponent[], collected: ReadonlySet<THREE.Object3D>,
-        particles: MvParticleSystems, trails: MvTrailRenderers, masks: MvSpriteMasks,
+        particles: MvParticleSystems, trails: MvTrailRenderers, masks: MvSpriteMasks, sprites: MvSpriteRenderers,
     ) {
         this.label = label;
         this.clip = clip;
@@ -148,6 +151,7 @@ export class MvEffectInstance {
         this.particles = particles;
         this.trails = trails;
         this.masks = masks;
+        this.sprites = sprites;
     }
 
     /** Whether the instance is shown: its clip plays. */
@@ -176,7 +180,7 @@ export class MvEffects {
         this.tracks = tracks;
         this.director = director;
         this.instances = tracks.flatMap(track => track.instances.filter((instance): instance is MvEffectInstance => instance !== null));
-        this.drawables = this.instances.flatMap(instance => [instance.model, instance.particles, instance.trails, instance.masks]);
+        this.drawables = this.instances.flatMap(instance => [instance.model, instance.particles, instance.trails, instance.masks, instance.sprites]);
         nameGameObject(this.root, "Effect");
     }
 
@@ -224,6 +228,7 @@ export class MvEffects {
                 instance.particles.dispose();
                 instance.trails.dispose();
                 instance.masks.dispose();
+                instance.sprites.dispose();
                 instance.model.dispose();
             }
             throw failure.error;
@@ -332,6 +337,7 @@ export class MvEffects {
             instance.particles.draw(instance.time, camera, views);
             instance.trails.draw(instance.time, camera, views);
             instance.masks.pose(views);
+            instance.sprites.pose(views);
         }
     }
 
@@ -340,6 +346,7 @@ export class MvEffects {
             instance.particles.dispose();
             instance.trails.dispose();
             instance.masks.dispose();
+            instance.sprites.dispose();
             instance.model.dispose();
         }
         this.root.removeFromParent();
@@ -393,16 +400,18 @@ async function instantiate(
     root.visible = true;
     const collected = new Set(collectedNodes(root, MV_SCENE_TREE, node => extrasOf(node).active !== false));
     for (const drawn of model.renderers) if (collected.has(drawn.node)) drawn.enabled = true;
-    let particles: MvParticleSystems | null = null, masks: MvSpriteMasks | null = null;
+    let particles: MvParticleSystems | null = null, masks: MvSpriteMasks | null = null, sprites: MvSpriteRenderers | null = null;
     const objects = { publication, asset: effects.asset, objects: effects.objects, signal };
     try {
         particles = await MvParticleSystems.build(renderer, file, model, components, collected, label, objects);
         masks = await MvSpriteMasks.build(renderer, publication, effects.asset, effects.objects, model, components, collected, signal);
+        sprites = await MvSpriteRenderers.build(renderer, objects, file, model, components, collected);
         const trails = await MvTrailRenderers.build(renderer, model, components);
-        return new MvEffectInstance(label, clip, template, model, components, collected, particles, trails, masks);
+        return new MvEffectInstance(label, clip, template, model, components, collected, particles, trails, masks, sprites);
     } catch (error) {
         particles?.dispose();
         masks?.dispose();
+        sprites?.dispose();
         model.dispose();
         throw error;
     }
@@ -445,7 +454,7 @@ function rigsOf(instance: MvEffectInstance, stats: MvStats): void {
             rig.shapes(below, drawn.meshes);
             rig.renderer(below, drawn);
         }
-        for (const drawn of [...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers]) {
+        for (const drawn of [...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers, ...instance.sprites.renderers]) {
             const path = pathOf.get(drawn.node);
             const below = path === undefined ? null : path === base ? "" : relative(path);
             if (below !== null) rig.renderer(below, drawn);
@@ -600,7 +609,7 @@ function camerasOf(instance: MvEffectInstance): CameraSelect[] {
     const scripts = (instance.scripts?.effectCameras ?? []).filter(script => script.component.enabled);
     if (scripts.length === 0) return [];
     const { model } = instance;
-    const all = [...model.renderers, ...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers];
+    const all = [...model.renderers, ...instance.particles.renderers, ...instance.trails.renderers, ...instance.masks.renderers, ...instance.sprites.renderers];
     const made = scripts.map(({ path, node, component }) => {
         let own: FieldCurve | null = null, controller: FieldCurve | null = null;
         for (const animator of instance.animators) {
