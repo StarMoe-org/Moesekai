@@ -298,6 +298,11 @@ interface System {
     readonly links: SubLink[];
     /** Where it is a sub emitter's system, the particles it emits for each event of a parent, by their key; null for one that emits on its own. */
     sources: Map<number, SubSource> | null;
+    /**
+     * The node of the renderer its shape is the mesh of, while it has not been seen apart from the
+     * system's (`rendererShape`), to tell where a clip moves it apart; null otherwise.
+     */
+    shapeRenderer: THREE.Object3D | null;
     /** Whether its particles are worked out this frame: it draws, or emits the particles of one that does. */
     worked: boolean;
     /** How many vertices and indices the buffers hold room for. */
@@ -363,7 +368,9 @@ export function particleMeshOf(file: MvModelFile, stored: unknown): Promise<MvPa
  * Unity starts the particles on the renderer's mesh where the renderer is. The player takes the
  * mesh in the system's space instead, as though the renderer stood where the system does: in the
  * game's effects it does (the four systems of 0141 and the renderer they name are of one place,
- * turn and scale, and no clip moves them apart). One that does not is noted.
+ * turn and scale, and no clip moves them apart). One that stands apart from it here is noted, and
+ * one a clip moves apart from it is noted at the first frame it is worked out apart (`write`, by
+ * `System.shapeRenderer`); the shape is not moved with it.
  */
 function rendererShape(rendererNode: THREE.Object3D | undefined, systemNode: THREE.Object3D, note: (what: string) => void): MvParticleMesh | null {
     if (!rendererNode) return null;
@@ -373,10 +380,18 @@ function rendererShape(rendererNode: THREE.Object3D | undefined, systemNode: THR
     if (meshes.length === 0) return null;
     rendererNode.updateWorldMatrix(true, false);
     systemNode.updateWorldMatrix(true, false);
-    const relative = new THREE.Matrix4().copy(systemNode.matrixWorld).invert().multiply(rendererNode.matrixWorld).elements;
-    const identity = new THREE.Matrix4().elements;
-    if (relative.some((value, i) => Math.abs(value - identity[i]) > 1e-5)) note("a shape of a renderer away from its system");
+    if (rendererApart(rendererNode, systemNode)) note(RENDERER_APART);
     return meshOfGeometries(meshes.map(mesh => mesh.geometry));
+}
+
+const RENDERER_APART = "a shape of a renderer away from its system";
+const apartScratch = new THREE.Matrix4();
+
+/** Whether `rendererNode` stands apart from `systemNode` in the world (place, turn or scale), as their world matrices are now. */
+function rendererApart(rendererNode: THREE.Object3D, systemNode: THREE.Object3D): boolean {
+    const relative = apartScratch.copy(systemNode.matrixWorld).invert().multiply(rendererNode.matrixWorld).elements;
+    for (let i = 0; i < 16; i++) if (Math.abs(relative[i] - (i % 5 === 0 ? 1 : 0)) > 1e-5) return true;
+    return false;
 }
 
 /** The primitives `geometries` of a model file as one mesh, back in Unity's space: x and the normals turned around, v upwards. */
@@ -549,7 +564,7 @@ export class MvParticleSystems implements MvDrawable {
                     if (plane !== null && !found) note("collision planes not found");
                     return found;
                 }),
-                links: [], sources: null, worked: false,
+                links: [], sources: null, worked: false, shapeRenderer: null,
             };
             systems.push(system);
             byComponent.set(index, system);
@@ -563,8 +578,10 @@ export class MvParticleSystems implements MvDrawable {
             }
             // A shape of a mesh renderer starts them on that renderer's mesh (`rendererShape`).
             if (shape?.rendererRef !== null && shape?.rendererRef !== undefined) {
-                shape.mesh = rendererShape(nodeAt(shape.rendererRef), node, note);
+                const rendererNode = nodeAt(shape.rendererRef);
+                shape.mesh = rendererShape(rendererNode, node, note);
                 if (!shape.mesh) note("a shape of a renderer not found");
+                else if (rendererNode && !rendererApart(rendererNode, node)) system.shapeRenderer = rendererNode;
             }
             // The trails draw with the second material, whatever the particles draw as, after them.
             const trailMaterial = spec.trail ? stored.m_Materials?.[1]?.$ref?.material : undefined;
@@ -771,6 +788,11 @@ export class MvParticleSystems implements MvDrawable {
         if (time < system.time) forgetAll(system);
         const frame = frameOf(system.node, spec.scalingMode, system.frame);
         frame.clipTime = time;
+        // A clip that moves the renderer of its shape apart from it (none in the game's effects) is noted, once.
+        if (system.shapeRenderer && rendererApart(system.shapeRenderer, system.node)) {
+            this.note(RENDERER_APART);
+            system.shapeRenderer = null;
+        }
         planesOf(system, frame);
         emitterVelocity(system, time, frame);
         system.time = time;

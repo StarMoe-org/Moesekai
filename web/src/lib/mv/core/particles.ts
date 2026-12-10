@@ -87,9 +87,11 @@
  * Left out, and noted: the lights module (no system of the game's effects has it on), a trigger
  * module that would act (none does), collision with the world, the sprites of a texture sheet, the
  * shapes of a skinned renderer (none of the game's effects has one) or of a sprite (nor of one), and
- * a shape of a renderer that names no renderer (three systems of 0536), which starts its particles
- * at the middle; ribbons of a sub emitter split by their parents (no such sub emitter in the
- * game's effects, `MvParticleTrail.splitByParent`); and a stretched particle's stretch by the
+ * a shape of a renderer that names no renderer (three systems of 0536), or one of another scene of
+ * the file (none), which starts its particles at the middle; a shape of a renderer that stands, or
+ * that a clip moves, apart from its system (none: `particles.ts` takes the mesh where the system
+ * is); ribbons of a sub emitter split by their parents (no such sub emitter in the game's effects,
+ * `MvParticleTrail.splitByParent`); and a stretched particle's stretch by the
  * camera's velocity (`m_CameraVelocityScale`, drawn by `particles.ts` without it). A particle that
  * takes on its emitter's velocity, or lives by its emitter's speed, is given what the emitter does
  * at the frame it is worked out at rather than at its birth, so it may differ between playing and
@@ -105,7 +107,7 @@ import {
 } from "./particleCurves.ts";
 import { noise1, noise2, noise3Times3 } from "./noise.ts";
 import { MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_WIDTH, trailAlong } from "./trail.ts";
-import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
+import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rendererPath, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
 
 /** Unity's simulation spaces (`moveWithTransform`): the system's own, or the world's. */
 const SPACE_WORLD = 1;
@@ -545,6 +547,9 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void,
     // One that names no renderer starts its particles at the middle, as one of a shape of no mesh does: what Unity does then is not known.
     if ((shapeType === 13 || shapeType === 14) && !(shapeModule!.type === 13 ? shapeModule!.m_MeshRenderer : shapeModule!.m_SkinnedMeshRenderer)) note("a shape of a renderer that names none");
     else if (shapeType === 14) note("the shape of a skinned renderer");
+    // One that names a renderer of another scene of the file (as a collision plane may name one), or names it in a way the
+    // player does not read, is not given its mesh, and starts its particles at the middle too. None of the game's effects has one.
+    else if (shapeType === 13 && rendererPath(shapeModule!.m_MeshRenderer) === null) note("a shape of a renderer of another scene");
     if (shapeType === 19 || shapeType === 20) note("the shape of a sprite");
 
     // A module a clip switches on and off is read whatever it stores, and is on at the frames the clip says.

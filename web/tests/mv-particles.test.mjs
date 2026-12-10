@@ -771,6 +771,18 @@ test("a shape of a mesh has particles start at its vertices, along its edges or 
     assert.ok(corners.some(([x, y]) => x === emit(renderer, 1).position[0] && y === emit(renderer, 1).position[1]));
     // One that names none, from the middle.
     assert.equal(readParticleShape({ enabled: true, type: 13, m_MeshRenderer: null }).rendererRef, null);
+    // One of a renderer of another scene of the file is given no mesh, from the middle too, and is noted; one of its own is not.
+    const elsewhere = { $ref: { scene: 1, node: "root/item", class: "MeshRenderer" } };
+    assert.equal(readParticleShape({ enabled: true, type: 13, m_MeshRenderer: elsewhere }).rendererRef, null);
+    const notes = [];
+    system({ ShapeModule: { enabled: true, type: 13, m_MeshRenderer: elsewhere } }, {}, notes);
+    assert.deepEqual(notes, ["a shape of a renderer of another scene"]);
+    const own = [];
+    system({ ShapeModule: { enabled: true, type: 13, m_MeshRenderer: { $ref: { node: "root/item", class: "MeshRenderer" } } } }, {}, own);
+    assert.deepEqual(own, []);
+    const none = [];
+    system({ ShapeModule: { enabled: true, type: 13, m_MeshRenderer: null } }, {}, none);
+    assert.deepEqual(none, ["a shape of a renderer that names none"]);
 });
 
 test("Unity's Euler angles turn about z, then x, then y", () => {

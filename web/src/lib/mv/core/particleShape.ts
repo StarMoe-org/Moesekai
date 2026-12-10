@@ -175,8 +175,12 @@ function readSpread(stored: unknown, scale: number): MvShapeSpread {
     };
 }
 
-/** The path of the node of a renderer a document refers to (`{"$ref": {"node", "class"}}`); null for none. */
-function rendererPath(stored: unknown): string | null {
+/**
+ * The path of the node of a renderer a document refers to (`{"$ref": {"node", "class"}}`); null for
+ * none, and for one of another scene of the file (`{"$ref": {"scene", "node"}}`) or of no node the
+ * player reads, which `readParticleSystem` notes.
+ */
+export function rendererPath(stored: unknown): string | null {
     const ref = (stored as { $ref?: { node?: unknown; scene?: unknown } } | null | undefined)?.$ref;
     return ref && typeof ref.node === "string" && ref.scene === undefined ? ref.node : null;
 }
