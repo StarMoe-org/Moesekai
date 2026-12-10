@@ -12,6 +12,7 @@
  */
 import type { MvLut } from "../core/postEffect.ts";
 import type { Costume3dFile } from "@/types/costume3d";
+import { fetchUnlessStalled } from "../../costume3d/request.ts";
 
 /** How a texture is sampled: a sampler of a glTF file, in GL's numbers. */
 export interface MvSampler {
@@ -71,7 +72,7 @@ export class MvTextures {
     private readonly loaded = new Map<string, Promise<MvTexture>>();
     private bytes = 0;
 
-    constructor(gl: WebGL2RenderingContext, request: Request = (url, init) => fetch(url, init)) {
+    constructor(gl: WebGL2RenderingContext, request: Request = (url, init) => fetchUnlessStalled(url, init)) {
         this.gl = gl;
         this.request = request;
         // Made now and not when a draw first asks: making one binds it, in the middle of what that draw has bound.

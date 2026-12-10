@@ -30,6 +30,7 @@ export const mvMessages = {
         "notPublished": "這首歌的 3D MV 資料尚未發布。",
         "incompatible": "資源站上的資料與網頁版本不一致，網頁更新後即可播放。",
         "loadFailed": "載入失敗",
+        "stalled": "資源站超過 {seconds} 秒沒有傳來資料，可能是網路不穩定。",
         "contextLost": "瀏覽器收回了圖形資源，需要重新載入。",
         "retry": "重試",
         "regionUnavailable": "這個伺服器暫無 3D MV 資料。",

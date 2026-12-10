@@ -20,6 +20,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import type { Costume3dAssetDocument, Costume3dComponent, Costume3dFile } from "@/types/costume3d";
 import type { Costume3dPublication } from "./publication";
 import { pinned, resolverFor, type PhysicsSource } from "./physics";
+import { fetchUnlessStalled } from "./request";
 
 /** A 1×1 transparent PNG, standing in for the images a GLB names. */
 const BLANK_IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -101,12 +102,16 @@ export interface Part {
 
 /**
  * The model file at `url`. Its images are files of their own, which the caller reads as it
- * needs them; the loader gets a blank image for each of them.
+ * needs them; the loader gets a blank image for each of them. The file is read here, not by the
+ * loader, so that a request that stalls is given up (`fetchUnlessStalled`).
  */
-export function loadModel(url: string): Promise<GLTF> {
+export async function loadModel(url: string): Promise<GLTF> {
+    const response = await fetchUnlessStalled(url);
+    if (!response.ok) throw new Error(`${response.status} ${url}`);
+    const bytes = await response.arrayBuffer();
     const manager = new THREE.LoadingManager();
     manager.setURLModifier(requested => (requested === url ? url : BLANK_IMAGE));
-    return new GLTFLoader(manager).loadAsync(url);
+    return new GLTFLoader(manager).parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url));
 }
 
 /** The GLB of a `costume-model` asset, whose images are the asset's `texture/<n>` members. */

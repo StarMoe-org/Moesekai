@@ -35,7 +35,7 @@ import { MvBloom, type MvBloomPasses } from "./bloom.ts";
 import { MvBlur, type MvBlurPasses } from "./blur.ts";
 import { MvDof, type MvDofPasses } from "./dof.ts";
 import { MV_BLIT_TEXTURE, MV_COLOR_BRIGHTNESS, MV_COLOR_PICTURE, MvPostPainter, type MvPostHost, type MvPostSource } from "./painter.ts";
-import { MvUber } from "./uber.ts";
+import { MV_BLOOM_KEYWORD, MvUber } from "./uber.ts";
 
 /** The kind of the notes of what post-processing could not do. */
 export const MV_NOTE_POST = "post";
@@ -80,6 +80,9 @@ interface Passes {
     bloom: MvBloomPasses;
     dof: MvDofPasses;
 }
+
+/** The keywords of the composite where no effect shows. */
+const NO_EFFECT: ReadonlySet<string> = new Set();
 
 /** Post-processing for one renderer. */
 export class MvPostPipeline {
@@ -181,12 +184,19 @@ export class MvPostPipeline {
         return shader.passes;
     }
 
-    /** Builds the programs of the passes, so that the first frame does not wait for them. */
-    prepare(): void {
+    /**
+     * Has the programs of the passes built ahead of the first frame (`MvPostHost.warm`): the
+     * composite with each of the sets of keywords of `composites` (`MvUber.keywordsOf`), and
+     * with none where none are given; the passes of the smear where a set has one.
+     */
+    prepare(composites: Iterable<ReadonlySet<string>> = [NO_EFFECT]): void {
         const passes = this.passes;
         if (!passes) return;
-        // The composite as it is with no effect showing; its other variants are built when a video first has their effects show.
-        for (const pass of [passes.copy, passes.final, passes.fadeOut, ...Object.values(passes.bloom), ...Object.values(passes.dof), ...Object.values(passes.blur)]) this.painter.program(pass);
+        for (const pass of [passes.copy, passes.fadeOut, ...Object.values(passes.bloom), ...Object.values(passes.dof), ...Object.values(passes.blur)]) this.painter.warm(pass);
+        for (const keywords of composites) {
+            const smears = keywords.has("_DIRECTIONAL_BLUR") || keywords.has("_RADIAL_BLUR");
+            for (const pass of smears ? [passes.preSmear, passes.smear] : [passes.final]) this.painter.warm(pass, keywords);
+        }
     }
 
     /** Gives the picture a new size. */
@@ -249,7 +259,7 @@ export class MvPostPipeline {
         if (effect.bloomActive) {
             this.bloom.render(painter, passes.bloom, target.texture(MV_COLOR_BRIGHTNESS), target.texel, effect, smallWidth, MV_POST_HEIGHT);
             source.set("_BloomBlendMode", effect.bloomNewBlend ? 1 : 0);
-            uber.keywords.add("_BLOOM");
+            uber.keywords.add(MV_BLOOM_KEYWORD);
         }
 
         if (glows) this.blur.saturation(painter, passes.blur, effect, smallWidth, MV_POST_HEIGHT);

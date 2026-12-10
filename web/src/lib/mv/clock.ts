@@ -7,7 +7,7 @@
  * which keeps the two together however long the video is.
  */
 import { AudioTransport } from "../chart-preview/audioTransport.ts";
-import { MvClockSmoother, MvPlayhead } from "./core/clock.ts";
+import { MV_FADE_OUT, MvClockSmoother, MvPlayhead } from "./core/clock.ts";
 
 /** Seconds the game goes on showing a video after its song has ended, before it fades out: `max(left - 1, 4)` at the end. */
 export const MV_AFTER_SONG = 4;
@@ -24,14 +24,22 @@ export class MvClock {
     /** Whether the video is playing. */
     playing = false;
     /**
-     * The length of the video in seconds. With sound it is that of the song, followed by up to
-     * `MV_AFTER_SONG` seconds of the timelines: when the song ends the game waits that long with
-     * the timelines running before it fades out (`BaseLiveController.CallPreExit`,
-     * `MusicVideoController.LiveExit`). Some timelines run on well past that (the rim lights of
-     * 0074 to 180 s, the song being 84 s), and the game never shows those. Without sound it is
-     * the length of the timelines.
+     * The length of the video in seconds. With sound it is that of the song, followed by
+     * `MV_AFTER_SONG` seconds of the timelines and then the `MV_FADE_OUT` seconds of the fade to
+     * black: when the song ends the game waits that long with the timelines running, then fades
+     * the picture out as they go on, and leaves (`BaseLiveController.CallPreExit`,
+     * `MusicVideoController.LiveExit`). The wait is not shortened for timelines that end before
+     * it, which hold their last pose. Some timelines run on well past it (the rim lights of 0074
+     * to 180 s, the song being 84 s), and the game never shows those. Without sound it is the
+     * length of the timelines, with no fade.
      */
     duration = 0;
+    /**
+     * Where the picture starts to fade to black, in seconds (`mvFade`): `MV_AFTER_SONG` seconds
+     * after the song, `MV_FADE_OUT` seconds before the end of the video.
+     * Infinity for a video without sound, which does not fade.
+     */
+    fadeFrom = Infinity;
     private readonly transport = new AudioTransport();
     private readonly playhead = new MvPlayhead();
     private readonly smoother = new MvClockSmoother();
@@ -105,19 +113,25 @@ export class MvClock {
             if (!audio) {
                 this.transport.setDuration(duration);
                 await this.transport.setAudioData(null);
+                this.fadeFrom = Infinity;
             } else {
                 // The transport takes the longer of the length it is given and that of the sound.
                 const before = this.transport.getSnapshot().durationSec;
+                const fadeBefore = this.fadeFrom;
                 this.transport.setDuration(0);
                 try {
                     await this.transport.setAudioData(audio);
                 } catch (error) {
                     // The sound before stays where this one cannot be read, and so does the length of the video.
                     this.transport.setDuration(before > 0 ? before : duration);
+                    this.fadeFrom = before > 0 ? fadeBefore : Infinity;
                     throw error;
                 }
                 const song = this.transport.getSnapshot().durationSec;
-                this.transport.setDuration(Math.max(song, Math.min(duration, song + MV_AFTER_SONG)));
+                // The game waits its seconds after the song however long the timelines are (`CallPreExit`): timelines that end
+                // before then hold their last pose, and those that run on past the fade are not shown.
+                this.fadeFrom = song + MV_AFTER_SONG;
+                this.transport.setDuration(this.fadeFrom + MV_FADE_OUT);
             }
             return turn === this.turn;
         });

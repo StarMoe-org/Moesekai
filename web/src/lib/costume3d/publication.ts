@@ -10,6 +10,7 @@ import type {
     Costume3dDirectoryListing, Costume3dFile,
 } from "@/types/costume3d";
 import { COSTUME3D_FORMATS, COSTUME3D_FORMS, costume3dClientSource, costume3dSource } from "./config";
+import { fetchUnlessStalled } from "./request";
 
 /** The directory of the `costume-role` assets: one per role, `costume/role/<characterId>-<unit>`. */
 const ROLE_DIRECTORY = "costume/role/";
@@ -41,7 +42,7 @@ const views = new Map<string, Promise<Costume3dPublication | null>>();
 
 /** A JSON document, read once for the page. */
 function fetchJson<T>(url: string): Promise<T> {
-    return kept(documents, url, () => fetch(url).then(response => {
+    return kept(documents, url, () => fetchUnlessStalled(url).then(response => {
         if (!response.ok) throw new Error(`${response.status} ${url}`);
         return response.json();
     })) as Promise<T>;
@@ -101,7 +102,7 @@ export class Costume3dPublication {
      * published.
      */
     static async openAt(source: string, directory: string): Promise<Costume3dPublication | null> {
-        const response = await fetch(`${source}${directory}`);
+        const response = await fetchUnlessStalled(`${source}${directory}`);
         if (response.status === 404) return null;
         if (!response.ok) throw new Error(`${response.status} ${directory}`);
         const listing = await response.json() as Costume3dDirectoryListing;
@@ -115,7 +116,7 @@ export class Costume3dPublication {
     }
 
     private async readAsset(name: string): Promise<Costume3dAssetDocument> {
-        const response = await fetch(`${this.root}${name}${ASSET_DOCUMENT}`);
+        const response = await fetchUnlessStalled(`${this.root}${name}${ASSET_DOCUMENT}`);
         if (response.status === 404) throw new Costume3dDocumentError("missing", name);
         if (!response.ok) throw new Error(`${response.status} ${name}`);
         const document = await response.json() as Costume3dAssetDocument;
@@ -130,7 +131,7 @@ export class Costume3dPublication {
     /** The names of the files in `directory` of the version, a path ending in `/`; none for a directory that is not published. */
     files(directory: string): Promise<string[]> {
         return kept(this.listings, directory, async () => {
-            const response = await fetch(`${this.root}${directory}`);
+            const response = await fetchUnlessStalled(`${this.root}${directory}`);
             if (response.status === 404) return [];
             if (!response.ok) throw new Error(`${response.status} ${directory}`);
             const listing = await response.json() as Costume3dDirectoryListing;

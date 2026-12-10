@@ -17,11 +17,11 @@
  */
 import type * as THREE from "three";
 import type { MvCharacter } from "./character.ts";
-import { activationOf, type MvDirector, type MvMixer, type MvOutputState } from "./core/director.ts";
+import { MvDirector, activationOf, type MvMixer, type MvOutputState } from "./core/director.ts";
 import { MV_MATERIAL_TYPES } from "./core/material.ts";
 import { readMusicItemScaleOverride, readMusicItemUvScroll, type MvMusicItemUvScroll } from "./core/musicItem.ts";
 import { readShadowClip, shadowMix, type MvShadowClip } from "./core/shadow.ts";
-import type { MvPostEffect } from "./core/postEffect.ts";
+import { MvPostEffect } from "./core/postEffect.ts";
 import { applyLutTrack, readLutClip, type MvLutClip, type MvPostTrack } from "./core/postTracks.ts";
 import type { MvTimelineClip } from "./core/timeline.ts";
 import {
@@ -33,6 +33,7 @@ import { mvViewsOf } from "./core/view.ts";
 import type { MvDrawRenderer } from "./draw.ts";
 import { MvMaterialOverrides } from "./material.ts";
 import type { MvMaterial } from "./material.ts";
+import { MvUber } from "./post/uber.ts";
 import type { MvCharacterShadows } from "./shadow.ts";
 
 /** What a track does on the stage at the time its timeline was last evaluated at. */
@@ -517,6 +518,110 @@ export class MvLutHandler implements MvTrackHandler {
         applyLutTrack(this.effect, this.clips, this.mixer.weights, this.director.time);
     }
 }
+
+/**
+ * A track that sets post-processing, as `mvSweepPost` has it: the output of a timeline it is,
+ * and either the track of one setting it is (`track`) or the clips of the track of the colour
+ * look-ups (`lut`), with the look-ups read so far.
+ */
+export interface MvPostOutput {
+    readonly director: MvDirector;
+    readonly state: MvOutputState;
+    readonly track: MvPostTrack | null;
+    readonly lut: readonly MvLutClip[] | null;
+}
+
+/**
+ * Evaluates the tracks `outputs` over the whole of their timelines and hands `seen` the
+ * settings `effect` they make, at every frame of `fps` and just inside both ends of each of
+ * their clips: what the tracks have post-processing do at any moment the video is played at,
+ * but for a clip shorter than a frame. They write `effect` as `MvPostTrackHandler` and
+ * `MvLutHandler` do, on directors of their own: the timelines as they are played are left as
+ * they were.
+ */
+export function mvSweepPost(outputs: readonly MvPostOutput[], effect: MvPostEffect, fps: number, seen: (effect: MvPostEffect) => void): void {
+    for (const moment of sweepPost(outputs, effect, fps)) seen(moment);
+}
+
+/**
+ * `mvSweepPost`, with a moment for the page every `slice` milliseconds: a long video with many
+ * tracks takes a good part of a second to sweep. Stops where `signal` says so.
+ */
+export async function mvSweepPostSliced(
+    outputs: readonly MvPostOutput[],
+    effect: MvPostEffect,
+    fps: number,
+    seen: (effect: MvPostEffect) => void,
+    slice = SWEEP_SLICE,
+    signal?: AbortSignal,
+): Promise<void> {
+    let from = performance.now();
+    for (const moment of sweepPost(outputs, effect, fps)) {
+        seen(moment);
+        if (performance.now() - from < slice) continue;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        signal?.throwIfAborted();
+        from = performance.now();
+    }
+}
+
+/** The moments of `mvSweepPost`, one at a time: `effect` as the tracks set it at each. */
+function* sweepPost(outputs: readonly MvPostOutput[], effect: MvPostEffect, fps: number): Generator<MvPostEffect, void, undefined> {
+    const copies = new Map<MvDirector, MvDirector>();
+    for (const { director } of outputs) {
+        if (copies.has(director)) continue;
+        const own = outputs.filter(entry => entry.director === director).map(entry => entry.state.output);
+        copies.set(director, new MvDirector({ ...director.timeline, outputs: own }));
+    }
+    const handlers: MvPostTrackHandler[] = [];
+    const luts: Array<{ director: MvDirector; mixer: MvMixer; clips: readonly MvLutClip[] }> = [];
+    const taken = new Map<MvDirector, number>();
+    for (const entry of outputs) {
+        const director = copies.get(entry.director) as MvDirector;
+        const index = taken.get(director) ?? 0;
+        taken.set(director, index + 1);
+        const mixer = director.outputs[index].layers[0];
+        if (entry.track) handlers.push(new MvPostTrackHandler(director, mixer, entry.track, effect));
+        else if (entry.lut) luts.push({ director, mixer, clips: entry.lut });
+    }
+    const times: number[] = [];
+    let end = 0;
+    for (const director of copies.values()) {
+        end = Math.max(end, director.timeline.duration);
+        for (const output of director.outputs) {
+            for (const layer of output.layers) for (const clip of layer.clips) times.push(clip.start + SWEEP_INSIDE, clip.end - SWEEP_INSIDE);
+        }
+    }
+    for (let frame = 0; frame / fps <= end; frame++) times.push(frame / fps);
+    for (const time of times) {
+        for (const director of copies.values()) director.evaluate(time);
+        effect.reset();
+        for (const handler of handlers) handler.prepare();
+        for (const handler of handlers) handler.apply();
+        for (const lut of luts) applyLutTrack(effect, lut.clips, lut.mixer.weights, lut.director.time);
+        yield effect;
+    }
+}
+
+/**
+ * The sets of keywords the composite of post-processing is drawn with (`MvUber.keywordsOf`) as
+ * the tracks `outputs` set it over the whole video (`mvSweepPostSliced`), each once.
+ */
+export async function mvPostVariants(outputs: readonly MvPostOutput[], fps = 60, signal?: AbortSignal): Promise<Array<Set<string>>> {
+    const found = new Map<string, Set<string>>();
+    await mvSweepPostSliced(outputs, new MvPostEffect(), fps, effect => {
+        const keywords = MvUber.keywordsOf(effect);
+        const key = [...keywords].sort().join(" ");
+        if (!found.has(key)) found.set(key, keywords);
+    }, undefined, signal);
+    return [...found.values()];
+}
+
+/** How far inside the ends of a clip `mvSweepPost` looks, in seconds: past a tick of the timeline, which a clip's ends are rounded to. */
+const SWEEP_INSIDE = 1e-4;
+
+/** How long `mvSweepPostSliced` sweeps before the page is given a moment, in milliseconds. */
+const SWEEP_SLICE = 16;
 
 /**
  * The track of the water of a stage (`WaterSurfaceTrack`, `WaterSurfaceController`): while one
