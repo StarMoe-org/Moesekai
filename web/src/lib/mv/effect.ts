@@ -22,7 +22,11 @@
  * The particle systems the game collects play from the start of the clip, restarted each time it
  * starts (`particles.ts`), with the trails their particles leave; the trail renderers of the
  * nodes (`trails.ts`) keep where their nodes have been as the video plays, and after a seek play
- * the instance's clips over the time of the trail before to find it again. The scripts of the instances are those of a stage
+ * the instance's clips over the time of the trail before to find it again; so do the particle
+ * systems whose particles take something of where their nodes have been. Where the instance hangs
+ * below something else than the node of the effects (a performer's bone, a camera, a part of the
+ * stage), the player poses that too at those times (`MvStagePose`), so that what follows a
+ * performer's hand is found sought as it is played. The scripts of the instances are those of a stage
  * (`components/stage.ts`), and the effects' own: `BrightnessMaterial` gives the renderer of a
  * particle system its strength, `ParticleShaderSettings` changes nothing that is drawn, and
  * `EffectDrawCameraSelectController` chooses the cameras that draw its node and all below it.
@@ -66,6 +70,19 @@ import type { MvPublication } from "./publication.ts";
 import type { MvRenderer } from "./renderer.ts";
 import { MvScenery, readModelFile, type MvModelFile } from "./scenery.ts";
 import type { MvStats } from "./stats.ts";
+
+/**
+ * What poses the stage the instances of effects hang from at another time of the video, for what
+ * an instance makes anew of the times before (`MvEffects.animate`): the performers, the cameras and
+ * the stage as the timelines have them then (the world matrices are not brought up to date); and
+ * back as they are in the frame being evaluated. What the physics swings is posed as the
+ * animation leaves it.
+ */
+export interface MvStagePose {
+    /** Poses, at `videoTime`, what `below` (the node an instance hangs from) moves with. */
+    pose(videoTime: number, below: THREE.Object3D): void;
+    restore(): void;
+}
 
 /** The kind of note of the effects. */
 export const MV_NOTE_EFFECT = "effect";
@@ -166,6 +183,8 @@ interface Track {
 export class MvEffects {
     /** The node `Effect` below the root of the video, where the tracks that name nothing else place their effects. */
     readonly root = new THREE.Group();
+    /** The instances shown in the frame being animated (`animate`). */
+    private readonly shown: MvEffectInstance[] = [];
     readonly instances: readonly MvEffectInstance[];
     /** What the renderer draws of the effects: the models of the instances, and their particles. */
     readonly drawables: readonly MvDrawable[];
@@ -279,10 +298,18 @@ export class MvEffects {
 
     /**
      * Shows the instances whose clips play as the timeline was last evaluated, and writes their
-     * animation; hides the others. Before the world matrices are brought up to date.
+     * animation; hides the others. Before the world matrices are brought up to date. Where the
+     * trails of an instance, or what its particle systems keep of where their nodes have been, do
+     * not go on from the last frame, they are made anew from the clips at the times before
+     * (`MvTrailRenderers.seek`, `MvParticleSystems.seek`); `stage` poses what an instance that hangs
+     * below something else than the node of the effects hangs from (a performer's hand, a camera,
+     * a part of the stage) at those times, and poses it back after.
      */
-    animate(): void {
+    animate(stage: MvStagePose | null = null): void {
         const { ended, time: videoTime } = this.director;
+        // The instances shown, each at its time, gathered before any is sought: posing the stage evaluates the timelines again.
+        const shown = this.shown;
+        shown.length = 0;
         for (const { state, instances } of this.tracks) {
             for (const instance of instances) if (instance) instance.model.group.visible = false;
             if (ended) continue;
@@ -293,20 +320,33 @@ export class MvEffects {
                 if (!instance) continue;
                 instance.model.group.visible = true;
                 // The clip's own clip at the time since the clip started, the controllers' at that of the video.
-                const time = mixer.times[input];
-                instance.time = time;
-                // Trails that do not go on from the last frame are made anew from the clips at the times before.
-                if (instance.trails.stale(time)) {
-                    instance.trails.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
-                }
-                // So are the places of the nodes whose systems emit over the distance they go.
-                if (instance.particles.stale(time)) {
-                    instance.particles.seek(time, at => animateInstance(instance, at, videoTime - (time - at)));
-                }
-                animateInstance(instance, time, videoTime);
-                for (const select of instance.cameras) select.apply(time, videoTime);
+                instance.time = mixer.times[input];
+                shown.push(instance);
             }
         }
+        let posed = false;
+        for (const instance of shown) {
+            const time = instance.time;
+            const trails = instance.trails.stale(time), particles = instance.particles.stale(time);
+            if (trails || particles) {
+                const parent = instance.model.group.parent;
+                const outside = stage !== null && parent !== null && parent !== this.root;
+                const poseAt = (at: number): void => {
+                    const then = videoTime - (time - at);
+                    if (outside) {
+                        stage.pose(then, parent);
+                        posed = true;
+                    }
+                    animateInstance(instance, at, then);
+                };
+                if (trails) instance.trails.seek(time, poseAt);
+                if (particles) instance.particles.seek(time, poseAt);
+            }
+            animateInstance(instance, time, videoTime);
+            for (const select of instance.cameras) select.apply(time, videoTime);
+        }
+        if (posed) stage!.restore();
+        shown.length = 0;
     }
 
     /** What the scripts of the instances shown do after the animation of the frame of `time` (`MvStageScripts.update`). */
