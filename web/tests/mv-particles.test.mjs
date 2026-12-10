@@ -960,16 +960,17 @@ test("the squares of a system the camera of the screens draws face that camera, 
     const count = system.draw.buffers.triangles / 2;
     assert.ok(count >= 5);
     assert.equal(system.sub.draw.buffers.triangles, count * 2);
-    const spread = (positions, axis) => {
+    // The vertices of a square as its buffer holds them, nine numbers each, its place first.
+    const spread = (vertices, axis) => {
         let most = 0;
-        for (let n = 0; n < count; n++) for (let corner = 1; corner < 4; corner++) most = Math.max(most, Math.abs(positions[(n * 4 + corner) * 3 + axis] - positions[n * 12 + axis]));
+        for (let n = 0; n < count; n++) for (let corner = 1; corner < 4; corner++) most = Math.max(most, Math.abs(vertices[(n * 4 + corner) * 9 + axis] - vertices[n * 4 * 9 + axis]));
         return most;
     };
     // Squares across the way each camera looks: the picture's along the scene's z, the screens' along its x.
-    close(spread(system.positions, 2), 0, 1e-6, "the picture's squares along z");
-    close(spread(system.positions, 0), 1, 1e-6, "the picture's squares across x");
-    close(spread(system.sub.positions, 0), 0, 1e-6, "the screens' squares along x");
-    close(spread(system.sub.positions, 2), 1, 1e-6, "the screens' squares across z");
+    close(spread(system.vertices, 2), 0, 1e-6, "the picture's squares along z");
+    close(spread(system.vertices, 0), 1, 1e-6, "the picture's squares across x");
+    close(spread(system.sub.vertices, 0), 0, 1e-6, "the screens' squares along x");
+    close(spread(system.sub.vertices, 2), 1, 1e-6, "the screens' squares across z");
     assert.equal(drawn(system.draw, MV_VIEW_SUB), false);
     assert.equal(drawn(system.sub.draw, MV_VIEW_MAIN), false);
     // The camera of the screens no longer drawing, its primitive holds nothing.

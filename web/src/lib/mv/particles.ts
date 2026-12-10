@@ -8,7 +8,8 @@
  * their birth where time goes back), and drawn as one primitive with the first material of the
  * renderer (the second is that of the trails), made here in Unity's space (`MvDraw.unitySpace`).
  * The vertices carry the streams Unity gives a particle by default: the place, the colour, and
- * the texture's coordinates; and the normal, for a mesh. A renderer that asks for streams of its
+ * the texture's coordinates; and the normal, for a mesh; one after another for each vertex, in one
+ * buffer written with one call a frame (`Picture.vertices`). A renderer that asks for streams of its
  * own asks, in the game's videos, for normals and for more numbers after the texture's
  * coordinates (the frame of the sheet, or three of custom data): the shaders it draws with read
  * two of the texture's coordinates alone, but for the smoke's (`ColorMap-Smoke`), which takes those
@@ -57,6 +58,7 @@
  * the camera its sorting fudge adds (`MvDrawRenderer.fudge`); its particles are drawn in the order
  * its sort mode says, the earliest emitted first where it says none.
  */
+import { mvHypot2, mvHypot3 } from "./core/hypot.ts";
 import * as THREE from "three";
 import type { Costume3dComponent } from "@/types/costume3d";
 import { MvComponentClass, type MvComponent } from "./core/components.ts";
@@ -66,7 +68,7 @@ import { particleMesh, type MvParticleMesh } from "./core/particleShape.ts";
 import { mvUnityBox } from "./core/sort.ts";
 import {
     distanceEmission, forgetLiveParticleValues, MV_COLLISION, MV_INHERIT_COLOR, MV_INHERIT_DURATION, MV_INHERIT_LIFETIME, MV_INHERIT_ROTATION, MV_INHERIT_SIZE, MV_PARTICLE_BIRTH, MV_SCALING_HIERARCHY, MV_SCALING_LOCAL, MV_SUB_BIRTH, MV_SUB_DEATH,
-    MV_OWN_SEEK_SECONDS, ownDistance, ownDistanceSeekTimes, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
+    MV_OWN_SEEK_SECONDS, mvParticleNumbers, ownDistance, ownDistanceSeekTimes, particleAt, particleBirth, particleClipTime, particleHasTrail, particleKey, particleList, particlePath, particleRandom, particleRibbons,
     particleRotation, particlesAlive, particlesByDistance, particlesByOwnDistance, particlePlace, particleState, particleSystemTime, particleTrail,
     particleTrailCache, particleTrailRandom, particleTrailRoom, readParticleSystem, sheetSpriteObjects, subEmission,
     subEmits, subParent, subParticleBirth, subSeed, subSystem,
@@ -145,6 +147,8 @@ interface StoredRenderer {
 
 /** What a particle alive was given as it was emitted, and the way it has come. */
 interface Birth {
+    /** The key of the particle it is of among its system's (`System.births`); NaN once it is let go of (`forget`). */
+    key: number;
     readonly record: Float64Array;
     readonly path: MvParticlePath | null;
     /** The places of its trail worked out so far, for one that is not stepped (`MvTrailCache`); null until it has a trail. */
@@ -301,10 +305,13 @@ interface Picture {
     /** How many vertices and indices the buffers hold room for. */
     vertexRoom: number;
     indexRoom: number;
-    positions: Float32Array;
-    normals: Float32Array;
-    colors: Float32Array;
-    uvs: Float32Array;
+    /**
+     * The vertices, their numbers one after another as the buffers hold them (`MvMeshBuffers`,
+     * interleaved): of a square, where it is, its colour and its texture's coordinates
+     * (`QUAD_FLOATS`); of a mesh, where it is, its normal, its colour and its texture's coordinates
+     * (`MESH_FLOATS`).
+     */
+    vertices: Float32Array;
     indices: Uint32Array;
     trailDraw: MvDraw | null;
     readonly trailMesh: MvTrailMesh;
@@ -602,7 +609,7 @@ export class MvParticleSystems implements MvDrawable {
                 freeform: stored.m_FreeformStretching === true,
                 meshes: [], meshWeights: [],
                 renderer: drawn, draw: null, trailDraw: null, trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0, alive: particleList(), births: new Map(), free: [], stamp: 0, time: 0, vertexRoom: 0, indexRoom: 0,
-                positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
+                vertices: new Float32Array(0), indices: new Uint32Array(0),
                 frame: { clipTime: 0, matrix: new Float64Array(16), rotation: new Float64Array(9), scale: new Float64Array(3), planes: undefined, emitter: undefined },
                 planes: (spec.collision?.planes ?? []).map(plane => {
                     const found = plane === null ? null : plane.scene === null ? nodeAt(plane.node) ?? null : otherPlane(file, plane.scene, plane.node);
@@ -738,20 +745,19 @@ export class MvParticleSystems implements MvDrawable {
         old?.dispose();
         picture.vertexRoom = count * 4;
         picture.indexRoom = count * 6;
-        picture.positions = new Float32Array(count * 12);
-        picture.colors = new Float32Array(count * 16);
-        picture.uvs = new Float32Array(count * 8);
+        picture.vertices = new Float32Array(count * 4 * QUAD_FLOATS);
         const index = count * 4 > 65536 ? new Uint32Array(count * 6) : new Uint16Array(count * 6);
         for (let i = 0; i < count; i++) {
             // Each square as two triangles that face the camera here, as Unity's face it there.
             const v = i * 4;
             index.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6);
         }
+        // One buffer of the three channels, written again with one call a frame.
         draw.buffers = new MvMeshBuffers(this.gl, [
-            { name: "in_POSITION0", data: picture.positions, size: 3, changes: true },
-            { name: "in_COLOR0", data: picture.colors, size: 4, changes: true },
-            { name: "in_TEXCOORD0", data: picture.uvs, size: 2, changes: true },
-        ], index);
+            { name: "in_POSITION0", size: 3 },
+            { name: "in_COLOR0", size: 4 },
+            { name: "in_TEXCOORD0", size: 2 },
+        ], index, false, picture.vertices);
         if (!old) insertDraw(this.draws, draw, after);
     }
 
@@ -784,17 +790,14 @@ export class MvParticleSystems implements MvDrawable {
         old?.dispose();
         picture.vertexRoom = vertices;
         picture.indexRoom = indices;
-        picture.positions = new Float32Array(vertices * 3);
-        picture.normals = new Float32Array(vertices * 3);
-        picture.colors = new Float32Array(vertices * 4);
-        picture.uvs = new Float32Array(vertices * 2);
+        picture.vertices = new Float32Array(vertices * MESH_FLOATS);
         picture.indices = new Uint32Array(indices);
         draw.buffers = new MvMeshBuffers(this.gl, [
-            { name: "in_POSITION0", data: picture.positions, size: 3, changes: true },
-            { name: "in_NORMAL0", data: picture.normals, size: 3, changes: true },
-            { name: "in_COLOR0", data: picture.colors, size: 4, changes: true },
-            { name: "in_TEXCOORD0", data: picture.uvs, size: 2, changes: true },
-        ], picture.indices, true);
+            { name: "in_POSITION0", size: 3 },
+            { name: "in_NORMAL0", size: 3 },
+            { name: "in_COLOR0", size: 4 },
+            { name: "in_TEXCOORD0", size: 2 },
+        ], picture.indices, true, picture.vertices);
         if (!old) insertDraw(this.draws, draw, after);
     }
 
@@ -851,7 +854,7 @@ export class MvParticleSystems implements MvDrawable {
         const twin = (draw: MvDraw | null): MvDraw | null => draw && { ...draw, buffers: null as unknown as MvMeshBuffers, place: drawPlace(), views: MV_VIEW_SUB };
         const picture: Picture = {
             draw: twin(system.draw), trailDraw: twin(system.trailDraw), vertexRoom: 0, indexRoom: 0,
-            positions: new Float32Array(0), normals: new Float32Array(0), colors: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint32Array(0),
+            vertices: new Float32Array(0), indices: new Uint32Array(0),
             trailMesh: trailMesh(0, 0), trailRoom: 0, trailIndexRoom: 0,
         };
         if (system.draw) system.draw.views = MV_VIEW_MAIN;
@@ -927,7 +930,7 @@ export class MvParticleSystems implements MvDrawable {
         const most = Math.min(spec.maxParticles, MAX_DRAWN);
         if (worked.length < Math.min(listed, most) * STRIDE) worked = new Float64Array(Math.min(listed, most) * STRIDE * 2);
         trailStrips.length = 0;
-        let count = 0, living = 0, points = 0, ribbonCount = 0;
+        let count = 0, living = 0, points = 0, ribbonCount = 0, stamped = 0;
 
         // Each particle as it is now, in Unity's world.
         const state = this.state;
@@ -939,9 +942,11 @@ export class MvParticleSystems implements MvDrawable {
             const over = !(particle.age < particle.lifetime);
             // The dead are worked out for the trails that outlast them, and for the sub emitters of their death.
             if (over ? !outlasts && !parents : living++ >= most) continue;
-            let birth = system.births.get(key);
+            // The particle's object keeps its record (`MvParticle.memo`) while it is the particle's own: the same key, not let go of.
+            const memo = particle.memo as Birth | null;
+            let birth = memo !== null && memo.key === key ? memo : system.births.get(key);
             if (!birth) {
-                birth = system.free.pop() ?? { record: new Float64Array(MV_PARTICLE_BIRTH), path: spec.stepped ? particlePath(spec) : null, trail: null, stamp, generation: 0, emitPath: null, distancePath: null };
+                birth = system.free.pop() ?? { key: NaN, record: mvParticleNumbers(MV_PARTICLE_BIRTH), path: spec.stepped ? particlePath(spec) : null, trail: null, stamp: NaN, generation: 0, emitPath: null, distancePath: null };
                 if (source) {
                     // Gone with its parent: what it emitted no longer is.
                     if (!sourceParent(source, particle.birth)) {
@@ -959,8 +964,11 @@ export class MvParticleSystems implements MvDrawable {
                 if (birth.emitPath) birth.emitPath.steps = -1;
                 if (birth.distancePath) birth.distancePath.steps = -1;
                 if (birth.trail) birth.trail.low = birth.trail.high = -1;
+                birth.key = key;
                 system.births.set(key, birth);
             }
+            particle.memo = birth;
+            if (birth.stamp !== stamp) stamped++;
             birth.stamp = stamp;
             // One dead whose trail is gone, and whose death nothing emits at nor a collision may have come before, is kept for what it emitted alone.
             if (over && settled) {
@@ -998,12 +1006,18 @@ export class MvParticleSystems implements MvDrawable {
                 ribbonRandoms[ribbonCount++] = particleTrailRandom(birth.record);
             }
             if (!draw) continue;
-            worked.set(state.position, at + W_CENTER);
-            worked.set(state.velocity, at + W_VELOCITY);
-            for (let i = 0; i < 3; i++) worked[at + W_SIZE + i] = state.size[i] * frame.scale[i];
-            worked.set(state.rotation, at + W_ROTATION);
-            worked.set(state.color, at + W_COLOR);
-            worked.set(state.uv, at + W_UV);
+            // Number by number: a typed array's `set` costs more than the copy for so few.
+            const { position, velocity, size: sized, rotation, color, uv } = state;
+            for (let i = 0; i < 3; i++) {
+                worked[at + W_CENTER + i] = position[i];
+                worked[at + W_VELOCITY + i] = velocity[i];
+                worked[at + W_SIZE + i] = sized[i] * frame.scale[i];
+                worked[at + W_ROTATION + i] = rotation[i];
+            }
+            for (let i = 0; i < 4; i++) {
+                worked[at + W_COLOR + i] = color[i];
+                worked[at + W_UV + i] = uv[i];
+            }
             worked[at + W_FLIP_X] = system.flip[0] > 0 && particleRandom(seed, particle.key, R_FLIP_X) < system.flip[0] ? 1 : 0;
             worked[at + W_FLIP_Y] = system.flip[1] > 0 && particleRandom(seed, particle.key, R_FLIP_Y) < system.flip[1] ? 1 : 0;
             let mesh = 0;
@@ -1017,7 +1031,8 @@ export class MvParticleSystems implements MvDrawable {
         // The lists of particles hold on to nothing they no longer list.
         enlisted.fill(null as unknown as MvParticle, 0, listed);
         enlistedSources.fill(null, 0, listed);
-        forget(system, stamp);
+        // Where every record kept was of a particle of now, none is let go of.
+        if (system.births.size > stamped) forget(system, stamp);
         if (!shown) return;
         bounds.low.fill(Infinity);
         bounds.high.fill(-Infinity);
@@ -1141,19 +1156,22 @@ export class MvParticleSystems implements MvDrawable {
     private writeQuads(system: System, picture: Picture, count: number, order: readonly number[], eye: Eye, frame: Frame): void {
         const { spec } = system;
         if (count * 4 > picture.vertexRoom) this.growQuads(picture, Math.min(Math.max(count, picture.vertexRoom / 2), MAX_DRAWN));
-        const { positions, colors, uvs } = picture;
+        const vertices = picture.vertices;
         const stretched = system.mode === MODE_STRETCH;
+        const turns = spec.rotation3D || spec.aligned;
+        // Axes that are the same for every particle (all but those facing the camera's place or the way they move, and the
+        // stretched) are laid out once.
+        const fixed = !stretched && (system.mode === MODE_HORIZONTAL || system.mode === MODE_VERTICAL || (system.alignment !== ALIGN_FACING && system.alignment !== ALIGN_VELOCITY));
+        let axes: Axes = fixed ? axesOf(system, frame, eye, center, velocity) : axesScratch;
+        const [px, py, pz] = eye.place, [fx, fy, fz] = eye.forward;
+        const slope = eye.slope, maxSize = system.maxSize, pivotX = system.pivot[0], pivotY = system.pivot[1];
         for (let n = 0; n < count; n++) {
             const at = order[n] * STRIDE;
             const cx0 = worked[at + W_CENTER], cy0 = worked[at + W_CENTER + 1], cz0 = worked[at + W_CENTER + 2];
-            center[0] = cx0;
-            center[1] = cy0;
-            center[2] = cz0;
-            for (let i = 0; i < 3; i++) velocity[i] = worked[at + W_VELOCITY + i];
             let width = worked[at + W_SIZE], height = worked[at + W_SIZE + 1];
             // No larger than the renderer allows, as a part of the height of the picture.
-            const depth = (cx0 - eye.place[0]) * eye.forward[0] + (cy0 - eye.place[1]) * eye.forward[1] + (cz0 - eye.place[2]) * eye.forward[2];
-            const largest = system.maxSize * 2 * depth * eye.slope;
+            const depth = (cx0 - px) * fx + (cy0 - py) * fy + (cz0 - pz) * fz;
+            const largest = maxSize * 2 * depth * slope;
             const size = Math.max(Math.abs(width), Math.abs(height));
             if (depth > 0 && size > largest) {
                 width *= largest / size;
@@ -1161,9 +1179,12 @@ export class MvParticleSystems implements MvDrawable {
             }
             let x0: number, x1: number, y0: number, y1: number;
             let cos = 1, sin = 0;
-            let rotation: [number, number, number, number] | null = null;
-            let axes: Axes;
+            let rotated = false;
             if (stretched) {
+                center[0] = cx0;
+                center[1] = cy0;
+                center[2] = cz0;
+                for (let i = 0; i < 3; i++) velocity[i] = worked[at + W_VELOCITY + i];
                 // From the tail to the particle along the way it moves, as wide as the particle.
                 axes = stretchAxes(system, eye, center, velocity);
                 let length = width * system.lengthScale + stretchSpeed * system.velocityScale;
@@ -1181,52 +1202,65 @@ export class MvParticleSystems implements MvDrawable {
                 y0 = -width / 2;
                 y1 = width / 2;
             } else {
-                axes = axesOf(system, frame, eye, center, velocity);
-                x0 = (-0.5 + system.pivot[0]) * width;
-                x1 = (0.5 + system.pivot[0]) * width;
-                y0 = (-0.5 + system.pivot[1]) * height;
-                y1 = (0.5 + system.pivot[1]) * height;
+                if (!fixed) {
+                    center[0] = cx0;
+                    center[1] = cy0;
+                    center[2] = cz0;
+                    for (let i = 0; i < 3; i++) velocity[i] = worked[at + W_VELOCITY + i];
+                    axes = axesOf(system, frame, eye, center, velocity);
+                }
+                x0 = (-0.5 + pivotX) * width;
+                x1 = (0.5 + pivotX) * width;
+                y0 = (-0.5 + pivotY) * height;
+                y1 = (0.5 + pivotY) * height;
                 // About the axis that faces the camera Unity turns a square the other way.
                 const rx = worked[at + W_ROTATION], ry = worked[at + W_ROTATION + 1], rz = worked[at + W_ROTATION + 2];
-                if (spec.rotation3D || spec.aligned) rotation = particleRotation([rx, ry, -rz]);
-                cos = Math.cos(-rz);
-                sin = Math.sin(-rz);
+                if (turns) {
+                    // The turn's matrix once for the four corners (`rotateQuaternion`).
+                    quaternionMatrix(particleRotation([rx, ry, -rz]), turned);
+                    rotated = true;
+                } else {
+                    cos = Math.cos(-rz);
+                    sin = Math.sin(-rz);
+                }
             }
             const flipX = worked[at + W_FLIP_X] !== 0, flipY = worked[at + W_FLIP_Y] !== 0;
             const u0 = worked[at + W_UV], v0 = worked[at + W_UV + 1], u1 = worked[at + W_UV + 2], v1 = worked[at + W_UV + 3];
             const { right: r, up: u, forward: f } = axes;
+            const r0 = r[0], r1 = r[1], r2 = r[2], up0 = u[0], up1 = u[1], up2 = u[2], f0 = f[0], f1 = f[1], f2 = f[2];
+            // Unity gives a particle its colour in bytes.
+            const red = Math.min(Math.max(worked[at + W_COLOR], 0), 1), green = Math.min(Math.max(worked[at + W_COLOR + 1], 0), 1);
+            const blue = Math.min(Math.max(worked[at + W_COLOR + 2], 0), 1), alpha = Math.min(Math.max(worked[at + W_COLOR + 3], 0), 1);
             for (let corner = 0; corner < 4; corner++) {
                 const right = corner === 1 || corner === 2, top = corner >= 2;
-                corners[0] = right ? x1 : x0;
-                corners[1] = top ? y1 : y0;
-                corners[2] = 0;
-                if (rotation) {
-                    rotateQuaternion(rotation, corners);
+                const x = right ? x1 : x0, y = top ? y1 : y0;
+                let c0: number, c1: number, c2 = 0;
+                if (rotated) {
+                    c0 = turned[0] * x + turned[3] * y + turned[6] * 0;
+                    c1 = turned[1] * x + turned[4] * y + turned[7] * 0;
+                    c2 = turned[2] * x + turned[5] * y + turned[8] * 0;
                 } else {
-                    const x = corners[0], y = corners[1];
-                    corners[0] = x * cos - y * sin;
-                    corners[1] = x * sin + y * cos;
+                    c0 = x * cos - y * sin;
+                    c1 = x * sin + y * cos;
                 }
-                const v = (n * 4 + corner) * 3;
-                const x = cx0 + r[0] * corners[0] + u[0] * corners[1] + f[0] * corners[2];
-                const y = cy0 + r[1] * corners[0] + u[1] * corners[1] + f[1] * corners[2];
-                const z = cz0 + r[2] * corners[0] + u[2] * corners[1] + f[2] * corners[2];
-                positions[v] = x;
-                positions[v + 1] = y;
-                positions[v + 2] = z;
-                widen(x, y, z);
-                const c = (n * 4 + corner) * 4;
-                // Unity gives a particle its colour in bytes.
-                for (let i = 0; i < 4; i++) colors[c + i] = Math.min(Math.max(worked[at + W_COLOR + i], 0), 1);
-                const t = (n * 4 + corner) * 2;
-                uvs[t] = right !== flipX ? u1 : u0;
-                uvs[t + 1] = top !== flipY ? v1 : v0;
+                const v = (n * 4 + corner) * QUAD_FLOATS;
+                const wx = cx0 + r0 * c0 + up0 * c1 + f0 * c2;
+                const wy = cy0 + r1 * c0 + up1 * c1 + f1 * c2;
+                const wz = cz0 + r2 * c0 + up2 * c1 + f2 * c2;
+                vertices[v] = wx;
+                vertices[v + 1] = wy;
+                vertices[v + 2] = wz;
+                widen(wx, wy, wz);
+                vertices[v + 3] = red;
+                vertices[v + 4] = green;
+                vertices[v + 5] = blue;
+                vertices[v + 6] = alpha;
+                vertices[v + 7] = right !== flipX ? u1 : u0;
+                vertices[v + 8] = top !== flipY ? v1 : v0;
             }
         }
         const buffers = picture.draw!.buffers;
-        buffers.update("in_POSITION0", positions, count * 12);
-        buffers.update("in_COLOR0", colors, count * 16);
-        buffers.update("in_TEXCOORD0", uvs, count * 8);
+        buffers.updateInterleaved(vertices, count * 4 * QUAD_FLOATS);
         buffers.drawnTriangles = count * 2;
     }
 
@@ -1244,8 +1278,8 @@ export class MvParticleSystems implements MvDrawable {
             const room = (needed: number, now: number, most: number): number => Math.max(needed, Math.min(now * 2, most));
             this.growMeshes(picture, room(vertices, picture.vertexRoom, MAX_MESH_VERTICES), room(indexCount, picture.indexRoom, MAX_MESH_VERTICES * 3));
         }
-        const { positions, normals, colors, uvs, indices } = picture;
-        const pivot = system.pivot;
+        const { vertices: written, indices } = picture;
+        const [pivotX, pivotY, pivotZ] = system.pivot;
         let base = 0, next = 0;
         for (let n = 0; n < drawn; n++) {
             const at = order[n] * STRIDE;
@@ -1271,33 +1305,45 @@ export class MvParticleSystems implements MvDrawable {
             const cr = Math.min(Math.max(worked[at + W_COLOR], 0), 1), cg = Math.min(Math.max(worked[at + W_COLOR + 1], 0), 1);
             const cb = Math.min(Math.max(worked[at + W_COLOR + 2], 0), 1), ca = Math.min(Math.max(worked[at + W_COLOR + 3], 0), 1);
             const u0 = worked[at + W_UV], v0 = worked[at + W_UV + 1], du = worked[at + W_UV + 2] - u0, dv = worked[at + W_UV + 3] - v0;
+            const m0 = meshMatrix[0], m1 = meshMatrix[1], m2 = meshMatrix[2], m3 = meshMatrix[3], m4 = meshMatrix[4], m5 = meshMatrix[5];
+            const m6 = meshMatrix[6], m7 = meshMatrix[7], m8 = meshMatrix[8];
+            const n0 = normalMatrix[0], n1 = normalMatrix[1], n2 = normalMatrix[2], n3 = normalMatrix[3], n4 = normalMatrix[4], n5 = normalMatrix[5];
+            const n6 = normalMatrix[6], n7 = normalMatrix[7], n8 = normalMatrix[8];
+            const cx = center[0], cy = center[1], cz = center[2], bx = -f[0], by = -f[1], bz = -f[2];
             for (let i = 0; i < count; i++) {
-                const px = source[i * 3] + pivot[0], py = source[i * 3 + 1] + pivot[1], pz = source[i * 3 + 2] + pivot[2];
-                const v = (base + i) * 3;
-                const x = center[0] + meshMatrix[0] * px + meshMatrix[3] * py + meshMatrix[6] * pz;
-                const y = center[1] + meshMatrix[1] * px + meshMatrix[4] * py + meshMatrix[7] * pz;
-                const z = center[2] + meshMatrix[2] * px + meshMatrix[5] * py + meshMatrix[8] * pz;
-                positions[v] = x;
-                positions[v + 1] = y;
-                positions[v + 2] = z;
+                const px = source[i * 3] + pivotX, py = source[i * 3 + 1] + pivotY, pz = source[i * 3 + 2] + pivotZ;
+                const v = (base + i) * MESH_FLOATS;
+                const x = cx + m0 * px + m3 * py + m6 * pz;
+                const y = cy + m1 * px + m4 * py + m7 * pz;
+                const z = cz + m2 * px + m5 * py + m8 * pz;
+                written[v] = x;
+                written[v + 1] = y;
+                written[v + 2] = z;
                 widen(x, y, z);
                 if (sourceNormals) {
                     const nx = sourceNormals[i * 3], ny = sourceNormals[i * 3 + 1], nz = sourceNormals[i * 3 + 2];
-                    for (let row = 0; row < 3; row++) normals[v + row] = normalMatrix[row] * nx + normalMatrix[3 + row] * ny + normalMatrix[6 + row] * nz;
+                    written[v + 3] = n0 * nx + n3 * ny + n6 * nz;
+                    written[v + 4] = n1 * nx + n4 * ny + n7 * nz;
+                    written[v + 5] = n2 * nx + n5 * ny + n8 * nz;
                 } else {
-                    normals[v] = -f[0];
-                    normals[v + 1] = -f[1];
-                    normals[v + 2] = -f[2];
+                    written[v + 3] = bx;
+                    written[v + 4] = by;
+                    written[v + 5] = bz;
                 }
-                const c = (base + i) * 4;
-                colors[c] = cr * (sourceColors ? sourceColors[i * 4] : 1);
-                colors[c + 1] = cg * (sourceColors ? sourceColors[i * 4 + 1] : 1);
-                colors[c + 2] = cb * (sourceColors ? sourceColors[i * 4 + 2] : 1);
-                colors[c + 3] = ca * (sourceColors ? sourceColors[i * 4 + 3] : 1);
+                if (sourceColors) {
+                    written[v + 6] = cr * sourceColors[i * 4];
+                    written[v + 7] = cg * sourceColors[i * 4 + 1];
+                    written[v + 8] = cb * sourceColors[i * 4 + 2];
+                    written[v + 9] = ca * sourceColors[i * 4 + 3];
+                } else {
+                    written[v + 6] = cr;
+                    written[v + 7] = cg;
+                    written[v + 8] = cb;
+                    written[v + 9] = ca;
+                }
                 // The mesh's texture coordinates within the frame of the texture sheet.
-                const t = (base + i) * 2;
-                uvs[t] = u0 + (sourceUvs ? sourceUvs[i * 2] : 0) * du;
-                uvs[t + 1] = v0 + (sourceUvs ? sourceUvs[i * 2 + 1] : 0) * dv;
+                written[v + 10] = u0 + (sourceUvs ? sourceUvs[i * 2] : 0) * du;
+                written[v + 11] = v0 + (sourceUvs ? sourceUvs[i * 2 + 1] : 0) * dv;
             }
             const source3 = mesh.indices;
             for (let i = 0; i < source3.length; i++) indices[next + i] = base + source3[i];
@@ -1305,10 +1351,7 @@ export class MvParticleSystems implements MvDrawable {
             base += count;
         }
         const buffers = picture.draw!.buffers;
-        buffers.update("in_POSITION0", positions, base * 3);
-        buffers.update("in_NORMAL0", normals, base * 3);
-        buffers.update("in_COLOR0", colors, base * 4);
-        buffers.update("in_TEXCOORD0", uvs, base * 2);
+        buffers.updateInterleaved(written, base * MESH_FLOATS);
         buffers.updateIndex(indices, next);
     }
 
@@ -1466,7 +1509,6 @@ async function meshesOf(
     return { meshes, weights, named: refs.some(ref => ref?.$ref) };
 }
 
-const corners = new Float64Array(3);
 const center = new Float64Array(3);
 const velocity = new Float64Array(3);
 const turned = new Float64Array(9), meshMatrix = new Float64Array(9), normalMatrix = new Float64Array(9);
@@ -1498,18 +1540,15 @@ function quaternionMatrix(q: readonly number[], out: Float64Array): void {
     out[8] = 1 - 2 * (x * x + y * y);
 }
 
-/** `v` (3 numbers) turned by the quaternion `q`. */
-function rotateQuaternion(q: readonly number[], v: Float64Array): void {
-    quaternionMatrix(q, turned);
-    const x = v[0], y = v[1], z = v[2];
-    for (let row = 0; row < 3; row++) v[row] = turned[row] * x + turned[3 + row] * y + turned[6 + row] * z;
-}
-
 /**
  * What is worked out of each particle before it is drawn, `STRIDE` numbers each: where it is,
  * its velocity, size, turn, colour, frame of the texture sheet, flips, and the mesh it is drawn as.
  */
 const STRIDE = 23;
+/** The numbers of a vertex of a square as its buffer holds them (`Picture.vertices`): where it is (3), its colour (4), its texture's coordinates (2). */
+const QUAD_FLOATS = 9;
+/** And of a mesh: where it is (3), its normal (3), its colour (4), its texture's coordinates (2). */
+const MESH_FLOATS = 12;
 const W_CENTER = 0, W_VELOCITY = 3, W_SIZE = 6, W_ROTATION = 9, W_COLOR = 12, W_UV = 16, W_FLIP_X = 20, W_FLIP_Y = 21, W_MESH = 22;
 let worked = new Float64Array(1024 * STRIDE);
 
@@ -1719,7 +1758,7 @@ function planesOf(system: System, frame: Frame): void {
             nz = m[8] * ux + m[9] * uy + m[10] * uz;
             d = ux * (px - m[12]) + uy * (py - m[13]) + uz * (pz - m[14]);
         }
-        const length = Math.hypot(nx, ny, nz) || 1;
+        const length = mvHypot3(nx, ny, nz) || 1;
         planes[at] = nx / length;
         planes[at + 1] = ny / length;
         planes[at + 2] = nz / length;
@@ -1732,6 +1771,7 @@ function forget(system: System, stamp: number): void {
     for (const [key, birth] of system.births) {
         if (birth.stamp === stamp) continue;
         system.births.delete(key);
+        birth.key = NaN;
         system.free.push(birth);
     }
 }
@@ -1751,7 +1791,7 @@ interface Frame {
 
 /** `v` (3 numbers) taken by the matrix `m` (16 numbers), in place: a place, or a direction, which does not move. */
 function transform(m: Float64Array, v: Float64Array, place: boolean): void {
-    const [x, y, z] = v;
+    const x = v[0], y = v[1], z = v[2];
     for (let row = 0; row < 3; row++) v[row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + (place ? m[12 + row] : 0);
 }
 
@@ -1770,7 +1810,7 @@ function frameOf(node: THREE.Object3D, scalingMode: number, out: Frame): Frame {
         matrix[i * 4] = -e[i * 4];
     }
     for (let column = 0; column < 3; column++) {
-        const length = Math.hypot(matrix[column * 4], matrix[column * 4 + 1], matrix[column * 4 + 2]) || 1;
+        const length = mvHypot3(matrix[column * 4], matrix[column * 4 + 1], matrix[column * 4 + 2]) || 1;
         for (let row = 0; row < 3; row++) rotation[column * 3 + row] = matrix[column * 4 + row] / length;
         const own = scalingMode === MV_SCALING_HIERARCHY ? length : scalingMode === MV_SCALING_LOCAL ? Math.abs(node.scale.getComponent(column)) : 1;
         scale[column] = own;
@@ -1822,7 +1862,7 @@ const axesScratch: Axes = { right: new Float64Array(3), up: new Float64Array(3),
 
 function cross(a: ArrayLike<number>, b: ArrayLike<number>, out: Float64Array): Float64Array {
     const x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
-    const length = Math.hypot(x, y, z) || 1;
+    const length = mvHypot3(x, y, z) || 1;
     out[0] = x / length;
     out[1] = y / length;
     out[2] = z / length;
@@ -1831,7 +1871,7 @@ function cross(a: ArrayLike<number>, b: ArrayLike<number>, out: Float64Array): F
 
 /** The axes of one that looks along `forward`, upright as far as it can be: Unity's `LookRotation`. */
 function lookAlong(forward: ArrayLike<number>, out: Axes): Axes {
-    const length = Math.hypot(forward[0], forward[1], forward[2]);
+    const length = mvHypot3(forward[0], forward[1], forward[2]);
     if (length < 1e-9) {
         out.right.set(X);
         out.up.set(Y);
@@ -1856,7 +1896,7 @@ function axesOf(system: System, frame: Frame, eye: Eye, center: Float64Array, ve
     if (system.mode === MODE_VERTICAL) {
         // Upright, facing the way the camera looks across the floor.
         out.up.set(Y);
-        const flat = Math.hypot(eye.forward[0], eye.forward[2]) > 1e-6;
+        const flat = mvHypot2(eye.forward[0], eye.forward[2]) > 1e-6;
         out.forward[0] = flat ? eye.forward[0] : 0;
         out.forward[1] = 0;
         out.forward[2] = flat ? eye.forward[2] : 1;
@@ -1881,7 +1921,7 @@ function axesOf(system: System, frame: Frame, eye: Eye, center: Float64Array, ve
             for (let i = 0; i < 3; i++) out.forward[i] = center[i] - eye.place[i];
             cross(eye.up, out.forward, out.right);
             cross(out.forward, out.right, out.up);
-            const length = Math.hypot(out.forward[0], out.forward[1], out.forward[2]) || 1;
+            const length = mvHypot3(out.forward[0], out.forward[1], out.forward[2]) || 1;
             for (let i = 0; i < 3; i++) out.forward[i] /= length;
             return out;
         }
@@ -1905,20 +1945,20 @@ let stretchSpeed = 0, stretchSeen = 1;
  */
 function stretchAxes(system: System, eye: Eye, center: Float64Array, velocity: Float64Array): Axes {
     const out = axesScratch;
-    stretchSpeed = Math.hypot(velocity[0], velocity[1], velocity[2]);
+    stretchSpeed = mvHypot3(velocity[0], velocity[1], velocity[2]);
     stretchSeen = 1;
     if (system.freeform) {
         const f = eye.forward;
         const along = velocity[0] * f[0] + velocity[1] * f[1] + velocity[2] * f[2];
         for (let i = 0; i < 3; i++) out.right[i] = velocity[i] - along * f[i];
-        const across = Math.hypot(out.right[0], out.right[1], out.right[2]);
+        const across = mvHypot3(out.right[0], out.right[1], out.right[2]);
         stretchSeen = stretchSpeed > 1e-9 ? across / stretchSpeed : 0;
         out.forward.set(f);
     } else {
         out.right.set(velocity);
         for (let i = 0; i < 3; i++) out.forward[i] = center[i] - eye.place[i];
     }
-    const length = Math.hypot(out.right[0], out.right[1], out.right[2]);
+    const length = mvHypot3(out.right[0], out.right[1], out.right[2]);
     // One that does not move is stretched along the camera's up.
     if (length < 1e-9) out.right.set(eye.up);
     else for (let i = 0; i < 3; i++) out.right[i] /= length;
