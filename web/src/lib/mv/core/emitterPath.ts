@@ -14,6 +14,7 @@
  * a frame is the way it went from the frame before, over the seconds of its system between them,
  * as Unity takes an emitter's velocity from the way its transform moved over the frame.
  */
+import { mvHypot3 } from "./hypot.ts";
 import { MV_TRAIL_GAP } from "./trail.ts";
 
 /** A system's node's pose in the world, kept as its effect plays: by the time since its clip started, and the system's own time then. */
@@ -66,7 +67,7 @@ export class MvEmitterPath {
     placeAt(time: number, out: Float64Array): void {
         const n = this.times.length;
         if (n === 0) return;
-        const [low, high, s] = between(this.times, time);
+        const s = between(this.times, time), low = foundLow, high = foundHigh;
         const m = this.matrices;
         for (let i = 0; i < 3; i++) out[i] = m[low * 16 + 12 + i] + (m[high * 16 + 12 + i] - m[low * 16 + 12 + i]) * s;
     }
@@ -75,18 +76,20 @@ export class MvEmitterPath {
     matrixAt(own: number, out: Float64Array): void {
         const n = this.own.length;
         if (n === 0) return;
-        const [low, high, s] = between(this.own, own);
+        const s = between(this.own, own), low = foundLow, high = foundHigh;
         const m = this.matrices;
-        for (let i = 0; i < 16; i++) out[i] = m[low * 16 + i] + (m[high * 16 + i] - m[low * 16 + i]) * s;
+        const a = low * 16, b = high * 16;
+        for (let i = 0; i < 16; i++) out[i] = m[a + i] + (m[b + i] - m[a + i]) * s;
     }
 
     /** How the node stood at `time` since the clip started, into `out` (16 numbers), as `matrixAt` takes it by the system's own time. */
     matrixAtTime(time: number, out: Float64Array): void {
         const n = this.times.length;
         if (n === 0) return;
-        const [low, high, s] = between(this.times, time);
+        const s = between(this.times, time), low = foundLow, high = foundHigh;
         const m = this.matrices;
-        for (let i = 0; i < 16; i++) out[i] = m[low * 16 + i] + (m[high * 16 + i] - m[low * 16 + i]) * s;
+        const a = low * 16, b = high * 16;
+        for (let i = 0; i < 16; i++) out[i] = m[a + i] + (m[b + i] - m[a + i]) * s;
     }
 
     /**
@@ -115,15 +118,16 @@ export class MvEmitterPath {
     /** How fast the node went at the system's own time `own` (`velocityAt`), in units a second of the system. */
     speedAt(own: number): number {
         this.velocityAt(own, speedScratch);
-        return Math.hypot(speedScratch[0], speedScratch[1], speedScratch[2]);
+        return mvHypot3(speedScratch[0], speedScratch[1], speedScratch[2]);
     }
 }
 
 const speedScratch = new Float64Array(3);
-const found: [number, number, number] = [0, 0, 0];
+/** The two places `between` found last. */
+let foundLow = 0, foundHigh = 0;
 
-/** The two places of the rising `times` on either side of `time`, and how far between them it is: the first twice before them, the last twice after. */
-function between(times: readonly number[], time: number): [number, number, number] {
+/** How far between the two places of the rising `times` on either side of `time` it is, those two into `foundLow` and `foundHigh`: the first twice before them, the last twice after. */
+function between(times: readonly number[], time: number): number {
     const n = times.length;
     let low = 0, high = n - 1;
     if (time <= times[0]) high = 0;
@@ -134,8 +138,7 @@ function between(times: readonly number[], time: number): [number, number, numbe
         else high = middle;
     }
     const span = times[high] - times[low];
-    found[0] = low;
-    found[1] = high;
-    found[2] = span > 0 ? (time - times[low]) / span : 0;
-    return found;
+    foundLow = low;
+    foundHigh = high;
+    return span > 0 ? (time - times[low]) / span : 0;
 }

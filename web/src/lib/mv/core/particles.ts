@@ -115,6 +115,7 @@
  * was then; Unity would, it is taken, start it as the node is switched on (`playOnAwake`), with
  * none of those (as in 0489's `tr_sub_b`, whose `B012`/`B013` are switched on 3 seconds in).
  */
+import { mvHypot3 } from "./hypot.ts";
 import { documentNumber } from "./curve.ts";
 import {
     constantMinMax, evaluateMinMax, evaluateMinMaxGradient, evaluateMinMaxScaled, isZeroMinMax, maxOfMinMax, MV_MIN_MAX_CURVE, MV_MIN_MAX_TWO_CURVES, MvMinMaxIntegral,
@@ -1039,6 +1040,12 @@ export interface MvParticle {
     spread: number;
     age: number;
     lifetime: number;
+    /**
+     * What the caller keeps for the particle (`particles.ts` keeps there what it was given as it was
+     * emitted), for it to find again without looking it up; the object of a particle is taken for
+     * another as its list goes on, so the caller tells whether it is still the particle's own.
+     */
+    memo: unknown;
 }
 
 /**
@@ -1297,7 +1304,7 @@ export function particleList(): MvParticleList {
 /** The particle in `list` at `index`, made where there is none yet. */
 function slot(list: MvParticle[], index: number): MvParticle {
     let particle = list[index];
-    if (!particle) list[index] = particle = { key: 0, birth: 0, loopTime: 0, spread: 0, age: 0, lifetime: 0 };
+    if (!particle) list[index] = particle = { key: 0, birth: 0, loopTime: 0, spread: 0, age: 0, lifetime: 0, memo: null };
     return particle;
 }
 
@@ -1523,7 +1530,7 @@ const birthMatrix = new Float64Array(16), birthRotation = new Float64Array(9);
 /** The rotation of the matrix `m` (16 numbers, a column after another), each of its first three columns of length 1, into `out` (9 numbers). */
 function rotationOf(m: ArrayLike<number>, out: Float64Array): void {
     for (let column = 0; column < 3; column++) {
-        const length = Math.hypot(m[column * 4], m[column * 4 + 1], m[column * 4 + 2]) || 1;
+        const length = mvHypot3(m[column * 4], m[column * 4 + 1], m[column * 4 + 2]) || 1;
         for (let row = 0; row < 3; row++) out[column * 3 + row] = m[column * 4 + row] / length;
     }
 }
@@ -1616,7 +1623,7 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
             m = birthMatrix;
             r = birthRotation;
         }
-        const [x, y, z] = emittedAt;
+        const x = emittedAt[0], y = emittedAt[1], z = emittedAt[2];
         for (let row = 0; row < 3; row++) emittedAt[row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row];
         turn(r, emittedTo, false);
     }
@@ -1829,7 +1836,7 @@ export function particlesByDistance(
         const t = k * step;
         placeAt(t, distancePlace);
         const p = emission.place;
-        const travelled = Math.hypot(distancePlace[0] - p[0], distancePlace[1] - p[1], distancePlace[2] - p[2]);
+        const travelled = mvHypot3(distancePlace[0] - p[0], distancePlace[1] - p[1], distancePlace[2] - p[2]);
         p.set(distancePlace);
         const middle = (t - step / 2) / duration;
         const loop = system.looping ? middle - Math.floor(middle) : Math.min(middle, 1);
@@ -1917,7 +1924,7 @@ export function particlesByOwnDistance(
     for (let k = emission.frames + 1; k <= last && count < MAX_WORKED; k++) {
         placeAt(k * step, distancePlace);
         const p = emission.place;
-        const travelled = Math.hypot(distancePlace[0] - p[0], distancePlace[1] - p[1], distancePlace[2] - p[2]);
+        const travelled = mvHypot3(distancePlace[0] - p[0], distancePlace[1] - p[1], distancePlace[2] - p[2]);
         p.set(distancePlace);
         emission.frames = k;
         const from = clockAt(system, (k - 1) * step) - delay, to = clockAt(system, k * step) - delay;
@@ -2076,11 +2083,30 @@ export const MV_MAX_COLLISIONS = 8;
 const P_POSITION = 0, P_VELOCITY = 3, P_MOVED = 6, P_SPIN = 9, P_SIZE = 12;
 export const MV_PATH = 13;
 
+/**
+ * `count` numbers of their own, all 0, for what a particle keeps from frame to frame: parts of a
+ * few large arrays, one after another, rather than an array each, which keeps the numbers of the
+ * particles worked out one after another near each other in memory, and spares the browser an
+ * allocation of its own for each. A part is never given out twice; its large array goes once none
+ * of its parts is held.
+ */
+export function mvParticleNumbers(count: number): Float64Array {
+    if (numbersUsed + count > numbers.length) {
+        numbers = new Float64Array(Math.max(NUMBERS_CHUNK, count));
+        numbersUsed = 0;
+    }
+    const part = numbers.subarray(numbersUsed, numbersUsed + count);
+    numbersUsed += count;
+    return part;
+}
+const NUMBERS_CHUNK = 8192;
+let numbers = new Float64Array(0), numbersUsed = 0;
+
 /** A path of no steps yet, for a particle of `system`. */
 export function particlePath(system: MvParticleSystem): MvParticlePath {
     return {
         steps: -1, age: 0, beforeAge: 0, step: MV_PARTICLE_STEP, dampen: 0, prewarmSteps: 0, prewarmAge: 0,
-        now: new Float64Array(MV_PATH), before: new Float64Array(MV_PATH), history: new Float64Array(system.historyLength * 3), filled: 0, head: 0,
+        now: mvParticleNumbers(MV_PATH), before: mvParticleNumbers(MV_PATH), history: mvParticleNumbers(system.historyLength * 3), filled: 0, head: 0,
         end: Infinity, lost: 0, collided: new Float64Array(system.collision ? MV_COLLISION * MV_MAX_COLLISIONS : 0), collisions: 0,
     };
 }
@@ -2098,7 +2124,7 @@ function remember(path: MvParticlePath): void {
     const length = path.history.length / 3;
     if (length === 0) return;
     for (let i = 0; i < 3; i++) path.history[path.head * 3 + i] = path.now[P_POSITION + i];
-    path.head = (path.head + 1) % length;
+    path.head = path.head + 1 < length ? path.head + 1 : 0;
     path.filled = Math.min(path.filled + 1, length);
 }
 
@@ -2178,7 +2204,7 @@ const animated = new Float64Array(3), accelerated = new Float64Array(3), total =
  */
 function noiseAt(noise: MvParticleNoise, field: number, x: number, y: number, z: number, scroll: number, group: number, random: number, out: Float64Array): void {
     const offset = field + group * 111.37;
-    out.fill(0);
+    out[0] = out[1] = out[2] = 0;
     let amplitude = 1, scale = 1;
     for (let octave = 0; octave < noise.octaves; octave++) {
         const s = scroll * scale;
@@ -2239,13 +2265,13 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
     for (let i = 0; i < 3; i++) centre[i] = offset ? valueOf(offset[i], u, birth[B_R_OFFSET]) : 0;
     if (world) {
         const m = frame.matrix;
-        const [x, y, z] = centre;
+        const x = centre[0], y = centre[1], z = centre[2];
         for (let row = 0; row < 3; row++) around[row] = now[P_POSITION + row] - (m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]);
         turn(frame.rotation, around, true);
     } else {
         for (let i = 0; i < 3; i++) around[i] = now[P_POSITION + i] - centre[i];
     }
-    orbited.fill(0);
+    orbited[0] = orbited[1] = orbited[2] = 0;
     const axes = orbit.axes;
     if (axes) {
         // Unity's Euler angles of the turn in the step, about z, then x, then y, as a quaternion.
@@ -2254,7 +2280,7 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
         const hz = valueOf(axes[2], u, birth[B_R_ORBIT + 2]) * half;
         const sx = Math.sin(hx), cx = Math.cos(hx), sy = Math.sin(hy), cy = Math.cos(hy), sz = Math.sin(hz), cz = Math.cos(hz);
         const qx = cy * sx * cz + sy * cx * sz, qy = sy * cx * cz - cy * sx * sz, qz = cy * cx * sz - sy * sx * cz, qw = cy * cx * cz + sy * sx * sz;
-        const [x, y, z] = around;
+        const x = around[0], y = around[1], z = around[2];
         const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
         orbited[0] = (qw * tx + (qy * tz - qz * ty)) / h;
         orbited[1] = (qw * ty + (qz * tx - qx * tz)) / h;
@@ -2280,7 +2306,8 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
  */
 function step(system: MvParticleSystem, birth: Float64Array, current: MvParticleFrame, path: MvParticlePath): void {
     const { now, before } = path;
-    before.set(now);
+    // Number by number: a typed array's `set` costs more than the copy for so few.
+    for (let i = 0; i < MV_PATH; i++) before[i] = now[i];
     const next = ageAfter(path, path.steps + 1);
     // One that a collision has killed stays where it died.
     if (path.age >= path.end) {
@@ -2305,7 +2332,7 @@ function step(system: MvParticleSystem, birth: Float64Array, current: MvParticle
     live(system, k);
 
     // The force and the gravity, which speed its own velocity up.
-    accelerated.fill(0);
+    accelerated[0] = accelerated[1] = accelerated[2] = 0;
     if (system.force) moduleValue(system.force, birth, B_R_FORCE, u, world, frame, 1, accelerated);
     const gravity = birth[B_GRAVITY];
     if (gravity !== 0) {
@@ -2316,7 +2343,7 @@ function step(system: MvParticleSystem, birth: Float64Array, current: MvParticle
         for (let i = 0; i < 3; i++) accelerated[i] += moved[i];
     }
     // What moves it besides: the module of velocity, and the noise where it is.
-    animated.fill(0);
+    animated[0] = animated[1] = animated[2] = 0;
     const modifier = speedModifierAt(system, birth, u);
     if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, u, world, frame, modifier, animated);
     if (system.orbit) addOrbit(system.orbit, birth, u, h, modifier, world, frame, now, animated);
@@ -2481,7 +2508,7 @@ function collide(system: MvParticleSystem, collision: MvParticleCollision, birth
         return;
     }
     path.lost += evaluateMinMax(collision.lifetimeLoss, u, birth[B_R_COLLISION + 2]) * lifetime;
-    const speed = Math.hypot(now[P_MOVED], now[P_MOVED + 1], now[P_MOVED + 2]);
+    const speed = mvHypot3(now[P_MOVED], now[P_MOVED + 1], now[P_MOVED + 2]);
     if (path.age >= lifetime - path.lost || speed < collision.minKillSpeed || speed > collision.maxKillSpeed) path.end = path.age;
     if (path.collisions < MV_MAX_COLLISIONS) {
         const at = path.collisions++ * MV_COLLISION;
@@ -2577,7 +2604,7 @@ export function particleAt(
         sized = before[P_SIZE] + (now[P_SIZE] - before[P_SIZE]) * between;
     } else {
         moveAt(system, birth, age, frame, out);
-        rotation.fill(0);
+        rotation[0] = rotation[1] = rotation[2] = 0;
     }
     const u = lifetime > 0 ? age / lifetime : 0;
     // Its size and colour over its lifetime are those the clips give the frame drawn.
@@ -2665,6 +2692,14 @@ export function particleAt(
         uv[flipV ? 3 : 1] = 1 - (row + 1) / sheet.tilesY;
         uv[flipV ? 1 : 3] = 1 - row / sheet.tilesY;
     }
+}
+
+/** The largest the lifetime of the trails of `trail` may be (`maxOfMinMax`), by its curve, worked out once: a curve is sampled for it, and no clip animates it. */
+const trailPeaks = new WeakMap<MvMinMaxCurve, number>();
+function trailLifetimePeak(trail: MvParticleTrail): number {
+    let peak = trailPeaks.get(trail.lifetime);
+    if (peak === undefined) trailPeaks.set(trail.lifetime, peak = maxOfMinMax(trail.lifetime));
+    return peak;
 }
 
 /** Whether the particle of `birth` leaves a trail, or is joined into a ribbon: the ratio of the trails module picks it. */
@@ -2757,11 +2792,13 @@ export function particleTrail(
     const tail = Math.max(oldest, 0);
     if (path && system.stepped && path.steps >= 0) {
         // The steps the path keeps, the one past the particle's age left out.
+        // Round the ring from the newest back: the place `back` steps before the last is at `head - 1 - back`, wrapped round.
         const length = path.history.length / 3;
-        for (let back = 0; back < path.filled; back++) {
+        for (let back = 0, slot = path.head - 1; back < path.filled; back++, slot--) {
+            if (slot < 0) slot += length;
             const at = ageAfter(path, path.steps - back);
             if (at >= head) continue;
-            const ring = ((path.head - 1 - back) % length + length) % length * 3;
+            const ring = slot * 3;
             const x = path.history[ring], y = path.history[ring + 1], z = path.history[ring + 2];
             if (at <= tail) {
                 const p = (soughtCount - 1) * 4, younger = sought[p + 3];
@@ -2775,7 +2812,7 @@ export function particleTrail(
         // A trail its particle's size makes longer is sought on a grid as many times further apart as
         // the size is, rounded up, so that it is never sought at more than about `MV_TRAIL_SAMPLES` places.
         const grown = trail.sizeAffectsLifetime ? Math.max(1, Math.ceil(Math.abs(state.size[0]))) : 1;
-        const step = grown * Math.max(MV_PARTICLE_STEP, Math.max(maxOfMinMax(trail.lifetime), 0) * lifetime / MV_TRAIL_SAMPLES);
+        const step = grown * Math.max(MV_PARTICLE_STEP, Math.max(trailLifetimePeak(trail), 0) * lifetime / MV_TRAIL_SAMPLES);
         const top = Math.ceil(head / step) - 1, bottom = Math.max(Math.floor(tail / step) + 1, 0);
         // The places worked out for the frames before are taken again where the cache holds them: those of the grid do not change,
         // but for a particle whose way depends on how the system stands, whose places are worked out anew where it has turned.
@@ -2795,7 +2832,8 @@ export function particleTrail(
         const low = cache ? Math.max(cache.low, top - room + 1) : 0, high = cache ? cache.high : -1;
         let added = top + 1;
         for (let k = top; k >= bottom; k--) {
-            const slot = room > 0 ? (k % room) * 3 : 0;
+            // Of whole numbers (`| 0`), which a remainder is worked out faster of than of others.
+            const slot = room > 0 ? ((k | 0) % (room | 0)) * 3 : 0;
             if (high >= 0 && k >= low && k <= high) {
                 put(places![slot], places![slot + 1], places![slot + 2], k * step);
                 continue;
@@ -2841,13 +2879,15 @@ export function particleTrail(
     let kept = 0, lx = 0, ly = 0, lz = 0;
     for (let i = n - 1; i >= 0; i--) {
         const x = sought[i * 4], y = sought[i * 4 + 1], z = sought[i * 4 + 2];
-        if (i !== n - 1 && i !== 0 && Math.hypot(x - lx, y - ly, z - lz) < least) continue;
+        if (i !== n - 1 && i !== 0 && mvHypot3(x - lx, y - ly, z - lz) < least) continue;
         keptScratch[kept++] = i;
         lx = x;
         ly = y;
         lz = z;
     }
     if (kept < 2) return 0;
+    // Its colour over its lifetime, which each place's colour is times.
+    evaluateMinMaxGradient(trail.colorOverLifetime, u, random, scratch);
     // Written from the particle back.
     for (let i = 0; i < kept; i++) {
         const from = keptScratch[kept - 1 - i] * 4, at = (start + i) * MV_TRAIL_POINT;
@@ -2855,10 +2895,8 @@ export function particleTrail(
         out[at + 1] = sought[from + 1];
         out[at + 2] = sought[from + 2];
         out[at + MV_TRAIL_WIDTH] = trail.sizeAffectsWidth ? size : 1;
-        for (let c = 0; c < 4; c++) out[at + MV_TRAIL_COLOR + c] = trail.inheritParticleColor ? state.color[c] : 1;
+        for (let c = 0; c < 4; c++) out[at + MV_TRAIL_COLOR + c] = (trail.inheritParticleColor ? state.color[c] : 1) * scratch[c];
     }
-    evaluateMinMaxGradient(trail.colorOverLifetime, u, random, scratch);
-    for (let i = 0; i < kept; i++) for (let c = 0; c < 4; c++) out[(start + i) * MV_TRAIL_POINT + MV_TRAIL_COLOR + c] *= scratch[c];
     finishTrail(trail, out, start, kept, random);
     return kept;
 }

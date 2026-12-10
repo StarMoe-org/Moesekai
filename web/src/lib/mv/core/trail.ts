@@ -19,6 +19,7 @@
  * last place kept that is younger and the one before it, so that the trail shortens smoothly
  * rather than a place at a time.
  */
+import { mvHypot3 } from "./hypot.ts";
 
 /** What a place of a trail is, `MV_TRAIL_POINT` numbers: where it is in Unity's world, how wide the trail is there, its colour, and the texture's u. */
 export const MV_TRAIL_POINT = 9;
@@ -44,7 +45,7 @@ export function trailAlong(data: Float64Array, start: number, count: number, mod
     along[0] = 0;
     for (let i = 1; i < count; i++) {
         const a = (start + i - 1) * MV_TRAIL_POINT, b = a + MV_TRAIL_POINT;
-        length += Math.hypot(data[b] - data[a], data[b + 1] - data[a + 1], data[b + 2] - data[a + 2]);
+        length += mvHypot3(data[b] - data[a], data[b + 1] - data[a + 1], data[b + 2] - data[a + 2]);
         along[i] = length;
     }
     for (let i = 0; i < count; i++) {
@@ -91,8 +92,6 @@ export function growTrailMesh(mesh: MvTrailMesh, vertices: number, indices: numb
     return true;
 }
 
-const tangent = new Float64Array(3), seen = new Float64Array(3), side = new Float64Array(3);
-
 /**
  * Adds to `mesh` the band of the trail of `count` places in `data` from `start` (at least two),
  * seen from the place `facing` (`MV_TRAIL_VIEW`) or along the direction `facing`
@@ -108,37 +107,44 @@ export function trailStrip(
     const { positions, colors, uvs, indices } = mesh;
     const base = mesh.vertices;
     let sided = false;
+    const view = alignment === MV_TRAIL_VIEW, facingX = facing[0], facingY = facing[1], facingZ = facing[2];
+    // The side the band goes out to, kept from one place to the next.
+    let sideX = 0, sideY = 1, sideZ = 0;
     for (let i = 0; i < count; i++) {
         const at = (start + i) * MV_TRAIL_POINT;
         const before = (start + Math.max(i - 1, 0)) * MV_TRAIL_POINT, after = (start + Math.min(i + 1, count - 1)) * MV_TRAIL_POINT;
-        for (let k = 0; k < 3; k++) {
-            tangent[k] = data[after + k] - data[before + k];
-            seen[k] = alignment === MV_TRAIL_VIEW ? data[at + k] - facing[k] : facing[k];
-        }
+        const tx = data[after] - data[before], ty = data[after + 1] - data[before + 1], tz = data[after + 2] - data[before + 2];
+        const sx = view ? data[at] - facingX : facingX, sy = view ? data[at + 1] - facingY : facingY, sz = view ? data[at + 2] - facingZ : facingZ;
         // Across the way the line goes and the way it is seen; where those are one, as at the place before.
-        const x = seen[1] * tangent[2] - seen[2] * tangent[1], y = seen[2] * tangent[0] - seen[0] * tangent[2], z = seen[0] * tangent[1] - seen[1] * tangent[0];
-        const length = Math.hypot(x, y, z);
+        const x = sy * tz - sz * ty, y = sz * tx - sx * tz, z = sx * ty - sy * tx;
+        const length = mvHypot3(x, y, z);
         if (length > 1e-12) {
-            side[0] = x / length;
-            side[1] = y / length;
-            side[2] = z / length;
+            sideX = x / length;
+            sideY = y / length;
+            sideZ = z / length;
             sided = true;
         } else if (!sided) {
-            side[0] = 0;
-            side[1] = 1;
-            side[2] = 0;
+            sideX = 0;
+            sideY = 1;
+            sideZ = 0;
         }
         const half = data[at + MV_TRAIL_WIDTH] / 2;
+        // Unity gives a trail its colour in bytes.
+        const red = Math.min(Math.max(data[at + MV_TRAIL_COLOR], 0), 1), green = Math.min(Math.max(data[at + MV_TRAIL_COLOR + 1], 0), 1);
+        const blue = Math.min(Math.max(data[at + MV_TRAIL_COLOR + 2], 0), 1), alpha = Math.min(Math.max(data[at + MV_TRAIL_COLOR + 3], 0), 1);
+        const u = data[at + MV_TRAIL_U];
         for (let edge = 0; edge < 2; edge++) {
             const v = base + i * 2 + edge, sign = edge === 0 ? 1 : -1;
-            const px = data[at] + side[0] * half * sign, py = data[at + 1] + side[1] * half * sign, pz = data[at + 2] + side[2] * half * sign;
+            const px = data[at] + sideX * half * sign, py = data[at + 1] + sideY * half * sign, pz = data[at + 2] + sideZ * half * sign;
             positions[v * 3] = px;
             positions[v * 3 + 1] = py;
             positions[v * 3 + 2] = pz;
             widen(px, py, pz);
-            // Unity gives a trail its colour in bytes.
-            for (let c = 0; c < 4; c++) colors[v * 4 + c] = Math.min(Math.max(data[at + MV_TRAIL_COLOR + c], 0), 1);
-            uvs[v * 2] = data[at + MV_TRAIL_U];
+            colors[v * 4] = red;
+            colors[v * 4 + 1] = green;
+            colors[v * 4 + 2] = blue;
+            colors[v * 4 + 3] = alpha;
+            uvs[v * 2] = u;
             uvs[v * 2 + 1] = edge === 0 ? scaleV : 0;
         }
     }
@@ -200,7 +206,7 @@ export function trailStripRounded(
     for (let j = 0; j < count - 1; j++) {
         const a = (start + j) * MV_TRAIL_POINT, b = a + MV_TRAIL_POINT;
         const x = data[b] - data[a], y = data[b + 1] - data[a + 1], z = data[b + 2] - data[a + 2];
-        const length = Math.hypot(x, y, z);
+        const length = mvHypot3(x, y, z);
         if (length > 1e-12) {
             segments[j * 3] = x / length;
             segments[j * 3 + 1] = y / length;
@@ -324,7 +330,7 @@ export function trailStripRounded(
 /** The unit vector across `seen` and `direction` (`seen` × `direction`), into `out`; false, leaving `out` as it was, where they are one. */
 function across(seen: ArrayLike<number>, direction: ArrayLike<number>, out: Float64Array): boolean {
     const x = seen[1] * direction[2] - seen[2] * direction[1], y = seen[2] * direction[0] - seen[0] * direction[2], z = seen[0] * direction[1] - seen[1] * direction[0];
-    const length = Math.hypot(x, y, z);
+    const length = mvHypot3(x, y, z);
     if (!(length > 1e-12)) return false;
     out[0] = x / length;
     out[1] = y / length;
@@ -376,7 +382,7 @@ export class MvTrailHistory {
     record(time: number, x: number, y: number, z: number): void {
         const { times, places } = this;
         const last = times.length - 1;
-        const far = last < 0 || Math.hypot(x - places[last * 3], y - places[last * 3 + 1], z - places[last * 3 + 2]) >= this.minVertexDistance;
+        const far = last < 0 || mvHypot3(x - places[last * 3], y - places[last * 3 + 1], z - places[last * 3 + 2]) >= this.minVertexDistance;
         if (far && (last < 0 || time > times[last])) {
             times.push(time);
             places.push(x, y, z);
