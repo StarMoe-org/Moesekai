@@ -160,39 +160,20 @@ export class MvProgram {
      * a type this file does not write is noted in `stats` and left at its initial value.
      */
     static build(gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string, stats: MvStats): MvProgram {
-        const compile = (type: number, stage: "vertex" | "fragment", source: string): WebGLShader => {
-            const shader = gl.createShader(type);
-            if (!shader) throw new MvProgramError(stage, label, "context lost");
-            gl.shaderSource(shader, source.replace(LOCATION_SWITCH, LOCATION_SWITCH.replace(/1$/, "0")));
-            gl.compileShader(shader);
-            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-                const log = gl.getShaderInfoLog(shader) ?? "";
-                gl.deleteShader(shader);
-                throw new MvProgramError(stage, label, log);
-            }
-            return shader;
-        };
-        const vertexShader = compile(gl.VERTEX_SHADER, "vertex", vertex);
-        let fragmentShader: WebGLShader;
-        try {
-            fragmentShader = compile(gl.FRAGMENT_SHADER, "fragment", fragment);
-        } catch (error) {
-            gl.deleteShader(vertexShader);
-            throw error;
-        }
-        const program = gl.createProgram();
-        if (!program) throw new MvProgramError("link", label, "context lost");
-        gl.attachShader(program, vertexShader);
-        gl.attachShader(program, fragmentShader);
-        gl.linkProgram(program);
-        gl.deleteShader(vertexShader);
-        gl.deleteShader(fragmentShader);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            const log = gl.getProgramInfoLog(program) ?? "";
-            gl.deleteProgram(program);
-            throw new MvProgramError("link", label, log);
-        }
+        return MvProgram.start(gl, label, vertex, fragment).finish(stats);
+    }
 
+    /**
+     * Hands the two stages of a program to the context to compile and link, and asks nothing of
+     * them yet: a context that compiles on threads of its own (`KHR_parallel_shader_compile`)
+     * then does so while the page goes on, and `MvPendingProgram.done` says when it has.
+     */
+    static start(gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string): MvPendingProgram {
+        return new MvPendingProgram(gl, label, vertex, fragment);
+    }
+
+    /** What `MvPendingProgram.finish` reads of a program that linked. */
+    static linked(gl: WebGL2RenderingContext, label: string, program: WebGLProgram, fragment: string, stats: MvStats): MvProgram {
         const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
         const indices = Array.from({ length: count }, (_, i) => i);
         const blockOf = gl.getActiveUniforms(program, indices, gl.UNIFORM_BLOCK_INDEX) as number[];
@@ -311,5 +292,72 @@ export class MvProgram {
     dispose(): void {
         for (const block of this.blocks) this.gl.deleteBuffer(block.buffer);
         this.gl.deleteProgram(this.program);
+    }
+}
+
+/** `KHR_parallel_shader_compile`'s `COMPLETION_STATUS_KHR`. */
+const COMPLETION_STATUS = 0x91b1;
+
+/** A program handed to the context to compile and link (`MvProgram.start`), not yet asked whether it did. */
+export class MvPendingProgram {
+    private readonly gl: WebGL2RenderingContext;
+    private readonly label: string;
+    private readonly fragment: string;
+    private readonly program: WebGLProgram | null;
+    private readonly shaders: Array<{ shader: WebGLShader; stage: "vertex" | "fragment" }>;
+
+    constructor(gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string) {
+        this.gl = gl;
+        this.label = label;
+        this.fragment = fragment;
+        this.shaders = [];
+        for (const [type, stage, source] of [[gl.VERTEX_SHADER, "vertex", vertex], [gl.FRAGMENT_SHADER, "fragment", fragment]] as const) {
+            const shader = gl.createShader(type);
+            if (!shader) break;
+            gl.shaderSource(shader, source.replace(LOCATION_SWITCH, LOCATION_SWITCH.replace(/1$/, "0")));
+            gl.compileShader(shader);
+            this.shaders.push({ shader, stage });
+        }
+        const program = this.shaders.length === 2 ? gl.createProgram() : null;
+        if (program) {
+            for (const { shader } of this.shaders) gl.attachShader(program, shader);
+            gl.linkProgram(program);
+        }
+        this.program = program;
+    }
+
+    /**
+     * Whether asking how the program came out no longer waits for the context: always where it
+     * compiles on the page's own thread, and so `parallel` is null (the extension is not there).
+     */
+    done(parallel: object | null): boolean {
+        return !parallel || !this.program || this.gl.getProgramParameter(this.program, COMPLETION_STATUS) !== false;
+    }
+
+    /** The program, linked; waits for the context where it has not finished. Throws `MvProgramError` where it does not compile or link. */
+    finish(stats: MvStats): MvProgram {
+        const { gl, label, program } = this;
+        try {
+            if (!program) throw new MvProgramError(this.shaders.length === 0 ? "vertex" : this.shaders.length === 1 ? "fragment" : "link", label, "context lost");
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                // A stage that did not compile says why; the link's log says less.
+                for (const { shader, stage } of this.shaders) {
+                    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new MvProgramError(stage, label, gl.getShaderInfoLog(shader) ?? "");
+                }
+                throw new MvProgramError("link", label, gl.getProgramInfoLog(program) ?? "");
+            }
+        } catch (error) {
+            if (program) gl.deleteProgram(program);
+            throw error;
+        } finally {
+            for (const { shader } of this.shaders) gl.deleteShader(shader);
+        }
+        return MvProgram.linked(gl, label, program, this.fragment, stats);
+    }
+
+    /** Gives the program up unasked. */
+    dispose(): void {
+        for (const { shader } of this.shaders) this.gl.deleteShader(shader);
+        if (this.program) this.gl.deleteProgram(this.program);
     }
 }

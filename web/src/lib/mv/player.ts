@@ -50,6 +50,7 @@
 import * as THREE from "three";
 import type { Costume3dAssetDocument } from "@/types/costume3d";
 import type { Costume3dPublication } from "../costume3d/publication.ts";
+import { isStalled } from "../costume3d/request.ts";
 import { MV_NOTE_IGNORED, MvRig, mvModelRig } from "./binding.ts";
 import { MV_FACE_SHADOW_LIMIT_KEYWORD, MvCharacter, type MvCharacterParts, type MvCharacterSetup } from "./character.ts";
 import { MV_MAIN_CAMERA, MvCameraRig } from "./components/camera.ts";
@@ -68,7 +69,7 @@ import {
     MV_MUSIC_ITEM_OPAQUE_SHADER, MV_MUSIC_ITEM_TRANSPARENT_SHADER, MV_TRACK_MUSIC_ITEM_OPACITY, MV_TRACK_MUSIC_ITEM_SCALE_OVERRIDE, MV_TRACK_MUSIC_ITEM_UV_SCROLL,
     isMusicItemTrack, musicItemEntries, musicItemRoutes,
 } from "./core/musicItem.ts";
-import { mvSettle, mvUnreadReason } from "./core/settle.ts";
+import { mvSettle, mvUnlessUnread, mvUnreadReason } from "./core/settle.ts";
 import { MvDirector, type MvOutputState } from "./core/director.ts";
 import { rendererDrawn, type MvDrawRenderer, type MvDrawable } from "./draw.ts";
 import { characterTracks, lightTracks, otherBuildTrack, performerPresence, type MvSlot } from "./core/lineup.ts";
@@ -97,7 +98,7 @@ import { mvWithin } from "./hierarchy.ts";
 import {
     MvAccessoryHandler, MvActivationHandler, MvCameraSelectHandler, MvDecorationPostHandler, MvHeelOffHandler, MvHeightHandler, MvLutHandler, MvMeshOffHandler,
     MvMusicItemScaleOverrideHandler, MvMusicItemUvScrollHandler, MvOverrideHandler, MvPartsAmbientHandler, MvPositions, MvPostTrackHandler, MvReflectionOffAllHandler, MvReflectionOffHandler, MvShadowHandler, MvSpringControlHandler,
-    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, type MvTrackHandler,
+    MvSpringSlowHandler, MvStageCameraSelectHandler, MvWaterSurfaceHandler, mvPostVariants, type MvPostOutput, type MvTrackHandler,
 } from "./tracks.ts";
 
 /** The keyword with which the game's floors show what the stage's own mirror shows (`PlanarReflectionPass.SetShaderEnableKeyword`). */
@@ -318,6 +319,8 @@ export class MvPlayer {
     /** The tracks that set the game's post-processing, in the order of the tracks, and the tracks of its colour look-ups. */
     private readonly post: MvPostTrackHandler[] = [];
     private readonly luts: MvLutHandler[] = [];
+    /** The same tracks, by the timeline and the output they are of, for `postVariants`. */
+    private readonly postOutputs: MvPostOutput[] = [];
     private readonly coc = new Float32Array(4);
     /** The outputs that play in the frame that is made, and the animators they play on. */
     private readonly playing: MvBoundOutput[] = [];
@@ -524,10 +527,13 @@ export class MvPlayer {
         const progress = options.onProgress ?? (() => {});
         let timelines = 0;
         // The shaders of post-processing are read beside everything else; a video is shown without it where they cannot be.
-        const post = renderer.post?.load().catch(() => {
+        const post = renderer.post?.load().catch(error => {
+            // A request that stalled fails the load, which may be tried again.
+            if (isStalled(error)) throw error;
             stats.note(MV_NOTE_POST, "shaders not read");
             return false;
         });
+        post?.catch(() => {});
         // The timelines of the stage and of the penlights are played where the stage is put up; that of penlights that
         // are not published is not read, which is asked beside the timelines (where it cannot be told, it is read).
         const penlightAsset = options.stage?.penlight ?? null;
@@ -605,14 +611,16 @@ export class MvPlayer {
         // And what the performers hold, with the shaders its script draws it with where one is published.
         const holding = (itemEntries.length > 0 ? loadMusicItems(renderer, publication, itemEntries, signal) : Promise.resolve([])).then(async models => {
             const swapped = models.some((model, i) => model !== null && !itemEntries[i].ownShaders);
-            const read = (name: string): Promise<MvShader | null> => renderer.shaders.load(name).catch(() => null);
+            const read = (name: string): Promise<MvShader | null> => mvUnlessUnread(renderer.shaders.load(name), signal);
             const [opaque, transparent] = swapped ? await Promise.all([read(MV_MUSIC_ITEM_OPAQUE_SHADER), read(MV_MUSIC_ITEM_TRANSPARENT_SHADER)]) : [null, null];
             if (itemEntries.length > 0) progress("models", ++modelled, modelCount);
             return { models, shaders: { opaque, transparent } satisfies MvMusicItemShaders };
         });
         holding.catch(() => {});
         // The shader that marks where a stage's mirror is, which the game keeps in its client package; without it the mirror shows nothing.
-        const mirrorStencil = options.stage?.planarReflection ? renderer.shaders.load(MV_MIRROR_STENCIL_SHADER).catch(() => null) : Promise.resolve(null);
+        // A request for it that stalled fails the load, where the mirror is drawn.
+        const mirrorStencil = options.stage?.planarReflection ? mvUnlessUnread(renderer.shaders.load(MV_MIRROR_STENCIL_SHADER), signal) : Promise.resolve(null);
+        mirrorStencil.catch(() => {});
         // The material of the shadows below the toes, which the game keeps in its client package.
         const crossShadow = options.stage ? loadCrossShadowMaterial(renderer, publication, signal) : Promise.resolve(null);
         crossShadow.catch(() => {});
@@ -678,15 +686,17 @@ export class MvPlayer {
             await Promise.all(bound);
             await post;
             signal?.throwIfAborted();
-            // Building the programs holds the page up for a moment: it is given the time to say so first.
+            // Building the programs may hold the page up for a moment (where the context cannot build them on threads of its own): it is given the time to say so first.
             progress("shaders", 0, 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null, {
+            await renderer.prepare(made.overlay ? [...made.drawables, ...made.overlay.drawables] : made.drawables, made.mirror !== null, {
                 global: new Map([[MV_PLANAR_KEYWORD, made.planarReflection]]),
                 toggled: MV_TOGGLED_KEYWORDS,
                 stencil: made.mirrorStencil,
                 materials: [...made.clipMaterials, ...made.musicItems.flatMap(item => item.materials)],
+                post: await made.postVariants(60, signal),
+                signal,
             });
             progress("shaders", 1, 1);
             return made;
@@ -909,8 +919,11 @@ export class MvPlayer {
                 const handler = new MvLutHandler(director, mixer, effect);
                 handler.clips.forEach(readLut);
                 this.luts.push(handler);
+                this.postOutputs.push({ director, state, track: null, lut: handler.clips });
             } else {
-                this.post.push(new MvPostTrackHandler(director, mixer, new MvPostTrack(state.track, mixer.clips), effect));
+                const track = new MvPostTrack(state.track, mixer.clips);
+                this.post.push(new MvPostTrackHandler(director, mixer, track, effect));
+                this.postOutputs.push({ director, state, track, lut: null });
             }
         } else {
             stats.note(UNSTAGED_TRACKS.has(type) ? MV_NOTE_IGNORED : MV_NOTE_TRACK, label);
@@ -1021,6 +1034,17 @@ export class MvPlayer {
         }
         return null;
     };
+
+    /**
+     * The sets of keywords the composite of post-processing is drawn with over the whole video
+     * (`MvUber.keywordsOf`), each once, as its tracks make them at every frame of `fps`
+     * (`mvSweepPostSliced`), the page going on meanwhile. None where post-processing cannot run;
+     * without any tracks, the one the effect has as it stands (the glow it starts with).
+     */
+    async postVariants(fps = 60, signal?: AbortSignal): Promise<Array<Set<string>>> {
+        if (!this.renderer.post?.available) return [];
+        return mvPostVariants(this.postOutputs, fps, signal);
+    }
 
     /** Brings the stage to `time`, in seconds from the start of the video. */
     evaluate(time: number): void {

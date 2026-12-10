@@ -7,8 +7,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MvClockSmoother, MvPlayhead, MvSoundChanges } from "../src/lib/mv/core/clock.ts";
-import { MvClock } from "../src/lib/mv/clock.ts";
+import { MV_FADE_OUT, MV_START_COVER_FADE, MV_START_COVER_HOLD, MvClockSmoother, MvPlayhead, MvSoundChanges, mvFade, mvStartCover } from "../src/lib/mv/core/clock.ts";
+import { MV_AFTER_SONG, MvClock } from "../src/lib/mv/clock.ts";
 
 const close = (actual, expected, message, tolerance = 1e-9) => assert.ok(Math.abs(actual - expected) < tolerance, `${message ?? ""} ${actual} != ${expected}`);
 
@@ -174,32 +174,136 @@ async function audible(t, duration = 120) {
     return { clock, context, at };
 }
 
-test("a video with sound plays its song, and up to four seconds of its timelines after, as in the game; it starts at its beginning", async t => {
+test("a video with sound plays its song, four seconds of its timelines after and a fade of two, as in the game; it starts at its beginning", async t => {
     const { clock, at } = await audible(t, 120);
-    assert.equal(clock.duration, 104, "the game shows four seconds past the song's end, not timelines that run on long after it");
+    assert.equal(MV_AFTER_SONG, 4);
+    assert.equal(MV_FADE_OUT, 2);
+    assert.equal(clock.fadeFrom, 104, "the game shows four seconds past the song's end, not timelines that run on long after it");
+    assert.equal(clock.duration, 106, "and then fades the picture out over two");
     assert.equal(clock.playing, false);
     assert.equal(at(0), 0);
     assert.equal(at(3), 0);
-    assert.equal(await clock.load(new ArrayBuffer(8), 102.5), true);
-    assert.equal(clock.duration, 102.5, "timelines that end within those seconds end the video");
+    assert.equal(await clock.load(new ArrayBuffer(8), 101), true);
+    assert.equal(clock.fadeFrom, 104, "timelines that end within those seconds hold their last pose to the fade, as the game's wait is not shortened");
+    assert.equal(clock.duration, 106);
     assert.equal(await clock.load(new ArrayBuffer(8), 60), true);
-    assert.equal(clock.duration, 100, "and the song plays to its end past timelines that stop before it");
+    assert.equal(clock.fadeFrom, 104, "and so do timelines that stop before the song's end");
+    assert.equal(clock.duration, 106);
     clock.dispose();
 });
 
-test("a sound that cannot be read leaves the video as long as it was", async t => {
+test("a sound that cannot be read leaves the video as long as it was, fading where it did", async t => {
     const { clock } = await audible(t, 120);
     t.mock.method(FakeAudioContext.prototype, "decodeAudioData", async () => { throw new Error("not audio"); });
     await assert.rejects(clock.load(new ArrayBuffer(8), 60), /not audio/);
-    assert.equal(clock.duration, 104);
+    assert.equal(clock.duration, 106);
+    assert.equal(clock.fadeFrom, 104);
+    clock.dispose();
+});
+
+test("a first sound that cannot be read leaves a video of its timelines, which does not fade", async t => {
+    globalThis.AudioContext = class extends FakeAudioContext {
+        async decodeAudioData() {
+            throw new Error("not audio");
+        }
+    };
+    t.after(() => { delete globalThis.AudioContext; });
+    const clock = new MvClock();
+    await assert.rejects(clock.load(new ArrayBuffer(8), 60), /not audio/);
+    assert.equal(clock.duration, 60);
+    assert.equal(clock.fadeFrom, Infinity);
+    clock.dispose();
+});
+
+test("a video without sound is as long as its timelines and does not fade, also after one with sound", async t => {
+    const { clock } = await audible(t, 120);
+    assert.equal(await clock.load(null, 30), true);
+    assert.equal(clock.duration, 30);
+    assert.equal(clock.fadeFrom, Infinity);
+    assert.equal(mvFade(30, clock.fadeFrom), 1);
+    clock.dispose();
+});
+
+test("the picture fades to black over the last two seconds, eased out as the game's tween is", () => {
+    assert.equal(mvFade(0, 104), 1);
+    assert.equal(mvFade(104, 104), 1, "it starts at full brightness");
+    // DOTween's OutQuad takes the colour 1 - (1 - x)² of the way from white to black.
+    close(mvFade(104.5, 104), 0.5625);
+    close(mvFade(105, 104), 0.25);
+    close(mvFade(105.5, 104), 0.0625);
+    assert.equal(mvFade(106, 104), 0, "and ends black");
+    assert.equal(mvFade(200, 104), 0);
+    assert.equal(mvFade(1e9, Infinity), 1, "a video that does not fade never darkens");
+    assert.equal(mvFade(NaN, 104), 1);
+    let last = 1;
+    for (let time = 104; time <= 106; time += 0.01) {
+        const level = mvFade(time, 104);
+        assert.ok(level <= last + 1e-12, `it only darkens: ${time}`);
+        last = level;
+    }
+});
+
+test("a seek into the fade shows the picture as dark as it is there", async t => {
+    const { clock, at } = await audible(t, 120);
+    clock.seek(105);
+    const time = at(3);
+    assert.equal(time, 105);
+    close(mvFade(time, clock.fadeFrom), 0.25);
+    clock.dispose();
+});
+
+test("a video starts under a white cover that stays a second and clears over the next, linearly, as the game's transition does", () => {
+    assert.equal(MV_START_COVER_HOLD, 1);
+    assert.equal(MV_START_COVER_FADE, 1);
+    assert.equal(mvStartCover(0), 1, "the first frame is white");
+    assert.equal(mvStartCover(-1), 1);
+    assert.equal(mvStartCover(0.5), 1);
+    assert.equal(mvStartCover(1), 1, "it starts to clear a second in");
+    close(mvStartCover(1.25), 0.75);
+    close(mvStartCover(1.5), 0.5);
+    close(mvStartCover(1.75), 0.25);
+    assert.equal(mvStartCover(2), 0, "and is gone two seconds in");
+    assert.equal(mvStartCover(60), 0);
+    assert.equal(mvStartCover(NaN), 1);
+});
+
+test("the picture itself does not fade in: the game tweens it to white over as long as the song starts late, none at its default timing", () => {
+    for (const time of [0, 0.25, 0.5, 1, 2]) assert.equal(mvFade(time, 104), 1, `at ${time}`);
+});
+
+test("a seek to the start shows the cover as it is there, with sound or without; the fade at the end is another matter", async t => {
+    const { clock, at } = await audible(t, 120);
+    for (const [to, cover] of [[0, 1], [0.5, 1], [1.5, 0.5], [3, 0]]) {
+        clock.seek(to);
+        const time = at(3 + to);
+        assert.equal(time, to);
+        close(mvStartCover(time), cover, `at ${to}`);
+        assert.equal(mvFade(time, clock.fadeFrom), 1);
+    }
+    // A video without sound starts with its timelines, as the game's starts with its song: it starts under the cover too.
+    assert.equal(await clock.load(null, 30), true);
+    clock.seek(1.5);
+    close(mvStartCover(at(10)), 0.5);
+    clock.dispose();
+});
+
+test("playing a video from its end starts it again under the cover", async t => {
+    const { clock, at } = await audible(t, 100);
+    clock.seek(clock.duration);
+    at(8);
+    assert.equal(mvStartCover(at(8)), 0);
+    assert.equal(await clock.play(), true);
+    close(at(8.05), 0);
+    assert.equal(mvStartCover(at(8.05)), 1, "the white again");
+    close(mvStartCover(at(9.55)), 0.5);
     clock.dispose();
 });
 
 test("playing a video that has played to its end starts it again", async t => {
     const { clock, at } = await audible(t, 100);
-    clock.seek(100);
+    clock.seek(clock.duration);
     at(8);
-    assert.equal(clock.position, 100);
+    assert.equal(clock.position, 106);
     assert.equal(await clock.play(), true);
     assert.equal(clock.playing, true);
     close(at(8.05), 0);
@@ -273,19 +377,21 @@ test("a video that has played to its end stops there", async t => {
     const { clock, at } = await audible(t, 120);
     let told = 0;
     clock.subscribe(() => told++);
-    clock.seek(119.75);
+    assert.equal(clock.duration, 126, "the song, the four seconds after it, and the fade");
+    clock.seek(125.75);
     at(8);
     await clock.play();
-    close(at(8.125), 119.825);
+    close(at(8.125), 125.825);
     assert.equal(clock.playing, true);
     const before = told;
     // The playback reaches the end 50 ms before the picture does.
-    close(at(8.275), 119.975);
+    close(at(8.275), 125.975);
     assert.equal(clock.playing, false, "the playback has ended");
     assert.ok(told > before, "and those who listen were told");
-    assert.equal(at(8.3), 120);
-    assert.equal(at(20), 120);
-    assert.equal(clock.position, 120);
+    assert.equal(at(8.3), 126);
+    assert.equal(at(20), 126);
+    assert.equal(mvFade(at(20), clock.fadeFrom), 0, "on a black picture");
+    assert.equal(clock.position, 126);
     clock.dispose();
 });
 
@@ -308,7 +414,7 @@ test("the sound of the video asked for last is the one that stays, whichever is 
     const third = clock.load(new ArrayBuffer(8), 30);
     assert.deepEqual(await Promise.all([first, second, third]), [false, false, true], "only the last load says that its sound is the one in place");
     assert.equal(FakeAudioContext.last.decodes, 2);
-    assert.equal(clock.duration, 40);
+    assert.equal(clock.duration, 46, "its song, the four seconds after it, and the fade");
     clock.dispose();
 });
 

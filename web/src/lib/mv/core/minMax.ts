@@ -80,6 +80,27 @@ export function evaluateMinMax(value: MvMinMaxCurve, t: number, random: number):
     }
 }
 
+/**
+ * The value at time `t` as `evaluateMinMax` has it, with `scalar` and `minScalar` in place of
+ * those `value` stores: what a clip that animates them makes of it (`core/particleCurves.ts`). The
+ * scalar is the constant, the upper constant, or what the curves are multiplied by
+ * (`ParticleSystem.MinMaxCurve.curveMultiplier`); the lower constant is read in that mode alone.
+ */
+export function evaluateMinMaxScaled(value: MvMinMaxCurve, scalar: number, minScalar: number, t: number, random: number): number {
+    switch (value.mode) {
+        case MV_MIN_MAX_CURVE:
+            return value.max ? evaluateCurve(value.max, t) * scalar : 0;
+        case MV_MIN_MAX_TWO_CURVES: {
+            const low = value.min ? evaluateCurve(value.min, t) : 0, high = value.max ? evaluateCurve(value.max, t) : 0;
+            return (low + (high - low) * random) * scalar;
+        }
+        case MV_MIN_MAX_TWO_CONSTANTS:
+            return minScalar + (scalar - minScalar) * random;
+        default:
+            return scalar;
+    }
+}
+
 /** The largest the value may be, at any time, for any particle; that of a curve as far as samples of it show. */
 export function maxOfMinMax(value: MvMinMaxCurve): number {
     const peak = (curve: MvCurve | null): number => {

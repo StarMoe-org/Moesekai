@@ -30,6 +30,7 @@ export const mvMessages = {
         "notPublished": "이 악곡의 3D MV 데이터가 아직 공개되지 않았습니다.",
         "incompatible": "공개된 데이터가 이 페이지의 버전과 맞지 않습니다. 사이트가 업데이트되면 재생할 수 있습니다.",
         "loadFailed": "불러오지 못했습니다",
+        "stalled": "리소스 사이트에서 {seconds}초 동안 데이터가 오지 않았습니다. 네트워크가 불안정할 수 있습니다.",
         "contextLost": "브라우저가 그래픽 리소스를 회수했습니다. 다시 불러와야 합니다.",
         "retry": "다시 시도",
         "regionUnavailable": "이 서버의 3D MV 데이터가 아직 없습니다.",

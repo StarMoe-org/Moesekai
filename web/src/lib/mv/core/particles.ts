@@ -65,18 +65,33 @@
  * does nothing (`triggerActs`). A shape may turn each particle to the way it starts to go
  * (`alignedTurn`).
  *
+ * The clips of an effect may animate the fields of its systems (`MvParticleAnimation`,
+ * `core/particleCurves.ts`): the values they give are taken on a grid of frames from the start of
+ * the clip, as the game's animator writes them each frame before the system plays it. How fast a
+ * system plays is then the sum of its speed over the frames up to a time (`particleSystemTime`);
+ * what it emits at its rate is added up frame after frame (`emissionCells`), and its bursts take
+ * their count at their frame; a particle takes its start values, and its place on its shape, at the
+ * frame it is born in; and the modules that move and turn a particle as it goes take theirs at the
+ * frame of each of its steps, so that a system of such a module is stepped. The size and the colour
+ * over a lifetime take those of the frame drawn.
+ *
+ * A system may also emit over the distance its node goes in the world (`particlesByOwnDistance`),
+ * on the same grid of frames; where its node was at each is what the caller tells.
+ *
  * Left out, and noted: the lights module (no system of the game's effects has it on), a trigger
- * module that would act (none does), collision with the world, the sprites of a texture sheet,
- * emission over the distance the system itself moves (as opposed to that of a sub emitter's
- * parent), and the shapes of a renderer or a sprite. A particle that takes on its emitter's
- * velocity, or lives by its emitter's speed, is given what the emitter does at the frame it is
- * worked out at rather than at its birth, so it may differ between playing and seeking.
+ * module that would act (none does), collision with the world, the sprites of a texture sheet, and
+ * the shapes of a renderer or a sprite. A particle that takes on its emitter's velocity, or lives by
+ * its emitter's speed, is given what the emitter does at the frame it is worked out at rather than
+ * at its birth, so it may differ between playing and seeking.
  */
 import { documentNumber } from "./curve.ts";
 import {
-    constantMinMax, evaluateMinMax, evaluateMinMaxGradient, isZeroMinMax, maxOfMinMax, MV_MIN_MAX_CURVE, MV_MIN_MAX_TWO_CURVES, MvMinMaxIntegral, readMinMaxCurve,
-    readMinMaxGradient, type MvMinMaxCurve, type MvMinMaxGradient,
+    constantMinMax, evaluateMinMax, evaluateMinMaxGradient, evaluateMinMaxScaled, isZeroMinMax, maxOfMinMax, MV_MIN_MAX_CURVE, MV_MIN_MAX_TWO_CURVES, MvMinMaxIntegral,
+    readMinMaxCurve, readMinMaxGradient, type MvMinMaxCurve, type MvMinMaxGradient,
 } from "./minMax.ts";
+import {
+    MV_BURST_COUNT, MV_EMISSION_ENABLED, MV_NOISE_FREQUENCY, MV_SHAPE_RADIUS, MV_SHAPE_SCALE, MV_SIMULATION_SPEED, MV_SIZE_ENABLED, type MvParticleCurves,
+} from "./particleCurves.ts";
 import { noise1, noise2, noise3Times3 } from "./noise.ts";
 import { MV_TRAIL_COLOR, MV_TRAIL_POINT, MV_TRAIL_WIDTH, trailAlong } from "./trail.ts";
 import { emitFromShape, MV_SHAPE_RANDOMS, readParticleShape, rotateByQuaternion, unityEuler, type MvParticleShape } from "./particleShape.ts";
@@ -370,6 +385,66 @@ export interface MvParticleSystem {
     readonly historyLength: number;
     /** The longest a particle may live. */
     readonly maxLifetime: number;
+    /** What the clips of its effect animate of it; null where they animate nothing. */
+    readonly animation: MvParticleAnimation | null;
+}
+
+/** The scalar and the lower constant a clip gives a value (`MvMinMaxCurve`) at each frame of its grid; null for one it does not animate. */
+export interface MvAnimatedScalars {
+    readonly scalar: Float32Array | null;
+    readonly minScalar: Float32Array | null;
+}
+
+/** The parts of the upper and the lower colour a clip gives a colour (`MvMinMaxGradient`) at each frame, red to alpha; null for a part it does not animate. */
+export interface MvAnimatedColors {
+    readonly max: readonly (Float32Array | null)[];
+    readonly min: readonly (Float32Array | null)[];
+}
+
+/**
+ * What the clips of an effect animate of one of its systems (`core/particleCurves.ts`), as the
+ * system's values take it in: each value a clip animates the scalars of, by the value itself, and
+ * each colour; how fast the system plays, as its own time at each frame (`clock`, the sum of the
+ * speed over the frames before, without its delay); whether its emission and its size over its
+ * lifetime are on, how many bursts it has, its noise's frequency and the size of its shape, by
+ * frame. `emission` says that what it emits at its rate changes with the clips, `spin` that its
+ * rotation over its lifetime does, which is then stepped.
+ */
+export interface MvParticleAnimation {
+    readonly curves: MvParticleCurves;
+    readonly scalars: ReadonlyMap<MvMinMaxCurve, MvAnimatedScalars>;
+    readonly colors: ReadonlyMap<MvMinMaxGradient, MvAnimatedColors>;
+    readonly clock: Float64Array | null;
+    readonly speed: Float32Array | null;
+    readonly emissionEnabled: Float32Array | null;
+    readonly burstCount: Float32Array | null;
+    readonly sizeEnabled: Float32Array | null;
+    readonly noiseFrequency: Float32Array | null;
+    readonly shapeRadius: Float32Array | null;
+    readonly shapeScale: readonly (Float32Array | null)[] | null;
+    readonly emission: boolean;
+    readonly spin: boolean;
+    /** What it emits at its rate frame after frame, made once for the delay of its seed (`emissionCells`). */
+    cells: MvEmissionCells | null;
+    /** Its shape and its colours as the clips make them at a frame, by the frame, made as they are first needed. */
+    readonly shapes: Map<number, MvParticleShape>;
+    readonly gradients: Map<MvMinMaxGradient, Map<number, MvMinMaxGradient>>;
+}
+
+/**
+ * What a system whose rate the clips animate emits at its rate (`emissionCells`): over each frame
+ * of its grid, a stretch of its own time from `start` to `end`, at the rate of that frame, and the
+ * count of what it has emitted by the end of it. The last goes on for ever, at the rate of the last
+ * frame; a prewarmed system's loop before it started is in stretches of a frame, at the rate of the
+ * first.
+ */
+export interface MvEmissionCells {
+    readonly delay: number;
+    readonly start: Float64Array;
+    readonly end: Float64Array;
+    readonly rate: Float64Array;
+    readonly count: Float64Array;
+    readonly length: number;
 }
 
 /** The modules a component document may store that the player does not work out, by what the notes call them. */
@@ -398,15 +473,31 @@ type Fields = Record<string, unknown>;
 const on = (module: unknown): module is Fields => typeof module === "object" && module !== null && (module as { enabled?: boolean }).enabled !== false;
 const number = (value: unknown, fallback: number): number => (value === undefined ? fallback : documentNumber(value));
 
-function axes(module: Fields, names: readonly [string, string, string]): [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral] {
-    return [new MvMinMaxIntegral(readMinMaxCurve(module[names[0]])), new MvMinMaxIntegral(readMinMaxCurve(module[names[1]])), new MvMinMaxIntegral(readMinMaxCurve(module[names[2]]))];
+/** The values of a system read so far, by the paths a clip names them by (`MV_PARTICLE_FIELDS`), for the clips that animate them. */
+type Named = Map<string, MvMinMaxCurve>;
+
+/** Reads the value `stored` of a module at the path `path` (`EmissionModule.rateOverTime`), noting it in `named`. */
+function readNamed(named: Named | null, path: string, stored: unknown, fallback = 0): MvMinMaxCurve {
+    const value = readMinMaxCurve(stored, fallback);
+    named?.set(path, value);
+    return value;
+}
+
+function axes(module: Fields, prefix: string, names: readonly [string, string, string], named: Named | null): [MvMinMaxIntegral, MvMinMaxIntegral, MvMinMaxIntegral] {
+    const [x, y, z] = names.map(name => new MvMinMaxIntegral(readNamed(named, `${prefix}.${name}`, module[name])));
+    return [x, y, z];
 }
 
 /**
  * The particle system of the stored fields `fields`. What it does that the player does not work
- * out is told to `note`, once for each thing.
+ * out is told to `note`, once for each thing. `curves` are the fields of it the clips of its effect
+ * animate (`MvParticleAnimation`); a value a clip animates is not taken to do nothing for being 0
+ * as stored, and a module a clip switches on is read though it is stored off.
  */
-export function readParticleSystem(fields: Fields, note: (what: string) => void): MvParticleSystem {
+export function readParticleSystem(fields: Fields, note: (what: string) => void, curves: MvParticleCurves | null = null): MvParticleSystem {
+    const named: Named | null = curves ? new Map() : null;
+    const animated = (path: string): boolean => curves !== null && (curves.has(`${path}.scalar`) || curves.has(`${path}.minScalar`));
+    const zero = (path: string, value: MvMinMaxCurve): boolean => !animated(path) && isZeroMinMax(value);
     const initial = (fields.InitialModule ?? {}) as Fields;
     for (const [module, what] of UNWORKED) if (on(fields[module])) note(what);
     if (triggerActs(fields.TriggerModule)) note("triggers");
@@ -416,34 +507,41 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     if (shapeType === 13 || shapeType === 14) note("the shape of a renderer");
     if (shapeType === 19 || shapeType === 20) note("the shape of a sprite");
 
-    const emission = on(fields.EmissionModule) ? fields.EmissionModule : null;
-    const rateCurve = emission ? readMinMaxCurve(emission.rateOverTime) : constantMinMax(0);
-    // A rate over distance is worked out for the particles of a sub emitter alone, along their parent's way (`MvDistanceEmission`).
-    const rateOverDistance = emission ? readMinMaxCurve(emission.rateOverDistance) : constantMinMax(0);
-    const bursts = ((emission?.m_Bursts ?? []) as Fields[]).slice(0, (emission?.m_BurstCount as number | undefined) ?? Infinity).map(burst => ({
+    // A module a clip switches on and off is read whatever it stores, and is on at the frames the clip says.
+    const emission = on(fields.EmissionModule) || curves?.has(MV_EMISSION_ENABLED) ? (fields.EmissionModule ?? {}) as Fields : null;
+    const rateCurve = emission ? readNamed(named, "EmissionModule.rateOverTime", emission.rateOverTime) : constantMinMax(0);
+    const rateOverDistance = emission ? readNamed(named, "EmissionModule.rateOverDistance", emission.rateOverDistance) : constantMinMax(0);
+    // A clip that changes how many bursts there are chooses among all those stored.
+    const burstCount = curves?.has(MV_BURST_COUNT) ? Infinity : (emission?.m_BurstCount as number | undefined) ?? Infinity;
+    const bursts = ((emission?.m_Bursts ?? []) as Fields[]).slice(0, burstCount).map((burst, i) => ({
         time: number(burst.time, 0),
-        count: readMinMaxCurve(burst.countCurve),
+        count: readNamed(named, `EmissionModule.m_Bursts.Array.data[${i}].countCurve`, burst.countCurve),
         cycles: (burst.cycleCount as number | undefined) ?? 1,
         interval: number(burst.repeatInterval, 0.01),
         probability: number(burst.probability, 1),
     }));
 
     const velocityModule = on(fields.VelocityModule) ? fields.VelocityModule : null;
-    const orbit = velocityModule ? readOrbit(velocityModule) : null;
-    const speedModifier = velocityModule ? readMinMaxCurve(velocityModule.speedModifier, 1) : constantMinMax(1);
-    const speedModifierCurve = speedModifier.mode !== 0 ? speedModifier : null;
+    const orbit = velocityModule ? readOrbit(velocityModule, named, animated) : null;
+    const speedModifier = velocityModule ? readNamed(named, "VelocityModule.speedModifier", velocityModule.speedModifier, 1) : constantMinMax(1);
+    // One a clip animates is read at each step, as one that changes over the lifetime is.
+    const speedModifierCurve = speedModifier.mode !== 0 || animated("VelocityModule.speedModifier") ? speedModifier : null;
     const forceModule = on(fields.ForceModule) ? fields.ForceModule : null;
     if (forceModule?.randomizePerFrame) note("force at random each frame");
 
-    const sizeModule = on(fields.SizeModule) ? fields.SizeModule : null;
-    const sizeCurve = sizeModule ? readMinMaxCurve(sizeModule.curve, 1) : null;
+    const sizeModule = on(fields.SizeModule) || curves?.has(MV_SIZE_ENABLED) ? (fields.SizeModule ?? {}) as Fields : null;
+    const sizeCurve = sizeModule ? readNamed(named, "SizeModule.curve", sizeModule.curve, 1) : null;
     const sizeOverLifetime = sizeModule && sizeCurve
-        ? (sizeModule.separateAxes ? [sizeCurve, readMinMaxCurve(sizeModule.y, 1), readMinMaxCurve(sizeModule.z, 1)] as const : [sizeCurve, sizeCurve, sizeCurve] as const)
+        ? (sizeModule.separateAxes
+            ? [sizeCurve, readNamed(named, "SizeModule.y", sizeModule.y, 1), readNamed(named, "SizeModule.z", sizeModule.z, 1)] as const
+            : [sizeCurve, sizeCurve, sizeCurve] as const)
         : null;
     const rotationModule = on(fields.RotationModule) ? fields.RotationModule : null;
-    const zero = new MvMinMaxIntegral(constantMinMax(0));
+    const zeroSpin = new MvMinMaxIntegral(constantMinMax(0));
     const rotationOverLifetime = rotationModule
-        ? (rotationModule.separateAxes ? axes(rotationModule, ["x", "y", "curve"]) : [zero, zero, new MvMinMaxIntegral(readMinMaxCurve(rotationModule.curve))] as const)
+        ? (rotationModule.separateAxes
+            ? axes(rotationModule, "RotationModule", ["x", "y", "curve"], named)
+            : [zeroSpin, zeroSpin, new MvMinMaxIntegral(readNamed(named, "RotationModule.curve", rotationModule.curve))] as const)
         : null;
 
     const sheetModule = on(fields.UVModule) ? fields.UVModule : null;
@@ -467,7 +565,7 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         if (sheet.tilesX * sheet.tilesY <= 1 && sheetModule.mode !== 1) sheet = null;
     }
 
-    const noise = readNoise(fields.NoiseModule);
+    const noise = readNoise(fields.NoiseModule, named, animated);
     const limit = readLimit(fields.ClampVelocityModule);
     const worldSpace = fields.moveWithTransform === SPACE_WORLD;
     const inheritModule = worldSpace && on(fields.InheritVelocityModule) ? fields.InheritVelocityModule : null;
@@ -489,20 +587,39 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
     const lifetimeBySpeed = lifetimeModule ? bySpeed(lifetimeModule, "m_Range", readMinMaxCurve(lifetimeModule.m_Curve, 1)) : null;
     const collision = readCollision(fields.CollisionModule, note);
     const subEmitters = readSubEmitters(fields.SubModule, note);
+    // What the clips change of how a particle moves and turns as it goes is taken at each of its steps.
+    const animatedSpin = rotationOverLifetime !== null && ["RotationModule.x", "RotationModule.y", "RotationModule.curve"].some(animated);
+    const animatedMoves = ["x", "y", "z"].some(axis => (velocityModule && animated(`VelocityModule.${axis}`)) || (forceModule && animated(`ForceModule.${axis}`)))
+        || (noise !== null && (["strength", "strengthY", "strengthZ", "positionAmount", "rotationAmount", "sizeAmount"].some(name => animated(`NoiseModule.${name}`))
+            || curves?.has(MV_NOISE_FREQUENCY) === true))
+        || animatedSpin;
     const stepped = noise !== null || limit !== null || orbit !== null || inherit?.current === true || rotationBySpeed?.curved === true || collision !== null
-        || speedModifierCurve !== null;
+        || speedModifierCurve !== null || animatedMoves;
 
     const looping = fields.looping !== false;
-    const startLifetime = readMinMaxCurve(initial.startLifetime, 5);
+    const startLifetime = readNamed(named, "InitialModule.startLifetime", initial.startLifetime, 5);
     const size3D = initial.size3D === true, rotation3D = initial.rotation3D === true;
-    const startSize = readMinMaxCurve(initial.startSize, 1);
-    const startRotation = readMinMaxCurve(initial.startRotation);
-    // The emitter's speed may lengthen a life by as much as its curve goes.
-    const maxLifetime = Math.max(maxOfMinMax(startLifetime) * (lifetimeBySpeed ? Math.max(maxOfMinMax(lifetimeBySpeed.value), 0) : 1), 0);
+    const startSize = readNamed(named, "InitialModule.startSize", initial.startSize, 1);
+    const startRotation = readNamed(named, "InitialModule.startRotation", initial.startRotation);
+    // The emitter's speed may lengthen a life by as much as its curve goes; a clip, by as much as it ever makes it.
+    const longest = (path: string, value: MvMinMaxCurve): number => {
+        const most = maxOfMinMax(value);
+        const scalars = curves?.range(`${path}.scalar`), mins = curves?.range(`${path}.minScalar`);
+        if (!scalars && !mins) return most;
+        let high = most;
+        for (const scalar of scalars ?? [value.scalar]) for (const minScalar of mins ?? [value.minScalar]) high = Math.max(high, maxOfMinMax({ ...value, scalar, minScalar }));
+        return high;
+    };
+    const maxLifetime = Math.max(longest("InitialModule.startLifetime", startLifetime) * (lifetimeBySpeed ? Math.max(maxOfMinMax(lifetimeBySpeed.value), 0) : 1), 0);
     // A trail is as long as a part of its particle's lifetime, times its size where the size says.
     const trail = readTrail(fields.TrailModule, worldSpace, note);
-    const trailSeconds = trail && !trail.ribbon ? Math.max(maxOfMinMax(trail.lifetime), 0) * maxLifetime * (trail.sizeAffectsLifetime ? Math.max(maxOfMinMax(startSize), 1) : 1) : 0;
-    return {
+    const trailSeconds = trail && !trail.ribbon
+        ? Math.max(maxOfMinMax(trail.lifetime), 0) * maxLifetime * (trail.sizeAffectsLifetime ? Math.max(longest("InitialModule.startSize", startSize), 1) : 1)
+        : 0;
+    const startColor = readMinMaxGradient(initial.startColor);
+    const colorOverLifetime = on(fields.ColorModule) ? readMinMaxGradient(fields.ColorModule.gradient) : null;
+    const rate = zero("EmissionModule.rateOverTime", rateCurve) ? null : new MvMinMaxIntegral(rateCurve);
+    const system: MvParticleSystem = {
         duration: Math.max(number(fields.lengthInSec, 5), 0.05),
         looping,
         prewarm: looping && fields.prewarm === true,
@@ -513,23 +630,27 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         seed: fields.autoRandomSeed === false ? ((fields.randomSeed as number | undefined) ?? 0) >>> 0 : null,
         maxParticles: Math.max((initial.maxNumParticles as number | undefined) ?? 1000, 0),
         startLifetime,
-        startSpeed: readMinMaxCurve(initial.startSpeed, 5),
-        startSize: size3D ? [startSize, readMinMaxCurve(initial.startSizeY, 1), readMinMaxCurve(initial.startSizeZ, 1)] : [startSize, startSize, startSize],
+        startSpeed: readNamed(named, "InitialModule.startSpeed", initial.startSpeed, 5),
+        startSize: size3D
+            ? [startSize, readNamed(named, "InitialModule.startSizeY", initial.startSizeY, 1), readNamed(named, "InitialModule.startSizeZ", initial.startSizeZ, 1)]
+            : [startSize, startSize, startSize],
         size3D,
-        startRotation: rotation3D ? [readMinMaxCurve(initial.startRotationX), readMinMaxCurve(initial.startRotationY), startRotation] : [constantMinMax(0), constantMinMax(0), startRotation],
+        startRotation: rotation3D
+            ? [readNamed(named, "InitialModule.startRotationX", initial.startRotationX), readNamed(named, "InitialModule.startRotationY", initial.startRotationY), startRotation]
+            : [constantMinMax(0), constantMinMax(0), startRotation],
         rotation3D,
         aligned: shapeModule?.alignToDirection === true,
         flipRotation: number(initial.randomizeRotationDirection, 0),
-        startColor: readMinMaxGradient(initial.startColor),
-        gravityModifier: readMinMaxCurve(initial.gravityModifier),
-        rate: isZeroMinMax(rateCurve) ? null : new MvMinMaxIntegral(rateCurve),
+        startColor,
+        gravityModifier: readNamed(named, "InitialModule.gravityModifier", initial.gravityModifier),
+        rate,
         bursts,
         shape: readParticleShape(fields.ShapeModule),
-        velocity: velocityModule ? { axes: axes(velocityModule, ["x", "y", "z"]), worldSpace: velocityModule.inWorldSpace === true } : null,
+        velocity: velocityModule ? { axes: axes(velocityModule, "VelocityModule", ["x", "y", "z"], named), worldSpace: velocityModule.inWorldSpace === true } : null,
         speedModifier: speedModifierCurve ? 1 : speedModifier.scalar,
         speedModifierCurve,
-        force: forceModule ? { axes: axes(forceModule, ["x", "y", "z"]), worldSpace: forceModule.inWorldSpace === true } : null,
-        colorOverLifetime: on(fields.ColorModule) ? readMinMaxGradient(fields.ColorModule.gradient) : null,
+        force: forceModule ? { axes: axes(forceModule, "ForceModule", ["x", "y", "z"], named), worldSpace: forceModule.inWorldSpace === true } : null,
+        colorOverLifetime,
         sizeOverLifetime,
         rotationOverLifetime,
         sheet,
@@ -545,11 +666,54 @@ export function readParticleSystem(fields: Fields, note: (what: string) => void)
         trail,
         subEmitters,
         collision,
-        rateOverDistance: isZeroMinMax(rateOverDistance) ? null : rateOverDistance,
+        rateOverDistance: zero("EmissionModule.rateOverDistance", rateOverDistance) ? null : rateOverDistance,
         linger: trail && !trail.ribbon && !trail.dieWithParticles ? trailSeconds : 0,
         historyLength: stepped && trailSeconds > 0 ? Math.min(Math.ceil(trailSeconds / MV_PARTICLE_STEP) + 2, MAX_HISTORY) : 0,
         maxLifetime,
+        animation: null,
     };
+    if (!curves || !named) return system;
+    const colors = new Map<MvMinMaxGradient, MvAnimatedColors>();
+    const colorOf = (gradient: MvMinMaxGradient | null, path: string): void => {
+        if (!gradient) return;
+        const parts = (which: string): (Float32Array | null)[] => ["r", "g", "b", "a"].map(part => curves.column(`${path}.${which}.${part}`));
+        const max = parts("maxColor"), min = parts("minColor");
+        if ([...max, ...min].some(column => column !== null)) colors.set(gradient, { max, min });
+    };
+    colorOf(startColor, "InitialModule.startColor");
+    colorOf(colorOverLifetime, "ColorModule.gradient");
+    const scalars = new Map<MvMinMaxCurve, MvAnimatedScalars>();
+    for (const [path, value] of named) {
+        const scalar = curves.column(`${path}.scalar`), minScalar = curves.column(`${path}.minScalar`);
+        if (scalar || minScalar) scalars.set(value, { scalar, minScalar });
+    }
+    const speed = curves.column(MV_SIMULATION_SPEED);
+    const emissionEnabled = emission ? curves.column(MV_EMISSION_ENABLED) : null;
+    const shapeScale = MV_SHAPE_SCALE.map(name => curves.column(name));
+    const animation: MvParticleAnimation = {
+        curves, scalars, colors,
+        clock: speed ? systemClock(speed, curves.step) : null,
+        speed,
+        emissionEnabled,
+        burstCount: emission ? curves.column(MV_BURST_COUNT) : null,
+        sizeEnabled: sizeModule ? curves.column(MV_SIZE_ENABLED) : null,
+        noiseFrequency: noise ? curves.column(MV_NOISE_FREQUENCY) : null,
+        shapeRadius: system.shape ? curves.column(MV_SHAPE_RADIUS) : null,
+        shapeScale: system.shape && shapeScale.some(column => column !== null) ? shapeScale : null,
+        emission: rate !== null && (scalars.has(rateCurve) || emissionEnabled !== null),
+        spin: animatedSpin,
+        cells: null,
+        shapes: new Map(),
+        gradients: new Map(),
+    };
+    return { ...system, animation };
+}
+
+/** The system's own time at each frame of a grid of `step` seconds, without its delay, from how fast it plays at each (`speed`): a frame plays the time since the one before at its own speed. */
+function systemClock(speed: Float32Array, step: number): Float64Array {
+    const clock = new Float64Array(speed.length);
+    for (let k = 1; k < speed.length; k++) clock[k] = clock[k - 1] + Math.max(speed[k], 0) * step;
+    return clock;
 }
 
 /** The most places a stepped particle keeps for its trail: ten seconds of steps. */
@@ -638,9 +802,12 @@ function readTrail(module: unknown, worldSpace: boolean, note: (what: string) =>
 }
 
 /** Three values by axis, all the first where the module does not give them by axis. */
-function byAxis(module: Fields, separate: boolean, names: readonly [string, string, string], fallback: number): [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] {
-    const first = readMinMaxCurve(module[names[0]], fallback);
-    return separate ? [first, readMinMaxCurve(module[names[1]], fallback), readMinMaxCurve(module[names[2]], fallback)] : [first, first, first];
+function byAxis(
+    module: Fields, separate: boolean, names: readonly [string, string, string], fallback: number, named: Named | null = null, prefix = "",
+): [MvMinMaxCurve, MvMinMaxCurve, MvMinMaxCurve] {
+    const read = (name: string): MvMinMaxCurve => readNamed(named, `${prefix}.${name}`, module[name], fallback);
+    const first = read(names[0]);
+    return separate ? [first, read(names[1]), read(names[2])] : [first, first, first];
 }
 
 /** What follows a speed in `module`: `value`, over the speeds of its range (`name`). */
@@ -656,23 +823,28 @@ function speedIn(by: MvParticleBySpeed<unknown>, speed: number): number {
 }
 
 /** The orbit and the push from the centre of the velocity module of the stored fields; null where it has neither. */
-function readOrbit(module: Fields): MvParticleOrbit | null {
-    const axes = byAxis(module, true, ["orbitalX", "orbitalY", "orbitalZ"], 0);
-    const radial = readMinMaxCurve(module.radial);
-    const turns = !axes.every(isZeroMinMax), pushes = !isZeroMinMax(radial);
+function readOrbit(module: Fields, named: Named | null, animated: (path: string) => boolean): MvParticleOrbit | null {
+    const names = ["orbitalX", "orbitalY", "orbitalZ"] as const, offsets = ["orbitalOffsetX", "orbitalOffsetY", "orbitalOffsetZ"] as const;
+    const axes = byAxis(module, true, names, 0, named, "VelocityModule");
+    const radial = readNamed(named, "VelocityModule.radial", module.radial);
+    const turns = !axes.every(isZeroMinMax) || names.some(name => animated(`VelocityModule.${name}`));
+    const pushes = !isZeroMinMax(radial) || animated("VelocityModule.radial");
     if (!turns && !pushes) return null;
-    const offset = byAxis(module, true, ["orbitalOffsetX", "orbitalOffsetY", "orbitalOffsetZ"], 0);
-    return { axes: turns ? axes : null, offset: offset.every(isZeroMinMax) ? null : offset, radial: pushes ? radial : null };
+    const offset = byAxis(module, true, offsets, 0, named, "VelocityModule");
+    const centred = offset.every(isZeroMinMax) && !offsets.some(name => animated(`VelocityModule.${name}`));
+    return { axes: turns ? axes : null, offset: centred ? null : offset, radial: pushes ? radial : null };
 }
 
 /** The noise module of the stored fields; null where it is off, or does nothing. */
-function readNoise(module: unknown): MvParticleNoise | null {
+function readNoise(module: unknown, named: Named | null = null, animated: (path: string) => boolean = () => false): MvParticleNoise | null {
     if (!on(module)) return null;
     const separate = module.separateAxes === true;
-    const strength = byAxis(module, separate, ["strength", "strengthY", "strengthZ"], 1);
-    const positionAmount = readMinMaxCurve(module.positionAmount, 1);
-    const rotationAmount = readMinMaxCurve(module.rotationAmount, 0), sizeAmount = readMinMaxCurve(module.sizeAmount, 0);
-    if (strength.every(isZeroMinMax) || [positionAmount, rotationAmount, sizeAmount].every(isZeroMinMax)) return null;
+    const strength = byAxis(module, separate, ["strength", "strengthY", "strengthZ"], 1, named, "NoiseModule");
+    const positionAmount = readNamed(named, "NoiseModule.positionAmount", module.positionAmount, 1);
+    const rotationAmount = readNamed(named, "NoiseModule.rotationAmount", module.rotationAmount, 0), sizeAmount = readNamed(named, "NoiseModule.sizeAmount", module.sizeAmount, 0);
+    const still = (value: MvMinMaxCurve, name: string): boolean => isZeroMinMax(value) && !animated(`NoiseModule.${name}`);
+    if ((still(strength[0], "strength") && still(strength[1], separate ? "strengthY" : "strength") && still(strength[2], separate ? "strengthZ" : "strength"))
+        || (still(positionAmount, "positionAmount") && still(rotationAmount, "rotationAmount") && still(sizeAmount, "sizeAmount"))) return null;
     return {
         strength,
         frequency: Math.max(number(module.frequency, 0.5), 1e-4),
@@ -793,18 +965,199 @@ function parentLoopTime(emission: MvSubEmission, birth: number): number {
 /** The lifetime the particle of `key`, born `birth` seconds into the system's time at `loopTime` through its loop, is given; `emitterSpeed` is how fast its emitter went. */
 function lifetimeOf(system: MvParticleSystem, seed: number, key: number, loopTime: number, birth: number, emitterSpeed: number, emission: MvSubEmission | null): number {
     const bySpeed = system.lifetimeBySpeed;
-    let lifetime = evaluateMinMax(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
+    let lifetime = valueOf(system.startLifetime, loopTime, particleRandom(seed, key, R_LIFETIME))
         * (bySpeed ? evaluateMinMax(bySpeed.value, speedIn(bySpeed, emitterSpeed), particleRandom(seed, key, R_LIFETIME_SPEED)) : 1);
     // Unity: the closer the parent is to its death, the shorter the life; the part of its lifetime left, from 1 at its birth to 0 at its death.
     if (emission?.inheritLifetime && emission.lifetime > 0) lifetime *= Math.min(Math.max((emission.lifetime - emission.age - birth * emission.ratio) / emission.lifetime, 0), 1);
     return lifetime;
 }
 
+/** The delay of the system of seed `seed` before it starts, in seconds of its own; none for one prewarmed, which starts at once. */
+function delayOf(system: MvParticleSystem, seed: number): number {
+    return system.prewarm ? 0 : evaluateMinMax(system.startDelay, 0, particleRandom(seed, SYSTEM_KEY, R_DELAY));
+}
+
+/**
+ * The system's own time `time` seconds after it started playing, without its delay: at its speed,
+ * or, where a clip animates its speed, the sum of the speed of each frame over the time up to it.
+ */
+function clockAt(system: MvParticleSystem, time: number): number {
+    const animation = system.animation, clock = animation?.clock;
+    if (!clock || !animation.speed) return time * system.simulationSpeed;
+    const speed = animation.speed, step = animation.curves.step, last = clock.length - 1;
+    if (time <= 0 || last < 0) return time * Math.max(speed[0] ?? 0, 0);
+    const k = Math.min(Math.ceil(time / step - 1e-9), last);
+    // Past the last frame the speed of the last holds.
+    if (time > last * step) return clock[last] + Math.max(speed[last], 0) * (time - last * step);
+    return clock[k - 1] + Math.max(speed[k], 0) * (time - (k - 1) * step);
+}
+
+/** The time since the system started playing at which its own time, without its delay, is `own` (`clockAt`): the first where it stands still a while. */
+function clipTimeAt(system: MvParticleSystem, own: number): number {
+    const animation = system.animation, clock = animation?.clock;
+    if (!clock || !animation.speed) return system.simulationSpeed > 0 ? own / system.simulationSpeed : 0;
+    const speed = animation.speed, step = animation.curves.step, last = clock.length - 1;
+    // Before it started playing (a prewarmed birth), at the speed of the first frame, as `clockAt` goes back.
+    if (own <= 0 || last < 0) return speed[0] > 0 ? own / speed[0] : 0;
+    if (own > clock[last]) return speed[last] > 0 ? last * step + (own - clock[last]) / speed[last] : last * step;
+    let low = 0, high = last;
+    while (high - low > 1) {
+        const middle = (low + high) >> 1;
+        if (clock[middle] < own) low = middle;
+        else high = middle;
+    }
+    const rate = Math.max(speed[high], 0);
+    return low * step + (rate > 0 ? Math.min((own - clock[low]) / rate, step) : 0);
+}
+
 /** The time of the system `time` seconds after it started playing: after its delay, at its speed; below 0 before it starts. */
 export function particleSystemTime(system: MvParticleSystem, seed: number, time: number): number {
-    // A prewarmed system starts at once.
-    const delay = system.prewarm ? 0 : evaluateMinMax(system.startDelay, 0, particleRandom(seed, SYSTEM_KEY, R_DELAY));
-    return time * system.simulationSpeed - delay;
+    return clockAt(system, time) - delayOf(system, seed);
+}
+
+/** The time since the system of seed `seed` started playing at which its own time is `systemTime` (`particleSystemTime`). */
+export function particleClipTime(system: MvParticleSystem, seed: number, systemTime: number): number {
+    return clipTimeAt(system, systemTime + delayOf(system, seed));
+}
+
+/** The frame of the grid of the clips (`MvParticleCurves.index`) that holds at the system's own time `own`, without its delay; 0 for a system no clip animates. */
+function frameAtOwn(system: MvParticleSystem, own: number): number {
+    const animation = system.animation;
+    return animation ? animation.curves.index(clipTimeAt(system, own)) : 0;
+}
+
+/**
+ * The values the clips give the system being worked out, and the frame they are taken at, for the
+ * values read next (`valueOf`): set before reading any value a clip may animate. Values are told
+ * apart by themselves, so those of another system read in between are never mistaken for them.
+ */
+let liveScalars: ReadonlyMap<MvMinMaxCurve, MvAnimatedScalars> | null = null;
+let liveFrame = 0;
+
+function live(system: MvParticleSystem, frame: number): void {
+    liveScalars = system.animation?.scalars ?? null;
+    liveFrame = frame;
+}
+
+/** Lets go of the values of the clips of the system last worked out (`live`), as the systems are disposed of. */
+export function forgetLiveParticleValues(): void {
+    liveScalars = null;
+    liveFrame = 0;
+}
+
+/** `value` at `t` for the random number `random`, with the scalars the clips give it at the live frame (`live`). */
+function valueOf(value: MvMinMaxCurve, t: number, random: number): number {
+    const animated = liveScalars?.get(value);
+    if (!animated) return evaluateMinMax(value, t, random);
+    const { scalar, minScalar } = animated;
+    return evaluateMinMaxScaled(value, scalar ? scalar[liveFrame] : value.scalar, minScalar ? minScalar[liveFrame] : value.minScalar, t, random);
+}
+
+/** Whether a module whose being on a clip animates (`column`) is on at frame `k`; one no clip animates is. */
+function onAt(column: Float32Array | null, k: number): boolean {
+    return !column || column[k] > 0.5 || column[k] < -0.5;
+}
+
+/** The colour `gradient` as the clips make it at frame `k`: the colours they animate the parts of in place of those it stores. */
+function gradientAt(system: MvParticleSystem, gradient: MvMinMaxGradient, k: number): MvMinMaxGradient {
+    const animation = system.animation, colors = animation?.colors.get(gradient);
+    if (!animation || !colors) return gradient;
+    let byFrame = animation.gradients.get(gradient);
+    if (!byFrame) animation.gradients.set(gradient, byFrame = new Map());
+    let made = byFrame.get(k);
+    if (!made) {
+        const part = (columns: readonly (Float32Array | null)[], stored: readonly number[]): [number, number, number, number] =>
+            [0, 1, 2, 3].map(i => (columns[i] ? columns[i]![k] : stored[i])) as [number, number, number, number];
+        if (byFrame.size > 256) byFrame.clear();
+        byFrame.set(k, made = { ...gradient, maxColor: part(colors.max, gradient.maxColor), minColor: part(colors.min, gradient.minColor) });
+    }
+    return made;
+}
+
+/** The shape of the system as the clips make it at frame `k`: its radius and its scale those they give. */
+function shapeAt(system: MvParticleSystem, k: number): MvParticleShape | null {
+    const shape = system.shape, animation = system.animation;
+    if (!shape || !animation || (!animation.shapeRadius && !animation.shapeScale)) return shape;
+    let made = animation.shapes.get(k);
+    if (!made) {
+        const radius = animation.shapeRadius, scale = animation.shapeScale;
+        if (animation.shapes.size > 256) animation.shapes.clear();
+        made = {
+            ...shape,
+            radius: radius ? { ...shape.radius, value: radius[k] } : shape.radius,
+            scale: scale ? [0, 1, 2].map(i => (scale[i] ? scale[i]![k] : shape.scale[i])) as [number, number, number] : shape.scale,
+        };
+        animation.shapes.set(k, made);
+    }
+    // A mesh to start on is read after the system: the one read is taken.
+    if (made.mesh !== shape.mesh) made.mesh = shape.mesh;
+    return made;
+}
+
+/**
+ * What the system of a delay `delay` emits at its rate, where the clips animate it
+ * (`MvEmissionCells`): frame after frame of their grid, the stretch of its own time the frame
+ * plays, at the rate of the frame at the middle of the stretch's time through its loop, the middle
+ * of its random choice, and none where its emission is off; and before it starts, for one
+ * prewarmed, a loop at the rate of the first frame.
+ */
+export function emissionCells(system: MvParticleSystem, delay: number): MvEmissionCells | null {
+    const animation = system.animation, rate = system.rate;
+    if (!animation?.emission || !rate) return null;
+    if (animation.cells?.delay === delay) return animation.cells;
+    const { curves } = animation;
+    const step = curves.step, frames = curves.length, duration = system.duration;
+    const start = system.prewarm ? -duration : 0;
+    const starts: number[] = [], ends: number[] = [], rates: number[] = [], counts: number[] = [];
+    let count = 0;
+    const add = (a: number, b: number, k: number): void => {
+        if (!system.looping) b = Math.min(b, duration);
+        a = Math.max(a, start);
+        if (!(b > a)) return;
+        const middle = (a + b) / 2;
+        const at = (middle - start) / duration;
+        const loopTime = system.looping ? at - Math.floor(at) : Math.min(middle / duration, 1);
+        live(system, k);
+        const value = onAt(animation.emissionEnabled, k) ? Math.max(valueOf(rate.value, loopTime, 0.5), 0) : 0;
+        count += value * (b - a);
+        starts.push(a);
+        ends.push(b);
+        rates.push(value);
+        counts.push(count);
+    };
+    if (system.prewarm) for (let a = -duration; a < 0; a += step) add(a, Math.min(a + step, 0), 0);
+    for (let k = 1; k < frames; k++) add(clockAt(system, (k - 1) * step) - delay, clockAt(system, k * step) - delay, k);
+    // The last goes on at the last frame's rate.
+    if (frames > 0) {
+        const last = ends.length > 0 ? ends[ends.length - 1] : start;
+        const end = system.looping ? Infinity : duration;
+        if (end > last) {
+            live(system, frames - 1);
+            starts.push(last);
+            ends.push(end);
+            rates.push(onAt(animation.emissionEnabled, frames - 1) ? Math.max(valueOf(rate.value, 0.5, 0.5), 0) : 0);
+            counts.push(Infinity);
+        }
+    }
+    const cells: MvEmissionCells = {
+        delay, start: Float64Array.from(starts), end: Float64Array.from(ends), rate: Float64Array.from(rates), count: Float64Array.from(counts), length: starts.length,
+    };
+    animation.cells = cells;
+    return cells;
+}
+
+/** How many particles `cells` have emitted by the system's time `t`. */
+function emittedBy(cells: MvEmissionCells, t: number): number {
+    const { start, end, rate, count, length } = cells;
+    if (length === 0 || t <= start[0]) return 0;
+    let low = 0, high = length - 1;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (end[middle] < t) low = middle + 1;
+        else high = middle;
+    }
+    const before = low > 0 ? count[low - 1] : 0;
+    return before + rate[low] * (Math.min(t, end[low]) - start[low]);
 }
 
 /** The particles of a system alive at a time (`particlesAlive`), kept from one time to the next. */
@@ -848,8 +1201,10 @@ const MAX_WORKED = 20000;
 export function particlesAlive(
     system: MvParticleSystem, seed: number, time: number, list: MvParticleList, emitterSpeed = 0, emission: MvSubEmission | null = null,
 ): number {
-    const now = particleSystemTime(system, seed, time);
+    const delay = delayOf(system, seed);
+    const now = clockAt(system, time) - delay;
     const all = list.all;
+    const animation = system.animation;
     if (now < 0) {
         list.time = now;
         list.count = 0;
@@ -880,6 +1235,8 @@ export function particlesAlive(
     const consider = (key: number, birth: number, loopTime: number, spread: number, counted = false): void => {
         if (birth < from || (!counted && birth <= after) || birth > now || birth > until || count >= MAX_WORKED) return;
         if (emission?.inheritDuration) loopTime = parentLoopTime(emission, birth);
+        // Its start lifetime is that of the frame it is born in.
+        live(system, animation ? frameAtOwn(system, birth + delay) : 0);
         const lifetime = lifetimeOf(system, seed, key, loopTime, birth, emitterSpeed, emission);
         const age = now - birth;
         if (!(age < lifetime + linger)) return;
@@ -897,7 +1254,28 @@ export function particlesAlive(
     const firstLoop = system.looping ? Math.max(Math.floor((earliest - start) / duration), 0) : 0;
 
     const rate = system.rate;
-    if (rate) {
+    const cells = emissionCells(system, delay);
+    if (cells) {
+        // Where the clips animate the rate, the count of what it has emitted is added up frame after frame (`emissionCells`).
+        const first = kept && after >= from ? Math.floor(emittedBy(cells, after) + 1e-9) + 1 : Math.floor(emittedBy(cells, from)) + 1;
+        const last = Math.floor(emittedBy(cells, Math.min(now, until)) + 1e-9);
+        const lowest = Math.max(first, last - MAX_WORKED * 4);
+        // The first cell whose count reaches the first number, found by halves; on from there, the cells only go forward.
+        let j = 0, high = cells.length - 1;
+        while (j < high) {
+            const middle = (j + high) >> 1;
+            if (cells.count[middle] < lowest) j = middle + 1;
+            else high = middle;
+        }
+        for (let n = lowest; n <= last && count < MAX_WORKED; n++) {
+            while (j < cells.length - 1 && cells.count[j] < n) j++;
+            const before = j > 0 ? cells.count[j - 1] : 0;
+            const birth = Math.min(cells.rate[j] > 0 ? cells.start[j] + (n - before) / cells.rate[j] : cells.start[j], now);
+            const at = (birth - start) / duration;
+            const loopTime = system.looping ? at - Math.floor(at) : Math.min(birth / duration, 1);
+            consider(particleKey(BY_RATE, n), birth, loopTime, 0, true);
+        }
+    } else if (rate) {
         // What a loop emits at the rate, which carries over into the next; Unity emits a particle each time the count reaches a whole one.
         const perLoop = rate.total * duration;
         const emitted = (t: number): number => {
@@ -928,7 +1306,14 @@ export function particlesAlive(
                 if (!(at <= duration) || loopStart + at > now || loopStart + at > until) break;
                 const burstKey = particleKey(BY_BURST, b, loop, cycle);
                 if (loopStart + at < from - 1e-9 || loopStart + at <= after || particleRandom(seed, burstKey, R_PROBABILITY) >= burst.probability) continue;
-                const n = Math.max(Math.floor(evaluateMinMax(burst.count, at / duration, particleRandom(seed, burstKey, R_COUNT))), 0);
+                // A burst the clips animate takes its count, and whether it is there at all, at the frame it bursts in.
+                let k = 0;
+                if (animation) {
+                    k = frameAtOwn(system, loopStart + at + delay);
+                    if (!onAt(animation.emissionEnabled, k) || (animation.burstCount && !(b < Math.round(animation.burstCount[k])))) continue;
+                }
+                live(system, k);
+                const n = Math.max(Math.floor(valueOf(burst.count, at / duration, particleRandom(seed, burstKey, R_COUNT))), 0);
                 for (let i = 0; i < n && count < MAX_WORKED; i++) consider(particleKey(BY_BURST, b, loop, cycle, i), loopStart + at, at / duration, n > 1 ? i / n : 0);
             }
         }
@@ -987,6 +1372,8 @@ export interface MvParticleFrame {
      * it from the space's origin they lie. Absent for none.
      */
     readonly planes?: ArrayLike<number>;
+    /** The time since the system started playing, for the values the clips give it now (`MvParticleAnimation`); absent for 0. */
+    readonly clipTime?: number;
 }
 
 const scratch = new Float64Array(4);
@@ -1005,12 +1392,12 @@ function turn(r: ArrayLike<number>, v: Float64Array, inverse: boolean, offset = 
  * record of `MV_PARTICLE_BIRTH` numbers. Where it starts and the way it goes are in the space it is
  * simulated in; the rest is its start values and the random numbers of the modules that act on it.
  */
-export const MV_PARTICLE_BIRTH = 60;
+export const MV_PARTICLE_BIRTH = 61;
 const B_POSITION = 0, B_DIRECTION = 3, B_SPEED = 6, B_LIFETIME = 7, B_GRAVITY = 8, B_SIZE = 9, B_ROTATION = 12, B_COLOR = 15, B_R_VELOCITY = 19,
     B_R_FORCE = 22, B_R_COLOR_OVER = 25, B_R_SIZE_OVER = 26, B_R_SHEET = 27, B_R_SPIN = 29, B_SHEET_START = 32, B_SHEET_ROW = 33, B_FLIP_U = 34,
     B_FLIP_V = 35, B_BIRTH = 36, B_FIELD = 37, B_R_NOISE = 38, B_R_NOISE_AMOUNT = 39, B_R_LIMIT = 40, B_R_DRAG = 41, B_R_ORBIT = 42, B_R_RADIAL = 45,
     B_R_OFFSET = 46, B_INHERIT = 47, B_R_INHERIT = 50, B_R_SPEED_SPIN = 51,
-    B_TRAIL = 54, B_R_TRAIL = 55, B_R_COLLISION = 56, B_R_SPEED_MODIFIER = 59;
+    B_TRAIL = 54, B_R_TRAIL = 55, B_R_COLLISION = 56, B_R_SPEED_MODIFIER = 59, B_DELAY = 60;
 
 const emittedAt = new Float64Array(3), emittedTo = new Float64Array(3), emittedColor = new Float64Array(4), turnScratch = new Float64Array(3);
 
@@ -1043,8 +1430,12 @@ export function alignedTurn(direction: ArrayLike<number>, sign: number, out: Flo
  */
 export function particleBirth(system: MvParticleSystem, seed: number, particle: MvParticle, frame: MvParticleFrame, out: Float64Array): void {
     const { key, loopTime } = particle;
+    // What the clips animate of its start it takes at the frame it is born in.
+    const delay = delayOf(system, seed);
+    const k = system.animation ? frameAtOwn(system, particle.birth + delay) : 0;
+    live(system, k);
     emittedColor.fill(1);
-    emitFromShape(system.shape, purpose => particleRandom(seed, key, purpose), { time: particle.birth, spread: particle.spread }, emittedAt, emittedTo, emittedColor);
+    emitFromShape(shapeAt(system, k), purpose => particleRandom(seed, key, purpose), { time: particle.birth, spread: particle.spread }, emittedAt, emittedTo, emittedColor);
     if (system.worldSpace) {
         const m = frame.matrix;
         const [x, y, z] = emittedAt;
@@ -1053,18 +1444,20 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     }
     out.set(emittedAt, B_POSITION);
     out.set(emittedTo, B_DIRECTION);
-    out[B_SPEED] = evaluateMinMax(system.startSpeed, loopTime, particleRandom(seed, key, R_SPEED));
+    out[B_SPEED] = valueOf(system.startSpeed, loopTime, particleRandom(seed, key, R_SPEED));
     out[B_LIFETIME] = particle.lifetime;
-    out[B_GRAVITY] = evaluateMinMax(system.gravityModifier, loopTime, particleRandom(seed, key, R_GRAVITY)) * MV_GRAVITY;
-    for (let i = 0; i < 3; i++) out[B_SIZE + i] = evaluateMinMax(system.startSize[i], loopTime, particleRandom(seed, key, R_SIZE + (system.size3D ? i : 0)));
+    out[B_GRAVITY] = valueOf(system.gravityModifier, loopTime, particleRandom(seed, key, R_GRAVITY)) * MV_GRAVITY;
+    for (let i = 0; i < 3; i++) out[B_SIZE + i] = valueOf(system.startSize[i], loopTime, particleRandom(seed, key, R_SIZE + (system.size3D ? i : 0)));
     const flip = particleRandom(seed, key, R_FLIP_ROTATION) < system.flipRotation ? -1 : 1;
-    for (let i = 0; i < 3; i++) out[B_ROTATION + i] = evaluateMinMax(system.startRotation[i], loopTime, particleRandom(seed, key, R_ROTATION + i)) * flip;
+    for (let i = 0; i < 3; i++) out[B_ROTATION + i] = valueOf(system.startRotation[i], loopTime, particleRandom(seed, key, R_ROTATION + i)) * flip;
     if (system.aligned) {
         // The way it goes, which a start speed below 0 turns round.
         alignedTurn(emittedTo, out[B_SPEED] < 0 ? -1 : 1, turnScratch);
         for (let i = 0; i < 3; i++) out[B_ROTATION + i] += turnScratch[i];
     }
-    evaluateMinMaxGradient(system.startColor, loopTime, particleRandom(seed, key, R_COLOR), out, B_COLOR);
+    evaluateMinMaxGradient(gradientAt(system, system.startColor, k), loopTime, particleRandom(seed, key, R_COLOR), out, B_COLOR);
+    // For the frames of its steps, which the clips may animate what moves it of.
+    out[B_DELAY] = delay;
     // The colour of the mesh it starts on.
     for (let i = 0; i < 4; i++) out[B_COLOR + i] *= emittedColor[i];
     for (let i = 0; i < 3; i++) {
@@ -1106,6 +1499,13 @@ export function particleBirth(system: MvParticleSystem, seed: number, particle: 
     const inherit = system.inherit, emitter = frame.velocity;
     const part = inherit && !inherit.current && emitter ? evaluateMinMax(inherit.curve, 0, out[B_R_INHERIT]) : 0;
     for (let i = 0; i < 3; i++) out[B_INHERIT + i] = part === 0 ? 0 : emitter![i] * part;
+}
+
+/** Moves where the particle of the record `out` (`particleBirth`) starts by `dx`, `dy`, `dz`, in the space it is simulated in. */
+export function moveParticleBirth(out: Float64Array, dx: number, dy: number, dz: number): void {
+    out[B_POSITION] += dx;
+    out[B_POSITION + 1] += dy;
+    out[B_POSITION + 2] += dz;
 }
 
 /** A parent particle as a sub emitter takes it at an event: where it is and how fast it goes in Unity's world, its colour, its size and its turn. */
@@ -1177,7 +1577,8 @@ export function subEmits(seed: number, parent: number, entry: number, event: num
  * the rate of such a one.
  */
 export function subSystem(system: MvParticleSystem, type: number): MvParticleSystem {
-    const started = { ...system, prewarm: false, startDelay: constantMinMax(0) };
+    // What the clips animate of the system is not followed for the particles it emits for its parents (`MvParticleSystems`).
+    const started = { ...system, prewarm: false, startDelay: constantMinMax(0), animation: null };
     return type === MV_SUB_BIRTH ? started : { ...started, rate: null, rateOverDistance: null };
 }
 
@@ -1217,6 +1618,8 @@ export function particlesByDistance(
     const now = time * system.simulationSpeed;
     const rate = system.rateOverDistance;
     if (!rate) return 0;
+    // A sub emitter's system is not animated (`subSystem`): no scalars left by another read apply.
+    live(system, 0);
     const until = Math.min(bounds.until, now);
     // The grid is that of the parent's whole life, which stays as it is where a collision ends the life the sooner.
     const span = bounds.lifetime > 0 ? bounds.lifetime / bounds.ratio : bounds.until;
@@ -1271,6 +1674,117 @@ export function particlesByDistance(
     }
     emission.count = count;
     return count;
+}
+
+/**
+ * The particles a system emits at its rate over the distance its own node goes in the world
+ * (`particlesByOwnDistance`), kept from one time to the next: the frames of the grid of the clips
+ * it has come along (`MvParticleCurves`, or one of `MV_PARTICLE_STEP` where no clip animates it),
+ * where the node was at the last, what the distance has emitted so far, and the particles alive.
+ */
+export interface MvOwnDistance {
+    frames: number;
+    readonly place: Float64Array;
+    emitted: number;
+    readonly all: MvParticle[];
+    count: number;
+}
+
+export function ownDistance(): MvOwnDistance {
+    return { frames: -1, place: new Float64Array(3), emitted: 0, all: [], count: 0 };
+}
+
+/**
+ * Brings `emission` to the particles that `system`, of seed `seed`, emits at its rate over
+ * distance alive `time` seconds after it started playing, and says how many it holds, the earliest
+ * emitted first. Unity emits so many particles for each unit its node goes in the world, whatever
+ * space its particles are in. The node's way is taken on the grid of frames from the start, where
+ * `placeAt` says it was at a time since the start (into its second argument); a frame emits over
+ * the distance from the frame before, at the rate of the frame (the clips may animate it) at the
+ * middle of its time through the loop, the middle of its random choice, and none while its emission
+ * is off, before its delay, or after the duration of one that does not loop. A particle is born
+ * where the count reaches a whole one, at that part of the frame's time. Time gone back is worked
+ * out anew from the start.
+ */
+export function particlesByOwnDistance(
+    system: MvParticleSystem, seed: number, time: number, emission: MvOwnDistance, placeAt: (time: number, out: Float64Array) => void,
+): number {
+    const rate = system.rateOverDistance;
+    if (!rate) return 0;
+    const animation = system.animation;
+    const step = animation ? animation.curves.step : MV_PARTICLE_STEP;
+    const delay = delayOf(system, seed);
+    const now = clockAt(system, time) - delay;
+    const last = Math.floor(time / step + 1e-6);
+    if (emission.frames > last) emission.frames = -1;
+    if (emission.frames < 0) {
+        placeAt(0, emission.place);
+        emission.frames = 0;
+        emission.emitted = 0;
+        emission.count = 0;
+    }
+    const all = emission.all;
+    const { duration, linger } = system;
+    let count = 0;
+    for (let i = 0; i < emission.count; i++) {
+        const particle = all[i];
+        particle.age = now - particle.birth;
+        if (!(particle.age < particle.lifetime + linger)) continue;
+        if (i !== count) [all[count], all[i]] = [all[i], all[count]];
+        count++;
+    }
+    for (let k = emission.frames + 1; k <= last && count < MAX_WORKED; k++) {
+        placeAt(k * step, distancePlace);
+        const p = emission.place;
+        const travelled = Math.hypot(distancePlace[0] - p[0], distancePlace[1] - p[1], distancePlace[2] - p[2]);
+        p.set(distancePlace);
+        emission.frames = k;
+        const from = clockAt(system, (k - 1) * step) - delay, to = clockAt(system, k * step) - delay;
+        const a = Math.max(from, 0), b = system.looping ? to : Math.min(to, duration);
+        const frame = animation ? animation.curves.index(k * step) : 0;
+        if (!(b > a) || !(to > from) || !onAt(animation?.emissionEnabled ?? null, frame)) continue;
+        const middle = (a + b) / 2 / duration;
+        live(system, frame);
+        const added = travelled * (b - a) / (to - from) * Math.max(valueOf(rate, system.looping ? middle - Math.floor(middle) : Math.min(middle, 1), 0.5), 0);
+        const before = emission.emitted;
+        emission.emitted += added;
+        for (let n = Math.floor(before) + 1; n <= emission.emitted && count < MAX_WORKED; n++) {
+            const birth = a + (n - before) / added * (b - a);
+            const key = particleKey(BY_DISTANCE, n);
+            const at = birth / duration;
+            const loopTime = system.looping ? at - Math.floor(at) : Math.min(at, 1);
+            live(system, frame);
+            const lifetime = lifetimeOf(system, seed, key, loopTime, birth, 0, null);
+            if (!(now - birth < lifetime + linger)) continue;
+            const particle = slot(all, count++);
+            particle.key = key;
+            particle.birth = birth;
+            particle.loopTime = loopTime;
+            particle.spread = 0;
+            particle.age = now - birth;
+            particle.lifetime = lifetime;
+        }
+    }
+    emission.count = count;
+    return count;
+}
+
+/** The longest a system that emits over the distance its own node goes is sought back over (`ownDistanceSeekTimes`). */
+export const MV_OWN_SEEK_SECONDS = 10;
+
+/**
+ * The times since a system started playing at which a seek to `time` poses its node, for the
+ * emission over the distance it goes (`particlesByOwnDistance`), each worked out in turn as it is
+ * played: on the grid of frames (`MV_PARTICLE_STEP`), before `time`. Those after `after`, where the
+ * emission went on to it (a frame that came late); otherwise from the start, or, where that was
+ * more than `MV_OWN_SEEK_SECONDS` ago, from then, with what was emitted before counted anew.
+ */
+export function ownDistanceSeekTimes(time: number, after = NaN): number[] {
+    const out: number[] = [];
+    const kept = after < time && time - after <= MV_OWN_SEEK_SECONDS;
+    const first = kept ? Math.floor(after / MV_PARTICLE_STEP + 1e-6) + 1 : Math.max(Math.ceil((time - MV_OWN_SEEK_SECONDS) / MV_PARTICLE_STEP - 1e-6), 0);
+    for (let k = first; k * MV_PARTICLE_STEP < time - 1e-9; k++) out.push(k * MV_PARTICLE_STEP);
+    return out;
 }
 
 /** Adds what a module of velocity or of force by axis moves a particle by at the time `u` of its lifetime, into `out`. */
@@ -1408,7 +1922,7 @@ function remember(path: MvParticlePath): void {
 /** What the speed modifier of `system` multiplies the whole speed of the particle of `birth` by at `u` of its lifetime (`MvParticleSystem.speedModifier`). */
 function speedModifierAt(system: MvParticleSystem, birth: Float64Array, u: number): number {
     const curve = system.speedModifierCurve;
-    return curve ? evaluateMinMax(curve, u, birth[B_R_SPEED_MODIFIER]) : system.speedModifier;
+    return curve ? valueOf(curve, u, birth[B_R_SPEED_MODIFIER]) : system.speedModifier;
 }
 
 /** The modifier below which a particle moves too little by its own velocity for the limit of velocity to be taken off it. */
@@ -1423,6 +1937,7 @@ function startPath(system: MvParticleSystem, birth: Float64Array, frame: MvParti
         now[P_VELOCITY + i] = birth[B_DIRECTION + i] * birth[B_SPEED] + birth[B_INHERIT + i];
     }
     animated.fill(0);
+    live(system, system.animation ? frameAtOwn(system, birth[B_BIRTH] + birth[B_DELAY]) : 0);
     const modifier = speedModifierAt(system, birth, 0);
     if (system.velocity) moduleValue(system.velocity, birth, B_R_VELOCITY, 0, system.worldSpace, frame, modifier, animated);
     for (let i = 0; i < 3; i++) now[P_MOVED + i] = now[P_VELOCITY + i] * modifier + animated[i];
@@ -1461,7 +1976,7 @@ function moduleValue(
     module: { readonly axes: readonly MvMinMaxIntegral[]; readonly worldSpace: boolean }, birth: Float64Array, randoms: number, u: number, world: boolean,
     frame: MvParticleFrame, factor: number, out: Float64Array,
 ): void {
-    for (let i = 0; i < 3; i++) moved[i] = evaluateMinMax(module.axes[i].value, u, birth[randoms + i]) * factor;
+    for (let i = 0; i < 3; i++) moved[i] = valueOf(module.axes[i].value, u, birth[randoms + i]) * factor;
     if (module.worldSpace !== world) turn(frame.rotation, moved, !world);
     for (let i = 0; i < 3; i++) out[i] += moved[i];
 }
@@ -1511,7 +2026,7 @@ function largestSize(system: MvParticleSystem, birth: Float64Array, u: number): 
     const sizeOver = system.sizeOverLifetime;
     let over = 1, largest = 0;
     for (let i = 0; i < 3; i++) {
-        if (sizeOver && (i === 0 || sizeOver[i] !== sizeOver[i - 1])) over = evaluateMinMax(sizeOver[i], u, birth[B_R_SIZE_OVER]);
+        if (sizeOver && (i === 0 || sizeOver[i] !== sizeOver[i - 1])) over = valueOf(sizeOver[i], u, birth[B_R_SIZE_OVER]);
         largest = Math.max(largest, Math.abs(birth[B_SIZE + i] * over));
     }
     return largest;
@@ -1538,7 +2053,7 @@ const centre = new Float64Array(3), around = new Float64Array(3), orbited = new 
  */
 function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: number, speed: number, world: boolean, frame: MvParticleFrame, now: Float64Array, out: Float64Array): void {
     const offset = orbit.offset;
-    for (let i = 0; i < 3; i++) centre[i] = offset ? evaluateMinMax(offset[i], u, birth[B_R_OFFSET]) : 0;
+    for (let i = 0; i < 3; i++) centre[i] = offset ? valueOf(offset[i], u, birth[B_R_OFFSET]) : 0;
     if (world) {
         const m = frame.matrix;
         const [x, y, z] = centre;
@@ -1552,8 +2067,8 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
     if (axes) {
         // Unity's Euler angles of the turn in the step, about z, then x, then y, as a quaternion.
         const half = speed * h / 2;
-        const hx = evaluateMinMax(axes[0], u, birth[B_R_ORBIT]) * half, hy = evaluateMinMax(axes[1], u, birth[B_R_ORBIT + 1]) * half;
-        const hz = evaluateMinMax(axes[2], u, birth[B_R_ORBIT + 2]) * half;
+        const hx = valueOf(axes[0], u, birth[B_R_ORBIT]) * half, hy = valueOf(axes[1], u, birth[B_R_ORBIT + 1]) * half;
+        const hz = valueOf(axes[2], u, birth[B_R_ORBIT + 2]) * half;
         const sx = Math.sin(hx), cx = Math.cos(hx), sy = Math.sin(hy), cy = Math.cos(hy), sz = Math.sin(hz), cz = Math.cos(hz);
         const qx = cy * sx * cz + sy * cx * sz, qy = sy * cx * cz - cy * sx * sz, qz = cy * cx * sz - sy * sx * cz, qw = cy * cx * cz + sy * sx * sz;
         const [x, y, z] = around;
@@ -1565,7 +2080,7 @@ function addOrbit(orbit: MvParticleOrbit, birth: Float64Array, u: number, h: num
     if (orbit.radial) {
         const length = Math.sqrt(around[0] * around[0] + around[1] * around[1] + around[2] * around[2]);
         if (length > 0) {
-            const push = evaluateMinMax(orbit.radial, u, birth[B_R_RADIAL]) * speed / length;
+            const push = valueOf(orbit.radial, u, birth[B_R_RADIAL]) * speed / length;
             for (let i = 0; i < 3; i++) orbited[i] += around[i] * push;
         }
     }
@@ -1596,6 +2111,10 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     const middle = path.age + h / 2;
     const u = lifetime > 0 ? Math.min(middle / lifetime, 1) : 0;
     const world = system.worldSpace;
+    // What the clips animate of the modules is that of the frame of the middle of the step.
+    const animation = system.animation;
+    const k = animation ? frameAtOwn(system, birth[B_BIRTH] + middle + birth[B_DELAY]) : 0;
+    live(system, k);
 
     // The force and the gravity, which speed its own velocity up.
     accelerated.fill(0);
@@ -1623,20 +2142,20 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
     let size = 1, spinX = 0, spinY = 0, spinZ = 0;
     if (noise) {
         const r = birth[B_R_NOISE], field = birth[B_FIELD];
-        const f = noise.frequency;
+        const f = animation?.noiseFrequency ? Math.max(animation.noiseFrequency[k], 1e-4) : noise.frequency;
         const x = now[P_POSITION] * f, y = now[P_POSITION + 1] * f, z = now[P_POSITION + 2] * f;
         const scroll = scrolled(noise, birth[B_BIRTH] + middle, system.duration);
         // One curve for all three axes is evaluated once.
-        strength[0] = evaluateMinMax(noise.strength[0], u, r) / (noise.damping ? f : 1);
-        strength[1] = noise.strength[1] === noise.strength[0] ? strength[0] : evaluateMinMax(noise.strength[1], u, r) / (noise.damping ? f : 1);
-        strength[2] = noise.strength[2] === noise.strength[0] ? strength[0] : evaluateMinMax(noise.strength[2], u, r) / (noise.damping ? f : 1);
-        const position = evaluateMinMax(noise.positionAmount, u, birth[B_R_NOISE_AMOUNT]);
+        strength[0] = valueOf(noise.strength[0], u, r) / (noise.damping ? f : 1);
+        strength[1] = noise.strength[1] === noise.strength[0] ? strength[0] : valueOf(noise.strength[1], u, r) / (noise.damping ? f : 1);
+        strength[2] = noise.strength[2] === noise.strength[0] ? strength[0] : valueOf(noise.strength[2], u, r) / (noise.damping ? f : 1);
+        const position = valueOf(noise.positionAmount, u, birth[B_R_NOISE_AMOUNT]);
         if (position !== 0) {
             noiseAt(noise, field, x, y, z, scroll, 0, r, noised);
             for (let i = 0; i < 3; i++) animated[i] += noised[i] * strength[i] * position;
         }
         // Degrees a second.
-        const turning = evaluateMinMax(noise.rotationAmount, u, birth[B_R_NOISE_AMOUNT]) * Math.PI / 180;
+        const turning = valueOf(noise.rotationAmount, u, birth[B_R_NOISE_AMOUNT]) * Math.PI / 180;
         if (turning !== 0) {
             noiseAt(noise, field, x, y, z, scroll, 1, r, noised);
             if (system.rotation3D) {
@@ -1645,7 +2164,7 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
             }
             spinZ = noised[2] * strength[2] * turning;
         }
-        const sizing = evaluateMinMax(noise.sizeAmount, u, birth[B_R_NOISE_AMOUNT]);
+        const sizing = valueOf(noise.sizeAmount, u, birth[B_R_NOISE_AMOUNT]);
         if (sizing !== 0) {
             noiseAt(noise, field, x, y, z, scroll, 2, r, noised);
             size = Math.max(1 + noised[0] * strength[0] * sizing, 0);
@@ -1704,6 +2223,17 @@ function step(system: MvParticleSystem, birth: Float64Array, frame: MvParticleFr
             if (axis.mode !== MV_MIN_MAX_CURVE && axis.mode !== MV_MIN_MAX_TWO_CURVES) continue;
             const r = birth[B_R_SPEED_SPIN + i];
             const turning = (r < 0 || Object.is(r, -0) ? -1 : 1) * evaluateMinMax(axis, at, Math.abs(r));
+            if (i === 0) spinX += turning;
+            else if (i === 1) spinY += turning;
+            else spinZ += turning;
+        }
+    }
+    // A rotation over its lifetime that the clips animate is added up step by step, at the frame of each.
+    const spin = system.rotationOverLifetime;
+    if (animation?.spin && spin) {
+        for (let i = 0; i < 3; i++) {
+            const r = birth[B_R_SPIN + i];
+            const turning = (r < 0 || Object.is(r, -0) ? -1 : 1) * valueOf(spin[i].value, u, Math.abs(r));
             if (i === 0) spinX += turning;
             else if (i === 1) spinY += turning;
             else spinZ += turning;
@@ -1855,18 +2385,23 @@ export function particleAt(
         rotation.fill(0);
     }
     const u = lifetime > 0 ? age / lifetime : 0;
+    // Its size and colour over its lifetime are those the clips give the frame drawn.
+    const animation = system.animation;
+    const k = animation ? animation.curves.index(frame.clipTime ?? 0) : 0;
+    live(system, k);
 
-    const sizeOver = system.sizeOverLifetime;
+    const sizeOver = animation?.sizeEnabled && !onAt(animation.sizeEnabled, k) ? null : system.sizeOverLifetime;
     const { colorBySpeed, sizeBySpeed, rotationBySpeed } = system;
     const speed = colorBySpeed || sizeBySpeed || rotationBySpeed || system.sheet?.bySpeed ? Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]) : 0;
     // One curve for all three axes is evaluated once.
     let over = 1, bySpeed = 1;
     for (let i = 0; i < 3; i++) {
-        if (sizeOver && (i === 0 || sizeOver[i] !== sizeOver[i - 1])) over = evaluateMinMax(sizeOver[i], u, birth[B_R_SIZE_OVER]);
+        if (sizeOver && (i === 0 || sizeOver[i] !== sizeOver[i - 1])) over = valueOf(sizeOver[i], u, birth[B_R_SIZE_OVER]);
         if (sizeBySpeed && (i === 0 || sizeBySpeed.value[i] !== sizeBySpeed.value[i - 1])) bySpeed = evaluateMinMax(sizeBySpeed.value[i], speedIn(sizeBySpeed, speed), birth[B_R_SIZE_OVER]);
         size[i] = birth[B_SIZE + i] * over * bySpeed * sized;
     }
-    const spin = system.rotationOverLifetime;
+    // One the clips animate a stepped particle has added up over its steps already.
+    const spin = animation?.spin && system.stepped && path ? null : system.rotationOverLifetime;
     for (let i = 0; i < 3; i++) {
         const r = birth[B_R_SPIN + i];
         // The sign of the random number says which way the particle turns; what noise turns it by is in already.
@@ -1883,7 +2418,7 @@ export function particleAt(
     }
     for (let i = 0; i < 4; i++) color[i] = birth[B_COLOR + i];
     if (system.colorOverLifetime) {
-        evaluateMinMaxGradient(system.colorOverLifetime, u, birth[B_R_COLOR_OVER], scratch);
+        evaluateMinMaxGradient(gradientAt(system, system.colorOverLifetime, k), u, birth[B_R_COLOR_OVER], scratch);
         for (let i = 0; i < 4; i++) color[i] *= scratch[i];
     }
     if (colorBySpeed) {

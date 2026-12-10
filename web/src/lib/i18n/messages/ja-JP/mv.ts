@@ -30,6 +30,7 @@ export const mvMessages = {
         "notPublished": "この楽曲の 3D MV データはまだ公開されていません。",
         "incompatible": "公開データがこのページのバージョンと合っていません。サイトの更新後に再生できます。",
         "loadFailed": "読み込めませんでした",
+        "stalled": "リソースサイトから {seconds} 秒間データが届きませんでした。通信が不安定な可能性があります。",
         "contextLost": "ブラウザがグラフィックリソースを解放しました。再読み込みが必要です。",
         "retry": "再試行",
         "regionUnavailable": "このサーバーの 3D MV データはまだありません。",

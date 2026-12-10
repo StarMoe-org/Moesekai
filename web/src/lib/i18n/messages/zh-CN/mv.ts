@@ -30,6 +30,7 @@ export const mvMessages = {
         "notPublished": "这首歌的 3D MV 数据尚未发布。",
         "incompatible": "资源站上的数据与网页版本不一致，网页更新后即可播放。",
         "loadFailed": "加载失败",
+        "stalled": "资源站超过 {seconds} 秒没有传来数据，可能是网络不稳定。",
         "contextLost": "浏览器收回了图形资源，需要重新加载。",
         "retry": "重试",
         "regionUnavailable": "这个服务器暂无 3D MV 数据。",

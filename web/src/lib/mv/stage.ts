@@ -8,10 +8,11 @@
  * and once after anything else changed.
  */
 import type { Costume3dPublication } from "../costume3d/publication.ts";
+import { fetchUnlessStalled } from "../costume3d/request.ts";
 import { MV_NOTE_CURVE, MV_NOTE_IGNORED } from "./binding.ts";
 import { MvClock } from "./clock.ts";
 import { resolveCast } from "./core/cast.ts";
-import { MvSoundChanges } from "./core/clock.ts";
+import { MvSoundChanges, mvFade, mvStartCover } from "./core/clock.ts";
 import { MV_NOTE_SCENERY, mvStagePlan } from "./core/stagePlan.ts";
 import { MV_NOTE_PERFORMER, MV_NOTE_TRACK, MvPlayer } from "./player.ts";
 import { MV_CLIENT_SHADERS, MvPublication } from "./publication.ts";
@@ -112,6 +113,11 @@ export class MvStage {
     /** What stopped the video on the stage from being drawn, as the error said; null while it is drawn. */
     private failure: string | null = null;
     private disposed = false;
+    /**
+     * Whether the video on the stage has been played. Until then its frames are stills that show
+     * what is there to play, and leave out the white the game starts a video under (`mvStartCover`).
+     */
+    private started = false;
     /** Whether the frames are post-processed, where they can be; kept for the renderers made later. */
     private postEnabled = true;
 
@@ -217,10 +223,23 @@ export class MvStage {
      */
     async play(): Promise<boolean> {
         if (this.player === null || this.lost || this.failure !== null) return false;
-        if (!this.changes.pending) return this.clock.play();
+        if (!this.changes.pending) {
+            const player = this.player;
+            const playing = await this.clock.play();
+            if (playing && this.player === player) this.start();
+            return playing;
+        }
         this.changes.play(true);
+        this.start();
         this.changed();
         return true;
+    }
+
+    /** Takes the video on the stage as played: its frames are drawn as the game shows them from then on. */
+    private start(): void {
+        if (this.started) return;
+        this.started = true;
+        this.drawn = NaN;
     }
 
     pause(): void {
@@ -288,6 +307,7 @@ export class MvStage {
         const had = this.player !== null;
         this.player = null;
         this.video = null;
+        this.started = false;
         this.failure = null;
         this.changes.reset();
         if (this.rendering) {
@@ -303,7 +323,7 @@ export class MvStage {
     /** The bytes of the sound at `address`; null without one. */
     private async sound(address: string | null, signal?: AbortSignal): Promise<ArrayBuffer | null> {
         if (address === null) return null;
-        const response = await fetch(address, { signal });
+        const response = await fetchUnlessStalled(address, { signal });
         if (!response.ok) throw new Error(`${response.status} ${address}`);
         return response.arrayBuffer();
     }
@@ -340,6 +360,8 @@ export class MvStage {
         } finally {
             const back = this.changes.end();
             if (back !== null && this.player === player && !this.lost && !this.disposed) this.clock.seek(back);
+            // Another sound may fade the picture elsewhere.
+            this.drawn = NaN;
             this.changed();
         }
     }
@@ -354,8 +376,24 @@ export class MvStage {
         if (this.lost) throw new MvStageError("lost");
         // A video that failed to be drawn is read anew.
         if (this.player && this.failure === null && this.video?.models === load.models && this.video.mvId === load.mvId) return this.revoice(this.player, load, options);
-        const { signal } = options;
-        const progress = options.onProgress ?? (() => {});
+        // A part of the load that fails, a request that stalled say, stops the others: what they would read serves nothing.
+        const own = new AbortController();
+        const outer = options.signal;
+        const forward = () => own.abort(outer?.reason);
+        if (outer?.aborted) forward();
+        else outer?.addEventListener("abort", forward, { once: true });
+        try {
+            await this.put(load, own.signal, options.onProgress ?? (() => {}));
+        } catch (error) {
+            own.abort(error);
+            throw error;
+        } finally {
+            outer?.removeEventListener("abort", forward);
+        }
+    }
+
+    /** Puts a video on the stage that is not on it yet (`show`). */
+    private async put(load: MvStageLoad, signal: AbortSignal, progress: NonNullable<MvStageShowOptions["onProgress"]>): Promise<void> {
         this.clear();
         const { publication, renderer } = this.rendererFor(load.models, load.client);
         for (const kind of VIDEO_NOTES) renderer.stats.clear(kind);
@@ -370,7 +408,7 @@ export class MvStage {
         const data = await publication.data(load.mvId, { signal });
         if (!data) throw new MvStageError("unpublished", String(load.mvId));
         const cast = await resolveCast(data, { role: name => load.models.role(name), hasModel: asset => publication.hasModel(asset), height: load.height });
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         for (const note of cast.notes) renderer.stats.note(MV_NOTE_CAST, note);
         if (cast.members.length === 0) throw new Error(`mv_stage:video ${load.mvId} has no performer that can be staged`);
 
@@ -404,6 +442,10 @@ export class MvStage {
             if (!player) {
                 // The empty stage is drawn once.
                 if (this.drawn === this.drawn) return;
+                if (this.rendering) {
+                    this.rendering.renderer.fade = 1;
+                    this.rendering.renderer.cover = 0;
+                }
                 this.rendering?.renderer.render([]);
                 this.drawn = 0;
                 return;
@@ -414,6 +456,9 @@ export class MvStage {
             const started = performance.now();
             player.evaluate(time);
             const evaluated = performance.now();
+            // The video fades to black at its end, and starts under a white cover that clears, as in the game.
+            player.renderer.fade = mvFade(time, this.clock.fadeFrom);
+            player.renderer.cover = this.started ? mvStartCover(time) : 0;
             player.render();
             this.spentEvaluating = evaluated - started;
             this.spentRendering = performance.now() - evaluated;
