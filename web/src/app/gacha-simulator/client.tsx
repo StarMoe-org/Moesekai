@@ -12,6 +12,16 @@ import SekaiCardThumbnail from "@/components/cards/SekaiCardThumbnail";
 import CharacterFilter from "@/components/common/CharacterFilter";
 import { FilterSection, getFilterChipStateClasses, getFilterIconStateClasses } from "@/components/common/BaseFilters";
 import GachaStage3d, { type GachaStageRequest } from "@/components/gacha/GachaStage3d";
+import GachaCostumeBar from "@/components/gacha/GachaCostumeBar";
+import GachaCostumePickerModal from "@/components/gacha/GachaCostumePickerModal";
+import CustomDrawModal from "@/components/gacha/CustomDrawModal";
+import {
+    DEFAULT_GACHA_COSTUME_SELECTION,
+    parseCostume3dHandoff,
+    readSavedGachaCostume,
+    saveGachaCostume,
+    type GachaCostumeSelection,
+} from "@/lib/sekaiGacha/costume";
 import { SEKAI_GACHA_MAX_CARDS, isSekaiGachaCard } from "@/lib/sekaiGacha/protocol";
 import {
     ICardInfo,
@@ -48,6 +58,7 @@ import {
     mdCheck,
     mdClose,
     mdDelete,
+    mdEdit,
     mdGridView,
     mdKidStar,
     mdOpenInNew,
@@ -61,6 +72,7 @@ import {
 
 const STAGE_3D_KEY = "gacha-stage-3d";
 const DIY_STORAGE_KEY = "moesekai_gacha_simulator_diy_v1";
+const CUSTOM_DRAW_STORAGE_KEY = "moesekai_gacha_custom_draw_v1";
 
 const CARD_TILE_BASE = "rounded-md3-sm overflow-hidden bg-surface-container-lowest transition-shadow relative";
 const CARD_TILE_IDLE = "ring-1 ring-outline-variant group-hover:ring-2 group-hover:ring-primary";
@@ -173,14 +185,59 @@ function GachaSimulatorContent() {
     const [stageRequest, setStageRequest] = useState<GachaStageRequest | null>(null);
     const [stageOpen, setStageOpen] = useState(false);
     const [lastSpinCount, setLastSpinCount] = useState<number>(10);
+    const [lastCustomDrawCards, setLastCustomDrawCards] = useState<ICardInfo[] | null>(null);
 
-    useEffect(() => {
+    // 3D Dress-up & Custom 1–10 Draw States
+    const [costumeSelection, setCostumeSelection] = useState<GachaCostumeSelection>(DEFAULT_GACHA_COSTUME_SELECTION);
+    const [isCostumePickerOpen, setIsCostumePickerOpen] = useState(false);
+    const [isCustomDrawOpen, setIsCustomDrawOpen] = useState(false);
+    const [customDrawSlots, setCustomDrawSlots] = useState<Array<number | null>>(() => Array<number | null>(10).fill(null));
+
+    const updateCostumeSelection = useCallback((next: GachaCostumeSelection) => {
+        setCostumeSelection(next);
+        saveGachaCostume(next);
+    }, []);
+
+    const updateCustomDrawSlots = useCallback((next: Array<number | null>) => {
+        setCustomDrawSlots(next);
         try {
-            setStage3dEnabled(localStorage.getItem(STAGE_3D_KEY) === "1");
+            localStorage.setItem(CUSTOM_DRAW_STORAGE_KEY, JSON.stringify(next));
         } catch {
             /* ignore */
         }
     }, []);
+
+    useEffect(() => {
+        const handoff = parseCostume3dHandoff(new URLSearchParams(searchParams.toString()));
+        if (handoff) {
+            setCostumeSelection(handoff);
+            saveGachaCostume(handoff);
+            setStage3dEnabled(true);
+            try {
+                localStorage.setItem(STAGE_3D_KEY, "1");
+            } catch {
+                /* ignore */
+            }
+        } else {
+            setCostumeSelection(readSavedGachaCostume());
+            try {
+                setStage3dEnabled(localStorage.getItem(STAGE_3D_KEY) === "1");
+            } catch {
+                /* ignore */
+            }
+        }
+        try {
+            const rawSlots = localStorage.getItem(CUSTOM_DRAW_STORAGE_KEY);
+            if (rawSlots) {
+                const parsed = JSON.parse(rawSlots);
+                if (Array.isArray(parsed) && parsed.length >= 1 && parsed.length <= SEKAI_GACHA_MAX_CARDS) {
+                    setCustomDrawSlots(parsed.map(v => (typeof v === "number" ? v : null)));
+                }
+            }
+        } catch {
+            /* ignore */
+        }
+    }, [searchParams]);
 
     const changeStage3d = useCallback((enabled: boolean) => {
         setStage3dEnabled(enabled);
@@ -758,6 +815,7 @@ function GachaSimulatorContent() {
                 pulledCards.length <= SEKAI_GACHA_MAX_CARDS &&
                 pulledCards.every((c) => isSekaiGachaCard(c))
             ) {
+                setLastCustomDrawCards(null);
                 setLastSpinCount(spinCount);
                 setStageRequest((previous) => ({
                     id: (previous?.id ?? 0) + 1,
@@ -786,6 +844,49 @@ function GachaSimulatorContent() {
             stage3dEnabled,
             useTrainedThumbnail,
         ]
+    );
+
+    const playCustomDraw = useCallback(
+        (slotsToPlay: Array<number | null>) => {
+            const pickupSet = new Set(pickupCardIds);
+            const cards = slotsToPlay
+                .map((id) => (id != null ? cardMap.get(id) : undefined))
+                .filter((c): c is ICardInfo & { cardSupplyType: string } => c !== undefined && isSekaiGachaCard(c));
+            if (cards.length === 0) return;
+
+            setRecentPullCardIds(cards.map((c) => c.id));
+            setLastCustomDrawCards(cards);
+            setLastSpinCount(cards.length);
+            if (!stage3dEnabled) {
+                setStage3dEnabled(true);
+                try {
+                    localStorage.setItem(STAGE_3D_KEY, "1");
+                } catch {
+                    /* ignore */
+                }
+            }
+            setStageRequest((previous) => ({
+                id: (previous?.id ?? 0) + 1,
+                cards: cards.map((card) => ({
+                    card,
+                    trained:
+                        getCardDefaultTrainedStatus(card) ||
+                        (useTrainedThumbnail &&
+                            isTrainableCard(card) &&
+                            card.cardRarityType !== "rarity_birthday"),
+                    pickup: pickupSet.has(card.id),
+                })),
+            }));
+            setStageOpen(true);
+        },
+        [pickupCardIds, cardMap, stage3dEnabled, useTrainedThumbnail]
+    );
+
+    const customDrawFilledCards = useMemo(
+        () => customDrawSlots
+            .map((id) => (id != null ? cardMap.get(id) : undefined))
+            .filter((c): c is ICardInfo & { cardSupplyType: string } => c !== undefined),
+        [customDrawSlots, cardMap]
     );
 
     const fallbackVisualGacha = selectedGacha || allGachas[0];
@@ -1064,6 +1165,15 @@ function GachaSimulatorContent() {
                             />
                         </div>
 
+                        {/* 3D Dress-up (Custom Character / Outfit / Hair Swap) */}
+                        {stage3dEnabled && (
+                            <GachaCostumeBar
+                                selection={costumeSelection}
+                                onChange={updateCostumeSelection}
+                                onOpenPicker={() => setIsCostumePickerOpen(true)}
+                            />
+                        )}
+
                         {/* Pull Buttons */}
                         <div className="flex flex-wrap gap-2.5 justify-center w-full">
                             <Button
@@ -1127,6 +1237,63 @@ function GachaSimulatorContent() {
                                     }}
                                     disabled={!customSpinCount || activePoolCards.length === 0}
                                 />
+                            </div>
+
+                            {/* Custom 1–10 Slot Draw Editor & 3D Playback */}
+                            <div className="flex w-full flex-col gap-2 rounded-md3-lg border border-outline-variant bg-surface-container-low p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className="type-title-s text-on-surface">
+                                            {t("page.gachaSimulator.customDraw.title")}
+                                        </p>
+                                        <p className="type-body-s text-on-surface-variant">
+                                            {customDrawFilledCards.length > 0
+                                                ? t("page.gachaSimulator.customDraw.filledSummary", { count: customDrawFilledCards.length })
+                                                : t("page.gachaSimulator.customDraw.emptyHint")}
+                                        </p>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                        <Button
+                                            variant="tonal"
+                                            size="xs"
+                                            icon={mdEdit}
+                                            onClick={() => setIsCustomDrawOpen(true)}
+                                        >
+                                            {t("page.gachaSimulator.customDraw.editButton")}
+                                        </Button>
+                                        {customDrawFilledCards.length > 0 && (
+                                            <Button
+                                                variant="filled"
+                                                size="xs"
+                                                icon={mdViewInAr}
+                                                onClick={() => playCustomDraw(customDrawSlots)}
+                                            >
+                                                {t("page.gachaSimulator.customDraw.playButton")}
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                                {customDrawFilledCards.length > 0 && (
+                                    <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+                                        {customDrawFilledCards.map((card, idx) => (
+                                            <div
+                                                key={`${card.id}-${idx}`}
+                                                className="overflow-hidden rounded-md3-xs bg-surface-container-lowest ring-1 ring-outline-variant"
+                                            >
+                                                <SekaiCardThumbnail
+                                                    card={card}
+                                                    trained={
+                                                        getCardDefaultTrainedStatus(card) ||
+                                                        (useTrainedThumbnail &&
+                                                            isTrainableCard(card) &&
+                                                            card.cardRarityType !== "rarity_birthday")
+                                                    }
+                                                    className="w-full"
+                                                />
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
 
@@ -1346,17 +1513,47 @@ function GachaSimulatorContent() {
                     request={stageRequest}
                     open={stageOpen}
                     onClose={() => setStageOpen(false)}
-                    onAgain={() => spin(lastSpinCount)}
+                    onAgain={() => {
+                        if (lastCustomDrawCards && lastCustomDrawCards.length > 0) {
+                            playCustomDraw(lastCustomDrawCards.map(c => c.id));
+                        } else {
+                            spin(lastSpinCount);
+                        }
+                    }}
                     againLabel={
-                        lastSpinCount === 1
-                            ? t("page.gacha.spinSingle")
-                            : t("page.gacha.spinMulti", { count: lastSpinCount })
+                        lastCustomDrawCards
+                            ? t("page.gachaSimulator.customDraw.replayCustom")
+                            : lastSpinCount === 1
+                                ? t("page.gacha.spinSingle")
+                                : t("page.gacha.spinMulti", { count: lastSpinCount })
                     }
                     title={stageTitle}
                     logoUrl={stageLogoUrl}
                     backdropUrl={stageBgUrl}
+                    costumeSelection={costumeSelection}
                 />
             )}
+
+            {/* 3D Costume Picker Modal */}
+            <GachaCostumePickerModal
+                isOpen={isCostumePickerOpen}
+                onClose={() => setIsCostumePickerOpen(false)}
+                selection={costumeSelection}
+                onChange={updateCostumeSelection}
+            />
+
+            {/* Custom 1–10 Draw Editor Modal */}
+            <CustomDrawModal
+                isOpen={isCustomDrawOpen}
+                onClose={() => setIsCustomDrawOpen(false)}
+                cards={allGachaEligibleCards}
+                slots={customDrawSlots}
+                onSave={updateCustomDrawSlots}
+                onSaveAndPlay={(nextSlots) => {
+                    updateCustomDrawSlots(nextSlots);
+                    playCustomDraw(nextSlots);
+                }}
+            />
 
             {/* Advanced Settings Modal (Rates, Guarantee, Pickup & Pool Customization) */}
             <Modal

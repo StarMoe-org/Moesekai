@@ -165,6 +165,8 @@ interface WardrobeProps {
     /** Picked over the costume: null follows it. */
     hair: number | null;
     onHair: (part: Costume3dPart | null) => void;
+    /** Optional header rendered at the top of the Hair tab (e.g., cross-character hair swap panel). */
+    hairHeader?: React.ReactNode;
 
     heads: HeadGroup[];
     /** Picked over the costume: null follows it, 0 is none. */
@@ -207,7 +209,7 @@ function Tag({ tone, children }: { tone: "primary" | "tertiary" | "secondary"; c
  */
 export function Wardrobe(props: WardrobeProps) {
     const {
-        tab, onTab, tint, catalog, variant, look, costumes, costumeNumber, colorId, onCostume, hairs, hair, onHair,
+        tab, onTab, tint, catalog, variant, look, costumes, costumeNumber, colorId, onCostume, hairs, hair, onHair, hairHeader,
         heads, head, onHead, costumeThumbnail, partThumbnail, colorName, now, showSpoilers, unrestricted,
     } = props;
     const { t } = useI18n();
@@ -352,6 +354,7 @@ export function Wardrobe(props: WardrobeProps) {
         const shown = page as Costume3dPart[];
         body = (
             <>
+                {hairHeader}
                 {fullHead && look?.head && (
                     <p className="type-body-s text-on-surface-variant">{t("page.costume3d.hairLockedByFullHead", { name: name(look.head.name ?? "") })}</p>
                 )}
