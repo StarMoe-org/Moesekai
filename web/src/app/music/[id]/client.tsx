@@ -24,6 +24,7 @@ import {
     MusicCategoryType,
     normalizeMusicItem,
     buildMusicCategoriesMap,
+    formatPlayLevel,
 } from "@/types/music";
 import { getCharacterName } from "@/lib/i18n";
 import { useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
@@ -533,6 +534,7 @@ export default function MusicDetailPage() {
                                     musicId={musicId}
                                     difficulty={selectedDifficulty}
                                     playLevel={selectedDifficultyInfo.playLevel}
+                                    playLevelIsPlus={selectedDifficultyInfo.isPlus}
                                     officialNoteCount={selectedDifficultyInfo.totalNoteCount}
                                 />
                             </div>
@@ -711,7 +713,7 @@ export default function MusicDetailPage() {
                                             <span className="max-w-full truncate text-[10px] font-bold leading-4 tracking-tight sm:text-[11px] sm:tracking-normal">
                                                 {DIFFICULTY_NAMES[diff.musicDifficulty] ?? diff.musicDifficulty}
                                             </span>
-                                            <span className="text-xl font-black leading-7 tabular-nums">{diff.playLevel}</span>
+                                            <span className="text-xl font-black leading-7 tabular-nums">{formatPlayLevel(diff.playLevel, diff.isPlus)}</span>
                                             {constant !== undefined && (
                                                 <span className="text-[11px] font-medium leading-4 tabular-nums opacity-80">{constant.toFixed(1)}</span>
                                             )}

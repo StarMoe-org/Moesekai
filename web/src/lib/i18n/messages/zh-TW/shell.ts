@@ -19,7 +19,7 @@ export const zhTWLayout = {
         },
         items: {
             cards: "卡牌",
-            musicList: "歌曲清單",
+            musicList: "歌曲",
             lyrics: "歌詞",
             musicMeta: "歌曲 Meta",
             soundtrack: "遊戲原聲帶",
@@ -175,9 +175,10 @@ export const zhTWSearch = {
         numericOnly: "裸數字 = 僅比對 ID（想搜文字請加引號）",
         id: "id: = ID 篩選（相等 / 列舉 / 範圍）",
         date: "date: = 日期範圍（YYYY[.M[.D]]，可省略年份如 8.19 = 今年 8 月 19 日）",
-        level: "level: = 目前難度的譜面等級",
-        difficulty: "difficulty: = 目前難度的定數",
+        level: "level: = 譜面等級（29+ 表示帶加號的等級）",
+        difficulty: "difficulty: = 定數",
         bpm: "bpm: = BPM 範圍",
+        notes: "notes: = 物量（NOTE 數）",
     },
     commandPalette: {
         placeholder: "搜尋頁面、卡牌、歌曲、活動...",

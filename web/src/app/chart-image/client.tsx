@@ -12,7 +12,7 @@ import {
 } from "@/lib/assets";
 import { fetchMasterData, fetchMasterDataForServer } from "@/lib/fetch";
 import { inlineSvgImages } from "@/lib/svgInline";
-import { DIFFICULTY_COLORS, DIFFICULTY_NAMES, type MusicDifficultyType } from "@/types/music";
+import { DIFFICULTY_COLORS, DIFFICULTY_NAMES, formatPlayLevel, type MusicDifficultyType } from "@/types/music";
 import { Button, Icon, IconButton, LoadingState } from "@/components/md3";
 import { mdAdd, mdDownload, mdFitScreen, mdOpenInNew, mdRefresh, mdRemove } from "@/components/md3/icons";
 
@@ -29,6 +29,7 @@ interface DifficultyRow {
     musicId: number;
     musicDifficulty: string;
     playLevel: number;
+    isPlus?: boolean;
 }
 
 type ViewerState =
@@ -49,6 +50,7 @@ function ChartImageInner() {
     const [state, setState] = useState<ViewerState>({ status: "loading" });
     const [musicTitle, setMusicTitle] = useState<string>("");
     const [playLevel, setPlayLevel] = useState<number | null>(null);
+    const [playLevelIsPlus, setPlayLevelIsPlus] = useState(false);
     const [zoom, setZoom] = useState(1);
     const [isDownloading, setIsDownloading] = useState(false);
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -71,15 +73,18 @@ function ChartImageInner() {
             let composer: string | null = null;
             let jacket: string | null = null;
             let level: number | null = null;
+            let levelIsPlus = false;
             try {
                 const [musics, difficulties] = await Promise.all([
                     fetchMasterData<MusicRow[]>("musics.json"),
                     fetchMasterData<DifficultyRow[]>("musicDifficulties.json"),
                 ]);
                 let music = musics.find((row) => row.id === musicId);
-                level = difficulties.find(
+                const diffRow = difficulties.find(
                     (row) => row.musicId === musicId && row.musicDifficulty === difficulty
-                )?.playLevel ?? null;
+                );
+                level = diffRow?.playLevel ?? null;
+                levelIsPlus = diffRow?.isPlus === true;
                 if (!music) {
                     // Song not in the selected server's masterdata yet (e.g. a new JP song
                     // while browsing the CN server) — fall back to JP masterdata.
@@ -88,9 +93,13 @@ function ChartImageInner() {
                         fetchMasterDataForServer<DifficultyRow[]>("jp", "musicDifficulties.json"),
                     ]);
                     music = jpMusics.find((row) => row.id === musicId);
-                    level = level ?? jpDifficulties.find(
+                    const jpDiffRow = jpDifficulties.find(
                         (row) => row.musicId === musicId && row.musicDifficulty === difficulty
-                    )?.playLevel ?? null;
+                    );
+                    if (level == null) {
+                        level = jpDiffRow?.playLevel ?? null;
+                        levelIsPlus = jpDiffRow?.isPlus === true;
+                    }
                 }
                 if (music) {
                     title = music.title;
@@ -103,6 +112,7 @@ function ChartImageInner() {
             if (cancelled) return;
             setMusicTitle(title);
             setPlayLevel(level);
+            setPlayLevelIsPlus(levelIsPlus);
 
             let susText: string | null = null;
             for (const source of getAssetSourceFallbackOrder(assetSource)) {
@@ -130,7 +140,7 @@ function ChartImageInner() {
             score.meta.title = title;
             score.meta.artist = composer;
             score.meta.difficulty = DIFFICULTY_NAMES[difficulty] ?? difficulty.toUpperCase();
-            score.meta.playlevel = level != null ? String(level) : null;
+            score.meta.playlevel = level != null ? formatPlayLevel(level, levelIsPlus) : null;
             score.meta.jacket = jacket;
 
             const rendered = renderScoreToSvg(score, {
@@ -222,7 +232,7 @@ function ChartImageInner() {
                         style={{ backgroundColor: difficultyColor }}
                     >
                         {DIFFICULTY_NAMES[difficulty] ?? difficulty.toUpperCase()}
-                        {playLevel != null ? ` ${playLevel}` : ""}
+                        {playLevel != null ? ` ${formatPlayLevel(playLevel, playLevelIsPlus)}` : ""}
                     </span>
                 </div>
                 <div className="flex items-center gap-1 sm:gap-2">

@@ -11,6 +11,9 @@ import {
     IMusicMeta,
     IMusicDifficultyInfo,
     MusicDifficultyType,
+    MusicChartLevel,
+    chartLevelValue,
+    formatPlayLevel,
     DIFFICULTY_COLORS,
     DIFFICULTY_NAMES,
     getMusicJacketUrl,
@@ -292,9 +295,9 @@ function MusicMetaContent() {
 
     // Create difficulty map
     const difficultyMap = useMemo(() => {
-        const map = new Map<string, number>();
+        const map = new Map<string, MusicChartLevel>();
         difficulties.forEach((d) => {
-            map.set(`${d.musicId}-${d.musicDifficulty}`, d.playLevel);
+            map.set(`${d.musicId}-${d.musicDifficulty}`, { level: d.playLevel, isPlus: d.isPlus === true });
         });
         return map;
     }, [difficulties]);
@@ -348,8 +351,10 @@ function MusicMetaContent() {
 
         result.sort((a, b) => {
             if (sortField === "difficulty") {
-                const aLevel = difficultyMap.get(`${a.music_id}-${a.difficulty}`) || 0;
-                const bLevel = difficultyMap.get(`${b.music_id}-${b.difficulty}`) || 0;
+                const aInfo = difficultyMap.get(`${a.music_id}-${a.difficulty}`);
+                const bInfo = difficultyMap.get(`${b.music_id}-${b.difficulty}`);
+                const aLevel = aInfo ? chartLevelValue(aInfo.level, aInfo.isPlus) : 0;
+                const bLevel = bInfo ? chartLevelValue(bInfo.level, bInfo.isPlus) : 0;
                 if (aLevel !== bLevel) {
                     return sortOrder === "asc" ? aLevel - bLevel : bLevel - aLevel;
                 }
@@ -418,7 +423,8 @@ function MusicMetaContent() {
     // Ranking Item Component - Compact horizontal layout
     const RankingItem = ({ meta, rank, category }: { meta: IMusicMeta; rank: number; category: RankingCategory }) => {
         const music = musicMap.get(meta.music_id);
-        const level = difficultyMap.get(`${meta.music_id}-${meta.difficulty}`) || "?";
+        const level = difficultyMap.get(`${meta.music_id}-${meta.difficulty}`);
+        const levelText = level ? formatPlayLevel(level.level, level.isPlus) : "?";
         const diffColor = DIFFICULTY_COLORS[meta.difficulty as MusicDifficultyType] || "#888";
         const diffName = DIFFICULTY_NAMES[meta.difficulty as MusicDifficultyType] || meta.difficulty;
         const value = meta[category.field] as number;
@@ -454,7 +460,7 @@ function MusicMetaContent() {
                                 className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-md3-xs text-[9px] font-bold text-white shadow-elev-1"
                                 style={{ backgroundColor: diffColor }}
                             >
-                                {diffName} {level}
+                                {diffName} {levelText}
                             </div>
                         )}
                     </div>
@@ -546,12 +552,13 @@ function MusicMetaContent() {
     const DifficultyBadge = ({ musicId, difficulty }: { musicId: number; difficulty: string }) => {
         const color = DIFFICULTY_COLORS[difficulty as MusicDifficultyType] || "#888";
         const name = DIFFICULTY_NAMES[difficulty as MusicDifficultyType] || difficulty.toUpperCase();
-        const level = difficultyMap.get(`${musicId}-${difficulty}`) || "?";
+        const level = difficultyMap.get(`${musicId}-${difficulty}`);
+        const levelText = level ? formatPlayLevel(level.level, level.isPlus) : "?";
         return (
             <div className="flex justify-center">
                 <span className="w-[85px] sm:w-[120px] px-2 py-0.5 rounded-md3-xs text-xs font-bold text-white inline-flex items-center justify-center gap-1" style={{ backgroundColor: color }}>
                     <span className="hidden sm:inline">{name}</span>
-                    <span className="opacity-90">Lv.{level}</span>
+                    <span className="opacity-90">Lv.{levelText}</span>
                 </span>
             </div>
         );

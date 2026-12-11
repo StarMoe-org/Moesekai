@@ -5,7 +5,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import { getAssetSourceFallbackOrder, getMusicScoreUrl } from "@/lib/assets";
 import { analyzeSusChart, type ChartAnalysis, type ChartNoteKind, type ChartWindowStats } from "@/lib/sekaiChart";
 import { inlineSvgImages } from "@/lib/svgInline";
-import { DIFFICULTY_COLORS, DIFFICULTY_NAMES, type MusicDifficultyType } from "@/types/music";
+import { DIFFICULTY_COLORS, DIFFICULTY_NAMES, formatPlayLevel, type MusicDifficultyType } from "@/types/music";
 import { CircularProgress, Icon } from "@/components/md3";
 import { mdAnalytics } from "@/components/md3/icons";
 
@@ -92,10 +92,11 @@ interface ChartAnalysisCardProps {
     musicId: number;
     difficulty: MusicDifficultyType;
     playLevel?: number;
+    playLevelIsPlus?: boolean;
     officialNoteCount?: number;
 }
 
-export default function ChartAnalysisCard({ musicId, difficulty, playLevel, officialNoteCount }: ChartAnalysisCardProps) {
+export default function ChartAnalysisCard({ musicId, difficulty, playLevel, playLevelIsPlus, officialNoteCount }: ChartAnalysisCardProps) {
     const { assetSource } = useTheme();
     const { t, formatNumber } = useI18n();
     const requestKey = `${assetSource}:${musicId}:${difficulty}`;
@@ -124,7 +125,7 @@ export default function ChartAnalysisCard({ musicId, difficulty, playLevel, offi
                 <Icon path={mdAnalytics} size={24} className="text-primary" />
                 <h2 className="min-w-0 flex-1 truncate type-title-l text-on-surface">{t("page.music.chartAnalysis.title")}</h2>
                 <span className="shrink-0 rounded-md3-sm px-2 py-0.5 type-label-m font-bold text-white" style={{ backgroundColor: color }}>
-                    {DIFFICULTY_NAMES[difficulty]}{playLevel != null ? ` ${playLevel}` : ""}
+                    {DIFFICULTY_NAMES[difficulty]}{playLevel != null ? ` ${formatPlayLevel(playLevel, playLevelIsPlus)}` : ""}
                 </span>
             </div>
 

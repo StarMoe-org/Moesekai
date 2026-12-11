@@ -7,7 +7,7 @@ import { useI18n } from "@/contexts/I18nContext";
  *
  * Built-in rows explain the shared grammar (space/AND/OR/parens/range/quotes);
  * `fieldItems` renders the field registry of the host page (id/date for cards,
- * plus level/difficulty/bpm for music) — driven by the same list the page
+ * plus level/difficulty/bpm/notes for music) — driven by the same list the page
  * uses to configure the parser.
  */
 export interface SearchSyntaxHelpFieldItem {
