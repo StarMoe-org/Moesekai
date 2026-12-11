@@ -1044,7 +1044,7 @@ export const jaJPMessages = {
       numericOnly: '数字のみ = ID のみ一致（テキスト検索は引用符で）',
       id: 'id: = ID フィルター（単一 / 列挙 / 範囲）',
       date: 'date: = 日付範囲（YYYY[.M[.D]]、年省略可・8.19 = 今年の8月19日）',
-      level: 'level: = 選択難易度の譜面レベル',
+      level: 'level: = 選択難易度の譜面レベル（29+ はプラス付きレベル）',
       difficulty: 'difficulty: = 選択難易度の定数',
       bpm: 'bpm: = BPM 範囲',
     },

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "@/components/LocalizedLink";
-import { IMusicInfo, getMusicJacketUrl, MUSIC_CATEGORY_COLORS, MusicCategoryType, MusicDifficultyType, DIFFICULTY_COLORS } from "@/types/music";
+import { IMusicInfo, getMusicJacketUrl, MUSIC_CATEGORY_COLORS, MusicCategoryType, MusicDifficultyType, MusicChartLevelMap, DIFFICULTY_COLORS, formatPlayLevel } from "@/types/music";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTranslation } from "@/contexts/TranslationContext";
@@ -17,7 +17,7 @@ interface MusicItemProps {
     music: IMusicInfo;
     isSpoiler?: boolean;
     constant?: number;
-    difficulties?: Record<string, number>;
+    difficulties?: MusicChartLevelMap;
     showDifficulty?: boolean;
     /** Main BPM value; renders a metronome badge at the jacket's bottom-right corner */
     bpm?: number;
@@ -148,15 +148,15 @@ export default function MusicItem({ music, isSpoiler, constant, difficulties, sh
                     {showDifficulty && difficulties && (
                         <div className="mt-auto flex justify-center gap-1 pt-1.5">
                             {ALL_DIFFICULTIES.map(diff => {
-                                const level = difficulties[diff];
-                                if (level === undefined) return null;
+                                const chart = difficulties[diff];
+                                if (chart === undefined) return null;
                                 return (
                                     <span
                                         key={diff}
                                         className="text-[10px] font-bold text-white min-w-[1.25rem] text-center py-0.5 rounded-md3-xs"
                                         style={{ backgroundColor: DIFFICULTY_COLORS[diff] }}
                                     >
-                                        {level}
+                                        {formatPlayLevel(chart.level, chart.isPlus)}
                                     </span>
                                 );
                             })}

@@ -82,6 +82,7 @@ interface MusicDifficultyRow {
     musicId: number;
     musicDifficulty: string;
     playLevel: number;
+    isPlus?: boolean;
 }
 
 interface MusicMeta {
@@ -89,12 +90,13 @@ interface MusicMeta {
     composer: string;
     jacketUrl: string;
     playLevel: number | null;
+    isPlus: boolean;
 }
 
 interface MusicMetaTables {
     fetchedAt: number;
     musics: Map<number, MusicMasterRow>;
-    playLevels: Map<string, number>;
+    playLevels: Map<string, { level: number; isPlus: boolean }>;
 }
 
 // Music master data is a few MB per file, so keep a module-level cache instead of
@@ -135,7 +137,7 @@ async function loadMusicMetaTables(): Promise<MusicMetaTables> {
                 fetchedAt: Date.now(),
                 musics: new Map(musics.map((row) => [row.id, row])),
                 playLevels: new Map(
-                    difficulties.map((row) => [`${row.musicId}:${row.musicDifficulty}`, row.playLevel])
+                    difficulties.map((row) => [`${row.musicId}:${row.musicDifficulty}`, { level: row.playLevel, isPlus: row.isPlus === true }])
                 ),
             };
             musicMetaCache = cache;
@@ -158,7 +160,8 @@ async function getMusicMeta(musicId: number, difficulty: string): Promise<MusicM
             title: music.title,
             composer: music.composer,
             jacketUrl: `${SUS_ASSET_BASES[0]}/music/jacket/${music.assetbundleName}/${music.assetbundleName}.webp`,
-            playLevel: tables.playLevels.get(`${musicId}:${difficulty}`) ?? null,
+            playLevel: tables.playLevels.get(`${musicId}:${difficulty}`)?.level ?? null,
+            isPlus: tables.playLevels.get(`${musicId}:${difficulty}`)?.isPlus === true,
         };
     } catch {
         // Meta is cosmetic (title/jacket/level in the footer) — never fail the render for it.
@@ -200,7 +203,7 @@ async function renderChartSvg(musicId: number, difficulty: string): Promise<stri
     score.meta.title = meta?.title || `#${musicId}`;
     score.meta.artist = meta?.composer || null;
     score.meta.difficulty = DIFFICULTY_LABELS[difficulty] ?? difficulty.toUpperCase();
-    score.meta.playlevel = meta?.playLevel != null ? String(meta.playLevel) : null;
+    score.meta.playlevel = meta?.playLevel != null ? `${meta.playLevel}${meta.isPlus ? "+" : ""}` : null;
     score.meta.jacket = meta?.jacketUrl || null;
 
     return renderScoreToSvg(score, {

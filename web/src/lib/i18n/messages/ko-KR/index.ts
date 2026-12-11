@@ -887,7 +887,7 @@ export const koKRMessages = {
             },
             items: {
                 cards: "카드",
-                musicList: "악곡 목록",
+                musicList: "악곡",
                 lyrics: "가사",
                 musicMeta: "악곡 메타",
                 soundtrack: "게임 사운드트랙",
@@ -1042,7 +1042,7 @@ export const koKRMessages = {
             numericOnly: "숫자만 = ID만 일치 (텍스트는 따옴표 사용)",
             id: "id: = ID 필터 (단일 / 나열 / 범위)",
             date: "date: = 날짜 범위 (YYYY[.M[.D]]; 연도 생략 가능, 8.19 = 올해 8월 19일)",
-            level: "level: = 선택 난이도의 레벨",
+            level: "level: = 선택 난이도의 레벨 (29+는 플러스 레벨)",
             difficulty: "difficulty: = 선택 난이도의 상수",
             bpm: "bpm: = BPM 범위",
         },

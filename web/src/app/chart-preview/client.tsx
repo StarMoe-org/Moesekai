@@ -13,7 +13,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import MusicSelector from "@/components/deck-recommend/MusicSelector";
 import { Button, Chip, LoadingState, PageContainer, PageHeader, SectionCard, SegmentedButton, TextField, isModalHistoryRoundTrip } from "@/components/md3";
 import { mdArrowBack, mdHome, mdLink, mdMusicNote, mdPlayArrowFill } from "@/components/md3/icons";
-import type { IMusicInfo, IMusicVocalInfo, IMusicDifficultyInfo, MusicDifficultyType } from "@/types/music";
+import { formatPlayLevel, type IMusicInfo, type IMusicVocalInfo, type IMusicDifficultyInfo, type MusicDifficultyType } from "@/types/music";
 
 const ChartPreviewPlayer = dynamic(
     () => import("@/components/chart-preview/ChartPreviewPlayer"),
@@ -342,7 +342,7 @@ function ChartPreviewInner() {
                                         )}
                                         {selectedDiffInfo && (
                                             <span className="truncate type-body-s text-on-surface-variant">
-                                                {t("page.chartPreview.levelLabel", { level: selectedDiffInfo.playLevel })} · {formatNoteCount(selectedDiffInfo.totalNoteCount)}
+                                                {t("page.chartPreview.levelLabel", { level: formatPlayLevel(selectedDiffInfo.playLevel, selectedDiffInfo.isPlus) })} · {formatNoteCount(selectedDiffInfo.totalNoteCount)}
                                             </span>
                                         )}
                                     </div>
@@ -445,7 +445,7 @@ function ChartPreviewInner() {
                                                     {getDifficultyLabel(meta.value)}
                                                 </span>
                                                 <span className="type-title-l type-emphasized" style={{ color: meta.color }}>
-                                                    {diff.playLevel}
+                                                    {formatPlayLevel(diff.playLevel, diff.isPlus)}
                                                 </span>
                                             </button>
                                         );

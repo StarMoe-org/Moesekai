@@ -7,6 +7,7 @@
  *   ( ... )               = grouping, nestable
  *   field:value           = field filter (registry-driven; id/date built-in)
  *   lo-hi                 = inclusive numeric range (bare ranges = id range)
+ *   n+                    = plus level on level fields (level:29+, level:28+-30)
  *   ,                     = value enumeration inside a field value (id:1,4,9)
  *   "literal"             = quoted literal; \" escapes a literal double quote
  *
@@ -26,7 +27,7 @@ export type SearchTerm =
     | { kind: "id-range"; lo: number; hi: number }
     | { kind: "id-eq"; value: number }
     | { kind: "date-range"; loTs: number; hiTs: number }
-    | { kind: "level-range"; lo: number; hi: number }
+    | { kind: "level-range"; lo: number; hi: number } // chart level; plus levels are n + 0.5
     | { kind: "difficulty-range"; lo: number; hi: number } // song constant
     | { kind: "bpm-range"; lo: number; hi: number };
 
@@ -231,29 +232,36 @@ function parseDateField(raw: string, now: number = Date.now()): SearchTerm[] | n
     return terms.length > 0 ? terms : null;
 }
 
-/** Generic numeric range field helper (level / difficulty / bpm). */
+/** Generic numeric range field helper (level / difficulty / bpm).
+ *
+ * `plus: true` additionally accepts a trailing "+" on each bound (e.g.
+ * `level:29+`, `level:28+-30`). A plus value is encoded as `n + 0.5` so it
+ * ranks just above the same integer level while ranges stay comparable. */
 export function makeNumericField(
     kind: "level-range" | "difficulty-range" | "bpm-range",
-    options: { decimal: boolean },
+    options: { decimal: boolean; plus?: boolean },
 ): FieldValueParser {
-    const singleRe = options.decimal ? /^\d+(\.\d+)?$/ : /^\d+$/;
-    const rangeRe = options.decimal
-        ? /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/
-        : /^(\d+)\s*-\s*(\d+)$/;
+    const number = options.decimal ? "\\d+(?:\\.\\d+)?" : "\\d+";
+    const bound = options.plus ? `${number}\\+?` : number;
+    const singleRe = new RegExp(`^${bound}$`);
+    const rangeRe = new RegExp(`^(${bound})\\s*-\\s*(${bound})$`);
+
+    const toValue = (s: string): number =>
+        s.endsWith("+") ? Number(s.slice(0, -1)) + 0.5 : Number(s);
 
     return (raw) => {
         const terms: SearchTerm[] = [];
         for (const part of raw.split(",")) {
             const s = part.trim();
             if (singleRe.test(s)) {
-                const v = Number(s);
+                const v = toValue(s);
                 terms.push({ kind, lo: v, hi: v }); // single value = equality range
                 continue;
             }
             const m = rangeRe.exec(s);
             if (m) {
-                const lo = Number(m[1]);
-                const hi = Number(m[2]);
+                const lo = toValue(m[1]);
+                const hi = toValue(m[2]);
                 if (lo <= hi) {
                     terms.push({ kind, lo, hi });
                     continue;
