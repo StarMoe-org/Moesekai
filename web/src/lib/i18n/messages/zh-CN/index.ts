@@ -1044,9 +1044,10 @@ export const zhCNMessages = {
             numericOnly: "裸数字 = 仅匹配 ID（想搜文本请加引号）",
             id: "id: = ID 过滤（相等 / 枚举 / 范围）",
             date: "date: = 日期范围（YYYY[.M[.D]]，可省略年份如 8.19 = 今年 8 月 19 日）",
-            level: "level: = 当前难度的谱面等级（29+ 表示带加号的等级）",
-            difficulty: "difficulty: = 当前难度的定数",
+            level: "level: = 谱面等级（29+ 表示带加号的等级）",
+            difficulty: "difficulty: = 定数",
             bpm: "bpm: = BPM 范围",
+            notes: "notes: = 物量（NOTE 数）",
         },
         commandPalette: {
             placeholder: "搜索页面、卡牌、歌曲、活动...",

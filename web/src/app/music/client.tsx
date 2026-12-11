@@ -26,6 +26,7 @@ interface MusicDifficulty {
     musicDifficulty: string;
     playLevel: number;
     isPlus?: boolean;
+    totalNoteCount: number;
 }
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
@@ -51,11 +52,12 @@ interface SearchIndexItem {
 }
 
 // Music-specific search fields (registered into the advanced search parser).
-// level/difficulty values are resolved against the currently selected difficulty.
+// Numeric fields are song-level: any difficulty's chart can satisfy them.
 const MUSIC_SEARCH_FIELDS: FieldRegistry = {
     level: makeNumericField("level-range", { decimal: false, plus: true }),
     difficulty: makeNumericField("difficulty-range", { decimal: true }),
     bpm: makeNumericField("bpm-range", { decimal: false }),
+    notes: makeNumericField("note-count-range", { decimal: false }),
 };
 
 // Collect plain text terms from a parsed query (used to annotate alias hits).
@@ -312,6 +314,16 @@ function MusicContent() {
         return map;
     }, [musicDifficulties]);
 
+    // difficulty → note count for the selected difficulty search field
+    const musicNoteCountsMap = useMemo(() => {
+        const map: Record<number, Record<string, number>> = {};
+        musicDifficulties.forEach(d => {
+            if (!map[d.musicId]) map[d.musicId] = {};
+            map[d.musicId]![d.musicDifficulty] = d.totalNoteCount;
+        });
+        return map;
+    }, [musicDifficulties]);
+
     // Advanced search: parse the query into a boolean expression tree
     const parsedSearch = useMemo<SearchExpr | null>(
         () => parseSearchQuery(deferredSearchQuery, MUSIC_SEARCH_FIELDS),
@@ -344,21 +356,32 @@ function MusicContent() {
                 return music.publishedAt >= term.loTs && music.publishedAt <= term.hiTs;
             }
             case "level-range": {
-                const chart = musicDifficultiesMap[music.id]?.[selectedDifficulty];
-                if (!chart) return false;
-                const lv = chartLevelValue(chart.level, chart.isPlus);
-                return lv >= term.lo && lv <= term.hi;
+                // Chart level is a song-level lookup: any difficulty may satisfy the range.
+                const charts = musicDifficultiesMap[music.id];
+                if (!charts) return false;
+                return Object.values(charts).some((chart) => {
+                    const lv = chartLevelValue(chart.level, chart.isPlus);
+                    return lv >= term.lo && lv <= term.hi;
+                });
             }
             case "difficulty-range": {
-                const c = songConstantsMap[music.id]?.[selectedDifficulty] || 0;
-                return c >= term.lo && c <= term.hi;
+                // Song constants are a song-level lookup too: any difficulty may satisfy the range.
+                const constants = songConstantsMap[music.id];
+                if (!constants) return false;
+                return Object.values(constants).some((c) => c >= term.lo && c <= term.hi);
             }
             case "bpm-range": {
                 const bpm = musicBpmMap.get(music.id)?.bpm || 0;
                 return bpm >= term.lo && bpm <= term.hi;
             }
+            case "note-count-range": {
+                // Note count is a song-level lookup: match when any difficulty's chart falls in range.
+                const counts = musicNoteCountsMap[music.id];
+                if (!counts) return false;
+                return Object.values(counts).some((notes) => notes >= term.lo && notes <= term.hi);
+            }
         }
-    }, [musicCnMap, musicEnMap, musicAliasesMap, musicDifficultiesMap, songConstantsMap, musicBpmMap, selectedDifficulty]);
+    }, [musicCnMap, musicEnMap, musicAliasesMap, musicDifficultiesMap, musicNoteCountsMap, songConstantsMap, musicBpmMap]);
 
     // Filter and sort musics
     const filteredMusics = useMemo(() => {
@@ -584,6 +607,7 @@ function MusicContent() {
                         { label: t("search.syntax.level"), example: "level:29+" },
                         { label: t("search.syntax.difficulty"), example: "difficulty:35.5-36.5" },
                         { label: t("search.syntax.bpm"), example: "bpm:150-160" },
+                        { label: t("search.syntax.notes"), example: "notes:1000-1500" },
                     ]}
                 />
             }

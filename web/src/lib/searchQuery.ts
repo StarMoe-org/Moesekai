@@ -29,7 +29,8 @@ export type SearchTerm =
     | { kind: "date-range"; loTs: number; hiTs: number }
     | { kind: "level-range"; lo: number; hi: number } // chart level; plus levels are n + 0.5
     | { kind: "difficulty-range"; lo: number; hi: number } // song constant
-    | { kind: "bpm-range"; lo: number; hi: number };
+    | { kind: "bpm-range"; lo: number; hi: number }
+    | { kind: "note-count-range"; lo: number; hi: number }; // note count
 
 // Boolean expression AST; parentheses are naturally part of the tree.
 export type SearchExpr =
@@ -232,13 +233,13 @@ function parseDateField(raw: string, now: number = Date.now()): SearchTerm[] | n
     return terms.length > 0 ? terms : null;
 }
 
-/** Generic numeric range field helper (level / difficulty / bpm).
+/** Generic numeric range field helper (level / difficulty / bpm / note count).
  *
  * `plus: true` additionally accepts a trailing "+" on each bound (e.g.
  * `level:29+`, `level:28+-30`). A plus value is encoded as `n + 0.5` so it
  * ranks just above the same integer level while ranges stay comparable. */
 export function makeNumericField(
-    kind: "level-range" | "difficulty-range" | "bpm-range",
+    kind: "level-range" | "difficulty-range" | "bpm-range" | "note-count-range",
     options: { decimal: boolean; plus?: boolean },
 ): FieldValueParser {
     const number = options.decimal ? "\\d+(?:\\.\\d+)?" : "\\d+";

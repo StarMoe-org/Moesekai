@@ -1045,9 +1045,10 @@ export const enUSMessages = {
             numericOnly: "Bare numbers match ID only (quote them to search text)",
             id: "id: = ID filter (single / list / range)",
             date: "date: = date range (YYYY[.M[.D]]; omit the year, e.g. 8.19 = Aug 19 this year)",
-            level: "level: = chart level for the selected difficulty (29+ = plus level)",
-            difficulty: "difficulty: = song constant for the selected difficulty",
+            level: "level: = chart level (29+ = plus level)",
+            difficulty: "difficulty: = chart constant",
             bpm: "bpm: = BPM range",
+            notes: "notes: = note count",
         },
         commandPalette: {
             placeholder: "Search pages, cards, songs, events...",
