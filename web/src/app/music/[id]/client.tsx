@@ -37,11 +37,13 @@ import { getPublishedLyricsIndexEntry, hasLyricsDetail } from "@/lib/lyrics";
 import { LYRICS_ENTRY_VISIBLE } from "@/lib/lyrics-visibility";
 import { fetchMusicBpmMap, getMusicBpm, formatBpmValue, formatBarValue, MusicBpmEntry } from "@/lib/musicBpm";
 import { fetchMusicAliases, getMusicAliases } from "@/lib/musicAliases";
+import { fetchMusicExtra, SWEETSEA_SITE, utaitedbSongUrl, vocadbSongUrl, type MusicExtraMv, type MusicExtraSong } from "@/lib/musicExtra";
+import ExternalLink from "@/components/ExternalLink";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import ChartAnalysisCard from "@/components/music/ChartAnalysisCard";
 import { useI18n } from "@/contexts/I18nContext";
 import { Button, EmptyState, Icon, LoadingState, PageContainer } from "@/components/md3";
-import { mdArrowBack, mdBarChart, mdCalendarMonth, mdDownload, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule, mdZoomIn } from "@/components/md3/icons";
+import { mdArrowBack, mdBarChart, mdCalendarMonth, mdDownload, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdLink, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule, mdZoomIn } from "@/components/md3/icons";
 
 // Difficulty order for tabs
 const DIFFICULTY_ORDER: MusicDifficultyType[] = ["easy", "normal", "hard", "expert", "master", "append"];
@@ -140,6 +142,8 @@ export default function MusicDetailPage() {
     // Alias states
     const [aliases, setAliases] = useState<string[]>([]);
     const [aliasesOpen, setAliasesOpen] = useState(false);
+    // SweetSea's data on the song: original release date, original MVs, VocaDB / UtaiteDB entries
+    const [extra, setExtra] = useState<MusicExtraSong | null>(null);
 
     // View states
     const [selectedDifficulty, setSelectedDifficulty] = useState<MusicDifficultyType>("master");
@@ -323,6 +327,9 @@ export default function MusicDetailPage() {
                 } catch (err) {
                     console.warn("Failed to load music aliases:", err);
                 }
+
+                const extraIndex = await fetchMusicExtra();
+                setExtra(extraIndex.byId.get(musicId) ?? null);
             }
 
             fetchMetaData();
@@ -623,6 +630,19 @@ export default function MusicDetailPage() {
                                         })
                                         : "..."}
                                 />
+                                {extra?.original != null && (
+                                    <InfoRow
+                                        label={t("page.music.fields.originalRelease")}
+                                        value={mounted
+                                            ? formatDate(extra.original, {
+                                                year: "numeric",
+                                                month: "long",
+                                                day: "numeric",
+                                                timeZone: "UTC",
+                                            })
+                                            : "..."}
+                                    />
+                                )}
                                 <InfoRow
                                     label={t("page.music.fields.releaseCondition")}
                                     value={releaseConditionText}
@@ -633,6 +653,64 @@ export default function MusicDetailPage() {
                                 />
                             </div>
                         </div>
+
+                        {/* Original MVs and database entries (SweetSea) */}
+                        {extra && ((extra.mv?.length ?? 0) > 0 || (extra.db?.length ?? 0) > 0) && (
+                            <div className="order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                                <SectionTitle icon={mdLink}>{t("page.music.extra.title")}</SectionTitle>
+                                <div className="divide-y divide-outline-variant">
+                                    {(extra.mv?.length ?? 0) > 0 && (
+                                        <div className="px-5 py-3">
+                                            <div className="type-label-l text-on-surface-variant mb-1.5">{t("page.music.extra.mv")}</div>
+                                            <div className="flex flex-col">
+                                                {extra.mv!.map((mv) => (
+                                                    <ExternalLink
+                                                        key={mv.url}
+                                                        href={mv.url}
+                                                        className="state-layer focus-ring -mx-2 flex min-w-0 items-center gap-2 rounded-md3-sm px-2 py-1.5 type-body-m text-on-surface hover:text-primary transition-colors"
+                                                    >
+                                                        <span className="shrink-0 rounded-md3-xs bg-surface-container-high px-1.5 py-0.5 type-label-s text-on-surface-variant">{MV_PROVIDER_LABELS[mv.provider]}</span>
+                                                        <span className="min-w-0 flex-1 truncate" title={mv.title || mv.author}>{mv.title || mv.author || mv.url}</span>
+                                                        {mv.title && mv.author && (
+                                                            <span className="hidden max-w-[40%] shrink-0 truncate type-body-s text-on-surface-variant sm:inline">{mv.author}</span>
+                                                        )}
+                                                        <Icon path={mdOpenInNew} size={16} className="shrink-0 text-on-surface-variant" />
+                                                    </ExternalLink>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {(extra.db?.length ?? 0) > 0 && (
+                                        <div className="px-5 py-3">
+                                            <div className="type-label-l text-on-surface-variant mb-2">{t("page.music.extra.databases")}</div>
+                                            <div className="flex flex-wrap gap-2">
+                                                {extra.db!.flatMap((db) => {
+                                                    const version = EXTRA_VERSIONS.has(db.version) ? t(`page.music.extra.versions.${db.version}`) : db.version;
+                                                    return [
+                                                        db.vocadb ? { site: "VocaDB", url: vocadbSongUrl(db.vocadb) } : null,
+                                                        db.utaitedb ? { site: "UtaiteDB", url: utaitedbSongUrl(db.utaitedb) } : null,
+                                                    ].flatMap((link) => (link ? [
+                                                        <ExternalLink
+                                                            key={link.url}
+                                                            href={link.url}
+                                                            className="state-layer focus-ring inline-flex h-8 items-center gap-1 rounded-md3-sm border border-outline-variant px-3 type-label-l text-on-surface-variant hover:text-primary transition-colors"
+                                                        >
+                                                            {link.site}
+                                                            <span className="text-on-surface-variant/70">·</span>
+                                                            {version}
+                                                        </ExternalLink>,
+                                                    ] : []));
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+                                    <div className="px-5 py-2.5 type-body-s text-on-surface-variant">
+                                        {t("page.music.extra.source")}
+                                        <ExternalLink href={SWEETSEA_SITE} className="text-primary hover:underline">SweetSea</ExternalLink>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Ranking Card */}
                         {rankings && (
@@ -849,6 +927,10 @@ export default function MusicDetailPage() {
 }
 
 // Section heading used by the detail cards
+const MV_PROVIDER_LABELS: Record<MusicExtraMv["provider"], string> = { youtube: "YouTube", niconico: "niconico", bilibili: "bilibili" };
+/** SweetSea's version names with a label in page.music.extra.versions */
+const EXTRA_VERSIONS = new Set(["virtual", "sekai", "anotherVocal", "cd", "fool"]);
+
 function SectionTitle({ icon, children }: { icon: string; children: React.ReactNode }) {
     return (
         <div className="flex min-h-14 items-center gap-3 px-5 pt-4 pb-2">

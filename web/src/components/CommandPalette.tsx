@@ -7,6 +7,7 @@ import { CHARACTER_NAMES } from "@/types/types";
 import { getPrimaryShortcutLabel, isKeyboardEventComposing } from "@/lib/shortcuts";
 import { fetchMusicAliases } from "@/lib/musicAliases";
 import { SEARCH_INDEX_URL } from "@/lib/lyrics-aliases.mjs";
+import { SWEETSEA_SITE } from "@/lib/musicExtra";
 import { useI18n } from "@/contexts/I18nContext";
 import { md3EffectsDefault, md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
 import { CircularProgress, Icon, IconButton, Switch, cn } from "@/components/md3";
@@ -488,7 +489,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                                                 {t(group.titleKey)}
                                                 {group.titleKey === SEARCH_GROUP_LABEL_KEYS.music && (
                                                     <span className="type-label-s text-on-surface-variant">
-                                                        ({t("search.commandPalette.musicAliasHint")} · <a href="https://github.com/Team-Haruki" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-primary hover:underline">haruki</a>)
+                                                        ({t("search.commandPalette.musicAliasHint")} · <a href="https://github.com/Team-Haruki" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-primary hover:underline">haruki</a> / <a href={SWEETSEA_SITE} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-primary hover:underline">SweetSea</a>)
                                                     </span>
                                                 )}
                                             </div>

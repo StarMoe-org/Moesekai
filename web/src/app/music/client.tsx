@@ -38,6 +38,7 @@ import { SEARCH_INDEX_URL } from "@/lib/lyrics-aliases.mjs";
 import { fetchMusicBpmMap, MusicBpmEntry } from "@/lib/musicBpm";
 import { useI18n } from "@/contexts/I18nContext";
 import ExternalLink from "@/components/ExternalLink";
+import { SWEETSEA_SITE } from "@/lib/musicExtra";
 import { EmptyState, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
 import { mdMusicNote } from "@/components/md3/icons";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
@@ -667,7 +668,7 @@ function MusicContent() {
                     <>
                         {t("page.music.description")}
                         <span className="mt-1 block type-body-s">
-                            {t("page.music.aliasHint")}<ExternalLink href="https://github.com/Team-Haruki" className="text-primary hover:underline">{t("page.music.aliasSource")}</ExternalLink>{t("page.music.aliasDisclaimer")}
+                            {t("page.music.aliasHint")}<ExternalLink href="https://github.com/Team-Haruki" className="text-primary hover:underline">{t("page.music.aliasSource")}</ExternalLink>{t("page.music.aliasSourceJoin")}<ExternalLink href={SWEETSEA_SITE} className="text-primary hover:underline">{t("page.music.aliasSourceSweetSea")}</ExternalLink>{t("page.music.aliasDisclaimer")}
                         </span>
                     </>
                 }
