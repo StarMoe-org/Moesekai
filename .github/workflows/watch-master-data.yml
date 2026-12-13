@@ -39,17 +39,28 @@ jobs:
               f.write(str(data_version) + "\n")
           PY
 
+      # SweetSea's song database (aliases, original release dates and MVs, VocaDB / UtaiteDB ids). A failure here
+      # (their site down, or not answering with the song list) leaves both files as they were and never blocks the
+      # master data version above.
+      - name: Update SweetSea Song Data
+        continue-on-error: true
+        run: python3 scripts/sync-sweetsea-songs.py
+
       - name: Commit & Push Changes
         run: |
-          if [[ -n $(git status --porcelain data/master_version.txt) ]]; then
-            echo "Changes detected in master data version."
+          paths="data/master_version.txt data/sweetsea-songs.json web/public/data/music-extra.json"
+          if [[ -n $(git status --porcelain $paths) ]]; then
+            changed=()
+            [[ -n $(git status --porcelain data/master_version.txt) ]] && changed+=("master data version")
+            [[ -n $(git status --porcelain data/sweetsea-songs.json web/public/data/music-extra.json) ]] && changed+=("SweetSea song data")
+            echo "Changes detected: ${changed[*]}"
 
             git config --global user.name "github-actions[bot]"
             git config --global user.email "github-actions[bot]@users.noreply.github.com"
-            git add data/master_version.txt
-            git commit -m "chore: update master data version"
+            git add $paths
+            git commit -m "chore: update $(IFS=,; echo "${changed[*]}" | sed 's/,/ and /')"
             git pull --rebase origin main
             git push origin main
           else
-            echo "No changes in master data version."
+            echo "No changes in master data version or SweetSea song data."
           fi
