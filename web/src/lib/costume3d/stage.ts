@@ -7,12 +7,25 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { Costume3dFile, Costume3dPartModel, StageLoad } from "@/types/costume3d";
+import type {
+    Costume3dFile, Costume3dOptionalTransformDocument, Costume3dPartModel, StageLoad,
+} from "@/types/costume3d";
 import type { Costume3dPublication } from "./publication";
-import { assemble, disposeGroup, loadPart, type Part } from "./assembly";
-import { addOutlines, dress, type ColorTextures } from "./materials";
+import { HAIR_NODES, loadPart, type Part } from "./assembly";
+import { addOutlines, dress, type ColorTextures, type DressTextureOverrides } from "./materials";
 import { bindClip, clipOf, MotionPlayer, rigOf, type Clip, type ClipPair, type MotionPhase } from "./motion";
-import { Costume3dPhysics } from "./physics";
+import { Costume3dPhysics, pinned, resolverFor, type PhysicsSource } from "./physics";
+import {
+    applySplitPosXSubmeshThree,
+    classifyMaterialKind,
+    DEFAULT_HAIR_SWAP_TWEAKS,
+    extractMeshFromThree,
+    HairSwapRuntime,
+    rgbaToThreeTexture,
+    runHairSwapPipeline,
+    threeTextureToRgba,
+    type HairSwapTweaks,
+} from "./hairSwap";
 
 const STAGE_RADIUS = 0.5;
 const STAGE_HEIGHT = 0.04;
@@ -80,6 +93,119 @@ function platformSideTexture(): THREE.CanvasTexture {
     }, 4, 64);
 }
 
+/** Face onto body (see `assembly.ts`); when `moveExtraNodes` is false, target hair bones stay behind. */
+function attachFace(body: THREE.Object3D, face: THREE.Object3D, moveExtraNodes = true): number {
+    const bodyNodes = new Map<string, THREE.Object3D>();
+    body.traverse(object => { if (object !== body && !bodyNodes.has(object.name)) bodyNodes.set(object.name, object); });
+    const fallbackHead = (bodyNodes.get("Head") as THREE.Bone | undefined) ?? null;
+    face.traverse(object => {
+        const mesh = object as THREE.SkinnedMesh;
+        if (!mesh.isSkinnedMesh) return;
+        const bones = mesh.skeleton.bones.map(bone => (bodyNodes.get(bone.name) as THREE.Bone | undefined) ?? (moveExtraNodes ? bone : fallbackHead ?? bone));
+        mesh.bind(new THREE.Skeleton(bones, mesh.skeleton.boneInverses), mesh.bindMatrix);
+    });
+    if (!moveExtraNodes) return 0;
+    const moves: Array<[THREE.Object3D, THREE.Object3D]> = [];
+    face.traverse(object => {
+        if (object === face || bodyNodes.has(object.name) || !object.parent || object.parent === face || (object as THREE.Mesh).isMesh) return;
+        const target = bodyNodes.get(object.parent.name);
+        if (target) moves.push([object, target]);
+    });
+    for (const [node, target] of moves) target.add(node);
+    return moves.length;
+}
+
+function isHairNodeName(name: string): boolean {
+    const lower = name.toLowerCase();
+    return lower === "hair" || lower.startsWith("hair");
+}
+
+function isFaceNodeName(name: string): boolean {
+    return name.toLowerCase() === "face";
+}
+
+function findNamedNode(root: THREE.Object3D, role: "Hair" | "Acc"): THREE.Object3D | null {
+    const lowerRole = role.toLowerCase();
+    let exact: THREE.Object3D | null = null;
+    let prefix: THREE.Object3D | null = null;
+    root.traverse(obj => {
+        if (obj === root || obj.userData.isOutline) return;
+        const lower = obj.name.toLowerCase();
+        if (!exact && lower === lowerRole) exact = obj;
+        else if (!prefix && role === "Hair" && lower.startsWith("hair")) prefix = obj;
+    });
+    return exact ?? prefix;
+}
+
+/** Extracts Unity `faceId` (e.g. `"01/0001"`) from a canonical face asset name. */
+export function faceIdFromAsset(assetName: string | null | undefined): string | null {
+    if (!assetName) return null;
+    const match = /\/face\/([^/]+\/[^/]+)\//.exec(assetName);
+    if (!match) return null;
+    return match[1].replace(/_head_(?:all|front|back)$/i, "");
+}
+
+/** Resolves a `component-documents` relative node path (`""` = root, `"A/B"` = child) under `root`. */
+function resolveNodePath(root: THREE.Object3D, path: string): THREE.Object3D | null {
+    if (!path) return root;
+    let current: THREE.Object3D | null = root;
+    for (const segment of path.split("/")) {
+        if (!current) return null;
+        current = current.children.find(child => child.name === segment) ?? null;
+    }
+    return current;
+}
+
+/** Applies a `costume-optional-transform` document's Unity LH local transform in Three.js glTF RH space. */
+function applyOptionalTransform(
+    accessoryScene: THREE.Object3D,
+    doc: Costume3dOptionalTransformDocument | null,
+    faceId: string | null,
+): void {
+    if (!doc || !faceId) return;
+    const prefabRoot = accessoryScene.getObjectByName("optional") ?? accessoryScene.children[0] ?? accessoryScene;
+    const deg2rad = Math.PI / 180;
+    for (const ctrl of doc.controllers) {
+        if (!ctrl.enabled) continue;
+        const entry = ctrl.transforms[faceId];
+        if (!entry) continue;
+        const target = resolveNodePath(prefabRoot, ctrl.node);
+        if (!target) continue;
+        // Unity LH -> glTF RH mirror across X: pos (-x, y, z), quat (x, -y, -z, w) from Unity ZXY (= Three intrinsic YXZ).
+        target.position.set(-entry.pos[0], entry.pos[1], entry.pos[2]);
+        const eulerUnity = new THREE.Euler(entry.rot[0] * deg2rad, entry.rot[1] * deg2rad, entry.rot[2] * deg2rad, "YXZ");
+        const qUnity = new THREE.Quaternion().setFromEuler(eulerUnity);
+        target.quaternion.set(qUnity.x, -qUnity.y, -qUnity.z, qUnity.w);
+        target.scale.set(Math.abs(entry.scale[0]), Math.abs(entry.scale[1]), Math.abs(entry.scale[2]));
+    }
+}
+
+/** Takes the meshes off `model` that `drop` names, before outlines are added. */
+function removeMeshes(model: THREE.Object3D, drop: (name: string, parentName: string) => boolean): void {
+    const meshes: THREE.Mesh[] = [];
+    model.traverse(object => {
+        if ((object as THREE.Mesh).isMesh && drop(object.name, object.parent?.name ?? "")) {
+            meshes.push(object as THREE.Mesh);
+        }
+    });
+    for (const mesh of meshes) {
+        mesh.removeFromParent();
+        disposeGroup(mesh);
+    }
+}
+
+function disposeGroup(group: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    group.traverse(object => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (!mesh.userData.isOutline && !mesh.userData.isSplitPosX) geometries.add(mesh.geometry);
+        else if (mesh.userData.isSplitPosX) mesh.geometry.dispose();
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) material.dispose();
+    });
+    for (const geom of geometries) geom.dispose();
+}
 export interface StageLoadOptions {
     signal?: AbortSignal;
     /** Parts done out of parts to fetch (models, colour textures, motion). */
@@ -113,7 +239,13 @@ export class Costume3dStage {
     private readonly clips = new Map<string, Promise<Clip | null>>();
     private readonly resizeObserver: ResizeObserver;
     private readonly intersectionObserver: IntersectionObserver;
-    private current: { group: THREE.Group; key: string; physics: Costume3dPhysics | null } | null = null;
+    private current: {
+        group: THREE.Group;
+        key: string;
+        physics: Costume3dPhysics | null;
+        hairRuntime: HairSwapRuntime | null;
+        ownedTextures: THREE.Texture[];
+    } | null = null;
     private onScreen = true;
     private disposed = false;
     playing: boolean;
@@ -284,6 +416,11 @@ export class Costume3dStage {
         this.playing = false;
     }
 
+    /** Updates live 60fps hair-swap tweaks without reloading the stage. */
+    applyHairTweaks(tweaks: HairSwapTweaks): void {
+        this.current?.hairRuntime?.applyTweaks(tweaks);
+    }
+
     /** A texture, shared between looks by the hash of its file. */
     private texture(file: Costume3dFile, srgb: boolean): Promise<THREE.Texture | null> {
         const key = `${file.sha256}${srgb ? "" : "#linear"}`;
@@ -355,34 +492,219 @@ export class Costume3dStage {
      * one frame; an aborted load leaves the stage as it was. A look that differs only in
      * colour keeps the motion where it is.
      */
-    async show({ publication, body, face, accessory, hair, motions, skin }: StageLoad, { signal, onProgress }: StageLoadOptions = {}): Promise<void> {
+    async show({ publication, body, face, accessory, hair, motions, skin, hairSwap }: StageLoad, { signal, onProgress }: StageLoadOptions = {}): Promise<void> {
         const part = (name: string | null | undefined) => (name ? loadPart(publication, name) : Promise.resolve(null));
         const tasks: Array<Promise<unknown>> = [
             part(body.asset), part(face), part(accessory?.model.asset), part(hair),
+            accessory?.model.asset ? publication.optionalTransform(accessory.model.asset) : Promise.resolve(null),
             ...CLIPS.map(name => (motions[name] ? this.clip(publication, motions[name]) : Promise.resolve(null))),
         ];
         let done = 0;
         onProgress?.(0, tasks.length);
         for (const task of tasks) task.then(() => onProgress?.(++done, tasks.length), () => {});
-        const [bodyPart, facePart, accessoryPart, hairPart, motion, motionFace, motionLoop, motionLoopFace] = await Promise.all(tasks) as [
-            Part, Part | null, Part | null, Part | null, Clip | null, Clip | null, Clip | null, Clip | null,
+        const [bodyPart, facePart, accessoryPart, hairPart, optionalTransformDoc, motion, motionFace, motionLoop, motionLoopFace] = await Promise.all(tasks) as [
+            Part, Part | null, Part | null, Part | null, Costume3dOptionalTransformDocument | null, Clip | null, Clip | null, Clip | null, Clip | null,
         ];
         const texture = (file: Costume3dFile, srgb: boolean) => this.texture(file, srgb);
         const imagesOf = (source: Part) => ({ texture, images: source.images });
+
+        // Browser 3D Hair Swap: compute skull fit + OKLab dyeing + forehead rebake before dressing materials.
+        const ownedTextures: THREE.Texture[] = [];
+        let faceOverrides: DressTextureOverrides | null = null;
+        let hairOverrides: DressTextureOverrides | null = null;
+        let posXMainTex: THREE.Texture | null = null;
+        let posXShadowTex: THREE.Texture | null = null;
+        let fitResult: { deltasUnity: Float32Array; skullPivotUnity: [number, number, number]; rawPositionsUnity: Float32Array } | null = null;
+        const stripDonorAcc = hairSwap ? hairSwap.stripDonorAcc : false;
+
+        if (facePart && hairPart) {
+            const targetFaceMesh = extractMeshFromThree(facePart.model.scene, "Face");
+            const targetHairMesh = extractMeshFromThree(facePart.model.scene, "Hair");
+            const donorFaceMesh = extractMeshFromThree(hairPart.model.scene, "Face");
+            const donorHairMesh = extractMeshFromThree(hairPart.model.scene, "Hair");
+            const donorAccMesh = extractMeshFromThree(hairPart.model.scene, "Acc");
+
+            if (targetFaceMesh && donorFaceMesh && donorHairMesh) {
+                const loadImageSlot = async (source: Part, texIndex: number | null | undefined) => {
+                    if (texIndex == null) return null;
+                    const file = source.images[texIndex] ?? null;
+                    if (!file) return null;
+                    const tex = await texture(file, true);
+                    return threeTextureToRgba(tex);
+                };
+                const dyeEnabled = hairSwap ? hairSwap.dyeEnabled : false;
+                const foreheadMode = hairSwap ? hairSwap.foreheadMode : "raw";
+
+                const donorHairSub = donorHairMesh.submeshes[0];
+                const targetHairSub = targetHairMesh?.submeshes[0];
+                const targetFaceSkinSub = targetFaceMesh.submeshes.find(sm => sm.materialKind === "face") ?? targetFaceMesh.submeshes[0];
+
+                const [donorMainImg, donorShadowImg, targetHairMainImg, targetHairShadowImg, targetFaceMainImg, targetFaceShadowImg] = await Promise.all([
+                    dyeEnabled ? loadImageSlot(hairPart, donorHairSub?.texMainIndex) : Promise.resolve(null),
+                    dyeEnabled ? loadImageSlot(hairPart, donorHairSub?.texShadowIndex) : Promise.resolve(null),
+                    dyeEnabled ? loadImageSlot(facePart, targetHairSub?.texMainIndex) : Promise.resolve(null),
+                    dyeEnabled ? loadImageSlot(facePart, targetHairSub?.texShadowIndex) : Promise.resolve(null),
+                    foreheadMode !== "raw" ? loadImageSlot(facePart, targetFaceSkinSub?.texMainIndex) : Promise.resolve(null),
+                    foreheadMode !== "raw" ? loadImageSlot(facePart, targetFaceSkinSub?.texShadowIndex) : Promise.resolve(null),
+                ]);
+
+                const pipeline = runHairSwapPipeline({
+                    targetFaceMesh,
+                    targetHairMesh,
+                    donorFaceMesh,
+                    donorHairMesh,
+                    donorAccMesh,
+                    donorMainImg,
+                    donorShadowImg,
+                    targetHairMainImg,
+                    targetHairShadowImg,
+                    targetFaceMainImg,
+                    targetFaceShadowImg,
+                    skinShadowHex: skin.shadow1,
+                    dyeEnabled,
+                    foreheadMode,
+                    stripDonorAcc,
+                });
+
+                fitResult = {
+                    deltasUnity: pipeline.fit.deltasUnity,
+                    skullPivotUnity: pipeline.fit.skullPivotUnity,
+                    rawPositionsUnity: donorHairMesh.positionsUnity,
+                };
+
+                if (pipeline.dyedMain || pipeline.dyedShadow) {
+                    const mainTex = pipeline.dyedMain ? rgbaToThreeTexture(pipeline.dyedMain) : null;
+                    const shadowTex = pipeline.dyedShadow ? rgbaToThreeTexture(pipeline.dyedShadow) : null;
+                    if (mainTex) ownedTextures.push(mainTex);
+                    if (shadowTex) ownedTextures.push(shadowTex);
+                    hairOverrides = {
+                        main: mainTex,
+                        shadow: shadowTex,
+                        filter: (meshName, matName) => classifyMaterialKind(matName, meshName) === "hair",
+                    };
+                }
+                if (pipeline.dyedPosXMain) {
+                    posXMainTex = rgbaToThreeTexture(pipeline.dyedPosXMain);
+                    ownedTextures.push(posXMainTex);
+                }
+                if (pipeline.dyedPosXShadow) {
+                    posXShadowTex = rgbaToThreeTexture(pipeline.dyedPosXShadow);
+                    ownedTextures.push(posXShadowTex);
+                }
+                if (pipeline.foreheadMain || pipeline.foreheadShadow) {
+                    const mainTex = pipeline.foreheadMain ? rgbaToThreeTexture(pipeline.foreheadMain) : null;
+                    const shadowTex = pipeline.foreheadShadow ? rgbaToThreeTexture(pipeline.foreheadShadow) : null;
+                    if (mainTex) ownedTextures.push(mainTex);
+                    if (shadowTex) ownedTextures.push(shadowTex);
+                    faceOverrides = {
+                        main: mainTex,
+                        shadow: shadowTex,
+                        filter: (meshName, matName) => classifyMaterialKind(matName, meshName) === "face",
+                    };
+                }
+
+                hairSwap?.onSummary?.({
+                    metrics: pipeline.fit.metrics,
+                    swatches: pipeline.swatches,
+                    elapsedMs: pipeline.elapsedMs,
+                });
+            }
+        } else {
+            hairSwap?.onSummary?.(null);
+        }
+
         await Promise.all([
             dress(bodyPart.model.scene, { kind: "body", skin, colors: this.colors(publication, body.colors), ...imagesOf(bodyPart) }),
-            facePart && dress(facePart.model.scene, { kind: "face", skin, colors: null, ...imagesOf(facePart) }),
+            facePart && dress(facePart.model.scene, { kind: "face", skin, colors: null, overrides: faceOverrides, ...imagesOf(facePart) }),
             accessoryPart && dress(accessoryPart.model.scene, { kind: "accessory", skin, colors: this.colors(publication, accessory?.model.colors), ...imagesOf(accessoryPart) }),
-            hairPart && dress(hairPart.model.scene, { kind: "face", skin, colors: null, ...imagesOf(hairPart) }),
+            hairPart && dress(hairPart.model.scene, { kind: "face", skin, colors: null, overrides: hairOverrides, ...imagesOf(hairPart) }),
         ]);
         const loaded = [bodyPart, facePart, accessoryPart, hairPart];
         if (signal?.aborted || this.disposed) {
             for (const source of loaded) if (source) disposeGroup(source.model.scene);
+            for (const tex of ownedTextures) tex.dispose();
             throw new Costume3dStageAbortedError();
         }
 
-        const { group, bodyRoot, faceMeshes, physicsSources } = assemble(bodyPart, facePart, accessoryPart, hairPart, accessory?.attach);
+        const group = new THREE.Group();
         group.position.y = STAGE_HEIGHT;
+        const faceMeshes: THREE.Mesh[] = [];
+        // The components name nodes by path below each prefab's root; the face's are found before
+        // attachFace moves them, and the bones it shares with the body are the body's.
+        const bodyRoot = bodyPart.model.scene.getObjectByName("body") ?? bodyPart.model.scene;
+        const physicsSources: PhysicsSource[] = [];
+        if (bodyPart.components.length) {
+            physicsSources.push({ components: bodyPart.components, resolve: pinned(bodyPart.components, resolverFor(bodyRoot)) });
+        }
+        const bodyNodes = new Map<string, THREE.Object3D>();
+        bodyRoot.traverse(object => { if (object !== bodyRoot && !bodyNodes.has(object.name)) bodyNodes.set(object.name, object); });
+        // When hairPart is grafted onto facePart, only donor hairPart contributes hair SpringBones & Constraints.
+        const headPhysicsParts = facePart && hairPart ? [hairPart] : [facePart, hairPart];
+        for (const source of headPhysicsParts) {
+            if (!source || !source.components.length) continue;
+            const root = source.model.scene.getObjectByName("face") ?? source.model.scene;
+            physicsSources.push({ components: source.components, resolve: pinned(source.components, resolverFor(root, bodyNodes)) });
+        }
+
+        let hairRuntime: HairSwapRuntime | null = null;
+        if (facePart && hairPart) {
+            removeMeshes(facePart.model.scene, (name, parent) => HAIR_NODES.has(name) || HAIR_NODES.has(parent) || isHairNodeName(name) || isHairNodeName(parent));
+            removeMeshes(hairPart.model.scene, (name, parent) => {
+                if (isFaceNodeName(name) || isFaceNodeName(parent)) return true;
+                if (stripDonorAcc && !(isHairNodeName(name) || isHairNodeName(parent))) return true;
+                return false;
+            });
+
+            const hairNode = findNamedNode(hairPart.model.scene, "Hair");
+            const donorHead = hairPart.model.scene.getObjectByName("Head") ?? null;
+            if (hairNode && posXMainTex) {
+                applySplitPosXSubmeshThree(hairNode, posXMainTex, posXShadowTex);
+            }
+            if (hairNode && fitResult) {
+                hairRuntime = new HairSwapRuntime(
+                    hairNode,
+                    fitResult.rawPositionsUnity,
+                    fitResult.deltasUnity,
+                    fitResult.skullPivotUnity,
+                );
+                hairRuntime.captureBoneAnchors(hairNode, donorHead);
+                if (!stripDonorAcc) {
+                    const accNode = findNamedNode(hairPart.model.scene, "Acc");
+                    hairRuntime.registerDonorAccNode(accNode);
+                }
+            }
+        }
+        group.add(bodyPart.model.scene);
+        if (facePart) {
+            facePart.model.scene.traverse(object => {
+                const mesh = object as THREE.Mesh;
+                if (mesh.isMesh && mesh.morphTargetDictionary) faceMeshes.push(mesh);
+            });
+            group.add(facePart.model.scene);
+            // When hairPart is active, do NOT move target facePart's old EX_* hair bones or a01..a10 onto body.
+            attachFace(bodyPart.model.scene, facePart.model.scene, !hairPart);
+        }
+        if (hairPart) {
+            group.add(hairPart.model.scene);
+            attachFace(bodyPart.model.scene, hairPart.model.scene, true);
+        }
+        if (accessoryPart) {
+            const attach = accessory?.attach ?? null;
+            let anchor: THREE.Object3D | null = null;
+            group.traverse(object => { if (!anchor && attach && object.name === attach) anchor = object; });
+            const effectiveFaceId = faceIdFromAsset(hair ?? face);
+            applyOptionalTransform(accessoryPart.model.scene, optionalTransformDoc, effectiveFaceId);
+            (anchor ?? group).add(accessoryPart.model.scene);
+            if (hairRuntime) {
+                hairRuntime.registerOptionalAccessory(accessoryPart.model.scene, attach ?? "Head");
+            }
+        }
+        if (hairRuntime) {
+            hairRuntime.applyTweaks(hairSwap?.tweaks ?? DEFAULT_HAIR_SWAP_TWEAKS);
+        }
+        const offsetValue = bodyPart.model.scene.getObjectByName("OffsetValue");
+        const positionOffset = bodyPart.model.scene.getObjectByName("PositionOffset");
+        if (offsetValue && positionOffset) positionOffset.position.copy(offsetValue.position);
         addOutlines(group);
         group.traverse(object => { if (object.userData.isOutline) object.visible = this.outlines; });
 
@@ -399,9 +721,10 @@ export class Costume3dStage {
         if (this.current) {
             this.scene.remove(this.current.group);
             disposeGroup(this.current.group);
+            for (const tex of this.current.ownedTextures) tex.dispose();
         }
         this.scene.add(group);
-        this.current = { group, key, physics };
+        this.current = { group, key, physics, hairRuntime, ownedTextures };
         this.player.attach(rig, faceMeshes, pair(motion, motionFace), pair(motionLoop, motionLoopFace));
         if (sameModels && phase !== "rest") {
             this.player.time = time;
@@ -424,7 +747,10 @@ export class Costume3dStage {
         this.resizeObserver.disconnect();
         this.intersectionObserver.disconnect();
         this.controls.dispose();
-        if (this.current) disposeGroup(this.current.group);
+        if (this.current) {
+            disposeGroup(this.current.group);
+            for (const tex of this.current.ownedTextures) tex.dispose();
+        }
         for (const object of this.stageObjects) disposeGroup(object);
         this.platformTop.map?.dispose();
         this.platformSide.map?.dispose();

@@ -7,7 +7,7 @@
  */
 import type {
     Costume3dAssetDocument, Costume3dCatalog, Costume3dClip, Costume3dComponents, Costume3dCostume,
-    Costume3dDirectoryListing, Costume3dFile,
+    Costume3dDirectoryListing, Costume3dFile, Costume3dOptionalTransformDocument,
 } from "@/types/costume3d";
 import { COSTUME3D_FORMATS, COSTUME3D_FORMS, costume3dClientSource, costume3dSource } from "./config";
 import { fetchUnlessStalled } from "./request";
@@ -187,6 +187,21 @@ export class Costume3dPublication {
     /** The clip of a `costume-motion` asset. */
     clip(asset: Costume3dAssetDocument): Promise<Costume3dClip> {
         return this.readMember<Costume3dClip>(asset, "motion", "clip");
+    }
+
+    /** Optional per-face transform table for a `head_optional` accessory (`<asset>@costume-optional-transform`), or null when absent. */
+    async optionalTransform(accessoryAssetName: string): Promise<Costume3dOptionalTransformDocument | null> {
+        try {
+            const asset = await this.asset(`${accessoryAssetName}@costume-optional-transform`);
+            return await this.readMember<Costume3dOptionalTransformDocument>(
+                asset,
+                "costume-optional-transform",
+                "costume-optional-transform",
+            );
+        } catch (error) {
+            if (error instanceof Costume3dDocumentError && error.reason === "missing") return null;
+            return null;
+        }
     }
 }
 

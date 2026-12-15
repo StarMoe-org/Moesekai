@@ -40,6 +40,7 @@ export const zhTWCommon = {
         share: "分享",
         play: "播放",
         pause: "暫停",
+        loadMore: "載入更多",
     },
     imageActions: {
         previewNotReady: "預覽圖片尚未準備完成，請稍後再試",

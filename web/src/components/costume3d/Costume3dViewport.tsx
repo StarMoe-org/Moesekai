@@ -7,6 +7,7 @@ import {
 } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
 import { Costume3dStage, Costume3dStageAbortedError } from "@/lib/costume3d/stage";
+import type { HairSwapTweaks } from "@/lib/costume3d/hairSwap";
 import type { StageLoad } from "@/types/costume3d";
 
 /** Whether the browser hands out a WebGL context, asked the way three.js asks (the probe is released at once). */
@@ -32,6 +33,10 @@ interface Costume3dViewportProps {
     unitColor: string;
     /** Title, subtitle and anything else drawn over the stage's top left. */
     caption?: React.ReactNode;
+    /** Optional action drawn over the stage's top right. */
+    topRight?: React.ReactNode;
+    /** Live 60fps hair-swap tweaks pushed directly to the stage without reloading. */
+    hairTweaks?: HairSwapTweaks | null;
     /** What the stage says on behalf of the screen reader: who wears what. */
     label: string;
     className?: string;
@@ -41,7 +46,7 @@ interface Costume3dViewportProps {
  * The 3D stage with its toolbar. The look on stage stays while the next one loads; a failed
  * load leaves it there with a banner to retry.
  */
-export function Costume3dViewport({ load, unitColor, caption, label, className = "" }: Costume3dViewportProps) {
+export function Costume3dViewport({ load, unitColor, caption, topRight, hairTweaks, label, className = "" }: Costume3dViewportProps) {
     const { t } = useI18n();
     const hostRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<Costume3dStage | null>(null);
@@ -85,6 +90,10 @@ export function Costume3dViewport({ load, unitColor, caption, label, className =
     useEffect(() => {
         stageRef.current?.setUnitColor(unitColor);
     }, [unitColor, ready]);
+
+    useEffect(() => {
+        if (hairTweaks) stageRef.current?.applyHairTweaks(hairTweaks);
+    }, [hairTweaks]);
 
     useEffect(() => {
         const stage = stageRef.current;
@@ -191,6 +200,7 @@ export function Costume3dViewport({ load, unitColor, caption, label, className =
             )}
 
             {caption && <div className="pointer-events-none absolute left-4 top-4 max-w-[70%]">{caption}</div>}
+            {topRight && <div className="absolute right-3 top-3 z-10">{topRight}</div>}
 
             {failed && (
                 <div className="absolute inset-x-3 top-3">

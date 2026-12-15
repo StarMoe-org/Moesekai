@@ -30,6 +30,7 @@ export const COSTUME3D_FORMATS: Readonly<Record<string, number>> = {
     "directory-listing": 1,
     "costume-role": 1,
     costume: 1,
+    "costume-optional-transform": 1,
     clip: 2,
     components: 1,
     /* The document of an asset; its form's version is `form_version`. */
@@ -41,6 +42,7 @@ export const COSTUME3D_FORMS: Readonly<Record<string, number>> = {
     "costume-role": 1,
     costume: 1,
     "costume-model": 2,
+    "costume-optional-transform": 1,
     "costume-motion": 1,
     texture: 3,
 };

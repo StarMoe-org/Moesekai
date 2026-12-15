@@ -141,15 +141,23 @@ interface UnityMaterial {
 
 const isEye = (name: string) => /eye|ehl|eyelash|eyebrow/i.test(name);
 
+/** Optional texture overrides injected into `dress` (e.g., dyed hair or forehead-rebaked face). */
+export interface DressTextureOverrides {
+    main?: THREE.Texture | null;
+    shadow?: THREE.Texture | null;
+    filter?: (meshName: string, materialName: string) => boolean;
+}
+
 /** Replaces a converted model's glTF materials with toon materials. `images` maps a texture property's glTF texture to its member. */
 export async function dress(
     root: THREE.Object3D,
-    { kind, skin, colors, texture, images }: {
+    { kind, skin, colors, texture, images, overrides }: {
         kind: "body" | "face" | "accessory";
         skin: ToonOptions["skin"];
         colors: ColorTextures | null;
         texture: TextureSource;
         images: Array<Costume3dFile | null>;
+        overrides?: DressTextureOverrides | null;
     },
 ): Promise<void> {
     const meshes: THREE.Mesh[] = [];
@@ -168,6 +176,7 @@ export async function dress(
             const file = slot("_MainTex");
             const map = file ? await texture(file, true) : null;
             mesh.material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+            mesh.material.userData.unity = unity;
             mesh.visible = map !== null;
             mesh.renderOrder = 2;
             source.dispose();
@@ -179,14 +188,16 @@ export async function dress(
             const file = slot(property);
             return file ? (source ?? texture)(file, srgb) : Promise.resolve(null);
         };
+        const applyOverride = Boolean(overrides && (!overrides.filter || overrides.filter(mesh.name, source.name)));
         const [main, shadow, value] = await Promise.all([
-            recolor ? pick(recolor.main, "_MainTex", true) : pick(null, "_MainTex", true),
-            pick(recolor?.shadow ?? null, "_ShadowTex", true),
+            applyOverride && overrides?.main ? Promise.resolve(overrides.main) : recolor ? pick(recolor.main, "_MainTex", true) : pick(null, "_MainTex", true),
+            applyOverride && overrides?.shadow ? Promise.resolve(overrides.shadow) : pick(recolor?.shadow ?? null, "_ShadowTex", true),
             pick(recolor?.value ?? null, "_ValueTex", false),
         ]);
         const shade = !(kind === "face" && !/hair/i.test(source.name));
         mesh.material = toonMaterial({ main: main ?? source.map, shadow, value, shade, skin });
         mesh.material.name = source.name;
+        mesh.material.userData.unity = unity;
         mesh.userData.outline = !isEye(source.name);
         // The glTF material's own textures are the same files, already held by the texture source.
         source.dispose();

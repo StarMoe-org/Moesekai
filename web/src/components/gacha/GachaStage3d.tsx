@@ -7,15 +7,18 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import SekaiCardThumbnail from "@/components/cards/SekaiCardThumbnail";
-import { Button, Icon, IconButton, LinearProgress, LoadingIndicator, cn, useOverlay } from "@/components/md3";
+import { Button, Icon, IconButton, LinearProgress, LoadingIndicator, Snackbar, cn, useOverlay } from "@/components/md3";
 import { OverlayParentContext } from "@/components/md3/useOverlay";
 import {
     mdClose,
     mdError,
     mdFullscreen,
     mdFullscreenExit,
+    mdPhotoCamera,
     mdRefresh,
     mdReplay,
+    mdStopCircle,
+    mdVideocam,
     mdViewInAr,
     mdVolumeOff,
     mdVolumeUp,
@@ -23,7 +26,19 @@ import {
 import { getAssetLine, MOE_LOGO_URL } from "@/lib/assets";
 import { md3EffectsDefault, md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
 import { sekaiGachaOrigin, sekaiGachaUrl } from "@/lib/sekaiGacha/config";
-import { playCommand, readStageMessage, type SekaiGachaCommand, type SekaiGachaPhase } from "@/lib/sekaiGacha/protocol";
+import {
+    gachaCostumeCacheKey,
+    resolveGachaCanonicalCostume,
+    type GachaCostumeSelection,
+} from "@/lib/sekaiGacha/costume";
+import {
+    costumeCommand,
+    playCommand,
+    readStageMessage,
+    resetCostumeCommand,
+    type SekaiGachaCommand,
+    type SekaiGachaPhase,
+} from "@/lib/sekaiGacha/protocol";
 import type { ICardInfo } from "@/types/types";
 
 export interface GachaStageCard {
@@ -48,6 +63,31 @@ interface Props {
     title: string;
     logoUrl: string;
     backdropUrl: string;
+    /** Optional custom 3D dress-up (+ hair swap) applied to the gacha presentation character. */
+    costumeSelection?: GachaCostumeSelection | null;
+}
+
+function formatRecTime(ms: number): string {
+    const totalSec = Math.max(0, ms) / 1000;
+    const m = Math.floor(totalSec / 60);
+    const s = Math.floor(totalSec % 60);
+    const d = Math.floor((totalSec * 10) % 10);
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${d}`;
+}
+
+function downloadStamp(): string {
+    const now = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+}
+
+function triggerDownloadUrl(url: string, filename: string): void {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
 }
 
 interface StageState {
@@ -70,7 +110,7 @@ function readMuted(): boolean {
  * iframe that stays loaded while this component is mounted, so later draws start at once;
  * closing only hides it (a hidden cross-origin frame is throttled by the browser).
  */
-export default function GachaStage3d({ request, open, onClose, onAgain, againLabel, title, logoUrl, backdropUrl }: Props) {
+export default function GachaStage3d({ request, open, onClose, onAgain, againLabel, title, logoUrl, backdropUrl, costumeSelection }: Props) {
     const { t } = useI18n();
     const reduced = useReducedMotion();
     const { mounted, overlayRef, overlayContext, onFocusCapture } = useOverlay(open, onClose);
@@ -83,17 +123,29 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
     const [muted, setMuted] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
     const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
+    const [costumePreparing, setCostumePreparing] = useState(false);
+    const [recording, setRecording] = useState(false);
+    const [recordElapsedMs, setRecordElapsedMs] = useState(0);
+    const [toast, setToast] = useState<string | null>(null);
     // The newest request the stage has not accepted yet, and the one it is playing.
     const wanted = useRef<GachaStageRequest | null>(null);
     const playing = useRef<GachaStageRequest | null>(null);
     const mutedRef = useRef(false);
     const openRef = useRef(open);
     const stageRef = useRef(stage);
+    const recordingRef = useRef(false);
+    const costumeRef = useRef(costumeSelection);
+    const sentCostumeKeyRef = useRef<string | null>(null);
+    const flushingRef = useRef(false);
+    const captureTimerRef = useRef<number | null>(null);
     const origin = sekaiGachaOrigin();
     // The cards come from this server's master data; the stage picks the font for their text from it
     // and loads card art and voices from the chosen asset line.
     const { assetSource, serverSource } = useTheme();
     const assetLine = getAssetLine(assetSource);
+
+    useEffect(() => { costumeRef.current = costumeSelection; }, [costumeSelection]);
+    useEffect(() => { recordingRef.current = recording; }, [recording]);
 
     useEffect(() => {
         const value = readMuted();
@@ -109,21 +161,55 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
         frame.current?.contentWindow?.postMessage(command, origin);
     }, [origin]);
 
-    // Hands the newest request to the stage once it can take one. While the engine boots the
-    // stage keeps the command itself; while a presentation runs it would refuse it.
+    // Hands the newest request to the stage once it can take one. Resolves any enabled custom
+    // 3D costume (+ hair swap) from canonical storage before posting `play`.
     const flush = useCallback(() => {
         const next = wanted.current;
-        if (!next || !frameLoaded || PLAYING.includes(stageRef.current.phase)) return;
+        if (!next || !frameLoaded || flushingRef.current || PLAYING.includes(stageRef.current.phase)) return;
         wanted.current = null;
         playing.current = next;
-        post({ type: "sekai-gacha:mute", muted: mutedRef.current || !openRef.current });
-        post(playCommand(next.cards.map(item => item.card), serverSource, assetLine));
-        if (stageRef.current.phase !== "booting") {
-            const state = { phase: "loading" as const, revealed: 0, total: next.cards.length };
-            stageRef.current = state;
-            setStage(state);
-        }
-    }, [frameLoaded, post, serverSource, assetLine]);
+        flushingRef.current = true;
+
+        const run = async () => {
+            const sel = costumeRef.current;
+            const wantCustom = Boolean(sel?.enabled);
+            const desiredKey = wantCustom && sel ? gachaCostumeCacheKey(sel, serverSource) : null;
+
+            if (wantCustom && sel && desiredKey !== sentCostumeKeyRef.current) {
+                setCostumePreparing(true);
+                try {
+                    const { payload } = await resolveGachaCanonicalCostume(sel, serverSource);
+                    post(costumeCommand(payload));
+                    sentCostumeKeyRef.current = desiredKey;
+                } catch (error) {
+                    console.warn("[sekai-gacha] custom costume resolve failed", error);
+                    setToast(t("page.gacha.stage3d.costumeFallbackToast"));
+                    if (sentCostumeKeyRef.current !== null) {
+                        post(resetCostumeCommand());
+                        sentCostumeKeyRef.current = null;
+                    }
+                } finally {
+                    setCostumePreparing(false);
+                }
+            } else if (!wantCustom && sentCostumeKeyRef.current !== null) {
+                post(resetCostumeCommand());
+                sentCostumeKeyRef.current = null;
+            }
+
+            post({ type: "sekai-gacha:mute", muted: mutedRef.current || !openRef.current });
+            post(playCommand(next.cards.map(item => item.card), serverSource, assetLine));
+            if (stageRef.current.phase !== "booting") {
+                const state = { phase: "loading" as const, revealed: 0, total: next.cards.length };
+                stageRef.current = state;
+                setStage(state);
+            }
+        };
+
+        void run().finally(() => {
+            flushingRef.current = false;
+            if (wanted.current) flush();
+        });
+    }, [frameLoaded, post, serverSource, assetLine, t]);
 
     useEffect(() => {
         if (playing.current?.id === request.id || wanted.current?.id === request.id) return;
@@ -137,11 +223,64 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
             post({ type: "sekai-gacha:mute", muted: mutedRef.current });
             return;
         }
-        // Hidden: silence it and end a running presentation at once. (`skip` would still stop on 4★ cards.)
+        // Hidden: silence it, stop any active recording, and end a running presentation at once.
         post({ type: "sekai-gacha:mute", muted: true });
+        if (recordingRef.current) post({ type: "sekai-gacha:record-stop" });
         if (PLAYING.includes(stageRef.current.phase)) post({ type: "sekai-gacha:finish" });
         if (document.fullscreenElement && document.fullscreenElement === overlayRef.current) void document.exitFullscreen().catch(() => {});
     }, [open, frameLoaded, post, overlayRef]);
+
+    const clearCaptureTimer = useCallback(() => {
+        if (captureTimerRef.current !== null) {
+            window.clearTimeout(captureTimerRef.current);
+            captureTimerRef.current = null;
+        }
+    }, []);
+
+    const requestScreenshot = useCallback(() => {
+        if (!frameLoaded || !engineReady) return;
+        clearCaptureTimer();
+        captureTimerRef.current = window.setTimeout(() => {
+            captureTimerRef.current = null;
+            setToast(t("page.gacha.stage3d.captureUnsupported"));
+        }, 2500);
+        post({ type: "sekai-gacha:screenshot" });
+    }, [frameLoaded, engineReady, clearCaptureTimer, post, t]);
+
+    const toggleRecording = useCallback(() => {
+        if (!frameLoaded || !engineReady) return;
+        clearCaptureTimer();
+        if (recordingRef.current) {
+            post({ type: "sekai-gacha:record-stop" });
+        } else {
+            captureTimerRef.current = window.setTimeout(() => {
+                captureTimerRef.current = null;
+                setToast(t("page.gacha.stage3d.captureUnsupported"));
+            }, 2500);
+            post({ type: "sekai-gacha:record-start", fps: 60 });
+        }
+    }, [frameLoaded, engineReady, clearCaptureTimer, post, t]);
+
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.metaKey || event.ctrlKey || event.altKey) return;
+            const target = event.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+            const k = event.key.toLowerCase();
+            if (k === "s") {
+                event.preventDefault();
+                requestScreenshot();
+            } else if (k === "r") {
+                event.preventDefault();
+                toggleRecording();
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [open, requestScreenshot, toggleRecording]);
+
+    useEffect(() => () => clearCaptureTimer(), [clearCaptureTimer]);
 
     useEffect(() => {
         const receive = (event: MessageEvent) => {
@@ -156,9 +295,40 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
                 stageRef.current = state;
                 setStage(state);
                 flush();
+            } else if (message.kind === "screenshot-result") {
+                clearCaptureTimer();
+                if (message.ok && message.dataUrl) {
+                    triggerDownloadUrl(message.dataUrl, `moesekai-gacha-${downloadStamp()}.png`);
+                    setToast(t("page.gacha.stage3d.screenshotSaved"));
+                } else {
+                    setToast(t("page.gacha.stage3d.screenshotFailed"));
+                }
+            } else if (message.kind === "record-state") {
+                clearCaptureTimer();
+                setRecording(message.recording);
+                setRecordElapsedMs(message.elapsedMs);
+            } else if (message.kind === "record-result") {
+                clearCaptureTimer();
+                setRecording(false);
+                if (message.ok && message.blob) {
+                    const ext = message.mimeType?.includes("mp4") ? "mp4" : "webm";
+                    const url = URL.createObjectURL(message.blob);
+                    triggerDownloadUrl(url, `moesekai-gacha-${downloadStamp()}.${ext}`);
+                    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+                    setToast(t("page.gacha.stage3d.recordSaved"));
+                } else {
+                    setToast(t("page.gacha.stage3d.recordFailed"));
+                }
+            } else if (message.kind === "hotkey") {
+                if (message.key === "s") requestScreenshot();
+                else if (message.key === "r") toggleRecording();
             } else if (message.code === "busy" && playing.current) {
                 // Refused because the previous presentation was still ending: send it again then.
                 wanted.current ??= playing.current;
+            } else if (message.code === "unknown_command" || message.code === "unknown_type" || message.code === "unsupported") {
+                // Older deployed WebGL builds ignore newer optional commands (costume / capture) gracefully.
+                clearCaptureTimer();
+                setToast(t("page.gacha.stage3d.featureRequiresNewerStage"));
             } else {
                 console.warn("[sekai-gacha] command rejected", message.code, message.message);
                 const state = { phase: "error" as const, revealed: 0, total: 0, error: `${message.code}: ${message.message}` };
@@ -168,7 +338,7 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
         };
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
-    }, [origin, flush]);
+    }, [origin, flush, clearCaptureTimer, requestScreenshot, toggleRecording, t]);
 
     useEffect(() => { flush(); }, [frameLoaded, flush]);
 
@@ -212,8 +382,8 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
     if (!mounted) return null;
 
     const { phase } = stage;
-    const preparing = phase === "booting" || phase === "ready" || phase === "loading";
-    const booting = !engineReady && phase !== "error";
+    const preparing = costumePreparing || phase === "booting" || phase === "ready" || phase === "loading";
+    const booting = !costumePreparing && !engineReady && phase !== "error";
     const shown = playing.current ?? request;
     const fourStars = shown.cards.filter(item => isFourStar(item.card)).length;
     const pickups = shown.cards.filter(item => item.pickup).length;
@@ -273,17 +443,23 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
                                 </div>
                                 <div className="w-full space-y-3">
                                     <p className="type-title-m text-on-surface">
-                                        {booting ? t("page.gacha.stage3d.loadingEngine") : t("page.gacha.stage3d.loadingCards")}
+                                        {costumePreparing
+                                            ? t("page.gacha.stage3d.loadingCostume")
+                                            : booting
+                                                ? t("page.gacha.stage3d.loadingEngine")
+                                                : t("page.gacha.stage3d.loadingCards")}
                                     </p>
                                     {booting ? (
                                         <LinearProgress value={loader} wavy={loader < 1} aria-label={t("page.gacha.stage3d.loadingEngine")} />
                                     ) : (
-                                        <div className="flex justify-center"><LoadingIndicator size={40} aria-label={t("page.gacha.stage3d.loadingCards")} /></div>
+                                        <div className="flex justify-center"><LoadingIndicator size={40} aria-label={costumePreparing ? t("page.gacha.stage3d.loadingCostume") : t("page.gacha.stage3d.loadingCards")} /></div>
                                     )}
                                     <p className="type-body-s text-on-surface-variant">
-                                        {booting
-                                            ? t("page.gacha.stage3d.loadingEngineHint", { percent: Math.round(loader * 100) })
-                                            : t("page.gacha.stage3d.loadingCardsHint", { count: shown.cards.length })}
+                                        {costumePreparing
+                                            ? t("page.gacha.stage3d.loadingCostumeHint")
+                                            : booting
+                                                ? t("page.gacha.stage3d.loadingEngineHint", { percent: Math.round(loader * 100) })
+                                                : t("page.gacha.stage3d.loadingCardsHint", { count: shown.cards.length })}
                                     </p>
                                 </div>
                             </motion.div>
@@ -304,6 +480,25 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
                         )}
                     </div>
                     <div className="glass pointer-events-auto flex shrink-0 items-center gap-1 rounded-full p-1">
+                        {recording && (
+                            <span className="flex items-center gap-1.5 rounded-full bg-error-container px-2.5 py-1 type-label-m text-on-error-container tabular-nums">
+                                <span className="h-2 w-2 animate-pulse rounded-full bg-error" />
+                                {t("page.gacha.stage3d.recordingBadge", { time: formatRecTime(recordElapsedMs) })}
+                            </span>
+                        )}
+                        <IconButton
+                            icon={mdPhotoCamera}
+                            label={t("page.gacha.stage3d.screenshot")}
+                            disabled={!engineReady || preparing}
+                            onClick={requestScreenshot}
+                        />
+                        <IconButton
+                            icon={recording ? mdStopCircle : mdVideocam}
+                            label={recording ? t("page.gacha.stage3d.stopRecord") : t("page.gacha.stage3d.startRecord")}
+                            selected={recording}
+                            disabled={!engineReady || preparing}
+                            onClick={toggleRecording}
+                        />
                         <IconButton
                             icon={muted ? mdVolumeOff : mdVolumeUp}
                             label={muted ? t("page.gacha.stage3d.unmute") : t("page.gacha.stage3d.mute")}
@@ -415,6 +610,11 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
                         </motion.div>
                     )}
                 </AnimatePresence>
+                <Snackbar
+                    open={toast !== null}
+                    message={toast}
+                    onClose={() => setToast(null)}
+                />
             </div>
         </OverlayParentContext.Provider>,
         document.body,
