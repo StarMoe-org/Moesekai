@@ -1,8 +1,8 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import LocalizedLink from "@/components/LocalizedLink";
 import MainLayout from "@/components/MainLayout";
 import ExternalLink from "@/components/ExternalLink";
 import { CharacterPicker } from "@/components/costume3d/CharacterPicker";
@@ -16,7 +16,7 @@ import { replaceAssetSourceRegion, useTheme, type ServerSourceType } from "@/con
 import { useTranslation } from "@/contexts/TranslationContext";
 import { getCostumeThumbnailUrl } from "@/lib/assets";
 import { costume3dRegions, type Costume3dRegion } from "@/lib/costume3d/config";
-import { loadCatalog, loadPool, openOutputRoles } from "@/lib/costume3d/data";
+import { loadCatalog, loadPool, openOutputRoles, peekCatalog } from "@/lib/costume3d/data";
 import {
     appendHairSwapParams, bodyGroupOfCharacterId, costumeVariant, hairById, hairOptions, headGroups,
     parseHairSwapParams, parseSelection, released, resolveDonorFaceAsset, resolveLook, roleCostumes, selectionParams, showable,
@@ -26,6 +26,7 @@ import type { HairSwapConfig, HairSwapSummary } from "@/lib/costume3d/hairSwap";
 import { Costume3dUnavailableError, type Costume3dPublication } from "@/lib/costume3d/publication";
 import { fetchMasterData } from "@/lib/fetch";
 import { getCharacterName } from "@/lib/i18n";
+import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import type { Costume3dCatalog, Costume3dCostume, Costume3dPart, StageLoad } from "@/types/costume3d";
 import type { ICostumeInfo, IMoeCostumeData } from "@/types/costume";
 import { UNIT_DATA, UNIT_FIELD_LABEL_KEYS, UNIT_FIELD_TO_ID } from "@/types/types";
@@ -146,13 +147,15 @@ function Costume3dContent() {
             ?? mine.find(r => r.unit === homeUnit(hairSwap.donorCharacterId))
             ?? mine[0];
     }, [output.value, hairSwap.enabled, hairSwap.donorCharacterId, hairSwap.donorUnit]);
+    const cachedDonorCatalog = output.value && donorRole ? peekCatalog(output.value.publication, donorRole) : null;
     const donorCatalogState = useLoaded<Costume3dCatalog>(
-        output.value && donorRole ? `${region}|donor|${donorRole.characterId}-${donorRole.unit}` : null,
+        output.value && donorRole && !cachedDonorCatalog ? `${region}|donor|${donorRole.characterId}-${donorRole.unit}` : null,
         () => loadCatalog(output.value!.publication, donorRole as { characterId: number; unit: string }),
     );
+    const donorCatalog = cachedDonorCatalog ?? donorCatalogState.value;
     const donorResolved = useMemo(
-        () => resolveDonorFaceAsset(donorCatalogState.value, hairSwap),
-        [donorCatalogState.value, hairSwap],
+        () => resolveDonorFaceAsset(donorCatalog, hairSwap),
+        [donorCatalog, hairSwap],
     );
     // Cross-role (experimental setting): every role's parts, read once the role's own are shown.
     const poolState = useLoaded<Costume3dPool>(
@@ -223,30 +226,32 @@ function Costume3dContent() {
     const worn = costumeState.value && catalog ? costumeVariant(costumeState.value, catalog, colorId, pool ?? null) : null;
     const variant = worn?.variant ?? null;
     const look = variant && catalog ? resolveLook(variant, catalog, { hair, hairUnit, head }, pool ?? null) : null;
+    const donorCatalogPending = Boolean(hairSwap.enabled && donorRole && !donorCatalog && !donorCatalogState.error);
     const activeHairSwapAsset = hairSwap.enabled ? donorResolved.asset : null;
     const effectiveHairAsset = activeHairSwapAsset ?? look?.hairFrom ?? null;
     const effectiveStripDonorAcc = hairSwap.enabled ? (hairSwap.donorHeadId != null ? false : hairSwap.stripDonorAcc) : false;
-    const loadKey = look && variant
+    const effectiveAccessory = hairSwap.enabled && hairSwap.donorHeadId != null && head == null ? null : (look?.accessory ?? null);
+    const loadKey = look && variant && !donorCatalogPending
         ? [
             look.body.asset,
             look.body.colors?.color,
             look.face,
             effectiveHairAsset,
-            look.accessory?.model.asset,
-            look.accessory?.model.colors?.color,
-            look.accessory?.attach,
+            effectiveAccessory?.model.asset,
+            effectiveAccessory?.model.colors?.color,
+            effectiveAccessory?.attach,
             hairSwap.enabled ? `hs:${hairSwap.dyeEnabled ? 1 : 0}:${hairSwap.foreheadMode}:${effectiveStripDonorAcc ? 1 : 0}` : "hs:0",
             ...Object.values(catalog?.role.motions ?? {}),
         ].join("|")
         : null;
 
     const stageLoad = useMemo<StageLoad | null>(() => {
-        if (!output.value || !variant || !look || !catalog || variant.missing?.length) return null;
+        if (!output.value || !variant || !look || !catalog || variant.missing?.length || donorCatalogPending) return null;
         return {
             publication: output.value.publication,
             body: look.body,
             face: look.face,
-            accessory: look.accessory,
+            accessory: effectiveAccessory,
             hair: effectiveHairAsset,
             motions: catalog.role.motions ?? {},
             skin: { default: catalog.role.skin.default, shadow1: catalog.role.skin.shadow1 },
@@ -264,24 +269,33 @@ function Costume3dContent() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loadKey]);
 
+    const hairSwapUrlKey = hairSwap.enabled
+        ? [
+            hairSwap.donorCharacterId,
+            hairSwap.donorUnit,
+            hairSwap.donorHairId ?? "",
+            hairSwap.donorHeadId ?? "",
+            hairSwap.dyeEnabled ? 1 : 0,
+            hairSwap.foreheadMode,
+            hairSwap.stripDonorAcc ? 1 : 0,
+        ].join("|")
+        : "";
+
     // The address follows what is shown, so it can be shared; the last role is remembered.
     useEffect(() => {
         if (!role || !costume || !region) return;
         const selection: Costume3dSelection = { characterId: role.characterId, unit: role.unit, costumeNumber: costume.costumeNumber, colorId, hair, hairUnit, head };
-        const url = new URL(window.location.href);
         const nextParams = selectionParams(selection, region !== serverSource ? region : null);
         appendHairSwapParams(nextParams, hairSwap);
-        const search = `?${nextParams.toString()}`;
-        if (url.search !== search) {
-            url.search = search;
-            window.history.replaceState({}, "", url.toString());
-        }
+        replaceCurrentUrlSearchParams(nextParams);
         try {
             localStorage.setItem(LAST_ROLE_KEY, JSON.stringify({ characterId: role.characterId, unit: role.unit }));
         } catch {
             // private mode: nothing remembered
         }
-    }, [role, costume, colorId, hair, hairUnit, head, hairSwap, region, serverSource]);
+        // hairSwapUrlKey tracks all serialized hairSwap fields (excluding 60fps live tweaks)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [role, costume, colorId, hair, hairUnit, head, hairSwapUrlKey, region, serverSource]);
 
     const regionAssets = region ? replaceAssetSourceRegion(assetSource, region as ServerSourceType) : assetSource;
     const thumbnailOf = useCallback((costumeNumber: number, partType: string, color: number, characterId: number | null | undefined) => {
@@ -338,6 +352,12 @@ function Costume3dContent() {
         </div>
     );
 
+    const handoffBodyId = look?.body && variant?.body ? variant.body : null;
+    const handoffHairId = look?.hair?.costume3dId ?? null;
+    const handoffHeadId = hairSwap.enabled && hairSwap.donorHeadId != null && head == null
+        ? 0
+        : (look?.head?.costume3dId ?? (head === 0 ? 0 : null));
+
     const gachaHandoffHref = useMemo(() => {
         if (!role || !costume) return null;
         const handoff = new URLSearchParams();
@@ -346,13 +366,14 @@ function Costume3dContent() {
         handoff.set("u", role.unit);
         handoff.set("c", String(costume.costumeNumber));
         handoff.set("col", String(colorId));
-        if (look?.body && variant?.body) handoff.set("bodyId", String(variant.body));
-        if (look?.hair) handoff.set("hairId", String(look.hair.costume3dId));
-        if (look?.head) handoff.set("headId", String(look.head.costume3dId));
-        else if (head === 0) handoff.set("headId", "0");
+        if (handoffBodyId != null) handoff.set("bodyId", String(handoffBodyId));
+        if (handoffHairId != null) handoff.set("hairId", String(handoffHairId));
+        if (handoffHeadId != null) handoff.set("headId", String(handoffHeadId));
         appendHairSwapParams(handoff, hairSwap);
         return `/gacha-simulator?${handoff.toString()}`;
-    }, [role, costume, colorId, look, variant, head, hairSwap]);
+        // hairSwapUrlKey tracks all serialized hairSwap fields (excluding 60fps live tweaks)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [role, costume, colorId, handoffBodyId, handoffHairId, handoffHeadId, hairSwapUrlKey]);
 
     // ---------------------------------------------------------------- what keeps the page from showing
     if (!hydrated || (!region && !regionMissing)) return <PageContainer wide>{header}<LoadingState /></PageContainer>;
@@ -431,13 +452,16 @@ function Costume3dContent() {
                 caption={caption}
                 hairTweaks={hairSwap.enabled ? hairSwap.tweaks : null}
                 topRight={gachaHandoffHref ? (
-                    <Link
+                    <LocalizedLink
                         href={gachaHandoffHref}
-                        className="glass state-layer focus-ring inline-flex h-9 items-center gap-1.5 rounded-full px-3 type-label-l text-on-surface"
+                        prefetch={false}
+                        title={t("page.costume3d.useInGacha")}
+                        aria-label={t("page.costume3d.useInGacha")}
+                        className="glass state-layer focus-ring inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-full px-0 type-label-l text-on-surface sm:w-auto sm:px-3"
                     >
                         <Icon path={mdCasino} size={18} />
                         <span className="hidden sm:inline">{t("page.costume3d.useInGacha")}</span>
-                    </Link>
+                    </LocalizedLink>
                 ) : undefined}
                 label={costume ? t("page.costume3d.stageLabel", { character: characterName, costume: costumeName }) : t("page.costume3d.title")}
                 className="h-full"
@@ -462,7 +486,10 @@ function Costume3dContent() {
             onCostume={selectCostume}
             hairs={hairs}
             hair={hair}
-            onHair={part => setWant(current => ({ ...current, hair: part?.costume3dId ?? null, hairUnit: part ? roleOf(part)?.unit ?? null : null }))}
+            onHair={part => {
+                setHairSwap(current => (current.enabled ? { ...current, enabled: false } : current));
+                setWant(current => ({ ...current, hair: part?.costume3dId ?? null, hairUnit: part ? roleOf(part)?.unit ?? null : null }));
+            }}
             hairHeader={output.value ? (
                 <HairSwapPanel
                     publication={output.value.publication}

@@ -12,7 +12,7 @@ import { replaceAssetSourceRegion, useTheme, type ServerSourceType } from "@/con
 import { useTranslation } from "@/contexts/TranslationContext";
 import { getCostumeThumbnailUrl } from "@/lib/assets";
 import { costume3dRegions, type Costume3dRegion } from "@/lib/costume3d/config";
-import { loadCatalog, openOutputRoles } from "@/lib/costume3d/data";
+import { loadCatalog, openOutputRoles, peekCatalog } from "@/lib/costume3d/data";
 import {
     bodyGroupOfCharacterId,
     hairOptions,
@@ -126,16 +126,17 @@ export default function GachaCostumePickerModal({
     }, [output, selection.characterId, selection.unit]);
 
     const catalogKey = isOpen && output && role ? `${output.publication.root}|${role.characterId}-${role.unit}` : null;
+    const cachedCatalog = catalogKey && output && role ? peekCatalog(output.publication, role) : null;
     useEffect(() => {
-        if (!catalogKey || !output || !role) return;
+        if (!catalogKey || !output || !role || cachedCatalog) return;
         let cancelled = false;
         loadCatalog(output.publication, role).then(
             cat => { if (!cancelled) setCatalogState({ key: catalogKey, catalog: cat }); },
             () => {},
         );
         return () => { cancelled = true; };
-    }, [catalogKey, output, role]);
-    const catalog = catalogKey && catalogState?.key === catalogKey ? catalogState.catalog : null;
+    }, [catalogKey, output, role, cachedCatalog]);
+    const catalog = cachedCatalog ?? (catalogKey && catalogState?.key === catalogKey ? catalogState.catalog : null);
 
     const available = useMemo(() => new Set(output?.roles.map(r => r.characterId) ?? []), [output]);
     const characterUnits = useMemo(() => {
@@ -312,7 +313,7 @@ export default function GachaCostumePickerModal({
                     {!catalog ? (
                         <LoadingState label={t("common.state.loading")} />
                     ) : (
-                        <div className="max-h-[48dvh] space-y-3 overflow-y-auto pr-1">
+                        <div className="space-y-3 sm:max-h-[48dvh] sm:overflow-y-auto sm:pr-1">
                             {tab === "costume" && (
                                 <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
                                     {filteredCostumes.map(c => {

@@ -20,20 +20,80 @@ export function classifyMaterialKind(matName: string, meshName: string): HairMat
     return "face";
 }
 
-function findRoleNode(root: THREE.Object3D, roleName: "Face" | "Hair" | "Acc"): THREE.Object3D | null {
-    const target = roleName.toLowerCase();
-    let exact: THREE.Object3D | null = null;
-    let prefix: THREE.Object3D | null = null;
-    root.traverse(obj => {
-        if (obj === root || obj.userData.isOutline) return;
-        const lower = obj.name.toLowerCase();
-        if (!exact && lower === target) {
-            exact = obj;
-        } else if (!prefix && roleName === "Hair" && lower.startsWith("hair")) {
-            prefix = obj;
+export function isHairPartNodeName(name: string): boolean {
+    const lower = name.toLowerCase();
+    return lower === "hair" || lower.startsWith("hair");
+}
+
+export function isAccPartNodeName(name: string): boolean {
+    const lower = name.toLowerCase();
+    return lower === "acc" || lower.startsWith("acc");
+}
+
+/**
+ * Returns the `face` prefab root node under a Three.js GLTF scene (`Scene -> Group("face")`),
+ * or `root` itself when no lowercase `face` wrapper group exists.
+ */
+export function prefabRootOf(root: THREE.Object3D): THREE.Object3D {
+    if (root.name === "face" && !(root as THREE.Mesh).isMesh) return root;
+    const direct = root.children.find(child => child.name === "face" && !(child as THREE.Mesh).isMesh);
+    return direct ?? root;
+}
+
+/** Returns the direct child of `prefabRoot` that contains `node` (or `null` if outside `prefabRoot`). */
+export function prefabTopChild(node: THREE.Object3D, prefabRoot: THREE.Object3D): THREE.Object3D | null {
+    let cur: THREE.Object3D | null = node;
+    while (cur && cur.parent && cur.parent !== prefabRoot) {
+        cur = cur.parent;
+    }
+    return cur?.parent === prefabRoot ? cur : null;
+}
+
+function hasAnyMesh(node: THREE.Object3D): boolean {
+    if (node.userData.isOutline) return false;
+    if ((node as THREE.Mesh).isMesh) return true;
+    for (const child of node.children) {
+        if (hasAnyMesh(child)) return true;
+    }
+    return false;
+}
+
+/**
+ * Finds the `Face`, `Hair`, or `Acc` mesh node/group inside a face prefab scene.
+ * Searches below the lowercase `face` prefab root so `Group("face")` is never mistaken for `Face`.
+ */
+export function findRoleNode(root: THREE.Object3D, roleName: "Face" | "Hair" | "Acc"): THREE.Object3D | null {
+    const scope = prefabRootOf(root);
+    const targetLower = roleName.toLowerCase();
+
+    let exactDirect: THREE.Object3D | null = null;
+    let ciDirect: THREE.Object3D | null = null;
+    let prefixDirect: THREE.Object3D | null = null;
+    for (const child of scope.children) {
+        if (child.userData.isOutline || !hasAnyMesh(child)) continue;
+        const lower = child.name.toLowerCase();
+        if (child.name === roleName) {
+            exactDirect = child;
+            break;
         }
+        if (!ciDirect && lower === targetLower) ciDirect = child;
+        else if (!prefixDirect && roleName !== "Face" && lower.startsWith(targetLower)) prefixDirect = child;
+    }
+    if (exactDirect ?? ciDirect ?? prefixDirect) {
+        return exactDirect ?? ciDirect ?? prefixDirect;
+    }
+
+    let exact: THREE.Object3D | null = null;
+    let ci: THREE.Object3D | null = null;
+    let prefix: THREE.Object3D | null = null;
+    scope.traverse(obj => {
+        if (obj === scope || obj.userData.isOutline || !hasAnyMesh(obj)) return;
+        const lower = obj.name.toLowerCase();
+        if (!exact && obj.name === roleName) exact = obj;
+        else if (!ci && lower === targetLower) ci = obj;
+        else if (!prefix && roleName !== "Face" && lower.startsWith(targetLower)) prefix = obj;
     });
-    return exact ?? prefix;
+    return exact ?? ci ?? prefix;
 }
 
 function collectPrimitiveMeshes(node: THREE.Object3D): THREE.Mesh[] {

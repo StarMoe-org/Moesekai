@@ -9,6 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import * as THREE from "three";
 
 import {
     computeHairFitDelta,
@@ -19,7 +20,15 @@ import {
 } from "../src/lib/costume3d/hairSwap/fit.ts";
 import { srgbToOklab, oklabToSrgb, dyeHairTextureOklab } from "../src/lib/costume3d/hairSwap/dye.ts";
 import { processFaceForeheadTexture } from "../src/lib/costume3d/hairSwap/forehead.ts";
-import { parseGlbFaceModel } from "../src/lib/costume3d/hairSwap/geometry.ts";
+import {
+    extractMeshFromThree,
+    findRoleNode,
+    isAccPartNodeName,
+    isHairPartNodeName,
+    parseGlbFaceModel,
+    prefabRootOf,
+    prefabTopChild,
+} from "../src/lib/costume3d/hairSwap/geometry.ts";
 
 function makeSphereMesh(name, radiusX, radiusY, radiusZ, centerY = 0.084, centerZ = 0.002, kind = "face") {
     const rings = 12;
@@ -296,4 +305,105 @@ test("parseGlbFaceModel decodes glTF RH positions to Unity LH and flips UV V", (
     assert.ok(Math.abs(hair.headWeights[2] - 0.0) < 1e-6);
     assert.equal(hair.submeshes[0].texMainIndex, 0);
     assert.equal(hair.submeshes[0].texShadowIndex, 1);
+});
+
+test("Three.js face prefab extraction and pruning distinguish lowercase 'face' root from 'Face', 'Hair', and 'Acc'", () => {
+    const makeGeom = (verts) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+        g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((verts.length / 3) * 2), 2));
+        g.setIndex([0, 1, 2]);
+        return g;
+    };
+
+    // Mirrors real storage.pjsk.moe GLTF scene tree:
+    // Scene -> Group("face") -> [BS, Group("Face")->(Face_1, Face_2), Mesh("Hair"), Mesh("Acc"), Position]
+    const scene = new THREE.Group();
+    scene.name = "Scene";
+    const prefabRoot = new THREE.Group();
+    prefabRoot.name = "face";
+    scene.add(prefabRoot);
+
+    const bs = new THREE.Group();
+    bs.name = "BS";
+    prefabRoot.add(bs);
+
+    const faceGroup = new THREE.Group();
+    faceGroup.name = "Face";
+    const sharedFacePos = new THREE.Float32BufferAttribute([0.04, 0.08, 0.05, -0.04, 0.08, 0.05, 0, 0.12, 0.05], 3);
+    const faceGeom1 = new THREE.BufferGeometry();
+    faceGeom1.setAttribute("position", sharedFacePos);
+    faceGeom1.setIndex([0, 1, 2]);
+    const faceMat1 = new THREE.MeshBasicMaterial({ name: "mtl_chr_00" });
+    const facePrim1 = new THREE.Mesh(faceGeom1, faceMat1);
+    facePrim1.name = "Face_1";
+
+    const faceGeom2 = new THREE.BufferGeometry();
+    faceGeom2.setAttribute("position", sharedFacePos);
+    faceGeom2.setIndex([0, 1, 2]);
+    const faceMat2 = new THREE.MeshBasicMaterial({ name: "mtl_chr_eye_00" });
+    const facePrim2 = new THREE.Mesh(faceGeom2, faceMat2);
+    facePrim2.name = "Face_2";
+    faceGroup.add(facePrim1, facePrim2);
+    prefabRoot.add(faceGroup);
+
+    const hairMesh = new THREE.Mesh(
+        makeGeom([0.06, 0.11, 0.01, -0.06, 0.11, 0.01, 0, 0.17, 0.01]),
+        new THREE.MeshBasicMaterial({ name: "mtl_chr_hair_00" }),
+    );
+    hairMesh.name = "Hair";
+    prefabRoot.add(hairMesh);
+
+    const accMesh = new THREE.Mesh(
+        makeGeom([0.05, 0.15, 0.02, 0.03, 0.15, 0.02, 0.04, 0.17, 0.02]),
+        new THREE.MeshBasicMaterial({ name: "mtl_acc_00" }),
+    );
+    accMesh.name = "Acc";
+    prefabRoot.add(accMesh);
+
+    assert.equal(prefabRootOf(scene), prefabRoot);
+    assert.equal(findRoleNode(scene, "Face"), faceGroup, "must match uppercase Face group, never lowercase face prefab root");
+    assert.equal(findRoleNode(scene, "Hair"), hairMesh);
+    assert.equal(findRoleNode(scene, "Acc"), accMesh);
+
+    const extractedFace = extractMeshFromThree(scene, "Face");
+    const extractedHair = extractMeshFromThree(scene, "Hair");
+    const extractedAcc = extractMeshFromThree(scene, "Acc");
+    assert.ok(extractedFace && extractedHair && extractedAcc);
+    assert.equal(extractedFace.positionsUnity.length / 3, 3, "Face extraction must not include Hair/Acc vertices");
+    assert.equal(extractedFace.submeshes.length, 2);
+    assert.equal(extractedHair.positionsUnity.length / 3, 3);
+    assert.equal(extractedAcc.positionsUnity.length / 3, 3);
+
+    // Verify top-level part classification for donor mesh pruning (regression test for bald-head bug).
+    const root = prefabRootOf(scene);
+    const keepInDonor = (mesh, stripDonorAcc) => {
+        const top = prefabTopChild(mesh, root)?.name ?? mesh.name;
+        if (isHairPartNodeName(top)) return true;
+        if (!stripDonorAcc && isAccPartNodeName(top)) return true;
+        return false;
+    };
+    assert.equal(keepInDonor(hairMesh, true), true, "Hair directly under lowercase 'face' root must be kept");
+    assert.equal(keepInDonor(hairMesh, false), true);
+    assert.equal(keepInDonor(accMesh, true), false, "Acc must be dropped when stripDonorAcc is true");
+    assert.equal(keepInDonor(accMesh, false), true, "Acc must be kept when stripDonorAcc is false");
+    assert.equal(keepInDonor(facePrim1, false), false, "Face primitives must be dropped from donor");
+    assert.equal(keepInDonor(facePrim2, false), false);
+
+    // Also verify nested `face -> Parts -> Hair` resolves consistently for both extraction and subtree pruning.
+    const nestedScene = new THREE.Group();
+    const nestedRoot = new THREE.Group();
+    nestedRoot.name = "face";
+    const partsWrapper = new THREE.Group();
+    partsWrapper.name = "Parts";
+    const nestedHair = new THREE.Mesh(
+        makeGeom([0.05, 0.12, 0.01, -0.05, 0.12, 0.01, 0, 0.16, 0.01]),
+        new THREE.MeshBasicMaterial({ name: "mtl_chr_hair_00" }),
+    );
+    nestedHair.name = "Hair";
+    partsWrapper.add(nestedHair);
+    nestedRoot.add(partsWrapper);
+    nestedScene.add(nestedRoot);
+    assert.equal(findRoleNode(nestedScene, "Hair"), nestedHair);
+    assert.equal(extractMeshFromThree(nestedScene, "Hair")?.positionsUnity.length, 9);
 });

@@ -88,6 +88,7 @@ export default function GachaCostumeBar({ selection, onChange, onOpenPicker }: G
                             </Button>
                             <Link
                                 href={previewHref}
+                                prefetch={false}
                                 className="state-layer focus-ring inline-flex h-8 w-8 items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface"
                                 title={t("page.gachaSimulator.costume.previewInCostume3d")}
                                 aria-label={t("page.gachaSimulator.costume.previewInCostume3d")}

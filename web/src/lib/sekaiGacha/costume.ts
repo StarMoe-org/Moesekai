@@ -204,7 +204,13 @@ function pickPartsFromCatalog(
         throw new Error(`No 3D body model found for character ${catalog.role.characterId}-${catalog.role.unit}`);
     }
 
-    const headPart = selection.headId === 0
+    // When using a donor's dedicated full-head headgear (`head_and_hair`) without an explicit
+    // target headgear choice, suppress the target character's default accessory so two hats do not stack.
+    const suppressDefaultHead = selection.hairSwap.enabled
+        && selection.hairSwap.donorHeadId != null
+        && selection.headId == null;
+
+    const headPart = selection.headId === 0 || suppressDefaultHead
         ? null
         : (selection.headId != null ? heads.find(p => p.costume3dId === selection.headId) : undefined)
             ?? (selection.headId == null && selection.costumeNumber != null
@@ -297,20 +303,16 @@ export async function resolveGachaCanonicalCostume(
     const { bodyPart, faceAsset, accessoryPart } = pickPartsFromCatalog(catalog, selection);
 
     onProgress?.("models");
-    const [body, bodyColors, face, accessoryBase, accessoryColors, optionalTransformAsset] = await Promise.all([
+    const [body, bodyColors, face, accessoryBase, accessoryColors, optionalTransformUrl] = await Promise.all([
         resolveCanonicalPart(publication, bodyPart.model!.asset),
         resolveColorUrls(publication, bodyPart.model!.colors),
         resolveCanonicalPart(publication, faceAsset),
         accessoryPart?.model ? resolveCanonicalPart(publication, accessoryPart.model.asset) : Promise.resolve(undefined),
         accessoryPart?.model ? resolveColorUrls(publication, accessoryPart.model.colors) : Promise.resolve(undefined),
         accessoryPart?.model
-            ? publication.asset(`${accessoryPart.model.asset}@costume-optional-transform`).catch(() => null)
+            ? publication.optionalTransformUrl(accessoryPart.model.asset).catch(() => null)
             : Promise.resolve(null),
     ]);
-
-    const optionalTransformUrl = optionalTransformAsset
-        ? publication.file(optionalTransformAsset, "costume-optional-transform")?.url
-        : undefined;
 
     const faceId = faceIdFromAsset(faceAsset) ?? "";
     let donorFaceId: string | undefined;
@@ -351,24 +353,30 @@ export async function resolveGachaCanonicalCostume(
 
                 if (targetFaceMesh && donorFaceMesh && donorHairMesh) {
                     const effectiveStripAcc = selection.hairSwap.donorHeadId != null ? false : selection.hairSwap.stripDonorAcc;
-                    const loadSlot = async (part: SekaiGachaCanonicalPart, idx: number | null | undefined) => {
+                    const loadSlot = async (
+                        part: SekaiGachaCanonicalPart,
+                        images: Array<{ uri?: string }>,
+                        idx: number | null | undefined,
+                    ) => {
                         if (idx == null) return null;
-                        const url = part.textures[String(idx)];
+                        const uri = images[idx]?.uri ?? "";
+                        const slotKey = /^texture\/(\d+)\.\w+$/.exec(uri)?.[1] ?? String(idx);
+                        const url = part.textures[slotKey] ?? part.textures[String(idx)];
                         return url ? loadRgbaImage(url) : null;
                     };
-                    const donorHairSub = donorHairMesh.submeshes[0];
-                    const targetHairSub = targetHairMesh?.submeshes[0];
+                    const donorHairSub = donorHairMesh.submeshes.find(s => s.materialKind === "hair") ?? donorHairMesh.submeshes[0];
+                    const targetHairSub = targetHairMesh?.submeshes.find(s => s.materialKind === "hair") ?? targetHairMesh?.submeshes[0];
                     const targetFaceSkinSub = targetFaceMesh.submeshes.find(s => s.materialKind === "face") ?? targetFaceMesh.submeshes[0];
                     const dye = selection.hairSwap.dyeEnabled;
                     const fh = selection.hairSwap.foreheadMode;
 
                     const [donorMainImg, donorShadowImg, targetHairMainImg, targetHairShadowImg, targetFaceMainImg, targetFaceShadowImg] = await Promise.all([
-                        dye ? loadSlot(donorHairPart, donorHairSub?.texMainIndex) : Promise.resolve(null),
-                        dye ? loadSlot(donorHairPart, donorHairSub?.texShadowIndex) : Promise.resolve(null),
-                        dye ? loadSlot(face, targetHairSub?.texMainIndex) : Promise.resolve(null),
-                        dye ? loadSlot(face, targetHairSub?.texShadowIndex) : Promise.resolve(null),
-                        fh !== "raw" ? loadSlot(face, targetFaceSkinSub?.texMainIndex) : Promise.resolve(null),
-                        fh !== "raw" ? loadSlot(face, targetFaceSkinSub?.texShadowIndex) : Promise.resolve(null),
+                        dye ? loadSlot(donorHairPart, donorParsed.images, donorHairSub?.texMainIndex) : Promise.resolve(null),
+                        dye ? loadSlot(donorHairPart, donorParsed.images, donorHairSub?.texShadowIndex) : Promise.resolve(null),
+                        dye ? loadSlot(face, targetParsed.images, targetHairSub?.texMainIndex) : Promise.resolve(null),
+                        dye ? loadSlot(face, targetParsed.images, targetHairSub?.texShadowIndex) : Promise.resolve(null),
+                        fh !== "raw" ? loadSlot(face, targetParsed.images, targetFaceSkinSub?.texMainIndex) : Promise.resolve(null),
+                        fh !== "raw" ? loadSlot(face, targetParsed.images, targetFaceSkinSub?.texShadowIndex) : Promise.resolve(null),
                     ]);
 
                     const pipeline = runHairSwapPipeline({
