@@ -393,6 +393,7 @@ export default function MusicDetailPage() {
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdSchedule}
                         title={t("page.music.notFoundTitle", { id: musicId })}
                         description={t("page.music.notFoundDesc")}

@@ -202,15 +202,21 @@ export function EmptyState({
     description,
     action,
     className,
+    reserveViewport = false,
 }: {
     icon?: string;
     title: React.ReactNode;
     description?: React.ReactNode;
     action?: React.ReactNode;
     className?: string;
+    /** Keep the page a viewport tall (see LoadingState): for the not-found state of a page whose loader reserved it, so the footer does not jump up. */
+    reserveViewport?: boolean;
 }) {
     return (
-        <div className={withOverrides("flex flex-col items-center justify-center gap-3 px-6 py-16 text-center", className)}>
+        <div
+            data-page-reserve={reserveViewport ? "" : undefined}
+            className={withOverrides("flex flex-col items-center justify-center gap-3 px-6 py-16 text-center", className)}
+        >
             <span className="flex h-16 w-16 items-center justify-center rounded-md3-xl bg-surface-container-high text-on-surface-variant">
                 <Icon path={icon} size={32} />
             </span>

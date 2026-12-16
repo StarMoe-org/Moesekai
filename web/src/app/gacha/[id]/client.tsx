@@ -780,6 +780,7 @@ export default function GachaDetailClient() {
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdEventBusy}
                         title={t("page.gacha.notFoundTitle", { id: gachaId })}
                         description={t("page.gacha.notFoundDesc")}

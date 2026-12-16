@@ -369,6 +369,7 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdSchedule}
                         title={t("page.cards.notFoundTitle")}
                         description={t("page.cards.notFoundDesc")}

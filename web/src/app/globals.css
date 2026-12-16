@@ -40,9 +40,27 @@
 }
 /* While a long page shows its page-level loader or skeleton (marked
    data-page-loading), keep a full viewport of height under the app bar so the
-   footer starts below the fold and is not pushed out when the data lands. */
-[data-shortcut-page-root]:has([data-page-loading]) {
+   footer starts below the fold and is not pushed out when the data lands. Such a
+   page's short not-found/error state (data-page-reserve) keeps the same height,
+   so the footer does not jump up either. */
+[data-shortcut-page-root]:has([data-page-loading], [data-page-reserve]) {
   min-height: calc(100vh - var(--app-bar-h));
+}
+
+/* The cards page's unresolved-view skeleton (CardGrid "auto") is the large view
+   from md; a saved desktop grid or table view (html[data-cards-view], head
+   script) gets the small grid skeleton instead. Unlayered, so it wins over the
+   md: utilities. */
+@media (min-width: 48rem) {
+  :root[data-cards-view="grid"] .cards-skeleton-auto {
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  }
+  :root[data-cards-view="grid"] .cards-skeleton-auto .cards-skeleton-frame {
+    border-radius: var(--radius-md3-md);
+  }
+  :root[data-cards-view="grid"] .cards-skeleton-auto .cards-skeleton-art {
+    aspect-ratio: 4 / 5;
+  }
 }
 
 /* Saved nav group/order choices only apply after hydration; keep the nav

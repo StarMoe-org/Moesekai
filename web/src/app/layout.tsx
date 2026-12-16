@@ -135,6 +135,17 @@ export default async function RootLayout({
         }
       } catch (e) {}
 
+      // The card list's desktop view (URL ?view= first, then the saved choice), so its
+      // loading skeleton has the right shape before hydration (CardGrid "auto").
+      if (pageSegment === 'cards' && routeSegments.length <= 2) {
+        try {
+          var cardsView = new URLSearchParams(window.location.search).get('view') || localStorage.getItem('cards_view_mode_desktop');
+          if (cardsView === 'grid' || cardsView === 'table' || cardsView === 'list') {
+            document.documentElement.dataset.cardsView = 'grid';
+          }
+        } catch (e) {}
+      }
+
       if (showAds && !document.getElementById('${ADSENSE_SCRIPT_ID}')) {
         var adsenseScript = document.createElement('script');
         adsenseScript.id = '${ADSENSE_SCRIPT_ID}';

@@ -13,19 +13,20 @@ interface CardGridProps {
     cards: ICardInfo[];
     isLoading?: boolean;
     hrefPrefix?: string;
-    /** Undefined while the page has not resolved the view yet: the skeleton then takes its shape from the breakpoint. */
-    view?: CardViewMode;
+    /** "auto" while the page has not resolved the view yet: the skeleton then takes its shape from the breakpoint and html[data-cards-view]. */
+    view?: CardViewMode | "auto";
     skillsMap?: Map<number, ISkillInfo>;
 }
 
-// Loading skeleton component. "auto" follows the page's default view by breakpoint
-// (grid below md, large from md), so the server-rendered skeleton already has the
-// shape the page will show on desktop instead of switching after hydration.
+// Loading skeleton component. "auto" follows the cards page's view before it is
+// resolved: grid below md, large from md unless html[data-cards-view] (head script,
+// the saved desktop view) says grid (globals.css), so the server-rendered skeleton
+// already has the shape the page will show instead of switching after hydration.
 function CardSkeleton({ shape = "grid" }: { shape?: "grid" | "large" | "auto" }) {
     const frame = shape === "large"
         ? "rounded-t-none rounded-b-md3-md"
-        : shape === "auto" ? "rounded-md3-md md:rounded-t-none md:rounded-b-md3-md" : "rounded-md3-md";
-    const art = shape === "large" ? "aspect-[940/530]" : shape === "auto" ? "aspect-[4/5] md:aspect-[940/530]" : "aspect-[4/5]";
+        : shape === "auto" ? "cards-skeleton-frame rounded-md3-md md:rounded-t-none md:rounded-b-md3-md" : "rounded-md3-md";
+    const art = shape === "large" ? "aspect-[940/530]" : shape === "auto" ? "cards-skeleton-art aspect-[4/5] md:aspect-[940/530]" : "aspect-[4/5]";
     return (
         <div className={`${frame} overflow-hidden bg-surface-container-low animate-pulse`}>
             <div className={`${art} bg-surface-container-high`} />
@@ -37,17 +38,17 @@ function CardSkeleton({ shape = "grid" }: { shape?: "grid" | "large" | "auto" })
     );
 }
 
-export default function CardGrid({ cards, isLoading = false, hrefPrefix, view: requestedView, skillsMap }: CardGridProps) {
-    const view = requestedView ?? "grid";
+export default function CardGrid({ cards, isLoading = false, hrefPrefix, view: requestedView = "grid", skillsMap }: CardGridProps) {
+    const view: CardViewMode = requestedView === "auto" ? "grid" : requestedView;
     const [now] = React.useState(() => Date.now());
     const { t } = useI18n();
     const gridRef = useGridReflowAnimation<HTMLDivElement>();
 
     if (isLoading) {
         // data-page-loading keeps the footer below the fold until the cards land (globals.css).
-        if (requestedView === undefined) {
+        if (requestedView === "auto") {
             return (
-                <div data-page-loading="" className="grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]">
+                <div data-page-loading="" className="cards-skeleton-auto grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]">
                     {Array.from({ length: 12 }).map((_, i) => (
                         <CardSkeleton key={i} shape="auto" />
                     ))}

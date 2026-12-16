@@ -261,7 +261,9 @@ export default function DailyChallengePanel({ onPlayingChange }: DailyChallengeP
     }
     if (infoError || !info) {
         const notReady = infoError === "notReady";
+        // data-page-reserve keeps the viewport its loader reserved, so the footer does not jump up.
         return (
+            <div data-page-reserve="">
             <ErrorState
                 title={notReady ? t("page.guessMusicDaily.errors.notReadyTitle") : t("page.guessMusicDaily.errors.loadFailed")}
                 message={notReady ? t("page.guessMusicDaily.errors.notReady") : infoError === "network" ? t("page.guessMusicDaily.errors.unreachable") : errorText(infoError ?? "server")}
@@ -272,6 +274,7 @@ export default function DailyChallengePanel({ onPlayingChange }: DailyChallengeP
                     setInfoAttempt((n) => n + 1);
                 }}
             />
+            </div>
         );
     }
 

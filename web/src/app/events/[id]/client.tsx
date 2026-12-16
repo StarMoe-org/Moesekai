@@ -290,6 +290,7 @@ export default function EventDetailPage() {
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdEventBusy}
                         title={t("page.events.notFoundTitle", { id: eventId })}
                         description={t("page.events.notFoundDesc")}
