@@ -247,10 +247,12 @@ export default function MusicDetailPage() {
             }
         }
         if (Number.isFinite(musicId)) {
-            fetchData();
+            const mainData = fetchData();
 
-            // Fetch optional meta and rankings data (don't block main content)
-            async function fetchMetaData() {
+            // music_metas.json is about 1 MB and only gives this page the duration;
+            // start it once the page's own data is in, so it does not compete with
+            // the jacket and the master data.
+            const loadDuration = async () => {
                 try {
                     const metaData = await fetchMusicMetas();
                     const thisMusicMeta = metaData.find(m => m.music_id === musicId);
@@ -260,7 +262,12 @@ export default function MusicDetailPage() {
                 } catch (err) {
                     console.warn("Failed to fetch music duration:", err);
                 }
+            };
+            void mainData.finally(() => { void loadDuration(); });
 
+            // Optional extras: independent of each other, fetched together, and
+            // none of them blocks the main content.
+            const loadRankings = async () => {
                 try {
                     const rankingsRes = await fetch(RANKINGS_API);
                     if (rankingsRes.ok) {
@@ -307,7 +314,8 @@ export default function MusicDetailPage() {
                 } catch (err) {
                     console.warn("Failed to fetch ranking:", err);
                 }
-
+            };
+            const loadBpm = async () => {
                 try {
                     const bpmMap = await fetchMusicBpmMap();
                     const entry = getMusicBpm(musicId, bpmMap);
@@ -319,7 +327,8 @@ export default function MusicDetailPage() {
                 } catch (err) {
                     console.warn("Failed to fetch music BPM:", err);
                 }
-
+            };
+            const loadAliases = async () => {
                 try {
                     const aliasesMap = await fetchMusicAliases();
                     setAliases(getMusicAliases(musicId, aliasesMap));
@@ -327,12 +336,12 @@ export default function MusicDetailPage() {
                 } catch (err) {
                     console.warn("Failed to load music aliases:", err);
                 }
-
+            };
+            const loadExtra = async () => {
                 const extraIndex = await fetchMusicExtra();
                 setExtra(extraIndex.byId.get(musicId) ?? null);
-            }
-
-            fetchMetaData();
+            };
+            void Promise.allSettled([loadRankings(), loadBpm(), loadAliases(), loadExtra()]);
 
             // Fetch song constants (non-blocking)
             fetchSongConstants().then(entries => {
