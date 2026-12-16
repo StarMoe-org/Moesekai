@@ -284,6 +284,8 @@ function useLoadingHandoff() {
         const now = document.timeline?.currentTime;
         if (!element || typeof now !== "number" || typeof element.getAnimations !== "function") return;
         const fills = fillAnimations(element);
+        // The dots-only size has no fill: nothing to take over or to hand on.
+        if (fills.length === 0) return;
         let start: number;
         if (handoff && now <= handoff.until) {
             start = handoff.start;
