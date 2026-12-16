@@ -20,6 +20,21 @@ const loaders: Record<UiLocale, () => Promise<MessageTree>> = {
 
 const loaded: Partial<Record<UiLocale, MessageTree>> = {};
 const pending: Partial<Record<UiLocale, CatalogPromise>> = {};
+const forRender: Partial<Record<UiLocale, Promise<MessageTree>>> = {};
+
+const RETRY_DELAYS_MS = [400, 1200];
+
+async function importCatalog(locale: UiLocale): Promise<MessageTree> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await loaders[locale]();
+        } catch (error) {
+            const delay = RETRY_DELAYS_MS[attempt];
+            if (delay === undefined) throw error;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+    }
+}
 
 function settled(tree: MessageTree): CatalogPromise {
     // Marked fulfilled so React's use() reads it without suspending.
@@ -40,23 +55,34 @@ export function registerCatalog(locale: UiLocale, tree: MessageTree): void {
     pending[locale] = settled(tree);
 }
 
-/** Load a catalog once; the same promise is returned until it settles. */
+/**
+ * Load a catalog once (retrying a failed chunk download a couple of times).
+ * Callers that switch locale wait on this and keep the current locale if it
+ * rejects; a rejection is kept, so nothing retries in a loop.
+ */
 export function loadCatalog(locale: UiLocale): Promise<MessageTree> {
     const existing = pending[locale];
     if (existing) return existing;
-    const promise = loaders[locale]().then(
-        (tree) => {
-            loaded[locale] = tree;
-            promise.status = "fulfilled";
-            promise.value = tree;
-            return tree;
-        },
-        (error: unknown) => {
-            // Let a later render retry a failed chunk download.
-            delete pending[locale];
-            throw error;
-        },
-    ) as CatalogPromise;
+    const promise = importCatalog(locale).then((tree) => {
+        loaded[locale] = tree;
+        promise.status = "fulfilled";
+        promise.value = tree;
+        return tree;
+    }) as CatalogPromise;
     pending[locale] = promise;
+    return promise;
+}
+
+/**
+ * The promise the provider suspends on while hydrating: it resolves with the
+ * catalog, and never settles if the catalog cannot load, which leaves the
+ * server-rendered page in place (as a failed layout chunk did before catalogs
+ * were split) rather than throwing at the root.
+ */
+export function catalogForRender(locale: UiLocale): Promise<MessageTree> {
+    const existing = forRender[locale];
+    if (existing) return existing;
+    const promise = loadCatalog(locale).catch(() => new Promise<MessageTree>(() => {}));
+    forRender[locale] = promise;
     return promise;
 }

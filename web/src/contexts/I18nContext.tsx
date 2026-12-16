@@ -11,7 +11,7 @@ import {
     normalizeUiLocale,
     type UiLocale,
 } from "@/lib/i18n/locales";
-import { getLoadedCatalog, loadCatalog } from "@/lib/i18n/catalog";
+import { catalogForRender, getLoadedCatalog, loadCatalog } from "@/lib/i18n/catalog";
 import { getMessageByPath, interpolateMessage, type MessageInterpolationValues } from "@/lib/i18n/format";
 import type { MessageTree } from "@/lib/i18n/messages/types";
 import { routeLocaleToUiLocale, uiLocaleToRouteLocale, type RouteLocale } from "@/lib/locale-routing";
@@ -88,9 +88,12 @@ export function I18nProvider({ children, initialLocale = DEFAULT_UI_LOCALE, rout
     const [locale, setLocaleState] = useState<UiLocale>(explicitLocale ?? initialLocale);
     const [preloadLocale] = useState<UiLocale>(explicitLocale ?? initialLocale);
     const [hydrated, setHydrated] = useState(false);
-    // Suspends only until the catalog's chunk arrives; locale changes below load
-    // the catalog first or run in a transition, so no fallback ever shows.
-    const messages = getLoadedCatalog(locale) ?? use(loadCatalog(locale));
+    // Suspends only while hydrating, until the catalog's chunk arrives; every
+    // later locale change loads the new catalog before switching to it.
+    const messages = getLoadedCatalog(locale) ?? use(catalogForRender(locale));
+    // Set once the user picks a locale, so a late post-hydration correction
+    // cannot override that choice.
+    const userChoseLocale = useRef(false);
     const [fallbackMessages, setFallbackMessages] = useState<MessageTree | undefined>(
         () => getLoadedCatalog(DEFAULT_UI_LOCALE),
     );
@@ -113,7 +116,7 @@ export function I18nProvider({ children, initialLocale = DEFAULT_UI_LOCALE, rout
         let frame = 0;
         const commit = (next: UiLocale | null) => {
             frame = requestAnimationFrame(() => {
-                if (next) setLocaleState(next);
+                if (next && !userChoseLocale.current) setLocaleState(next);
                 setHydrated(true);
             });
         };
@@ -154,22 +157,25 @@ export function I18nProvider({ children, initialLocale = DEFAULT_UI_LOCALE, rout
 
     const setLocale = useCallback<React.Dispatch<React.SetStateAction<UiLocale>>>((nextLocale) => {
         const resolvedLocale = typeof nextLocale === "function" ? nextLocale(locale) : nextLocale;
-        // A transition keeps the current text on screen while the new catalog loads.
-        loadCatalog(resolvedLocale).catch(() => {});
-        startTransition(() => setLocaleState(resolvedLocale));
-        persistLocale(resolvedLocale);
+        userChoseLocale.current = true;
+        if (typeof window === "undefined") return;
 
-        if (typeof window !== "undefined" && getRouteLocaleFromPathname(window.location.pathname)) {
-            const nextRouteLocale = uiLocaleToRouteLocale(resolvedLocale);
-            const nextUrl = localizePath(
-                `${window.location.pathname}${window.location.search}${window.location.hash}`,
-                nextRouteLocale,
-            );
-            if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-                if (localeNavigation.current) localeNavigation.current(nextUrl);
-                else window.location.assign(nextUrl);
-            }
+        const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        const nextUrl = getRouteLocaleFromPathname(window.location.pathname)
+            ? localizePath(currentUrl, uiLocaleToRouteLocale(resolvedLocale))
+            : currentUrl;
+        if (nextUrl !== currentUrl && !localeNavigation.current) {
+            // A full navigation: the next page renders in the new locale and loads its catalog.
+            persistLocale(resolvedLocale);
+            window.location.assign(nextUrl);
+            return;
         }
+        // In place: switch once the new catalog is here; if it cannot load, keep the current locale.
+        loadCatalog(resolvedLocale).then(() => {
+            startTransition(() => setLocaleState(resolvedLocale));
+            persistLocale(resolvedLocale);
+            if (nextUrl !== currentUrl) localeNavigation.current?.(nextUrl);
+        }, () => {});
     }, [locale]);
 
     const requestFallback = useCallback(() => {
