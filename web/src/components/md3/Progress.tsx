@@ -4,14 +4,6 @@ import { animate, useAnimationFrame, useMotionValue, useReducedMotion } from "fr
 import { cn, withOverrides } from "./cn";
 import { useI18n } from "@/contexts/I18nContext";
 import { md3EasingEmphasizedAccelerate, md3EasingStandard } from "@/lib/motion";
-import {
-    MIKU_GAUGE_BASE,
-    MIKU_GAUGE_CHEEKS,
-    MIKU_GAUGE_EYES,
-    MIKU_GAUGE_HAIR,
-    MIKU_GAUGE_OUTLINE,
-    MIKU_GAUGE_VIEWBOX,
-} from "./mikuGauge";
 
 /* ==========================================================================
    M3 progress indicators + M3 Expressive LoadingIndicator (morphing shape).
@@ -215,7 +207,7 @@ export function CircularProgress({ value, size = 48, strokeWidth = 4, className,
 /* --------------------------------------------------------------------------
    Loading indicator: the game's download indicator (UIPartsDownloadIndicator),
    Miku whose hair fills from the bottom while she blinks, over three pulsing
-   dots. Shapes in ./mikuGauge.ts, colours and timings in styles/md3-loading.css.
+   dots. Shapes, colours and timings live in styles/md3-loading.css.
    -------------------------------------------------------------------------- */
 
 const EYE_CLASSES = ["mk-eye-open", "mk-eye-half", "mk-eye-shut", "mk-eye-happy"] as const;
@@ -255,25 +247,15 @@ export function MikuGauge({
     return (
         <span className={cn("mk", progress === undefined && "mk-auto", done && "mk-done", className)} style={style} aria-hidden="true">
             <span className="mk-head">
-                <svg className="mk-layer" viewBox={MIKU_GAUGE_VIEWBOX}>
-                    <path className="mk-base" d={MIKU_GAUGE_BASE} />
-                </svg>
+                <span className="mk-layer mk-base" />
                 <span className="mk-fill">
                     <span className="mk-fill-in">
-                        <svg className="mk-layer" viewBox={MIKU_GAUGE_VIEWBOX}>
-                            <path className="mk-hair" d={MIKU_GAUGE_HAIR} />
-                        </svg>
+                        <span className="mk-layer mk-hair" />
                     </span>
                 </span>
-                <svg className="mk-layer" viewBox={MIKU_GAUGE_VIEWBOX}>
-                    <g className="mk-cheeks">
-                        {MIKU_GAUGE_CHEEKS.map(([cx, cy]) => <circle key={cx} cx={cx} cy={cy} r={5} />)}
-                    </g>
-                    <path className="mk-line" d={MIKU_GAUGE_OUTLINE} fillRule="evenodd" />
-                    {MIKU_GAUGE_EYES.map((d, i) => (
-                        <path key={EYE_CLASSES[i]} className={cn("mk-line mk-eye", EYE_CLASSES[i])} d={d} fillRule="evenodd" />
-                    ))}
-                </svg>
+                <span className="mk-layer mk-cheeks" />
+                <span className="mk-layer mk-outline" />
+                {EYE_CLASSES.map((eye) => <span key={eye} className={cn("mk-layer mk-eye", eye)} />)}
             </span>
             {dots && <MikuDots />}
         </span>
@@ -283,42 +265,36 @@ export function MikuGauge({
 /*
  * When one loader replaces another during the same wait (a Suspense fallback
  * giving way to the page's own loader), the new one carries on from the
- * progress the first had reached instead of filling from empty again.
+ * progress the first had reached instead of filling from empty again. Only a
+ * loader that has just gone hands over: one still on screen elsewhere does not.
  */
-let loadingEpisodeStart: number | null = null;
-let liveLoaders = 0;
-let episodeEndTimer: ReturnType<typeof setTimeout> | undefined;
+const HANDOFF_GRACE_MS = 500;
+let handoff: { start: number; until: number } | null = null;
 
-function useSharedLoadingClock() {
+function fillAnimations(element: HTMLElement): Animation[] {
+    return element
+        .getAnimations({ subtree: true })
+        .filter((animation) => (animation as CSSAnimation).animationName?.startsWith("mk-progress"));
+}
+
+function useLoadingHandoff() {
     const ref = React.useRef<HTMLSpanElement>(null);
     React.useLayoutEffect(() => {
         const element = ref.current;
-        liveLoaders += 1;
-        if (episodeEndTimer) {
-            clearTimeout(episodeEndTimer);
-            episodeEndTimer = undefined;
-        }
         const now = document.timeline?.currentTime;
-        if (element && typeof now === "number" && typeof element.getAnimations === "function") {
-            const fills = element
-                .getAnimations({ subtree: true })
-                .filter((animation) => (animation as CSSAnimation).animationName?.startsWith("mk-progress"));
-            if (loadingEpisodeStart === null) {
-                const current = fills[0]?.currentTime;
-                loadingEpisodeStart = now - (typeof current === "number" ? current : 0);
-            } else {
-                const elapsed = now - loadingEpisodeStart;
-                for (const animation of fills) animation.currentTime = elapsed;
-            }
+        if (!element || typeof now !== "number" || typeof element.getAnimations !== "function") return;
+        const fills = fillAnimations(element);
+        let start: number;
+        if (handoff && now <= handoff.until) {
+            start = handoff.start;
+            for (const animation of fills) animation.currentTime = now - start;
+        } else {
+            const current = fills[0]?.currentTime;
+            start = now - (typeof current === "number" ? current : 0);
         }
         return () => {
-            liveLoaders -= 1;
-            if (liveLoaders === 0) {
-                episodeEndTimer = setTimeout(() => {
-                    loadingEpisodeStart = null;
-                    episodeEndTimer = undefined;
-                }, 500);
-            }
+            const end = document.timeline?.currentTime;
+            if (typeof end === "number") handoff = { start, until: end + HANDOFF_GRACE_MS };
         };
     }, []);
     return ref;
@@ -332,24 +308,33 @@ function useSharedLoadingClock() {
 export function LoadingIndicator({
     size = 48,
     contained,
+    surface,
     className,
     "aria-label": label,
 }: {
     size?: number;
     /** Show on a tinted disc (for use over images and other content). */
     contained?: boolean;
+    /**
+     * What it sits on when that is not the page surface: `dark` for scrims (dark in both
+     * themes), `inverse` for the inverse surface. The colours follow the backdrop.
+     */
+    surface?: "dark" | "inverse";
     className?: string;
     "aria-label"?: string;
 }) {
     const { t } = useI18n();
-    const ref = useSharedLoadingClock();
+    const ref = useLoadingHandoff();
     const compact = !contained && size < 40;
     return (
         <span
             ref={ref}
             role="progressbar"
             aria-label={label ?? t("common.md3.loading")}
-            className={withOverrides(cn("inline-flex items-center justify-center", contained && "mk-disc"), className)}
+            className={withOverrides(
+                cn("inline-flex items-center justify-center", contained && "mk-disc", surface && `mk-on-${surface}`),
+                className,
+            )}
             // Contained and dots-only keep the square footprint the indicator always had.
             style={contained ? { width: size, height: size } : compact ? { width: Math.round(size * 1.25), height: size } : undefined}
         >

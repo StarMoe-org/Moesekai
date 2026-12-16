@@ -43,9 +43,14 @@ export default function SekaiLoader() {
         const later = (ms: number, run: () => void) => timers.push(setTimeout(run, ms));
         const sinceStart = performance.now();
         if (sinceStart > FAILSAFE_MS) {
-            // The CSS already hid it; keep it hidden and leave.
-            const frame = requestAnimationFrame(() => setGone(true));
-            return () => cancelAnimationFrame(frame);
+            // The CSS fail-safe is hiding it, or about to: fade it out (the transition outranks
+            // that animation), then drop it.
+            const frame = requestAnimationFrame(() => setOut(true));
+            const timer = setTimeout(() => setGone(true), FADE_MS + 50);
+            return () => {
+                cancelAnimationFrame(frame);
+                clearTimeout(timer);
+            };
         }
 
         // Take over from the CSS fill at the point it reached, then step on real milestones.

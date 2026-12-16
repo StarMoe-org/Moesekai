@@ -1705,7 +1705,7 @@ export default function ChartPreviewPlayer({
                         {bgmLoading && (
                             <div className="absolute inset-0 z-10 flex items-center justify-center bg-scrim/60">
                                 <div className={`flex flex-col items-center text-center ${isCompactControls ? "gap-1 p-4" : "gap-2 p-6"}`}>
-                                    <LoadingIndicator size={isCompactControls ? 32 : 48} />
+                                    <LoadingIndicator size={isCompactControls ? 32 : 48} surface="dark" />
                                     <div className={`text-white ${isCompactControls ? "type-title-s" : "type-title-l"}`}>{t("page.chartPreview.player.loadingSongTitle")}</div>
                                     <div className={`text-white/70 ${isCompactControls ? "type-body-s" : "type-body-m"}`}>{t("page.chartPreview.player.loadingSongDescription")}</div>
                                 </div>

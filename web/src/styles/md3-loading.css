@@ -1,11 +1,15 @@
 /*
  * Loading indicator: the game's download indicator (UIPartsDownloadIndicator), the Miku
- * gauge shown bottom right while assets download and before a live. Shapes come from
- * components/md3/mikuGauge.ts; colours, sizes and timings from the prefab and its clips:
+ * gauge shown bottom right while assets download and before a live. Shapes, colours, sizes
+ * and timings come from the prefab, its sprites and its clips:
  *   Gauge (plate) white, 40% on dark; Body (hair) #77EEDD filled from the bottom;
  *   line art #444466; blink loop clip_UIPartsDownloadIndicator (5.32 s);
  *   dots TweenScale 0.5 -> 1 over 1 s, a third of a second apart;
  *   clip_UIPartsDownloadIndicator_complete (0.55 s): happy face, blush, a hop.
+ * The shapes are outlines traced from the sprites gauge_base_miku, gauge_bar_miku and
+ * gauge_line_miku_1-4 (the four line sprites share the outline and differ in the eyes), laid
+ * out as in the prefab in one 162 x 136 box. They are masks here rather than SVG in the
+ * markup, so pages carry a few empty spans and the shapes load once with the stylesheet.
  * Every animation is transform or opacity, so it keeps running on the compositor while
  * hydration holds the main thread.
  */
@@ -20,13 +24,21 @@
     width: var(--mk-w);
 }
 .mk-head { position: relative; display: block; width: 100%; aspect-ratio: 162 / 136; }
-.mk-layer, .mk-fill { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.mk-layer { overflow: visible; }
-.mk-base { fill: #fff; }
-:root.dark .mk-base { fill-opacity: 0.4; }
-.mk-hair { fill: #77eedd; }
-.mk-line { fill: #444466; }
-.mk-cheeks { fill: #ffbebb; opacity: 0; }
+.mk-fill { position: absolute; inset: 0; display: block; }
+.mk-layer { position: absolute; inset: 0; display: block; -webkit-mask: var(--mk-shape) 0 0 / 100% 100% no-repeat; mask: var(--mk-shape) 0 0 / 100% 100% no-repeat; }
+.mk-base { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Cpath d='M45.5 1L54.8 1.3L56.8 2L58.2 3.3L59.5 5.6L63.3 4.2L71.8 2.1L81 1.3L84.5 1.4L91.3 2.2L95.8 3.2L102.8 5.4L105.5 2.3L107.8 1.2L116.5 1L119.3 1.4L120.8 2.3L122.8 4.8L123.3 8L123.3 10.5L127.2 13.3L132.8 18.4L135.8 22L139.8 28.2L142.8 35L148.9 51.5L158.8 81.3L160.9 92.3L160.7 102.3L159.8 106.8L158.8 110.1L156 115.8L152.8 120.1L148 124.8L142.3 128.8L136 131.8L128.5 133.9L119.5 135L108.8 134.8L103.1 133.8L99.4 131.8L97.3 129.6L96.2 127.8L95.6 124.8L96.1 120.5L97.3 118.7L99.3 116.3L108 107.8L112.7 101L113.5 99L113.3 98.8L109.3 100.7L104.5 101.8L76.3 102L75.5 102.5L75.8 105.5L74.8 108.3L73.2 110.5L71.3 111.8L68.3 112.6L63.5 112.7L60.5 112.1L58.8 111.1L58 111.1L57.9 111.8L63.7 117.3L65.6 120L66.4 124.8L65.7 128L64.8 129.6L62.6 131.8L61 132.9L58.8 133.8L54.3 134.6L48.5 135L39.5 134.8L33.3 133.8L25.8 131.7L20.3 129.1L14 124.8L9.3 120.1L6 115.8L3.3 110.3L2.1 106.5L1.1 100.5L1.2 91.8L2.2 85.8L4.2 78L10.8 59L13.1 51.5L19.2 35L21.3 30.2L24 25.2L26.3 21.9L31.3 16.4L35.1 13L38.8 10.6L39.2 6.8L40.3 3.8L42.3 1.9L45.5 1Z'/%3E%3C/svg%3E"); }
+.mk-hair { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Cpath d='M80.4 8L86.3 8.2L91.8 9.1L99 11.2L105.9 14.3L113.3 19.1L113.8 18.5L113.2 15.8L113.5 15L114.5 14.8L117.3 15.2L122.8 18.4L127 22.3L130.8 26.7L134.9 33.5L141.8 51.8L145.3 62.8L150.9 78.3L153.6 89.3L154.2 97.3L153.8 103.3L152.8 107L150.8 111.6L147.8 115.7L144.9 118.8L141 121.8L137.8 123.9L130.5 126.8L125.3 127.9L118.3 128.7L113.3 128.7L104.8 127.8L102.3 126.1L101.7 124.3L102.2 122.3L108.9 116L112.8 111.8L117.8 104.7L119.8 100.5L121.8 94.7L122.8 89L122.8 85.5L122.3 85.1L118.8 89.3L116.8 90.7L116 90.8L115.2 90.3L114.5 88.3L115 83L114.8 78.3L113.9 73.3L111.8 67.3L109.8 63.2L104.9 56.3L98 49.3L96.1 48.3L94.8 48.4L93.3 49.8L88.2 61.3L84.6 72L83.6 73.8L82.5 74L81.3 73.9L79.3 72.8L75.2 68L73.3 65.4L70.1 59.8L68.2 55L66.8 50.4L65.5 49.2L63.5 49.3L59.3 53.4L54.1 60L51.2 64.8L48.3 71.1L47.1 75.3L46.3 82L47.2 90.8L47 92L46.5 92.3L45.3 91.8L42.3 88.6L38.9 84.3L38.2 84.3L38.1 87.8L39.1 94L41.2 100.5L44.3 106.4L47.3 110.7L52.1 116L58.8 122.3L59.2 125L58.9 125.8L57.8 127L55.8 127.9L49.5 128.6L42 128.6L35.3 127.9L27.4 125.8L21.3 122.8L15.1 117.8L13.3 115.7L10.3 111.6L8.2 107L7.1 102.5L6.9 94.8L7.4 89.8L9.2 81.3L23.2 40.8L27.2 31.5L31.3 25.3L38.3 18.3L41.5 16.2L44 15.1L46.8 14.8L47.7 15.3L47.1 19.3L47.3 19.8L47.8 19.9L54.3 15.1L57.8 13.2L62.8 11.2L69 9.3L75.5 8.2L80.3 8Z'/%3E%3C/svg%3E"); }
+.mk-outline { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Cpath fill-rule='evenodd' d='M45.5 5L54.5 5.3L55.7 7L55.8 10.8L56.5 11.3L60.9 9.3L67.3 7.1L71.3 6.2L79.8 5.3L84 5.4L91.4 6.3L99.1 8.3L106.5 11.2L106.9 10.5L107 6.5L108.3 5.2L117.8 5.1L119.1 6.5L119.3 12.3L120 13.5L123.3 15.3L128 19.2L131.8 23.3L134.8 27.5L137.8 33.1L141.8 43.5L149.3 65.7L153.8 78.3L155.9 86L156.8 91.5L157 98.5L156.8 102.3L155.8 106.5L153.8 111.6L149.7 117.5L145.5 121.7L141.4 124.8L137.5 126.8L132.7 128.8L128.3 129.9L120.8 130.9L109.5 130.8L104 129.9L102 128.8L100.3 127L99.5 124.3L100 122L100.9 120.3L107.8 114L110.7 110.8L115 104.8L117.8 99.5L119.8 93.8L119.9 92.8L119.5 92.2L118.5 92.8L116.8 93.1L114 93L110.6 95.8L108.7 96.8L105.5 97.7L103.8 97.9L58.8 98L53.5 96.7L53.5 97.5L55.3 100.7L56.5 101.5L59.3 101.6L61.5 100.2L63.5 99.9L69.3 100.1L70.8 101.3L71.7 103L71.9 105.3L70.5 107.5L68.3 108.6L62.8 108.7L60.8 107.8L59.5 106.9L54.5 106.7L52.5 105.7L46.8 95.7L42.8 92.1L42.3 92.1L42.1 93L44.2 99.5L48.2 106.8L52.3 111.8L60 119.2L61.9 121.5L62.5 124.3L61.8 127L58.5 129.8L55 130.5L49.3 131L39.5 130.8L33.3 129.8L26.5 127.8L20.6 124.8L14.3 119.8L11.3 116.2L8.3 111.7L6.2 106.5L5.3 102.2L5 96L5.3 91.3L6.2 85.8L8.1 78.5L12.8 65.7L18.3 48.8L24.3 33L27.3 27.5L30.3 23.3L35 18.2L38.8 15.3L42.8 13L43.2 6.5L44.4 5.3L45.5 5ZM80.3 10.5L73.3 11.1L68.3 12.1L59.9 15.3L56.3 17.3L48.4 23.3L45.3 26.5L42.2 30.5L40.2 33.8L37.1 40.3L35.2 46.3L34 52.3L33.7 60.3L34.2 65L36.2 72.5L38.3 77L43.1 84.8L44.3 85.3L44.2 82.5L45.1 75L47.1 68.5L49.1 64.3L52.2 59L58.3 51.3L62.4 47.3L64.8 46.5L67.8 47.1L69 48.3L69.9 49.8L72.2 57L75.3 62.7L81.3 70.7L82.5 71L88.2 55.5L92.1 47.5L93.8 46.1L96.5 45.8L98.5 46.2L100 47.2L105.5 52.5L110.8 59.2L112.8 62.6L114.8 66.8L116.8 72.8L117.7 78.5L117.9 85.3L118.5 85.9L119.8 84.5L124.9 76L126.8 71.2L127.8 66.8L128.6 60.5L128.6 56.5L127.8 49.3L125.8 41.5L123.8 36.5L121.8 32.5L117.5 26.5L112.9 22.3L108.1 18.8L106.5 17.2L100.5 14.2L94.5 12.2L89.3 11.1L80.5 10.5ZM42 19.1L39.1 21.3L34.3 26.3L30.3 32.3L27.2 39L21.8 54.8L21.2 55.8L12.2 82.8L10.2 92.8L10.2 101.3L11.2 105.5L12.1 108L15.2 113L19.8 117.8L22.3 119.8L25.8 121.8L30.4 123.8L34 124.8L40.5 125.8L50.5 125.9L53.5 125.7L56.5 124.9L57.1 124.3L57 123.3L51.2 118L46.3 112.6L42.3 106.8L40.2 102.8L38.3 98L37.1 93.8L36 83.3L33.3 78.3L31.2 73.5L29.1 65.5L28.7 56.5L29.1 51L30.1 45.5L33.2 36.5L36.3 30.4L39.2 26L42.9 21.8L43 19.5L42.3 19ZM119.5 19.4L119.3 20.3L120 21.8L123.8 26.3L127.8 33L130.8 40.5L131.8 44L132.8 48.5L133.6 54.8L133.7 60.5L132.9 67.3L130.8 75L127.8 81.5L126 84.3L124.8 94L123.7 98L121.7 103L118.8 108.3L115.8 112.7L111.1 117.8L105 123.3L104.8 124L105.3 124.9L107.8 125.6L111.8 125.9L121.3 125.8L127.8 124.8L134.3 122.8L139.7 119.8L142.5 117.5L147.8 111.8L149.9 108L150.8 105.5L151.8 101.5L152 96.5L151.8 92.5L150.9 87.3L148.8 79.3L134.8 39L130.8 30.6L127.8 26.5L124.8 23L121.4 20.3L119.8 19.3ZM96 51.2L94.2 54.5L91.3 61.5L86.8 74.5L85.3 75.8L83 76.4L80 75.9L78.4 74.8L74.2 70L70.2 64.3L67.3 58.2L65.3 52.8L64.8 52.1L64.3 52.1L61.3 55.5L56.1 62.3L52.2 69.5L50.1 76.3L49.7 80.3L50.1 86L51.3 88.3L53.5 90.6L55.5 91.9L58.5 92.8L103.5 92.9L106.8 92L108.5 91L110 89.8L111.8 87.4L112.6 84.3L112.8 79.5L111.8 73.5L109.8 67.8L105.8 61L99.8 53.8L97 51.2L96.3 51.1ZM60.9 76.3L67.5 76.1L68 76.5L67.9 77.3L66.3 78.9L62.5 78.9L61 77.8L60.5 77L60.8 76.5ZM92.9 76.3L99.5 76.1L99.9 76.3L100.1 77L98.5 78.9L94.5 79L93.1 77.8L92.6 77L92.8 76.5Z'/%3E%3C/svg%3E"); }
+.mk-eye-open { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Cpath fill-rule='evenodd' d='M63.1 65L66.3 65.3L67.7 66.5L68.8 68.6L69.2 72.5L68.9 75.3L68.5 76.1L61.3 76.1L60.5 76.4L60 76L60 74.3L62.1 72.8L62.3 72.3L62 71.5L60 69.8L60.1 68L61.3 66.3L63 65ZM95.1 65L97.3 64.9L98.3 65.2L99.7 66.5L100.8 68.3L101.4 72.3L100.9 75.5L100.5 76.3L99.3 76.1L92.5 76.3L92.1 76L92.1 74.3L94.5 72.5L94 71.3L92 69.8L92.1 68.3L93.3 66.4L95 65ZM64.1 79.3L64.7 79.3L64.2 79.5ZM95.9 79.3L96.8 79.3L96 79.5Z'/%3E%3C/svg%3E"); }
+.mk-eye-half { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Cpath fill-rule='evenodd' d='M61.3 70L68.3 69.9L69 70.3L69.2 72.8L68.9 75.3L68.5 76.1L61.3 76.1L60.3 76.3L59.9 75.5L60 74.3L62.3 72.5L62 71.5L60.8 70.8L60.8 70.3L61.3 70ZM93.4 70L100 70L101 70.3L101.3 72.8L100.9 75.8L100.5 76.3L99.8 76.1L92.3 76.2L92.1 74.3L94.5 72.5L94 71.4L93 70.8L93.3 70.1ZM64.1 79.3L64.7 79.3L64.2 79.5ZM96 79.3L96.6 79.3L96 79.3Z'/%3E%3C/svg%3E"); }
+.mk-eye-shut { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Cpath fill-rule='evenodd' d='M67.3 78L67.9 78.3L67.5 78.8L67 78.6L67.3 78ZM99.3 78.3L99.8 78.2L99.7 78.5L99.3 78.6L99.3 78.3Z'/%3E%3C/svg%3E"); }
+.mk-eye-happy { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Cpath fill-rule='evenodd' d='M63 74.5L65.5 74.4L67 75.3L66.8 76L61.8 76L61.4 75.5L62.8 74.6ZM95.2 74.5L97 74.3L98.5 74.9L99.2 75.5L98.8 76L93.8 76L93.4 75.8L93.5 75.3L95 74.6ZM60.2 77.8L60.8 77.6L61.7 78.8L60.5 79.3L60.1 78ZM67.8 77.8L68.3 77.8L68.5 78.3L68.3 78.9L67.8 79.1L67.1 79L66.9 78.5L67.8 77.8ZM92.3 77.8L93.5 78.1L93.8 78.8L92.5 79.2L92.2 78.8L92.3 77.8ZM100.1 77.8L100.5 77.9L100.6 78.5L100 79.1L99.3 79L99 78.5L100 77.8Z'/%3E%3C/svg%3E"); }
+.mk-cheeks { --mk-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 162 136'%3E%3Ccircle cx='57.2' cy='84.8' r='5'/%3E%3Ccircle cx='105.3' cy='84.8' r='5'/%3E%3C/svg%3E"); }
+.mk-base { background: #fff; }
+:root.dark .mk-base { background: rgb(255 255 255 / 0.4); }
+.mk-hair { background: #77eedd; }
+.mk-outline, .mk-eye { background: #444466; }
+.mk-cheeks { background: #ffbebb; opacity: 0; }
 .mk-eye { opacity: 0; }
 
 /* Blink: open, with the clip's blinks and its one long closed spell. */
@@ -123,6 +135,15 @@
     24.57% { transform: scale(1); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 1); }
     60.2%, 100% { transform: scale(0.5); }
 }
+
+/* On a backdrop other than the page surface (LoadingIndicator surface): scrims are dark in both
+   themes and take the dark look; the inverse surface takes the other theme's look. */
+.mk-on-dark .mk-base, :root:not(.dark) .mk-on-inverse .mk-base { background: rgb(255 255 255 / 0.4); }
+.mk-on-dark .mk-dot, :root:not(.dark) .mk-on-inverse .mk-dot { background: rgb(255 255 255 / 0.16); }
+.mk-on-dark .mk-dot::after, :root:not(.dark) .mk-on-inverse .mk-dot::after { background: #c9c9e4; }
+:root.dark .mk-on-inverse .mk-base { background: #fff; }
+:root.dark .mk-on-inverse .mk-dot { background: rgb(68 68 102 / 0.12); }
+:root.dark .mk-on-inverse .mk-dot::after { background: #444466; }
 
 /* Small sizes (under 40 px) show the dots alone: the line art would be thinner than a pixel. */
 .mk-compact { --mk-u: calc(var(--mk-w) / 100); }

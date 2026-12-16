@@ -152,7 +152,7 @@ export default function WorkspaceStage({
                     {/* Instant Loading Overlay */}
                     {!sceneReady && !error && (
                         <div className="absolute inset-0 z-10 flex select-none flex-col items-center justify-center bg-inverse-surface p-6 text-center text-inverse-on-surface">
-                            <LoadingIndicator size={48} className="mb-4 text-inverse-primary" />
+                            <LoadingIndicator size={48} surface="inverse" className="mb-4" />
                             <p className="mb-1.5 type-title-m">
                                 {loadingText}
                             </p>
