@@ -91836,7 +91836,7 @@
     "jp": 1767160800000,
     "en": null,
     "tw": 1798786800000,
-    "kr": 1798696800000,
+    "kr": 1798783200000,
     "cn": null
    }
   },
@@ -98742,6 +98742,7 @@
   "title": {
    "jp": "君が飛び降りるのならば",
    "en": "If You’re Gonna Jump",
+   "kr": "君が飛び降りるのならば",
    "romaji": "Kimi ga Tobioriru no Nara"
   },
   "aliases": [
@@ -98848,7 +98849,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 641
+   "jp": 641,
+   "kr": 641
   },
   "credits": {
    "lyricist": [
@@ -98889,7 +98891,7 @@
     "jp": 1767592800000,
     "en": null,
     "tw": null,
-    "kr": null,
+    "kr": 1799042400000,
     "cn": null
    }
   },
@@ -105425,6 +105427,7 @@
   "title": {
    "jp": "惑星ループ",
    "en": "Planet Loop",
+   "kr": "惑星ループ",
    "romaji": "Wakusei Loop"
   },
   "aliases": [
@@ -105544,7 +105547,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 690
+   "jp": 690,
+   "kr": 690
   },
   "credits": {
    "lyricist": [
@@ -105589,7 +105593,7 @@
     "jp": 1767420000000,
     "en": null,
     "tw": null,
-    "kr": null,
+    "kr": 1798956000000,
     "cn": null
    }
   },
@@ -105830,6 +105834,7 @@
   "title": {
    "jp": "erase or zero",
    "en": "erase or zero",
+   "kr": "erase or zero",
    "romaji": "erase or zero"
   },
   "groupId": "mmj",
@@ -105907,7 +105912,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 693
+   "jp": 693,
+   "kr": 693
   },
   "credits": {
    "lyricist": [
@@ -105952,7 +105958,7 @@
     "jp": 1772258400000,
     "en": null,
     "tw": null,
-    "kr": null,
+    "kr": 1798869600000,
     "cn": null
    }
   },
@@ -106372,6 +106378,7 @@
   "title": {
    "jp": "鎖の少女-Re Alive-",
    "en": "Chain Girl -Re Alive-",
+   "kr": "鎖の少女-Re Alive-",
    "romaji": "Kusari no Shoujo -Re Alive-"
   },
   "aliases": [
@@ -106454,7 +106461,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 698
+   "jp": 698,
+   "kr": 698
   },
   "credits": {
    "lyricist": [
@@ -106495,7 +106503,7 @@
     "jp": 1767679200000,
     "en": null,
     "tw": null,
-    "kr": null,
+    "kr": 1799128800000,
     "cn": null
    }
   },
@@ -107092,6 +107100,7 @@
   "title": {
    "jp": "黒塗り世界宛て書簡",
    "en": "Letter to the Black World",
+   "kr": "黒塗り世界宛て書簡",
    "romaji": "Kuronuri Sekai Ate Shokan"
   },
   "aliases": [
@@ -107159,7 +107168,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 704
+   "jp": 704,
+   "kr": 704
   },
   "credits": {
    "lyricist": [
@@ -107200,7 +107210,7 @@
     "jp": 1767506400000,
     "en": null,
     "tw": null,
-    "kr": null,
+    "kr": 1799733600000,
     "cn": null
    }
   },
@@ -109170,6 +109180,7 @@
   "title": {
    "jp": "アリア",
    "en": "Aria",
+   "kr": "アリア",
    "romaji": "Aria"
   },
   "aliases": [
@@ -109216,7 +109227,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 720
+   "jp": 720,
+   "kr": 720
   },
   "credits": {
    "lyricist": [
@@ -109257,7 +109269,7 @@
     "jp": 1770962400000,
     "en": null,
     "tw": null,
-    "kr": null,
+    "kr": 1801288800000,
     "cn": null
    }
   },
