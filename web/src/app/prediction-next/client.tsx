@@ -541,8 +541,9 @@ export default function PredictionNextClient() {
                     )
                 }
 
-                {/* Shared Event Ranking Discussion (shared with /realtime-ranking-next) */}
-                {server && selectedEventId && (
+                {/* Shared Event Ranking Discussion (shared with /realtime-ranking-next). Mounted once the
+                    prediction has loaded, so it does not sit under the loader and get pushed down. */}
+                {server && selectedEventId && !loading && (
                     <EntityCommunitySection
                         targetType="ranking"
                         targetId={`${server}_${selectedEventId}`}
