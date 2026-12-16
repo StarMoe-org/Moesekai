@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { MOE_LOGO_URL } from "@/lib/assets";
-import { STORY_STUDIO_DESKTOP_URL } from "@/lib/story-maker-fork";
+import { STORY_STUDIO_DESKTOP_URL } from "@/lib/story-studio-links";
 import ExternalLink from "@/components/ExternalLink";
 import { Button, Dialog, Icon, buttonClassName, cn } from "@/components/md3";
 import {
