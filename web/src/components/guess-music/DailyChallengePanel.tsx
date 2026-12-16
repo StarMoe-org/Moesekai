@@ -257,7 +257,7 @@ export default function DailyChallengePanel({ onPlayingChange }: DailyChallengeP
     const login = useCallback(() => signIn(), []);
 
     if (!info) {
-        if (!infoError) return <LoadingState label={t("page.guessMusicDaily.loading")} />;
+        if (!infoError) return <LoadingState reserveViewport label={t("page.guessMusicDaily.loading")} />;
     }
     if (infoError || !info) {
         const notReady = infoError === "notReady";
@@ -291,7 +291,7 @@ export default function DailyChallengePanel({ onPlayingChange }: DailyChallengeP
                 />
             );
         }
-        if (!songs.data || !tier) return <LoadingState label={t("page.guessMusicDaily.loadingSongs")} />;
+        if (!songs.data || !tier) return <LoadingState reserveViewport label={t("page.guessMusicDaily.loadingSongs")} />;
         return (
             <DailyRoundView
                 key={view.run.sessionId}

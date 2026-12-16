@@ -221,10 +221,21 @@ export function EmptyState({
     );
 }
 
-/** Centered loading block. */
-export function LoadingState({ label, className }: { label?: React.ReactNode; className?: string }) {
+/**
+ * Centered loading block.
+ *
+ * `reserveViewport`: for the page-level loader of a page whose loaded content is
+ * always taller than the viewport. While it is mounted the page root keeps a
+ * full viewport of height (globals.css, [data-page-loading]), so the footer
+ * stays below the fold instead of being pushed out when the data lands. Leave
+ * it off for pages that can finish short, or the footer would jump up instead.
+ */
+export function LoadingState({ label, className, reserveViewport = false }: { label?: React.ReactNode; className?: string; reserveViewport?: boolean }) {
     return (
-        <div className={withOverrides("flex min-h-[40vh] w-full flex-col items-center justify-center gap-4 text-on-surface-variant", className)}>
+        <div
+            data-page-loading={reserveViewport ? "" : undefined}
+            className={withOverrides("flex min-h-[40vh] w-full flex-col items-center justify-center gap-4 text-on-surface-variant", className)}
+        >
             <LoadingIndicator size={48} />
             {label && <span className="type-body-m">{label}</span>}
         </div>

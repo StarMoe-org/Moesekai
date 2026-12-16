@@ -228,7 +228,7 @@ export default function PredictionNextClient() {
                 )}
 
                 {/* Loading State */}
-                {loading && <LoadingState label={t("page.prediction.loading")} />}
+                {loading && <LoadingState reserveViewport label={t("page.prediction.loading")} />}
 
                 {/* Main Content */}
                 {!loading && activePredictionData && (

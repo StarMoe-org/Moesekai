@@ -687,7 +687,7 @@ function MusicContent() {
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 {isLoading ? (
-                    <div className={MUSIC_GRID_CLASS}>
+                    <div data-page-loading="" className={MUSIC_GRID_CLASS}>
                         {Array.from({ length: 15 }).map((_, i) => (
                             <div key={i} className="animate-pulse">
                                 <div className="rounded-md3-md overflow-hidden bg-surface-container-low">
@@ -743,7 +743,7 @@ function MusicContent() {
 export default function MusicClient() {
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState reserveViewport />}>
                 <MusicContent />
             </Suspense>
         </MainLayout>

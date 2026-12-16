@@ -350,7 +350,7 @@ function CostumesContent() {
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 {isLoading ? (
-                    <LoadingState />
+                    <LoadingState reserveViewport />
                 ) : (
                     <>
                         <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={setView} /></div>
@@ -467,5 +467,5 @@ export default function CostumesClient() {
 
 function CostumesLoadingFallback() {
     const { t } = useI18n();
-    return <LoadingState className="min-h-[50vh]" label={t("page.costumes.loadingFallback")} />;
+    return <LoadingState reserveViewport className="min-h-[50vh]" label={t("page.costumes.loadingFallback")} />;
 }

@@ -480,7 +480,7 @@ function CardsContent() {
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={handleViewChange} includeLarge /></div>
-                <CardGrid cards={displayedCards} isLoading={isLoading} view={view} skillsMap={skillsMap} />
+                <CardGrid cards={displayedCards} isLoading={isLoading} view={filtersInitialized ? view : undefined} skillsMap={skillsMap} />
 
                 {isScreenshotMode && (
                     <Banner tone="info" className="mt-8">
@@ -505,7 +505,7 @@ function CardsContent() {
 export default function CardsClient() {
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState reserveViewport />}>
                 <CardsContent />
             </Suspense>
         </MainLayout>

@@ -373,7 +373,7 @@ export default function MusicDetailPage() {
         return (
             <MainLayout>
                 <PageContainer>
-                    <LoadingState label={t("common.state.loading")} />
+                    <LoadingState reserveViewport label={t("common.state.loading")} />
                 </PageContainer>
             </MainLayout>
         );

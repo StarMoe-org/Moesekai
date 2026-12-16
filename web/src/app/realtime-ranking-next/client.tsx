@@ -249,7 +249,7 @@ function RealtimeRankingNextContent() {
                 )}
 
                 {board.isLoading && board.entries.length === 0 ? (
-                    <LoadingState label={t("page.realtimeRankingNext.loading")} />
+                    <LoadingState reserveViewport label={t("page.realtimeRankingNext.loading")} />
                 ) : (
                     <BoardList
                         entries={board.entries}
@@ -288,7 +288,7 @@ function RealtimeRankingNextContent() {
 export default function RealtimeRankingNextClient() {
     const { t } = useI18n();
     return (
-        <Suspense fallback={<LoadingState label={t("page.realtimeRankingNext.loading")} />}>
+        <Suspense fallback={<LoadingState reserveViewport label={t("page.realtimeRankingNext.loading")} />}>
             <RealtimeRankingNextContent />
         </Suspense>
     );

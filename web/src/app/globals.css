@@ -38,6 +38,13 @@
     margin-left: var(--sidebar-w);
   }
 }
+/* While a long page shows its page-level loader or skeleton (marked
+   data-page-loading), keep a full viewport of height under the app bar so the
+   footer starts below the fold and is not pushed out when the data lands. */
+[data-shortcut-page-root]:has([data-page-loading]) {
+  min-height: calc(100vh - var(--app-bar-h));
+}
+
 /* Saved nav group/order choices only apply after hydration; keep the nav
    hidden until then so the visible pane does not reshuffle. */
 :root[data-sidebar-prefs] .sidebar-nav-pending {

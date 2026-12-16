@@ -535,7 +535,7 @@ function HonorsContent() {
                    above via useQuickFilter), so the page body is a single column. */
                 <div className="min-w-0">
                     {isLoading ? (
-                        <LoadingState />
+                        <LoadingState reserveViewport />
                     ) : (
                         <>
                             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
@@ -610,7 +610,7 @@ function HonorsContent() {
                    above via useQuickFilter), so the page body is a single column. */
                 <div className="min-w-0">
                     {isBondsLoading ? (
-                        <LoadingState />
+                        <LoadingState reserveViewport />
                     ) : (
                         <>
                             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
@@ -775,7 +775,7 @@ function BondsCharacterPicker({
 function HonorsLoadingFallback() {
     const { t } = useI18n();
 
-    return <LoadingState className="min-h-[50vh]" label={t("page.honors.loadingFallback")} />;
+    return <LoadingState reserveViewport className="min-h-[50vh]" label={t("page.honors.loadingFallback")} />;
 }
 
 export default function HonorsClient() {
