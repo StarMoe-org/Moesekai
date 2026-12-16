@@ -126,6 +126,8 @@ export default function MusicDetailPage() {
     const [limitedTimeMusics, setLimitedTimeMusics] = useState<IlimitedTimeMusicsInfo[]>([]);
     const [outsideCharacters, setOutsideCharacters] = useState<Record<number, string>>({});
     const [hasPublishedLyrics, setHasPublishedLyrics] = useState(false);
+    // Until the lyrics index answers, an invisible stand-in holds the lyrics link's place (97% of songs have lyrics)
+    const [lyricsChecked, setLyricsChecked] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [mounted, setMounted] = useState(false);
@@ -166,6 +168,7 @@ export default function MusicDetailPage() {
     // Lyrics availability is optional and must never block the music detail page.
     useEffect(() => {
         setHasPublishedLyrics(false);
+        setLyricsChecked(false);
         if (!LYRICS_ENTRY_VISIBLE) return;
 
         const controller = new AbortController();
@@ -177,6 +180,9 @@ export default function MusicDetailPage() {
             })
             .catch(() => {
                 if (active) setHasPublishedLyrics(false);
+            })
+            .finally(() => {
+                if (active) setLyricsChecked(true);
             });
 
         return () => {
@@ -497,6 +503,15 @@ export default function MusicDetailPage() {
                                     {t("page.music.aliasesLabel")}
                                     <Icon path={mdKeyboardArrowDown} size={18} className={`transition-transform duration-200 ${aliasesOpen ? "rotate-180" : ""}`} />
                                 </button>
+                            )}
+                            {LYRICS_ENTRY_VISIBLE && !lyricsChecked && (
+                                <span
+                                    aria-hidden="true"
+                                    className="invisible inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md3-sm pl-2 pr-1.5 type-label-m"
+                                >
+                                    {t("page.music.goToLyrics")}
+                                    <Icon path={mdOpenInNew} size={16} />
+                                </span>
                             )}
                             {LYRICS_ENTRY_VISIBLE && hasPublishedLyrics && (
                                 <Link
