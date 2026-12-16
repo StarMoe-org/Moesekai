@@ -29,6 +29,11 @@ import { localizePathForBrowser, stripRouteLocale } from "@/lib/localized-path";
  */
 const RAIL_SHIFT_TRANSITION = "transition-[margin] duration-400 ease-md3-emphasized";
 
+// html[data-sidebar] from the head script describes the state at page load only:
+// the first AppShell to mount takes it, later mounts (after a bare route such as
+// /blank) read sessionStorage as before. AppShell keeps the attribute in sync.
+let headScriptSidebarConsumed = false;
+
 function ScreenshotParamsListener({ onChange }: { onChange: (isScreenshot: boolean) => void }) {
     const searchParams = useSearchParams();
     useEffect(() => {
@@ -141,7 +146,6 @@ function AppChrome({
     // resolved after hydration, the rail follows html[data-sidebar] in CSS.
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [sidebarResolved, setSidebarResolved] = useState(false);
-    const sidebarResolvedRef = useRef(false);
     const [hasMounted, setHasMounted] = useState(false);
     const [isScreenshotMode, setIsScreenshotMode] = useState(false);
 
@@ -356,7 +360,8 @@ function AppChrome({
     // (html[data-sidebar], same rule as below), so the rail and the content
     // margin stay exactly where the first frame put them.
     useLayoutEffect(() => {
-        const fromHeadScript = sidebarResolvedRef.current ? undefined : document.documentElement.dataset.sidebar;
+        const fromHeadScript = headScriptSidebarConsumed ? undefined : document.documentElement.dataset.sidebar;
+        headScriptSidebarConsumed = true;
         const nextSidebarOpen = isScreenshotMode
             ? false
             : immersiveMode
@@ -371,7 +376,6 @@ function AppChrome({
                 const isWideScreen = window.innerWidth >= 768 && screen.width >= 768;
                 return isWideScreen;
             })();
-        sidebarResolvedRef.current = true;
         // Deliberately synchronous in a layout effect: the resolved state must commit
         // before the next paint, or the intermediate frame is exactly the shift this avoids.
         /* eslint-disable react-hooks/set-state-in-effect */
@@ -379,6 +383,13 @@ function AppChrome({
         setSidebarResolved(true);
         /* eslint-enable react-hooks/set-state-in-effect */
     }, [immersiveMode, isScreenshotMode]);
+
+    // Keep html[data-sidebar] current, so a later remount's pending frame (before
+    // its layout effect) and the CSS fallback agree with the user's last choice.
+    useEffect(() => {
+        if (!sidebarResolved || isScreenshotMode || immersiveMode) return;
+        document.documentElement.dataset.sidebar = isSidebarOpen ? "open" : "closed";
+    }, [sidebarResolved, isSidebarOpen, isScreenshotMode, immersiveMode]);
 
     // Enable the rail transitions only once the resolved position has painted.
     useEffect(() => {
