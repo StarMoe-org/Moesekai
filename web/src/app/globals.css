@@ -20,6 +20,30 @@
 
 }
 
+/* From first paint until AppShell resolves the navigation rail (just after
+   hydration), the rail follows html[data-sidebar], which the head script in
+   app/layout.tsx sets with AppShell's own rule. AppShell then switches to the
+   same position through its state, so the content never shifts. */
+.sidebar-pending {
+  translate: -100% 0;
+}
+@media (min-width: 48rem) {
+  .sidebar-pending {
+    translate: calc(-100% - 1.5rem) 0;
+  }
+  :root[data-sidebar="open"] .sidebar-pending {
+    translate: 0 0;
+  }
+  :root[data-sidebar="open"] .shell-rail-pending {
+    margin-left: var(--sidebar-w);
+  }
+}
+/* Saved nav group/order choices only apply after hydration; keep the nav
+   hidden until then so the visible pane does not reshuffle. */
+:root[data-sidebar-prefs] .sidebar-nav-pending {
+  visibility: hidden;
+}
+
 @theme {
   --animate-pulse-fast: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   --animate-shimmer: shimmer 2s linear infinite;

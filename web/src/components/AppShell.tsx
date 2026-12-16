@@ -137,8 +137,11 @@ function AppChrome({
     const { useTrainedThumbnail, setUseTrainedThumbnail } = useTheme();
     const pageContentRef = useRef<HTMLDivElement>(null);
 
-    // Keep the initial value false to avoid hydration mismatch.
+    // Keep the initial value false to avoid hydration mismatch. Until the state is
+    // resolved after hydration, the rail follows html[data-sidebar] in CSS.
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [sidebarResolved, setSidebarResolved] = useState(false);
+    const sidebarResolvedRef = useRef(false);
     const [hasMounted, setHasMounted] = useState(false);
     const [isScreenshotMode, setIsScreenshotMode] = useState(false);
 
@@ -348,13 +351,18 @@ function AppChrome({
         return () => window.clearTimeout(timer);
     }, [routePath, immersiveMode, isScreenshotMode]);
 
-    // Restore sidebar state from sessionStorage after mount.
-    // Use two RAF ticks: set position first, then enable transitions.
-    useEffect(() => {
+    // Restore the sidebar state before the browser paints after hydration. The
+    // first time, take the state the head script already applied through CSS
+    // (html[data-sidebar], same rule as below), so the rail and the content
+    // margin stay exactly where the first frame put them.
+    useLayoutEffect(() => {
+        const fromHeadScript = sidebarResolvedRef.current ? undefined : document.documentElement.dataset.sidebar;
         const nextSidebarOpen = isScreenshotMode
             ? false
             : immersiveMode
             ? false
+            : fromHeadScript === "open" || fromHeadScript === "closed"
+            ? fromHeadScript === "open"
             : (() => {
                 const saved = sessionStorage.getItem("sidebar_open");
                 if (saved !== null) return saved === "true";
@@ -363,21 +371,21 @@ function AppChrome({
                 const isWideScreen = window.innerWidth >= 768 && screen.width >= 768;
                 return isWideScreen;
             })();
-        let raf1 = 0;
-        let raf2 = 0;
-
-        raf1 = requestAnimationFrame(() => {
-            setIsSidebarOpen(nextSidebarOpen);
-            raf2 = requestAnimationFrame(() => {
-                setHasMounted(true);
-            });
-        });
-
-        return () => {
-            cancelAnimationFrame(raf1);
-            cancelAnimationFrame(raf2);
-        };
+        sidebarResolvedRef.current = true;
+        // Deliberately synchronous in a layout effect: the resolved state must commit
+        // before the next paint, or the intermediate frame is exactly the shift this avoids.
+        /* eslint-disable react-hooks/set-state-in-effect */
+        setIsSidebarOpen(nextSidebarOpen);
+        setSidebarResolved(true);
+        /* eslint-enable react-hooks/set-state-in-effect */
     }, [immersiveMode, isScreenshotMode]);
+
+    // Enable the rail transitions only once the resolved position has painted.
+    useEffect(() => {
+        if (!sidebarResolved) return;
+        const raf = requestAnimationFrame(() => setHasMounted(true));
+        return () => cancelAnimationFrame(raf);
+    }, [sidebarResolved]);
 
     /**
      * Sidebar/drawer mutual exclusion, resolved at render rather than by writing
@@ -412,7 +420,9 @@ function AppChrome({
      * Chrome is suppressed entirely in screenshot and immersive modes, so those
      * paths keep the content flush left.
      */
-    const railOffsetClass = effectiveSidebarOpen
+    const railOffsetClass = !sidebarResolved
+        ? "shell-rail-pending"
+        : effectiveSidebarOpen
         ? (isFilterDrawerDockedOpen
             ? "md:ml-[var(--sidebar-w)] xlarge:ml-[var(--dual-rail-w)]"
             : isFilterRailCollapsed
@@ -543,6 +553,7 @@ function AppChrome({
                 {!immersiveMode && (
                     <Sidebar
                         isOpen={effectiveSidebarOpen}
+                        pending={!sidebarResolved}
                         onClose={handleSidebarClose}
                         hasMounted={hasMounted}
                         disableKeyboardNavigation={isShortcutScopeLocked}
