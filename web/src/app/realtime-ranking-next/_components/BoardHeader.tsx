@@ -147,11 +147,9 @@ export default function BoardHeader({
                                 {t("page.realtimeRankingNext.refreshing")}
                             </motion.span>
                         ) : (
-                            <>
-                                <span>{t("page.realtimeRankingNext.refresh")}</span>
-                                <RefreshCountdown />
-                            </>
+                            <span>{t("page.realtimeRankingNext.refresh")}</span>
                         )}
+                        <RefreshCountdown isRefreshing={isRefreshing} />
                     </Button>
                 </div>
             </div>
@@ -161,18 +159,24 @@ export default function BoardHeader({
 
 /**
  * Seconds until the next poll. It ticks in this leaf so the per-second update
- * re-renders only this span, not the page and its whole board. It mounts each
- * time a refresh finishes (the button shows "refreshing" meanwhile), which
- * restarts it from the full interval.
+ * re-renders only this span, not the page and its whole board. Like the poll
+ * timer it restarts from the full interval when a refresh starts, and it is
+ * hidden while the button shows "refreshing".
  */
-function RefreshCountdown() {
+function RefreshCountdown({ isRefreshing }: { isRefreshing: boolean }) {
     const full = Math.floor(POLL_INTERVAL / 1000);
     const [countdown, setCountdown] = useState(full);
+    const [wasRefreshing, setWasRefreshing] = useState(isRefreshing);
+    if (isRefreshing !== wasRefreshing) {
+        setWasRefreshing(isRefreshing);
+        if (isRefreshing) setCountdown(full);
+    }
     useEffect(() => {
         const timer = window.setInterval(() => {
             setCountdown((prev) => (prev <= 1 ? full : prev - 1));
         }, 1000);
         return () => window.clearInterval(timer);
     }, [full]);
+    if (isRefreshing) return null;
     return <span className="tabular-nums opacity-85">{countdown}s</span>;
 }
