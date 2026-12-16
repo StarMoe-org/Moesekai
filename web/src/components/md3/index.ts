@@ -30,7 +30,7 @@ export { Dialog } from "./Dialog";
 export type { DialogProps, DialogSize } from "./Dialog";
 export { BottomSheet, SideSheet } from "./Sheet";
 export type { SideSheetProps } from "./Sheet";
-export { LinearProgress, CircularProgress, LoadingIndicator } from "./Progress";
+export { LinearProgress, CircularProgress, LoadingIndicator, MikuGauge } from "./Progress";
 export { Menu } from "./Menu";
 export type { MenuItemDef, MenuProps } from "./Menu";
 export { List, ListItem, Divider, Badge, Tooltip, Snackbar } from "./Misc";

@@ -50,7 +50,7 @@ export default function AboutClient() {
     const { t } = useI18n();
 
     return (
-        <MainLayout showLoader={true}>
+        <MainLayout>
             <PageContainer className="z-10 max-w-5xl flex-grow">
                 <PageHeader title={t("page.about.title")} description={t("page.about.description")} className="animate-fade-in-up" />
 

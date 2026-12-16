@@ -3,6 +3,7 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useR
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import MainNavbar from "./MainNavbar";
 import Sidebar from "./Sidebar";
+import SekaiLoader from "./SekaiLoader";
 import MainFooter from "./MainFooter";
 import ScrollToTop from "./ScrollToTop";
 import FilterDrawer from "./FilterDrawer";
@@ -58,6 +59,13 @@ function hasOverlayHistoryState() {
  * embed, a popup) must be added here. Decided by route rather than by the page so the server
  * renders the same shell the client hydrates.
  */
+/**
+ * Pages that open behind the launch screen (SekaiLoader) on a page load: home, about, changelog
+ * and patreon. It is rendered here, ahead of the chrome, so it is the first thing in the HTML
+ * and sits above the app bar (the page root is its own stacking context).
+ */
+const LAUNCH_SCREEN_ROUTE = /^(?:\/(?:about|changelog|patreon)?\/?)?$/;
+
 const BARE_ROUTE = /^\/(?:blank|leave|chart-image|(?:guess-who|guess-jacket)\/multiplayer)(?:\/|$)/;
 const SETUP_COMPLETED_KEY = "moesekai_setup_completed";
 const OAUTH_MIGRATION_PROMPT_KEY = "moesekai_oauth_migration_prompt_v1";
@@ -105,6 +113,11 @@ export function useShellImmersiveMode(immersiveMode: boolean) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const routePath = stripRouteLocale(pathname);
+    // Marks the document once the app has hydrated: the launch screen (SekaiLoader) belongs to
+    // page loads only, never to client-side navigations after this.
+    useEffect(() => {
+        document.documentElement.dataset.appHydrated = "true";
+    }, []);
     const isLegacyGameRoute = /^\/(?:guess-who|guess-jacket)\/multiplayer(?:\/|$)/.test(routePath);
     useEffect(() => {
         document.documentElement.dataset.legacyGame = String(isLegacyGameRoute);
@@ -119,6 +132,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
     return (
         <AppShellContext.Provider value={value}>
+            {LAUNCH_SCREEN_ROUTE.test(routePath) && <SekaiLoader />}
             {BARE_ROUTE.test(routePath)
                 ? children
                 : <AppChrome immersiveMode={immersiveCount > 0}>{children}</AppChrome>}

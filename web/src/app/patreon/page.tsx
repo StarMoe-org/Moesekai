@@ -12,7 +12,7 @@ export const generateMetadata = pageMetadata("patreon");
 
 export default function PatreonPage() {
     return (
-        <MainLayout showLoader={true}>
+        <MainLayout>
             <PageContainer className="z-10 max-w-3xl flex-grow">
                 <PageHeader title="支持 moesekai!" />
 

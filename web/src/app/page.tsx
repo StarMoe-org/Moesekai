@@ -248,7 +248,7 @@ export default function Home() {
   }, [showSettingsHint]);
 
   return (
-    <MainLayout showLoader={true}>
+    <MainLayout>
       {showSetup && (
         <SetupGuide
           onComplete={(showHint) => {

@@ -1,148 +1,106 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { MikuGauge } from "@/components/md3/Progress";
 
+/** Never later than this after navigation start is the page shown. */
+const READY_CAP_MS = 1200;
+/** How long the hair takes to settle at full before the completion hop. */
+const FILL_SETTLE_MS = 250;
+/** The game's completion clip lasts 0.55 s; the screen fades during its landing. */
+const FADE_AFTER_HOP_MS = 200;
+const FADE_MS = 300;
+/** Past this the CSS fail-safe (md3-loading.css) has already hidden the screen. */
+const FAILSAFE_MS = 3900;
+
+/** Hair progress the CSS has reached on its own, read from the fill window's transform. */
+function cssProgress(root: HTMLElement | null): number {
+    const fill = root?.querySelector<HTMLElement>(".mk-fill");
+    if (!fill) return 0;
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(fill).transform);
+    const height = fill.getBoundingClientRect().height || 1;
+    return Math.max(0, Math.min(1, 1 - matrix.m42 / height));
+}
+
+/**
+ * Launch screen for a page load: the game's download indicator, Miku whose hair fills as
+ * the page gets ready, then her completion hop as the screen fades. It is in the server
+ * HTML and styled by global CSS, so it is complete from the first frame; until the app
+ * takes over, the hair fills on its own. Client-side navigations (after AppShell marks the
+ * document hydrated) never show it.
+ */
 export default function SekaiLoader() {
-  const [loading, setLoading] = useState(true);
-  const [phase, setPhase] = useState<'loading' | 'waiting' | 'complete'>('loading');
+    const [show] = useState(() => typeof document === "undefined" || document.documentElement.dataset.appHydrated !== "true");
+    const rootRef = useRef<HTMLDivElement>(null);
+    const [live, setLive] = useState(false);
+    const [progress, setProgress] = useState<number | undefined>(undefined);
+    const [done, setDone] = useState(false);
+    const [out, setOut] = useState(false);
+    const [gone, setGone] = useState(false);
 
-  useEffect(() => {
-    // Phase 1: Fast load to 90% (0.5s)
-    const waitTimer = setTimeout(() => {
-      setPhase('waiting');
-    }, 500);
-
-    // Simulate actual loading completion after 1.5s
-    const loadTimer = setTimeout(() => {
-      setPhase('complete');
-      // Hide overlay after completion animation (400ms matches CSS transition)
-      const hideTimer = setTimeout(() => setLoading(false), 400);
-      return () => clearTimeout(hideTimer);
-    }, 1500);
-
-    return () => {
-      clearTimeout(waitTimer);
-      clearTimeout(loadTimer);
-    };
-  }, []);
-
-  if (!loading) return null;
-
-  return (
-    <>
-      <style jsx global>{`
-        .loading-overlay {
-          position: fixed;
-          top: 0;
-          left: 0;
-          width: 100%;
-          height: 100%;
-          z-index: 9999;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          
-          background-color: var(--md-sys-color-surface);
-          
-          transition: opacity 0.4s cubic-bezier(0.2, 0, 0, 1), visibility 0.4s cubic-bezier(0.2, 0, 0, 1);
+    useEffect(() => {
+        if (!show) return;
+        const timers: ReturnType<typeof setTimeout>[] = [];
+        const later = (ms: number, run: () => void) => timers.push(setTimeout(run, ms));
+        const sinceStart = performance.now();
+        if (sinceStart > FAILSAFE_MS) {
+            // The CSS fail-safe is hiding it, or about to: fade it out (the transition outranks
+            // that animation), then drop it.
+            const frame = requestAnimationFrame(() => setOut(true));
+            const timer = setTimeout(() => setGone(true), FADE_MS + 50);
+            return () => {
+                cancelAnimationFrame(frame);
+                clearTimeout(timer);
+            };
         }
 
+        // Take over from the CSS fill at the point it reached, then step on real milestones.
+        let reached = cssProgress(rootRef.current);
+        const step = (value: number) => {
+            reached = Math.max(reached, value);
+            setProgress(reached);
+        };
+        const frame = requestAnimationFrame(() => {
+            setLive(true);
+            step(Math.max(reached, 0.7)); // hydrated
+        });
 
-        .loading-overlay.hidden {
-          opacity: 0;
-          visibility: hidden;
-          pointer-events: none;
-        }
-        
-        /* Miku Loader Container */
-        .loader-container {
-          position: relative;
-          width: min(400px, 60vw);
-          aspect-ratio: 6 / 1;
-          margin-bottom: 20px;
-        }
-        
-        /* Common mask style */
-        .miku-layer {
-          position: absolute;
-          top: 0;
-          left: 0;
-          width: 100%;
-          height: 100%;
-          -webkit-mask-image: url('/loading.webp');
-          mask-image: url('/loading.webp');
-          -webkit-mask-size: contain;
-          mask-size: contain;
-          -webkit-mask-repeat: no-repeat;
-          mask-repeat: no-repeat;
-          -webkit-mask-position: center;
-          mask-position: center;
-        }
-        
-        /* Base layer - light cyan (unloaded) */
-        .base {
-          background-color: var(--md-sys-color-secondary-container);
-          z-index: 1;
-        }
-        
-        /* Progress wrapper */
-        .progress-wrapper {
-          position: absolute;
-          top: 0;
-          left: 0;
-          height: 100%;
-          width: 0%;
-          overflow: hidden;
-          z-index: 2;
-          transition: width 0.3s ease-out;
-        }
-        
-        /* Phase animations */
-        .progress-wrapper.loading {
-          animation: miku-load-fast 0.5s ease-out forwards;
-        }
-        .progress-wrapper.waiting {
-          width: 90%;
-        }
-        .progress-wrapper.complete {
-          width: 100%;
-        }
-        
-        /* Progress color layer */
-        .progress-color {
-          width: min(400px, 60vw);
-          height: 100%;
-          background-color: var(--md-sys-color-primary);
-        }
-        
-        @keyframes miku-load-fast {
-          0% { width: 0%; }
-          100% { width: 90%; }
-        }
-        
-        .loading-text {
-          color: var(--md-sys-color-on-surface-variant);
-          font-size: 14px;
-          line-height: 20px;
-          font-weight: 500;
-          letter-spacing: 0.1px;
-          animation: pulse 1.5s ease-in-out infinite;
-        }
-        @keyframes pulse {
-          0%, 100% { opacity: 0.5; }
-          50% { opacity: 1; }
-        }
-      `}</style>
+        let finished = false;
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            step(1);
+            later(FILL_SETTLE_MS, () => {
+                setDone(true);
+                later(FADE_AFTER_HOP_MS, () => {
+                    setOut(true);
+                    later(FADE_MS, () => setGone(true));
+                });
+            });
+        };
+        // Ready once the page has loaded (or shortly after hydration), never later than the cap.
+        const onLoad = () => later(80, finish);
+        if (document.readyState === "complete") onLoad();
+        else window.addEventListener("load", onLoad, { once: true });
+        later(400, finish);
+        later(Math.max(0, READY_CAP_MS - sinceStart), finish);
 
-      <div className={`loading-overlay ${phase === 'complete' ? "hidden" : ""}`}>
-        <div className="loader-container">
-          <div className="miku-layer base"></div>
-          <div className={`progress-wrapper ${phase}`}>
-            <div className="miku-layer progress-color"></div>
-          </div>
+        return () => {
+            cancelAnimationFrame(frame);
+            window.removeEventListener("load", onLoad);
+            timers.forEach(clearTimeout);
+        };
+    }, [show]);
+
+    if (!show || gone) return null;
+    return (
+        <div
+            ref={rootRef}
+            className="mk-splash"
+            data-live={live ? "" : undefined}
+            data-out={out ? "" : undefined}
+            aria-hidden="true"
+        >
+            <MikuGauge width={120} progress={progress} done={done} />
         </div>
-        <div className="loading-text">Connecting to SEKAI...</div>
-      </div>
-    </>
-  );
+    );
 }

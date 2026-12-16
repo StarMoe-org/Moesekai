@@ -204,40 +204,149 @@ export function CircularProgress({ value, size = 48, strokeWidth = 4, className,
     );
 }
 
+/* --------------------------------------------------------------------------
+   Loading indicator: the game's download indicator (UIPartsDownloadIndicator),
+   Miku whose hair fills from the bottom while she blinks, over three pulsing
+   dots. Shapes, colours and timings live in styles/md3-loading.css.
+   -------------------------------------------------------------------------- */
+
+const EYE_CLASSES = ["mk-eye-open", "mk-eye-half", "mk-eye-shut", "mk-eye-happy"] as const;
+
+type MikuStyle = React.CSSProperties & { "--mk-w"?: string; "--mk-p"?: string };
+
+function MikuDots() {
+    return (
+        <span className="mk-dots">
+            <span className="mk-dot" />
+            <span className="mk-dot" />
+            <span className="mk-dot" />
+        </span>
+    );
+}
+
 /**
- * M3 Expressive loading indicator: an active-indicator shape that morphs
- * through the Material shape library while rotating. Pure CSS (clip-path).
+ * The game's Miku gauge. `progress` (0–1) fills the hair; without it the hair
+ * fills on its own (`auto`), fast at first and then creeping towards full.
+ * `done` plays the game's completion: the happy face and a hop.
+ */
+export function MikuGauge({
+    width,
+    progress,
+    done = false,
+    dots = true,
+    className,
+}: {
+    width: number;
+    progress?: number;
+    done?: boolean;
+    dots?: boolean;
+    className?: string;
+}) {
+    const style: MikuStyle = { "--mk-w": `${width}px` };
+    if (progress !== undefined) style["--mk-p"] = `${Math.max(0, Math.min(1, progress)) * 100}%`;
+    return (
+        <span className={cn("mk", progress === undefined && "mk-auto", done && "mk-done", className)} style={style} aria-hidden="true">
+            <span className="mk-head">
+                <span className="mk-layer mk-base" />
+                <span className="mk-fill">
+                    <span className="mk-fill-in">
+                        <span className="mk-layer mk-hair" />
+                    </span>
+                </span>
+                <span className="mk-layer mk-cheeks" />
+                <span className="mk-layer mk-outline" />
+                {EYE_CLASSES.map((eye) => <span key={eye} className={cn("mk-layer mk-eye", eye)} />)}
+            </span>
+            {dots && <MikuDots />}
+        </span>
+    );
+}
+
+/*
+ * When one loader replaces another during the same wait (a Suspense fallback
+ * giving way to the page's own loader), the new one carries on from the
+ * progress the first had reached instead of filling from empty again. Only a
+ * loader that has just gone hands over: one still on screen elsewhere does not.
+ */
+const HANDOFF_GRACE_MS = 500;
+let handoff: { start: number; until: number } | null = null;
+
+function fillAnimations(element: HTMLElement): Animation[] {
+    return element
+        .getAnimations({ subtree: true })
+        .filter((animation) => (animation as CSSAnimation).animationName?.startsWith("mk-progress"));
+}
+
+function useLoadingHandoff() {
+    const ref = React.useRef<HTMLSpanElement>(null);
+    React.useLayoutEffect(() => {
+        const element = ref.current;
+        const now = document.timeline?.currentTime;
+        if (!element || typeof now !== "number" || typeof element.getAnimations !== "function") return;
+        const fills = fillAnimations(element);
+        // The dots-only size has no fill: nothing to take over or to hand on.
+        if (fills.length === 0) return;
+        let start: number;
+        if (handoff && now <= handoff.until) {
+            start = handoff.start;
+            for (const animation of fills) animation.currentTime = now - start;
+        } else {
+            const current = fills[0]?.currentTime;
+            start = now - (typeof current === "number" ? current : 0);
+        }
+        return () => {
+            const end = document.timeline?.currentTime;
+            if (typeof end === "number") handoff = { start, until: end + HANDOFF_GRACE_MS };
+        };
+    }, []);
+    return ref;
+}
+
+/**
+ * Indeterminate loading indicator. From 40 px it is the game's Miku gauge
+ * (`size` is her width); smaller sizes show the gauge's three dots alone, as
+ * the line art would be thinner than a pixel.
  */
 export function LoadingIndicator({
     size = 48,
     contained,
+    surface,
     className,
     "aria-label": label,
 }: {
     size?: number;
     /** Show on a tinted disc (for use over images and other content). */
     contained?: boolean;
+    /**
+     * What it sits on when that is not the page surface: `dark` for scrims (dark in both
+     * themes), `inverse` for the inverse surface. The colours follow the backdrop.
+     */
+    surface?: "dark" | "inverse";
     className?: string;
     "aria-label"?: string;
 }) {
     const { t } = useI18n();
+    const ref = useLoadingHandoff();
+    const compact = !contained && size < 40;
     return (
         <span
+            ref={ref}
             role="progressbar"
             aria-label={label ?? t("common.md3.loading")}
             className={withOverrides(
-                "inline-flex items-center justify-center",
-                // A pale disc with the accent shape inside, well clear of its edge: the seed-colored
-                // disc with a near-black shape on it read as a heavy ring.
-                contained && "rounded-full bg-secondary-container shadow-elev-1",
+                cn("inline-flex items-center justify-center", contained && "mk-disc", surface && `mk-on-${surface}`),
                 className,
             )}
-            style={{ width: size, height: size }}
+            // Contained and dots-only keep the square footprint the indicator always had.
+            style={contained ? { width: size, height: size } : compact ? { width: Math.round(size * 1.25), height: size } : undefined}
         >
-            <span
-                className="md3-loading-shape block bg-primary"
-                style={{ width: size * (contained ? 0.66 : 0.79), height: size * (contained ? 0.66 : 0.79) }}
-            />
+            {compact ? (
+                <span className="mk mk-compact" style={{ "--mk-w": `${Math.round(size * 1.25)}px` } as MikuStyle} aria-hidden="true">
+                    <MikuDots />
+                </span>
+            ) : (
+                <MikuGauge width={contained ? Math.round(size * 0.68) : size} />
+            )}
         </span>
     );
 }

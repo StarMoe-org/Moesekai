@@ -645,6 +645,36 @@ test("progress indicators expose localized default names and preserve explicit l
     assert.equal(indicators[3].getAttribute("aria-valuenow"), "25");
 });
 
+test("loading indicator is the Miku gauge from 40 px, the dots alone below, and follows its backdrop", async () => {
+    const { LoadingIndicator } = md3("Progress.tsx");
+    await render(h(React.Fragment, null,
+        h(LoadingIndicator),
+        h(LoadingIndicator, { size: 24 }),
+        h(LoadingIndicator, { contained: true }),
+        h(LoadingIndicator, { size: 32, surface: "dark" }),
+        h(LoadingIndicator, { surface: "inverse" })));
+    const [plain, small, contained, onDark, inverse] = [...host.querySelectorAll('[role="progressbar"]')];
+    for (const layer of ["mk-base", "mk-hair", "mk-cheeks", "mk-outline", "mk-eye-open", "mk-eye-half", "mk-eye-shut", "mk-eye-happy"]) {
+        assert.ok(plain.querySelector(`.mk-head .${layer}`), layer);
+    }
+    assert.ok(plain.querySelector(".mk-fill .mk-fill-in .mk-hair"));
+    assert.equal(plain.querySelectorAll(".mk-dot").length, 3);
+    // Below 40 px: the dots alone, in the footprint's height.
+    assert.equal(small.querySelector(".mk-head"), null);
+    assert.equal(small.querySelectorAll(".mk-dot").length, 3);
+    assert.equal(small.style.height, "24px");
+    assert.ok(contained.classList.contains("mk-disc"));
+    assert.ok(contained.querySelector(".mk-head"));
+    assert.ok(onDark.classList.contains("mk-on-dark"));
+    assert.ok(inverse.classList.contains("mk-on-inverse"));
+
+    // Every layer has its shape in the stylesheet.
+    const css = readFileSync(path.join(webRoot, "src/styles/md3-loading.css"), "utf8");
+    for (const shape of ["base", "hair", "outline", "eye-open", "eye-half", "eye-shut", "eye-happy", "cheeks"]) {
+        assert.match(css, new RegExp(`\\.mk-${shape} \\{ --mk-shape: url\\("data:image/svg\\+xml,`), shape);
+    }
+});
+
 test("withOverrides drops the defaults a caller's className sets, whatever order Tailwind emits them in", () => {
     const { withOverrides } = md3("cn.ts");
     // Tailwind emits p-0 before p-4 and w-auto before w-full, so joining both would keep the default.
