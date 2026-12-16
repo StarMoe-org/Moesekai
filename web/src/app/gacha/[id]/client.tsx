@@ -240,9 +240,11 @@ export default function GachaDetailClient() {
             try {
                 setIsLoading(true);
 
+                // Cached like every other page (IndexedDB + ?v=<masterdata version>); the
+                // gacha list has usually just fetched the same two files.
                 const [gachasData, cardsData] = await Promise.all([
-                    fetchMasterData<IGachaInfo[]>("gachas.json", true),
-                    fetchMasterData<ICardInfo[]>("cards.json", true)
+                    fetchMasterData<IGachaInfo[]>("gachas.json"),
+                    fetchMasterData<ICardInfo[]>("cards.json")
                 ]);
 
                 const gachaIdNum = parseInt(gachaId, 10);
