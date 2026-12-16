@@ -37165,7 +37165,33 @@
     "audio": [
      "se_0231_01"
     ],
-    "jacket": "jacket_s_231"
+    "jacket": "jacket_s_231",
+    "media": [
+     {
+      "url": "https://www.nicovideo.jp/watch/so40969553",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "アイデンティティ / 宵崎 奏 × 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=YsSShYaKOvk",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "アイデンティティ / 宵崎 奏 × 初音ミク",
+      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=-lT4difQ-W8",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "アイデンティティ",
+      "author": "Nightcord at 25:00 - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 377328,
+     "utaitedb": 56100
+    }
    }
   },
   "sekaiIds": {
@@ -37599,6 +37625,52 @@
      "se_0234_01"
     ],
     "jacket": "jacket_s_234"
+   },
+   "cd": {
+    "media": [
+     {
+      "url": "https://www.nicovideo.jp/watch/so40968855",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "徳川カップヌードル禁止令 / 草薙寧々 / ネネロボ × ミクダヨー / 鏡音レン / KAITO"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=jPXAgWkqbo4",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "徳川カップヌードル禁止令 / 草薙寧々 & ネネロボ × ミクダヨー & 鏡音レン & KAITO",
+      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=-A74b7vzXdw",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "徳川カップヌードル禁止令",
+      "author": "Kusanagi Nene - Topic"
+     },
+     {
+      "url": "https://soundcloud.com/mitchiem/tokugawa-cupnoodle-kinshirei",
+      "provider": "soundcloud",
+      "pvType": "Other",
+      "author": "SoundCloud - instrumental"
+     },
+     {
+      "url": "https://mitchie-m.bandcamp.com/track/tokugawa-cupnoodle-interdiction-instrumental",
+      "provider": "bandcamp",
+      "pvType": "Other",
+      "author": "Bandcamp - instrumental"
+     },
+     {
+      "url": "https://open.spotify.com/track/3uPMazAfGczdNk9wJHfNrI",
+      "provider": "spotify",
+      "pvType": "Other",
+      "author": "Spotify"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 385757,
+     "utaitedb": 56190
+    }
    }
   },
   "sekaiIds": {
