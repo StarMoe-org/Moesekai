@@ -62,7 +62,7 @@ export default function ChangelogClient({ entries }: { entries: ChangelogEntry[]
     const { t } = useI18n();
 
     return (
-        <MainLayout showLoader={true}>
+        <MainLayout>
             <PageContainer className="z-10 max-w-3xl flex-grow">
                 <PageHeader title={t("page.changelog.title")} description={t("page.changelog.subtitle")} />
 

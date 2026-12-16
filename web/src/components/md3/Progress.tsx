@@ -4,6 +4,14 @@ import { animate, useAnimationFrame, useMotionValue, useReducedMotion } from "fr
 import { cn, withOverrides } from "./cn";
 import { useI18n } from "@/contexts/I18nContext";
 import { md3EasingEmphasizedAccelerate, md3EasingStandard } from "@/lib/motion";
+import {
+    MIKU_GAUGE_BASE,
+    MIKU_GAUGE_CHEEKS,
+    MIKU_GAUGE_EYES,
+    MIKU_GAUGE_HAIR,
+    MIKU_GAUGE_OUTLINE,
+    MIKU_GAUGE_VIEWBOX,
+} from "./mikuGauge";
 
 /* ==========================================================================
    M3 progress indicators + M3 Expressive LoadingIndicator (morphing shape).
@@ -204,9 +212,122 @@ export function CircularProgress({ value, size = 48, strokeWidth = 4, className,
     );
 }
 
+/* --------------------------------------------------------------------------
+   Loading indicator: the game's download indicator (UIPartsDownloadIndicator),
+   Miku whose hair fills from the bottom while she blinks, over three pulsing
+   dots. Shapes in ./mikuGauge.ts, colours and timings in styles/md3-loading.css.
+   -------------------------------------------------------------------------- */
+
+const EYE_CLASSES = ["mk-eye-open", "mk-eye-half", "mk-eye-shut", "mk-eye-happy"] as const;
+
+type MikuStyle = React.CSSProperties & { "--mk-w"?: string; "--mk-p"?: string };
+
+function MikuDots() {
+    return (
+        <span className="mk-dots">
+            <span className="mk-dot" />
+            <span className="mk-dot" />
+            <span className="mk-dot" />
+        </span>
+    );
+}
+
 /**
- * M3 Expressive loading indicator: an active-indicator shape that morphs
- * through the Material shape library while rotating. Pure CSS (clip-path).
+ * The game's Miku gauge. `progress` (0–1) fills the hair; without it the hair
+ * fills on its own (`auto`), fast at first and then creeping towards full.
+ * `done` plays the game's completion: the happy face and a hop.
+ */
+export function MikuGauge({
+    width,
+    progress,
+    done = false,
+    dots = true,
+    className,
+}: {
+    width: number;
+    progress?: number;
+    done?: boolean;
+    dots?: boolean;
+    className?: string;
+}) {
+    const style: MikuStyle = { "--mk-w": `${width}px` };
+    if (progress !== undefined) style["--mk-p"] = `${Math.max(0, Math.min(1, progress)) * 100}%`;
+    return (
+        <span className={cn("mk", progress === undefined && "mk-auto", done && "mk-done", className)} style={style} aria-hidden="true">
+            <span className="mk-head">
+                <svg className="mk-layer" viewBox={MIKU_GAUGE_VIEWBOX}>
+                    <path className="mk-base" d={MIKU_GAUGE_BASE} />
+                </svg>
+                <span className="mk-fill">
+                    <span className="mk-fill-in">
+                        <svg className="mk-layer" viewBox={MIKU_GAUGE_VIEWBOX}>
+                            <path className="mk-hair" d={MIKU_GAUGE_HAIR} />
+                        </svg>
+                    </span>
+                </span>
+                <svg className="mk-layer" viewBox={MIKU_GAUGE_VIEWBOX}>
+                    <g className="mk-cheeks">
+                        {MIKU_GAUGE_CHEEKS.map(([cx, cy]) => <circle key={cx} cx={cx} cy={cy} r={5} />)}
+                    </g>
+                    <path className="mk-line" d={MIKU_GAUGE_OUTLINE} fillRule="evenodd" />
+                    {MIKU_GAUGE_EYES.map((d, i) => (
+                        <path key={EYE_CLASSES[i]} className={cn("mk-line mk-eye", EYE_CLASSES[i])} d={d} fillRule="evenodd" />
+                    ))}
+                </svg>
+            </span>
+            {dots && <MikuDots />}
+        </span>
+    );
+}
+
+/*
+ * When one loader replaces another during the same wait (a Suspense fallback
+ * giving way to the page's own loader), the new one carries on from the
+ * progress the first had reached instead of filling from empty again.
+ */
+let loadingEpisodeStart: number | null = null;
+let liveLoaders = 0;
+let episodeEndTimer: ReturnType<typeof setTimeout> | undefined;
+
+function useSharedLoadingClock() {
+    const ref = React.useRef<HTMLSpanElement>(null);
+    React.useLayoutEffect(() => {
+        const element = ref.current;
+        liveLoaders += 1;
+        if (episodeEndTimer) {
+            clearTimeout(episodeEndTimer);
+            episodeEndTimer = undefined;
+        }
+        const now = document.timeline?.currentTime;
+        if (element && typeof now === "number" && typeof element.getAnimations === "function") {
+            const fills = element
+                .getAnimations({ subtree: true })
+                .filter((animation) => (animation as CSSAnimation).animationName?.startsWith("mk-progress"));
+            if (loadingEpisodeStart === null) {
+                const current = fills[0]?.currentTime;
+                loadingEpisodeStart = now - (typeof current === "number" ? current : 0);
+            } else {
+                const elapsed = now - loadingEpisodeStart;
+                for (const animation of fills) animation.currentTime = elapsed;
+            }
+        }
+        return () => {
+            liveLoaders -= 1;
+            if (liveLoaders === 0) {
+                episodeEndTimer = setTimeout(() => {
+                    loadingEpisodeStart = null;
+                    episodeEndTimer = undefined;
+                }, 500);
+            }
+        };
+    }, []);
+    return ref;
+}
+
+/**
+ * Indeterminate loading indicator. From 40 px it is the game's Miku gauge
+ * (`size` is her width); smaller sizes show the gauge's three dots alone, as
+ * the line art would be thinner than a pixel.
  */
 export function LoadingIndicator({
     size = 48,
@@ -221,23 +342,24 @@ export function LoadingIndicator({
     "aria-label"?: string;
 }) {
     const { t } = useI18n();
+    const ref = useSharedLoadingClock();
+    const compact = !contained && size < 40;
     return (
         <span
+            ref={ref}
             role="progressbar"
             aria-label={label ?? t("common.md3.loading")}
-            className={withOverrides(
-                "inline-flex items-center justify-center",
-                // A pale disc with the accent shape inside, well clear of its edge: the seed-colored
-                // disc with a near-black shape on it read as a heavy ring.
-                contained && "rounded-full bg-secondary-container shadow-elev-1",
-                className,
-            )}
-            style={{ width: size, height: size }}
+            className={withOverrides(cn("inline-flex items-center justify-center", contained && "mk-disc"), className)}
+            // Contained and dots-only keep the square footprint the indicator always had.
+            style={contained ? { width: size, height: size } : compact ? { width: Math.round(size * 1.25), height: size } : undefined}
         >
-            <span
-                className="md3-loading-shape block bg-primary"
-                style={{ width: size * (contained ? 0.66 : 0.79), height: size * (contained ? 0.66 : 0.79) }}
-            />
+            {compact ? (
+                <span className="mk mk-compact" style={{ "--mk-w": `${Math.round(size * 1.25)}px` } as MikuStyle} aria-hidden="true">
+                    <MikuDots />
+                </span>
+            ) : (
+                <MikuGauge width={contained ? Math.round(size * 0.68) : size} />
+            )}
         </span>
     );
 }
