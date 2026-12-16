@@ -226,12 +226,15 @@ function RealtimeRankingNextContent() {
                 )}
 
                 {board.error && (
-                    <ErrorState
-                        className="mb-6"
-                        title={t("page.realtimeRankingNext.loadFailed")}
-                        retryLabel={t("common.action.retry")}
-                        onRetry={board.refresh}
-                    />
+                    // With no board to show, keep the viewport the loader reserved (data-page-reserve).
+                    <div data-page-reserve={board.entries.length === 0 ? "" : undefined}>
+                        <ErrorState
+                            className="mb-6"
+                            title={t("page.realtimeRankingNext.loadFailed")}
+                            retryLabel={t("common.action.retry")}
+                            onRetry={board.refresh}
+                        />
+                    </div>
                 )}
 
                 {board.isLoading && board.entries.length === 0 ? (

@@ -224,7 +224,10 @@ export default function PredictionNextClient() {
 
                 {/* Error Message */}
                 {error && (
-                    <ErrorState title={t("common.state.loadingFailed")} message={error} className="mb-6" />
+                    // Keeps the viewport the loader reserved (data-page-reserve), so the footer does not jump up.
+                    <div data-page-reserve="">
+                        <ErrorState title={t("common.state.loadingFailed")} message={error} className="mb-6" />
+                    </div>
                 )}
 
                 {/* Loading State */}
@@ -537,7 +540,7 @@ export default function PredictionNextClient() {
                 {/* Empty State */}
                 {
                     !loading && !activePredictionData && !error && selectedEventId && (
-                        <EmptyState icon={mdTimeline} title={t("page.prediction.empty")} />
+                        <EmptyState reserveViewport icon={mdTimeline} title={t("page.prediction.empty")} />
                     )
                 }
 
