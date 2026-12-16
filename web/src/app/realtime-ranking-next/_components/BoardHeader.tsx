@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
@@ -13,6 +14,7 @@ import {
     REALTIME_RANKING_LINE_OPTIONS,
     RealtimeRankingLine,
 } from "@/lib/realtime-ranking-line";
+import { POLL_INTERVAL } from "../_hooks/useRealtimeBoard";
 
 interface BoardHeaderProps {
     region: RealtimeRankingRegion;
@@ -22,7 +24,6 @@ interface BoardHeaderProps {
     updatedAt?: number;
     eventId?: number;
     totalEntries: number;
-    countdown: number;
     isRefreshing: boolean;
     /** The last fetch failed, so the board may be stale or empty. */
     syncFailed?: boolean;
@@ -39,7 +40,6 @@ export default function BoardHeader({
     updatedAt,
     eventId,
     totalEntries,
-    countdown,
     isRefreshing,
     syncFailed = false,
     onRefresh,
@@ -149,7 +149,7 @@ export default function BoardHeader({
                         ) : (
                             <>
                                 <span>{t("page.realtimeRankingNext.refresh")}</span>
-                                <span className="tabular-nums opacity-85">{countdown}s</span>
+                                <RefreshCountdown />
                             </>
                         )}
                     </Button>
@@ -157,4 +157,22 @@ export default function BoardHeader({
             </div>
         </div>
     );
+}
+
+/**
+ * Seconds until the next poll. It ticks in this leaf so the per-second update
+ * re-renders only this span, not the page and its whole board. It mounts each
+ * time a refresh finishes (the button shows "refreshing" meanwhile), which
+ * restarts it from the full interval.
+ */
+function RefreshCountdown() {
+    const full = Math.floor(POLL_INTERVAL / 1000);
+    const [countdown, setCountdown] = useState(full);
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            setCountdown((prev) => (prev <= 1 ? full : prev - 1));
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [full]);
+    return <span className="tabular-nums opacity-85">{countdown}s</span>;
 }

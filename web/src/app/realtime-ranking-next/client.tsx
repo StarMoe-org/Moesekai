@@ -20,7 +20,7 @@ import CurrentEventCard from "@/components/realtime-ranking/CurrentEventCard";
 import ParkingPeriodsModal from "@/components/realtime-ranking/ParkingPeriodsModal";
 import BoardHeader from "./_components/BoardHeader";
 import BoardList from "./_components/BoardList";
-import { useRealtimeBoard, POLL_INTERVAL } from "./_hooks/useRealtimeBoard";
+import { useRealtimeBoard } from "./_hooks/useRealtimeBoard";
 import { useChurnData } from "./_hooks/useChurnData";
 import { useCurrentEvent } from "./_hooks/useCurrentEvent";
 import {
@@ -66,7 +66,6 @@ function RealtimeRankingNextContent() {
     const line = useRealtimeRankingLine();
     const [boardMode, setBoardMode] = useState<RealtimeRankingNextBoardMode>("overall");
     const [masterData, setMasterData] = useState<RealtimeRankingMasterData>(EMPTY_MASTER_DATA);
-    const [countdown, setCountdown] = useState(Math.floor(POLL_INTERVAL / 1000));
     const [trackedUserId, setTrackedUserId] = useState<string | null>(null);
 
     const [showChurn, setShowChurn] = useState<boolean>(false);
@@ -134,18 +133,6 @@ function RealtimeRankingNextContent() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [region, regionReady]);
 
-    // Countdown ticker.
-    useEffect(() => {
-        const timer = window.setInterval(() => {
-            setCountdown((prev) => (prev <= 1 ? Math.floor(POLL_INTERVAL / 1000) : prev - 1));
-        }, 1000);
-        return () => window.clearInterval(timer);
-    }, []);
-
-    useEffect(() => {
-        if (board.isRefreshing) setCountdown(Math.floor(POLL_INTERVAL / 1000));
-    }, [board.isRefreshing]);
-
     // Auto leave WL mode if it becomes unavailable.
     useEffect(() => {
         if (!board.isLoading && boardMode === "worldlink" && !board.worldLinkAvailable) {
@@ -194,7 +181,6 @@ function RealtimeRankingNextContent() {
                     updatedAt={board.activeGroup ? board.activeGroup.updatedAt : board.snapshot?.updatedAt}
                     eventId={board.snapshot?.eventId}
                     totalEntries={board.entries.length}
-                    countdown={countdown}
                     isRefreshing={board.isRefreshing}
                     syncFailed={!!board.error}
                     onRefresh={board.refresh}
