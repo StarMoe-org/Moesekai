@@ -23,6 +23,8 @@ interface SidebarProps {
     isOpen: boolean;
     onClose: () => void;
     hasMounted?: boolean;
+    /** True from first paint until AppShell resolves the rail; CSS (html[data-sidebar]) places the pane meanwhile. */
+    pending?: boolean;
     disableKeyboardNavigation?: boolean;
 }
 
@@ -118,6 +120,7 @@ export default function Sidebar({
     isOpen,
     onClose,
     hasMounted = true,
+    pending = false,
     disableKeyboardNavigation = false,
 }: SidebarProps) {
     const pathname = usePathname();
@@ -353,7 +356,9 @@ export default function Sidebar({
                     // duration and easing (MainLayout); the compact modal drawer keeps the enter curve.
                     hasMounted && "transition-transform duration-300 ease-md3-emphasized-decelerate md:duration-400 md:ease-md3-emphasized",
                     // The floating pane (md+) sits 0.75rem in and casts a shadow: clear both.
-                isOpen ? "translate-x-0" : "-translate-x-full md:-translate-x-[calc(100%+1.5rem)]",
+                pending
+                    ? "sidebar-pending"
+                    : isOpen ? "translate-x-0" : "-translate-x-full md:-translate-x-[calc(100%+1.5rem)]",
                 )}
             >
                 {/* Modal drawer header (mobile only): mirrors the app bar logo */}
@@ -364,7 +369,7 @@ export default function Sidebar({
 
                 {/* Navigation groups - scrollable area. Docked, nothing sits above it, so it starts below
                     the pane's rounded top corners to keep its scrollbar out of the curve. */}
-                <nav ref={navRef} className="flex-grow overflow-y-auto overscroll-contain px-2 pb-2 md:pt-4">
+                <nav ref={navRef} className={cn("flex-grow overflow-y-auto overscroll-contain px-2 pb-2 md:pt-4", !hasClientSnapshot && "sidebar-nav-pending")}>
                     {/* Home */}
                     <NavigationDrawerItem
                         density="compact"

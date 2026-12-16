@@ -115,6 +115,37 @@ export default async function RootLayout({
         document.documentElement.dataset.backgroundAnimation = 'on';
       }
 
+      // Navigation rail state before paint, with the same rule as AppShell, so the
+      // docked rail and the content margin are in place from the first frame
+      // (globals.css .shell-rail-pending / .sidebar-pending) instead of opening
+      // after hydration and shifting the page.
+      try {
+        var sidebarOpen;
+        if (new URLSearchParams(window.location.search).get('mode') === 'screenshot') {
+          sidebarOpen = false;
+        } else {
+          var savedSidebarOpen = sessionStorage.getItem('sidebar_open');
+          sidebarOpen = savedSidebarOpen !== null
+            ? savedSidebarOpen === 'true'
+            : window.innerWidth >= 768 && screen.width >= 768;
+        }
+        document.documentElement.dataset.sidebar = sidebarOpen ? 'open' : 'closed';
+        if (localStorage.getItem('sidebar_groups') !== null || localStorage.getItem('sidebar_order') !== null) {
+          document.documentElement.dataset.sidebarPrefs = 'true';
+        }
+      } catch (e) {}
+
+      // The card list's desktop view (URL ?view= first, then the saved choice), so its
+      // loading skeleton has the right shape before hydration (CardGrid "auto").
+      if (pageSegment === 'cards' && routeSegments.length <= 2) {
+        try {
+          var cardsView = new URLSearchParams(window.location.search).get('view') || localStorage.getItem('cards_view_mode_desktop');
+          if (cardsView === 'grid' || cardsView === 'table' || cardsView === 'list') {
+            document.documentElement.dataset.cardsView = 'grid';
+          }
+        } catch (e) {}
+      }
+
       if (showAds && !document.getElementById('${ADSENSE_SCRIPT_ID}')) {
         var adsenseScript = document.createElement('script');
         adsenseScript.id = '${ADSENSE_SCRIPT_ID}';

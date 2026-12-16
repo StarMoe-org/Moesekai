@@ -300,7 +300,7 @@ function LyricsContent() {
                 useQuickFilter), so the page body is a single column. */}
             <section className="min-w-0" aria-label={t("page.lyrics.title")}>
                 {isLoading || waitingForAliasMatch ? (
-                    <div className={MUSIC_GRID_CLASS} aria-label={t("page.lyrics.loading")}>
+                    <div data-page-loading="" className={MUSIC_GRID_CLASS} aria-label={t("page.lyrics.loading")}>
                         {Array.from({ length: 15 }).map((_, index) => (
                             <div key={index} className="animate-pulse">
                                 <div className="overflow-hidden rounded-md3-md bg-surface-container-low">
@@ -358,7 +358,7 @@ function LyricsContent() {
 export default function LyricsClient() {
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState reserveViewport />}>
                 <LyricsContent />
             </Suspense>
         </MainLayout>

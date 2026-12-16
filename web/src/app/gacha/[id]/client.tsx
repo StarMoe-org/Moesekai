@@ -240,13 +240,26 @@ export default function GachaDetailClient() {
             try {
                 setIsLoading(true);
 
-                const [gachasData, cardsData] = await Promise.all([
-                    fetchMasterData<IGachaInfo[]>("gachas.json", true),
-                    fetchMasterData<ICardInfo[]>("cards.json", true)
+                // Cached like every other page (IndexedDB + ?v=<masterdata version>); the
+                // gacha list has usually just fetched the same two files.
+                let [gachasData, cardsData] = await Promise.all([
+                    fetchMasterData<IGachaInfo[]>("gachas.json"),
+                    fetchMasterData<ICardInfo[]>("cards.json")
                 ]);
 
                 const gachaIdNum = parseInt(gachaId, 10);
-                const foundGacha = gachasData.find(g => g.id === gachaIdNum);
+                let foundGacha = gachasData.find(g => g.id === gachaIdNum);
+
+                // A deep link to a just-released gacha can arrive before this browser has
+                // seen the masterdata update, so a miss in the cached copy is checked
+                // against the network copy before showing "not found".
+                if (!foundGacha) {
+                    [gachasData, cardsData] = await Promise.all([
+                        fetchMasterData<IGachaInfo[]>("gachas.json", true),
+                        fetchMasterData<ICardInfo[]>("cards.json", true)
+                    ]);
+                    foundGacha = gachasData.find(g => g.id === gachaIdNum);
+                }
 
                 if (!foundGacha) {
                     throw new Error("Gacha not found");
@@ -756,7 +769,7 @@ export default function GachaDetailClient() {
         return (
             <MainLayout>
                 <PageContainer>
-                    <LoadingState label={t("common.state.loading")} />
+                    <LoadingState reserveViewport label={t("common.state.loading")} />
                 </PageContainer>
             </MainLayout>
         );
@@ -767,6 +780,7 @@ export default function GachaDetailClient() {
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdEventBusy}
                         title={t("page.gacha.notFoundTitle", { id: gachaId })}
                         description={t("page.gacha.notFoundDesc")}

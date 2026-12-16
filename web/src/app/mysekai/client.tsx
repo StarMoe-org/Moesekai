@@ -416,7 +416,7 @@ function MysekaiContent() {
                 useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 {isLoading || dataSource !== sourceRegion ? (
-                    <LoadingState />
+                    <LoadingState reserveViewport />
                 ) : (
                     <>
                         <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={setView} /></div>
@@ -491,7 +491,7 @@ export default function MysekaiClient() {
 
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState label={t("page.mysekai.loadingFallback")} />}>
+            <Suspense fallback={<LoadingState reserveViewport label={t("page.mysekai.loadingFallback")} />}>
                 <MysekaiContent />
             </Suspense>
         </MainLayout>

@@ -358,7 +358,7 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
         return (
             <MainLayout>
                 <PageContainer>
-                    <LoadingState label={t("common.state.loading")} />
+                    <LoadingState reserveViewport label={t("common.state.loading")} />
                 </PageContainer>
             </MainLayout>
         );
@@ -369,6 +369,7 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdSchedule}
                         title={t("page.cards.notFoundTitle")}
                         description={t("page.cards.notFoundDesc")}

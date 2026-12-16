@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import MainLayout from "@/components/MainLayout";
@@ -192,6 +192,20 @@ function CardsContent() {
     }, [selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, searchQuery, sortBy, sortOrder, view, isMobile, filtersInitialized, isScreenshotMode]);
 
     // Persist explicit view changes per device class (mobile vs desktop)
+    // html[data-cards-view] gives CardGrid's unresolved-view skeleton its desktop shape
+    // (globals.css). The head script sets it when a page load lands here; recompute it
+    // on every mount, before paint, so client-side visits and changed choices match.
+    useLayoutEffect(() => {
+        try {
+            const saved = parseCardViewMode(new URLSearchParams(window.location.search).get("view"))
+                ?? parseCardViewMode(localStorage.getItem(VIEW_STORAGE_KEY_DESKTOP));
+            if (saved === "grid" || saved === "table") document.documentElement.dataset.cardsView = "grid";
+            else delete document.documentElement.dataset.cardsView;
+        } catch {
+            // Ignore storage access errors: the skeleton keeps the default shape.
+        }
+    }, []);
+
     const handleViewChange = useCallback((nextView: CardViewMode) => {
         setView(nextView);
         const mobile = isMobileViewport();
@@ -480,7 +494,7 @@ function CardsContent() {
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={handleViewChange} includeLarge /></div>
-                <CardGrid cards={displayedCards} isLoading={isLoading} view={view} skillsMap={skillsMap} />
+                <CardGrid cards={displayedCards} isLoading={isLoading} view={filtersInitialized ? view : "auto"} skillsMap={skillsMap} />
 
                 {isScreenshotMode && (
                     <Banner tone="info" className="mt-8">
@@ -505,7 +519,7 @@ function CardsContent() {
 export default function CardsClient() {
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState reserveViewport />}>
                 <CardsContent />
             </Suspense>
         </MainLayout>

@@ -224,11 +224,14 @@ export default function PredictionNextClient() {
 
                 {/* Error Message */}
                 {error && (
-                    <ErrorState title={t("common.state.loadingFailed")} message={error} className="mb-6" />
+                    // Keeps the viewport the loader reserved (data-page-reserve), so the footer does not jump up.
+                    <div data-page-reserve="">
+                        <ErrorState title={t("common.state.loadingFailed")} message={error} className="mb-6" />
+                    </div>
                 )}
 
                 {/* Loading State */}
-                {loading && <LoadingState label={t("page.prediction.loading")} />}
+                {loading && <LoadingState reserveViewport label={t("page.prediction.loading")} />}
 
                 {/* Main Content */}
                 {!loading && activePredictionData && (
@@ -537,12 +540,13 @@ export default function PredictionNextClient() {
                 {/* Empty State */}
                 {
                     !loading && !activePredictionData && !error && selectedEventId && (
-                        <EmptyState icon={mdTimeline} title={t("page.prediction.empty")} />
+                        <EmptyState reserveViewport icon={mdTimeline} title={t("page.prediction.empty")} />
                     )
                 }
 
-                {/* Shared Event Ranking Discussion (shared with /realtime-ranking-next) */}
-                {server && selectedEventId && (
+                {/* Shared Event Ranking Discussion (shared with /realtime-ranking-next). Mounted once the
+                    prediction has loaded, so it does not sit under the loader and get pushed down. */}
+                {server && selectedEventId && !loading && (
                     <EntityCommunitySection
                         targetType="ranking"
                         targetId={`${server}_${selectedEventId}`}

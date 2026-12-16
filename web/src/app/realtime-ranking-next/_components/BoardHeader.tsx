@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
@@ -13,6 +14,7 @@ import {
     REALTIME_RANKING_LINE_OPTIONS,
     RealtimeRankingLine,
 } from "@/lib/realtime-ranking-line";
+import { POLL_INTERVAL } from "../_hooks/useRealtimeBoard";
 
 interface BoardHeaderProps {
     region: RealtimeRankingRegion;
@@ -22,7 +24,6 @@ interface BoardHeaderProps {
     updatedAt?: number;
     eventId?: number;
     totalEntries: number;
-    countdown: number;
     isRefreshing: boolean;
     /** The last fetch failed, so the board may be stale or empty. */
     syncFailed?: boolean;
@@ -39,7 +40,6 @@ export default function BoardHeader({
     updatedAt,
     eventId,
     totalEntries,
-    countdown,
     isRefreshing,
     syncFailed = false,
     onRefresh,
@@ -147,14 +147,36 @@ export default function BoardHeader({
                                 {t("page.realtimeRankingNext.refreshing")}
                             </motion.span>
                         ) : (
-                            <>
-                                <span>{t("page.realtimeRankingNext.refresh")}</span>
-                                <span className="tabular-nums opacity-85">{countdown}s</span>
-                            </>
+                            <span>{t("page.realtimeRankingNext.refresh")}</span>
                         )}
+                        <RefreshCountdown isRefreshing={isRefreshing} />
                     </Button>
                 </div>
             </div>
         </div>
     );
+}
+
+/**
+ * Seconds until the next poll. It ticks in this leaf so the per-second update
+ * re-renders only this span, not the page and its whole board. Like the poll
+ * timer it restarts from the full interval when a refresh starts, and it is
+ * hidden while the button shows "refreshing".
+ */
+function RefreshCountdown({ isRefreshing }: { isRefreshing: boolean }) {
+    const full = Math.floor(POLL_INTERVAL / 1000);
+    const [countdown, setCountdown] = useState(full);
+    const [wasRefreshing, setWasRefreshing] = useState(isRefreshing);
+    if (isRefreshing !== wasRefreshing) {
+        setWasRefreshing(isRefreshing);
+        if (isRefreshing) setCountdown(full);
+    }
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            setCountdown((prev) => (prev <= 1 ? full : prev - 1));
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [full]);
+    if (isRefreshing) return null;
+    return <span className="tabular-nums opacity-85">{countdown}s</span>;
 }

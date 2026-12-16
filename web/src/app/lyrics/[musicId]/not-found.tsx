@@ -1,6 +1,7 @@
 import MainLayout from "@/components/MainLayout";
 import Link from "@/components/LocalizedLink";
-import { fallbackMessages, getMessageByPath, messagesByLocale } from "@/lib/i18n";
+import { getMessageByPath } from "@/lib/i18n/format";
+import { fallbackMessages, messagesByLocale } from "@/lib/i18n/messages";
 import { getRequestSeoLocale } from "@/lib/seo-metadata";
 import { Icon } from "@/components/md3/Icon";
 import { mdArrowBack } from "@/components/md3/icons";

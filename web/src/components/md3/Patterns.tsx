@@ -202,15 +202,21 @@ export function EmptyState({
     description,
     action,
     className,
+    reserveViewport = false,
 }: {
     icon?: string;
     title: React.ReactNode;
     description?: React.ReactNode;
     action?: React.ReactNode;
     className?: string;
+    /** Keep the page a viewport tall (see LoadingState): for the not-found state of a page whose loader reserved it, so the footer does not jump up. */
+    reserveViewport?: boolean;
 }) {
     return (
-        <div className={withOverrides("flex flex-col items-center justify-center gap-3 px-6 py-16 text-center", className)}>
+        <div
+            data-page-reserve={reserveViewport ? "" : undefined}
+            className={withOverrides("flex flex-col items-center justify-center gap-3 px-6 py-16 text-center", className)}
+        >
             <span className="flex h-16 w-16 items-center justify-center rounded-md3-xl bg-surface-container-high text-on-surface-variant">
                 <Icon path={icon} size={32} />
             </span>
@@ -221,10 +227,21 @@ export function EmptyState({
     );
 }
 
-/** Centered loading block. */
-export function LoadingState({ label, className }: { label?: React.ReactNode; className?: string }) {
+/**
+ * Centered loading block.
+ *
+ * `reserveViewport`: for the page-level loader of a page whose loaded content is
+ * always taller than the viewport. While it is mounted the page root keeps a
+ * full viewport of height (globals.css, [data-page-loading]), so the footer
+ * stays below the fold instead of being pushed out when the data lands. Leave
+ * it off for pages that can finish short, or the footer would jump up instead.
+ */
+export function LoadingState({ label, className, reserveViewport = false }: { label?: React.ReactNode; className?: string; reserveViewport?: boolean }) {
     return (
-        <div className={withOverrides("flex min-h-[40vh] w-full flex-col items-center justify-center gap-4 text-on-surface-variant", className)}>
+        <div
+            data-page-loading={reserveViewport ? "" : undefined}
+            className={withOverrides("flex min-h-[40vh] w-full flex-col items-center justify-center gap-4 text-on-surface-variant", className)}
+        >
             <LoadingIndicator size={48} />
             {label && <span className="type-body-m">{label}</span>}
         </div>

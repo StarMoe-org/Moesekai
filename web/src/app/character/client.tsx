@@ -79,7 +79,7 @@ function CharacterListContent() {
                 description={t("page.character.description")}
             />
             {isLoading ? (
-                <LoadingState label={t("page.character.loadingData")} />
+                <LoadingState reserveViewport label={t("page.character.loadingData")} />
             ) : error ? (
                 <ErrorState title={t("page.character.loadFailed")} message={error} retryLabel={t("common.action.retry")} />
             ) : (
@@ -174,7 +174,7 @@ export default function CharacterClient() {
 
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState label={t("page.character.loadingFallback")} />}>
+            <Suspense fallback={<LoadingState reserveViewport label={t("page.character.loadingFallback")} />}>
                 <CharacterListContent />
             </Suspense>
         </MainLayout>

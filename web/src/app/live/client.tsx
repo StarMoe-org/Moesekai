@@ -256,7 +256,7 @@ function VirtualLiveContent() {
 
 function VirtualLiveLoadingFallback() {
     const { t } = useI18n();
-    return <LoadingState label={t("page.live.loadingFallback")} />;
+    return <LoadingState reserveViewport label={t("page.live.loadingFallback")} />;
 }
 
 export default function VirtualLiveClient() {
