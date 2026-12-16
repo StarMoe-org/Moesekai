@@ -100,15 +100,42 @@ export interface Part {
     images: Array<Costume3dFile | null>;
 }
 
+/** Raw GLB bytes kept in memory (LRU) so switching hair/dye/colour never re-downloads unchanged models. */
+const MODEL_BYTES_CACHE_LIMIT = 12;
+const modelBytesCache = new Map<string, Promise<ArrayBuffer>>();
+
+function fetchModelBytes(url: string, cacheKey?: string): Promise<ArrayBuffer> {
+    const key = cacheKey || url;
+    let pending = modelBytesCache.get(key);
+    if (pending) {
+        modelBytesCache.delete(key);
+        modelBytesCache.set(key, pending);
+        return pending;
+    }
+    pending = fetchUnlessStalled(url).then(response => {
+        if (!response.ok) throw new Error(`${response.status} ${url}`);
+        return response.arrayBuffer();
+    });
+    pending.catch(() => {
+        if (modelBytesCache.get(key) === pending) modelBytesCache.delete(key);
+    });
+    modelBytesCache.set(key, pending);
+    while (modelBytesCache.size > MODEL_BYTES_CACHE_LIMIT) {
+        const oldest = modelBytesCache.keys().next().value;
+        if (!oldest || oldest === key) break;
+        modelBytesCache.delete(oldest);
+    }
+    return pending;
+}
+
 /**
  * The model file at `url`. Its images are files of their own, which the caller reads as it
  * needs them; the loader gets a blank image for each of them. The file is read here, not by the
- * loader, so that a request that stalls is given up (`fetchUnlessStalled`).
+ * loader, so that a request that stalls is given up (`fetchUnlessStalled`), and raw bytes are
+ * kept in an LRU cache (keyed by `sha256` when given) so GLTFLoader parses fresh scenes locally.
  */
-export async function loadModel(url: string): Promise<GLTF> {
-    const response = await fetchUnlessStalled(url);
-    if (!response.ok) throw new Error(`${response.status} ${url}`);
-    const bytes = await response.arrayBuffer();
+export async function loadModel(url: string, sha256?: string): Promise<GLTF> {
+    const bytes = await fetchModelBytes(url, sha256);
     const manager = new THREE.LoadingManager();
     manager.setURLModifier(requested => (requested === url ? url : BLANK_IMAGE));
     return new GLTFLoader(manager).parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url));
@@ -117,14 +144,18 @@ export async function loadModel(url: string): Promise<GLTF> {
 /** The GLB of a `costume-model` asset, whose images are the asset's `texture/<n>` members. */
 export async function loadPart(publication: Costume3dPublication, name: string): Promise<Part> {
     const asset = await publication.asset(name);
-    const model = await loadModel(publication.member(asset, "model").url);
+    const modelFile = publication.member(asset, "model");
+    const [model, componentsDoc] = await Promise.all([
+        loadModel(modelFile.url, modelFile.sha256),
+        publication.components(asset),
+    ]);
     applyState(model.scene);
     const json = model.parser.json as ModelJson;
     return {
         asset,
         model,
         json,
-        components: (await publication.components(asset)).components,
+        components: componentsDoc.components,
         images: imageMembers(json.images ?? [], role => publication.file(asset, role)),
     };
 }

@@ -6,7 +6,16 @@ import * as THREE from "three";
 import { dyeHairTextureOklab } from "./dye.ts";
 import { computeHairFitDelta, packShfdDelta, parseShfdDelta } from "./fit.ts";
 import { processFaceForeheadTexture } from "./forehead.ts";
-import { classifyMaterialKind, extractMeshFromThree, parseGlbFaceModel } from "./geometry.ts";
+import {
+    classifyMaterialKind,
+    extractMeshFromThree,
+    findRoleNode,
+    isAccPartNodeName,
+    isHairPartNodeName,
+    parseGlbFaceModel,
+    prefabRootOf,
+    prefabTopChild,
+} from "./geometry.ts";
 import { applySplitPosXSubmeshThree, HairSwapRuntime } from "./runtime.ts";
 import type {
     ExtractedMesh,
@@ -24,10 +33,15 @@ export {
     computeHairFitDelta,
     dyeHairTextureOklab,
     extractMeshFromThree,
+    findRoleNode,
     HairSwapRuntime,
+    isAccPartNodeName,
+    isHairPartNodeName,
     packShfdDelta,
     parseGlbFaceModel,
     parseShfdDelta,
+    prefabRootOf,
+    prefabTopChild,
     processFaceForeheadTexture,
 };
 

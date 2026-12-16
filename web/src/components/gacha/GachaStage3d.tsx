@@ -25,6 +25,7 @@ import {
 } from "@/components/md3/icons";
 import { getAssetLine, MOE_LOGO_URL } from "@/lib/assets";
 import { md3EffectsDefault, md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
+import { costume3dRegions, type Costume3dRegion } from "@/lib/costume3d/config";
 import { sekaiGachaOrigin, sekaiGachaUrl } from "@/lib/sekaiGacha/config";
 import {
     gachaCostumeCacheKey,
@@ -33,6 +34,7 @@ import {
 } from "@/lib/sekaiGacha/costume";
 import {
     costumeCommand,
+    hairTweakCommand,
     playCommand,
     readStageMessage,
     resetCostumeCommand,
@@ -136,6 +138,7 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
     const recordingRef = useRef(false);
     const costumeRef = useRef(costumeSelection);
     const sentCostumeKeyRef = useRef<string | null>(null);
+    const sentTweaksKeyRef = useRef<string | null>(null);
     const flushingRef = useRef(false);
     const captureTimerRef = useRef<number | null>(null);
     const origin = sekaiGachaOrigin();
@@ -143,6 +146,10 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
     // and loads card art and voices from the chosen asset line.
     const { assetSource, serverSource } = useTheme();
     const assetLine = getAssetLine(assetSource);
+    const availableCostumeRegions = costume3dRegions();
+    const costumeRegion: Costume3dRegion = availableCostumeRegions.includes(serverSource as Costume3dRegion)
+        ? (serverSource as Costume3dRegion)
+        : (availableCostumeRegions[0] ?? "jp");
 
     useEffect(() => { costumeRef.current = costumeSelection; }, [costumeSelection]);
     useEffect(() => { recordingRef.current = recording; }, [recording]);
@@ -173,27 +180,36 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
         const run = async () => {
             const sel = costumeRef.current;
             const wantCustom = Boolean(sel?.enabled);
-            const desiredKey = wantCustom && sel ? gachaCostumeCacheKey(sel, serverSource) : null;
+            const desiredKey = wantCustom && sel ? gachaCostumeCacheKey(sel, costumeRegion) : null;
+            const desiredTweaksKey = wantCustom && sel?.hairSwap.enabled
+                ? JSON.stringify(sel.hairSwap.tweaks)
+                : null;
 
             if (wantCustom && sel && desiredKey !== sentCostumeKeyRef.current) {
                 setCostumePreparing(true);
                 try {
-                    const { payload } = await resolveGachaCanonicalCostume(sel, serverSource);
+                    const { payload } = await resolveGachaCanonicalCostume(sel, costumeRegion);
                     post(costumeCommand(payload));
                     sentCostumeKeyRef.current = desiredKey;
+                    sentTweaksKeyRef.current = desiredTweaksKey;
                 } catch (error) {
                     console.warn("[sekai-gacha] custom costume resolve failed", error);
                     setToast(t("page.gacha.stage3d.costumeFallbackToast"));
                     if (sentCostumeKeyRef.current !== null) {
                         post(resetCostumeCommand());
                         sentCostumeKeyRef.current = null;
+                        sentTweaksKeyRef.current = null;
                     }
                 } finally {
                     setCostumePreparing(false);
                 }
+            } else if (wantCustom && sel && desiredTweaksKey && desiredTweaksKey !== sentTweaksKeyRef.current) {
+                post(hairTweakCommand(sel.hairSwap.tweaks));
+                sentTweaksKeyRef.current = desiredTweaksKey;
             } else if (!wantCustom && sentCostumeKeyRef.current !== null) {
                 post(resetCostumeCommand());
                 sentCostumeKeyRef.current = null;
+                sentTweaksKeyRef.current = null;
             }
 
             post({ type: "sekai-gacha:mute", muted: mutedRef.current || !openRef.current });
@@ -209,7 +225,7 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
             flushingRef.current = false;
             if (wanted.current) flush();
         });
-    }, [frameLoaded, post, serverSource, assetLine, t]);
+    }, [frameLoaded, post, serverSource, costumeRegion, assetLine, t]);
 
     useEffect(() => {
         if (playing.current?.id === request.id || wanted.current?.id === request.id) return;
@@ -325,8 +341,18 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
             } else if (message.code === "busy" && playing.current) {
                 // Refused because the previous presentation was still ending: send it again then.
                 wanted.current ??= playing.current;
-            } else if (message.code === "unknown_command" || message.code === "unknown_type" || message.code === "unsupported") {
-                // Older deployed WebGL builds ignore newer optional commands (costume / capture) gracefully.
+            } else if (
+                message.code === "unknown_command"
+                || message.code === "unknown_type"
+                || message.code === "unsupported"
+                || (
+                    message.code === "invalid_message"
+                    && /sekai-gacha:(costume|hair-tweak|screenshot|record-start|record-stop)\b/.test(message.message)
+                )
+            ) {
+                // Older deployed WebGL builds (e.g. 1.5.0) reject newer optional commands with
+                // `invalid_message` (mentioning the unrecognized `sekai-gacha:*` command type)
+                // instead of a dedicated unknown_command code.
                 clearCaptureTimer();
                 setToast(t("page.gacha.stage3d.featureRequiresNewerStage"));
             } else {
@@ -366,6 +392,8 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
             // The engine itself failed to start: load the page again.
             wanted.current = playing.current ?? request;
             playing.current = null;
+            sentCostumeKeyRef.current = null;
+            sentTweaksKeyRef.current = null;
             setFrameLoaded(false);
             setLoader(0);
             const state = { phase: "booting" as const, revealed: 0, total: 0 };

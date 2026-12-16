@@ -50,6 +50,7 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
     const { t } = useI18n();
     const hostRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<Costume3dStage | null>(null);
+    const hairTweaksRef = useRef(hairTweaks);
     const [webglUnavailable, setWebglUnavailable] = useState(false);
     const [ready, setReady] = useState(false);
     const [progress, setProgress] = useState<number | null>(null);
@@ -92,6 +93,7 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
     }, [unitColor, ready]);
 
     useEffect(() => {
+        hairTweaksRef.current = hairTweaks;
         if (hairTweaks) stageRef.current?.applyHairTweaks(hairTweaks);
     }, [hairTweaks]);
 
@@ -108,6 +110,8 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
             },
         }).then(() => {
             if (controller.signal.aborted) return;
+            // Re-apply latest live slider tweaks if user adjusted sliders while the new stage was loading.
+            if (hairTweaksRef.current) stage.applyHairTweaks(hairTweaksRef.current);
             setProgress(null);
             setShown(true);
             setPlaying(stage.playing);
@@ -199,11 +203,15 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
                 </div>
             )}
 
-            {caption && <div className="pointer-events-none absolute left-4 top-4 max-w-[70%]">{caption}</div>}
+            {caption && (
+                <div className={topRight ? "pointer-events-none absolute left-4 top-4 max-w-[calc(100%-4.25rem)] sm:max-w-[calc(100%-11.5rem)]" : "pointer-events-none absolute left-4 top-4 max-w-[70%]"}>
+                    {caption}
+                </div>
+            )}
             {topRight && <div className="absolute right-3 top-3 z-10">{topRight}</div>}
 
             {failed && (
-                <div className="absolute inset-x-3 top-3">
+                <div className="absolute inset-x-3 top-3 z-20">
                     <Banner
                         tone="error"
                         title={t("page.costume3d.stage.loadFailed")}

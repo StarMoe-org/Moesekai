@@ -25,7 +25,7 @@ import {
 import { useI18n } from "@/contexts/I18nContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { getCharacterIconUrl } from "@/lib/assets";
-import { loadCatalog } from "@/lib/costume3d/data";
+import { loadCatalog, peekCatalog } from "@/lib/costume3d/data";
 import {
     DEFAULT_HAIR_SWAP_TWEAKS,
     bodyGroupOfFigure,
@@ -106,7 +106,9 @@ export function HairSwapPanel({
     const { t } = useI18n();
     const { t: translate } = useTranslation();
     const [tweaksOpen, setTweaksOpen] = useState(false);
-    const [donorCatalogState, setDonorCatalogState] = useState<{ key: string; catalog: Costume3dCatalog } | null>(null);
+    const [browsing, setBrowsing] = useState<{ characterId: number; unit: string } | null>(null);
+    const [catalogRetry, setCatalogRetry] = useState(0);
+    const [donorCatalogState, setDonorCatalogState] = useState<{ key: string; catalog: Costume3dCatalog | null; failed: boolean } | null>(null);
 
     const targetGroup = bodyGroupOfFigure(targetFigure);
 
@@ -121,7 +123,7 @@ export function HairSwapPanel({
         return set;
     }, [roles, targetGroup, allowCrossGender]);
 
-    const donorRole = useMemo(() => {
+    const appliedDonorRole = useMemo(() => {
         if (!value.donorCharacterId) return null;
         const mine = roles.filter(r => r.characterId === value.donorCharacterId);
         if (!mine.length) return null;
@@ -129,6 +131,26 @@ export function HairSwapPanel({
             ?? mine.find(r => r.unit === homeUnitOf(value.donorCharacterId))
             ?? mine[0];
     }, [roles, value.donorCharacterId, value.donorUnit]);
+
+    // Decoupled browsing role: switching donor characters previews their hair list without
+    // triggering a 3D model reload until the user picks a hairstyle.
+    const donorRole = useMemo(() => {
+        if (browsing && availableChars.has(browsing.characterId)) {
+            const mine = roles.filter(r => r.characterId === browsing.characterId);
+            if (mine.length) {
+                return mine.find(r => r.unit === browsing.unit)
+                    ?? mine.find(r => r.unit === homeUnitOf(browsing.characterId))
+                    ?? mine[0];
+            }
+        }
+        return appliedDonorRole;
+    }, [roles, browsing, availableChars, appliedDonorRole]);
+
+    const isBrowsingOther = Boolean(
+        donorRole
+        && appliedDonorRole
+        && (donorRole.characterId !== appliedDonorRole.characterId || donorRole.unit !== appliedDonorRole.unit),
+    );
 
     const donorUnits = useMemo(() => {
         if (!donorRole) return [];
@@ -140,19 +162,23 @@ export function HairSwapPanel({
     }, [roles, donorRole]);
 
     const catalogKey = value.enabled && donorRole ? `${publication.root}|${donorRole.characterId}-${donorRole.unit}` : null;
+    const cachedDonorCatalog = catalogKey && donorRole ? peekCatalog(publication, donorRole) : null;
     useEffect(() => {
-        if (!catalogKey || !donorRole) return;
+        if (!catalogKey || !donorRole || cachedDonorCatalog) return;
         let cancelled = false;
         loadCatalog(publication, donorRole).then(
             catalog => {
-                if (!cancelled) setDonorCatalogState({ key: catalogKey, catalog });
+                if (!cancelled) setDonorCatalogState({ key: catalogKey, catalog, failed: false });
             },
-            () => {},
+            () => {
+                if (!cancelled) setDonorCatalogState({ key: catalogKey, catalog: null, failed: true });
+            },
         );
         return () => { cancelled = true; };
-    }, [catalogKey, publication, donorRole]);
+    }, [catalogKey, publication, donorRole, cachedDonorCatalog, catalogRetry]);
 
-    const donorCatalog = catalogKey && donorCatalogState?.key === catalogKey ? donorCatalogState.catalog : null;
+    const donorCatalog = cachedDonorCatalog ?? (catalogKey && donorCatalogState?.key === catalogKey ? donorCatalogState.catalog : null);
+    const donorCatalogFailed = Boolean(catalogKey && !donorCatalog && donorCatalogState?.key === catalogKey && donorCatalogState.failed);
 
     const donorHairs = useMemo(() => {
         if (!donorCatalog) return [];
@@ -160,17 +186,19 @@ export function HairSwapPanel({
     }, [donorCatalog, showSpoilers, now]);
 
     const selectedHair = useMemo(() => {
-        if (!donorCatalog) return null;
+        if (!donorCatalog || isBrowsingOther) return null;
         return (value.donorHairId != null ? donorHairs.find(p => p.costume3dId === value.donorHairId) : null)
             ?? donorHairs.find(p => p.costume3dId === donorCatalog.role.defaultHair)
             ?? donorHairs[0]
             ?? null;
-    }, [donorCatalog, donorHairs, value.donorHairId]);
+    }, [donorCatalog, donorHairs, value.donorHairId, isBrowsingOther]);
 
     const dedicatedHead = useMemo(() => matchingDedicatedHead(donorCatalog, selectedHair), [donorCatalog, selectedHair]);
     const usingDedicatedHead = Boolean(dedicatedHead && value.donorHeadId === dedicatedHead.costume3dId);
+    const appliedHasDedicatedHead = value.donorHeadId != null;
 
     const handleToggleEnabled = (checked: boolean) => {
+        setBrowsing(null);
         if (!checked) {
             onChange({ ...value, enabled: false });
             return;
@@ -196,6 +224,15 @@ export function HairSwapPanel({
         const unit = roles.find(r => r.characterId === characterId && r.unit === homeUnitOf(characterId))?.unit
             ?? roles.find(r => r.characterId === characterId)?.unit
             ?? "";
+        if (value.enabled && appliedDonorRole) {
+            if (characterId === appliedDonorRole.characterId && unit === appliedDonorRole.unit) {
+                setBrowsing(null);
+            } else {
+                setBrowsing({ characterId, unit });
+            }
+            return;
+        }
+        setBrowsing(null);
         onChange({
             ...value,
             enabled: true,
@@ -207,6 +244,16 @@ export function HairSwapPanel({
     };
 
     const handleSelectDonorUnit = (unit: string) => {
+        if (!donorRole) return;
+        if (value.enabled && appliedDonorRole) {
+            if (donorRole.characterId === appliedDonorRole.characterId && unit === appliedDonorRole.unit) {
+                setBrowsing(null);
+            } else {
+                setBrowsing({ characterId: donorRole.characterId, unit });
+            }
+            return;
+        }
+        setBrowsing(null);
         onChange({
             ...value,
             donorUnit: unit,
@@ -216,8 +263,13 @@ export function HairSwapPanel({
     };
 
     const handleSelectDonorHair = (part: Costume3dPart) => {
+        if (!donorRole) return;
+        setBrowsing(null);
         onChange({
             ...value,
+            enabled: true,
+            donorCharacterId: donorRole.characterId,
+            donorUnit: donorRole.unit,
             donorHairId: part.costume3dId,
             donorHeadId: null,
         });
@@ -228,7 +280,6 @@ export function HairSwapPanel({
         onChange({
             ...value,
             donorHeadId: checked ? dedicatedHead.costume3dId : null,
-            stripDonorAcc: checked ? false : value.stripDonorAcc,
         });
     };
 
@@ -268,12 +319,12 @@ export function HairSwapPanel({
 
     return (
         <section className={cn("rounded-md3-lg border border-outline-variant bg-surface-container p-3", className)}>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
                     <Icon path={mdSwapHoriz} size={20} className="shrink-0 text-primary" />
                     <div className="min-w-0">
                         <p className="truncate type-title-s text-on-surface">{t("page.costume3d.hairSwap.title")}</p>
-                        <p className="truncate type-body-s text-on-surface-variant">{t("page.costume3d.hairSwap.subtitle")}</p>
+                        <p className="line-clamp-2 type-body-s text-on-surface-variant">{t("page.costume3d.hairSwap.subtitle")}</p>
                     </div>
                 </div>
                 <Switch
@@ -288,11 +339,11 @@ export function HairSwapPanel({
                     {/* Donor character compact avatar strip */}
                     <div>
                         <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <span className="type-label-m text-on-surface-variant">
+                            <span className="shrink-0 type-label-m text-on-surface-variant">
                                 {t("page.costume3d.hairSwap.donorCharacter")}
                             </span>
                             {donorRole && (
-                                <span className="type-label-m text-primary">
+                                <span className="truncate type-label-m text-primary">
                                     {getCharacterName(t, donorRole.characterId)}
                                 </span>
                             )}
@@ -300,6 +351,7 @@ export function HairSwapPanel({
                         <div className="flex flex-wrap gap-1.5">
                             {orderedChars.map(cid => {
                                 const selected = cid === donorRole?.characterId;
+                                const applied = cid === appliedDonorRole?.characterId;
                                 return (
                                     <button
                                         key={cid}
@@ -308,20 +360,25 @@ export function HairSwapPanel({
                                         aria-pressed={selected}
                                         title={getCharacterName(t, cid)}
                                         className={cn(
-                                            "focus-ring relative h-8 w-8 overflow-hidden rounded-full bg-surface-container-highest transition-transform",
+                                            "focus-ring relative h-10 w-10 overflow-hidden rounded-full bg-surface-container-highest transition-transform sm:h-8 sm:w-8",
                                             selected
                                                 ? "scale-105 ring-2 ring-primary ring-offset-2 ring-offset-surface-container"
-                                                : "opacity-75 hover:opacity-100",
+                                                : applied
+                                                    ? "ring-2 ring-tertiary ring-offset-1 ring-offset-surface-container"
+                                                    : "opacity-75 hover:opacity-100",
                                         )}
                                     >
                                         <Image
                                             src={getCharacterIconUrl(cid)}
                                             alt={getCharacterName(t, cid, "short")}
-                                            width={32}
-                                            height={32}
+                                            width={40}
+                                            height={40}
                                             className="h-full w-full object-cover"
                                             unoptimized
                                         />
+                                        {applied && !selected && (
+                                            <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border border-surface-container bg-tertiary" />
+                                        )}
                                     </button>
                                 );
                             })}
@@ -342,7 +399,7 @@ export function HairSwapPanel({
                                         onClick={() => handleSelectDonorUnit(unit)}
                                         title={t(UNIT_FIELD_LABEL_KEYS[unit] ?? unit)}
                                         className={cn(
-                                            "state-layer focus-ring grid h-7 w-9 place-items-center rounded-full transition-colors",
+                                            "state-layer focus-ring grid h-9 w-11 place-items-center rounded-full transition-colors sm:h-7 sm:w-9",
                                             selected
                                                 ? "bg-secondary-container text-on-secondary-container"
                                                 : "border border-outline-variant text-on-surface-variant",
@@ -365,17 +422,21 @@ export function HairSwapPanel({
                     {/* Donor hair grid */}
                     <div>
                         <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <span className="type-label-m text-on-surface-variant">
+                            <span className="shrink-0 type-label-m text-on-surface-variant">
                                 {t("page.costume3d.hairSwap.donorHair")}
                             </span>
-                            <span className="type-label-s text-on-surface-variant">
-                                {donorCatalog ? donorHairs.length : t("page.costume3d.hairSwap.loadingDonor")}
+                            <span className="min-w-0 truncate type-label-s text-on-surface-variant">
+                                {donorCatalog
+                                    ? selectedHair
+                                        ? `${partTitle(selectedHair)} · ${donorHairs.length}`
+                                        : String(donorHairs.length)
+                                    : t("page.costume3d.hairSwap.loadingDonor")}
                             </span>
                         </div>
-                        {donorCatalog && (
-                            <div className="grid max-h-40 grid-cols-4 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-5">
+                        {donorCatalog ? (
+                            <div className="grid grid-cols-4 gap-1.5 pr-0.5 sm:max-h-48 sm:grid-cols-5 sm:overflow-y-auto sm:overscroll-contain">
                                 {donorHairs.map(part => {
-                                    const isSelected = selectedHair?.costume3dId === part.costume3dId;
+                                    const isSelected = !isBrowsingOther && selectedHair?.costume3dId === part.costume3dId;
                                     const thumb = partThumbnail(part, donorCatalog.role.characterId);
                                     const title = partTitle(part);
                                     return (
@@ -386,14 +447,14 @@ export function HairSwapPanel({
                                             aria-pressed={isSelected}
                                             title={title}
                                             className={cn(
-                                                "state-layer focus-ring relative aspect-square overflow-hidden rounded-md3-md bg-surface-container-high outline outline-2 -outline-offset-2 transition-colors",
+                                                "state-layer focus-ring relative grid aspect-square place-items-center overflow-hidden rounded-md3-md bg-surface-container-high outline outline-2 -outline-offset-2 transition-colors",
                                                 isSelected ? "outline-primary" : "outline-transparent hover:outline-outline-variant",
                                             )}
                                         >
                                             {thumb ? (
                                                 <Image src={thumb} alt={title} fill className="object-contain p-0.5" unoptimized />
                                             ) : (
-                                                <Icon path={mdCheckroom} className="m-auto h-5 w-5 text-on-surface-variant" />
+                                                <Icon path={mdCheckroom} className="h-5 w-5 text-on-surface-variant" />
                                             )}
                                             {isSelected && (
                                                 <span className="absolute right-0.5 top-0.5 grid h-4 w-4 place-items-center rounded-full bg-primary text-on-primary">
@@ -403,6 +464,29 @@ export function HairSwapPanel({
                                         </button>
                                     );
                                 })}
+                            </div>
+                        ) : donorCatalogFailed ? (
+                            <div className="flex items-center justify-between gap-2 rounded-md3-md bg-surface-container-high px-3 py-2">
+                                <span className="type-body-s text-error">{t("page.costume3d.loadFailed")}</span>
+                                <Button
+                                    variant="text"
+                                    size="s"
+                                    onClick={() => {
+                                        setDonorCatalogState(null);
+                                        setCatalogRetry(n => n + 1);
+                                    }}
+                                >
+                                    {t("page.costume3d.stage.retry")}
+                                </Button>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5" aria-busy="true">
+                                {Array.from({ length: 8 }, (_, idx) => (
+                                    <span
+                                        key={idx}
+                                        className="aspect-square animate-pulse rounded-md3-md bg-surface-container-high"
+                                    />
+                                ))}
                             </div>
                         )}
                     </div>
@@ -439,12 +523,12 @@ export function HairSwapPanel({
                         </div>
 
                         <div className="flex items-center justify-between gap-2">
-                            <span className={cn("type-body-m", usingDedicatedHead ? "text-on-surface-variant" : "text-on-surface")}>
+                            <span className={cn("type-body-m", appliedHasDedicatedHead ? "text-on-surface-variant" : "text-on-surface")}>
                                 {t("page.costume3d.hairSwap.stripDonorAcc")}
                             </span>
                             <Switch
-                                checked={usingDedicatedHead ? false : value.stripDonorAcc}
-                                disabled={usingDedicatedHead}
+                                checked={appliedHasDedicatedHead ? false : value.stripDonorAcc}
+                                disabled={appliedHasDedicatedHead}
                                 onCheckedChange={checked => onChange({ ...value, stripDonorAcc: checked })}
                                 aria-label={t("page.costume3d.hairSwap.stripDonorAcc")}
                             />
@@ -606,7 +690,7 @@ function TweakSlider({
                 <span className="tabular-nums text-on-surface">{format(value)}</span>
             </div>
             <Slider
-                className="h-7"
+                className="h-10 sm:h-7"
                 value={value}
                 min={min}
                 max={max}
