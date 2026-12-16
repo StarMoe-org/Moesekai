@@ -1,6 +1,7 @@
 import type { IMusicInfo, IMusicVocalInfo } from "@/types/music";
 import type { TranslationData } from "@/lib/translations";
-import { buildSongIndex, type Romanize, type SongIndex, type SongSearchEntry } from "./answer";
+import { buildSongIndex, buildSongIndexSliced, type Romanize, type SongIndex, type SongSearchEntry } from "./answer";
+import { mapInSlices } from "./slices";
 import { buildSongPool, type PoolSong } from "./pool";
 import type { ServerScope } from "./settings";
 
@@ -57,6 +58,39 @@ export function buildSongLibrary({ server, musics, vocals, translations, aliases
         vocalById,
         entryById: new Map(entries.map((entry) => [entry.id, entry])),
         index: buildSongIndex(entries, { romanize: readings?.romanizeQuery }),
+        captionTranslations: translations?.music?.vocalCaption ?? {},
+    };
+}
+
+/**
+ * buildSongLibrary in time slices (see slices.ts): the same library, built
+ * without one long main-thread task, for the page that builds it on load.
+ */
+export async function buildSongLibrarySliced({ server, musics, vocals, translations, aliases, readings, now = Date.now() }: SongLibraryInput): Promise<SongLibrary> {
+    const pool = buildSongPool(musics, vocals, now);
+    const titleTranslations = translations?.music?.title ?? {};
+    const musicById = new Map<number, IMusicInfo>();
+    const vocalById = new Map<number, IMusicVocalInfo>();
+    const entries = await mapInSlices(pool, (song) => {
+        musicById.set(song.music.id, song.music);
+        for (const vocal of song.vocals) vocalById.set(vocal.id, vocal);
+        const localized = titleTranslations[song.music.title];
+        const entry: SongSearchEntry = {
+            id: song.music.id,
+            title: song.music.title,
+            pronunciation: song.music.pronunciation ?? "",
+            localizedTitle: localized && localized !== song.music.title ? localized : undefined,
+            aliases: aliases?.get(song.music.id) ?? [],
+        };
+        return readings ? readings.withReadings(entry) : entry;
+    });
+    return {
+        server,
+        pool,
+        musicById,
+        vocalById,
+        entryById: new Map(entries.map((entry) => [entry.id, entry])),
+        index: await buildSongIndexSliced(entries, { romanize: readings?.romanizeQuery }),
         captionTranslations: translations?.music?.vocalCaption ?? {},
     };
 }
