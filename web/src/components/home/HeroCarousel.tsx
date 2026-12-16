@@ -57,6 +57,33 @@ export default function HeroCarousel() {
     const touchStartX = useRef(0);
     const touchEndX = useRef(0);
 
+    // Slide images mount only when the slide is showing or has been shown; the next
+    // slide's image is fetched once the page has loaded and gone idle. Stacked slides
+    // all intersect the viewport, so loading="lazy" alone does not hold them back.
+    const [visitedSlides, setVisitedSlides] = useState<ReadonlySet<number>>(() => new Set([0]));
+    const [preloadNextSlide, setPreloadNextSlide] = useState(false);
+    useEffect(() => {
+        setVisitedSlides((prev) => (prev.has(currentIndex) ? prev : new Set(prev).add(currentIndex)));
+    }, [currentIndex]);
+    useEffect(() => {
+        let idleId: number | undefined;
+        let timer: number | undefined;
+        const schedule = () => {
+            if (typeof window.requestIdleCallback === "function") {
+                idleId = window.requestIdleCallback(() => setPreloadNextSlide(true), { timeout: 3000 });
+            } else {
+                timer = window.setTimeout(() => setPreloadNextSlide(true), 1000);
+            }
+        };
+        if (document.readyState === "complete") schedule();
+        else window.addEventListener("load", schedule, { once: true });
+        return () => {
+            window.removeEventListener("load", schedule);
+            if (idleId !== undefined) window.cancelIdleCallback(idleId);
+            if (timer !== undefined) window.clearTimeout(timer);
+        };
+    }, []);
+
     // Update `now` every 60s
     useEffect(() => {
         const timer = setInterval(() => setNow(Date.now()), 60000);
@@ -68,11 +95,16 @@ export default function HeroCarousel() {
         async function fetchData() {
             try {
                 setIsLoading(true);
-                const [eventsData, gachasData, cardsData] = await Promise.all([
-                    fetchMasterData<IEventInfo[]>("events.json"),
+                // The event slide (the page's LCP) needs only events.json; show it as
+                // soon as that small file is in, and add the gacha and birthday slides
+                // when the much larger gachas.json and cards.json arrive.
+                const eventsPromise = fetchMasterData<IEventInfo[]>("events.json");
+                const restPromise = Promise.all([
                     fetchMasterData<IGachaInfo[]>("gachas.json"),
                     fetchMasterData<ICardInfo[]>("cards.json"),
                 ]);
+                restPromise.catch(() => {}); // awaited below; avoid an early unhandled-rejection report
+                const eventsData = await eventsPromise;
                 const now = Date.now();
                 const builtSlides: Slide[] = [];
 
@@ -86,7 +118,11 @@ export default function HeroCarousel() {
 
                 if (currentEvent) {
                     builtSlides.push({ type: "event", event: currentEvent });
+                    setSlides([...builtSlides]);
+                    setIsLoading(false);
                 }
+
+                const [gachasData, cardsData] = await restPromise;
 
                 // 2. Current gachas (filter out "normal" type, keep limited/featured)
                 const activeGachas = gachasData
@@ -241,7 +277,11 @@ export default function HeroCarousel() {
             onTouchEnd={handleTouchEnd}
         >
             {/* Slides — MD3 emphasized settle; reduced-motion falls back via CSS tokens */}
-            {slides.map((slide, index) => (
+            {slides.map((slide, index) => {
+                const loadImages = index === currentIndex
+                    || visitedSlides.has(index)
+                    || (preloadNextSlide && index === (currentIndex + 1) % slides.length);
+                return (
                 <div
                     key={`${slide.type}-${index}`}
                     className={`absolute inset-0 transition-[opacity,transform] duration-500 ease-md3-emphasized motion-reduce:transition-opacity ${
@@ -257,6 +297,7 @@ export default function HeroCarousel() {
                         <EventSlideContent
                             slide={slide}
                             isActive={index === currentIndex}
+                            loadImages={loadImages}
                             assetSource={assetSource}
                             now={now}
                             formatDate={formatDate}
@@ -269,6 +310,7 @@ export default function HeroCarousel() {
                         <GachaSlideContent
                             slide={slide}
                             isActive={index === currentIndex}
+                            loadImages={loadImages}
                             assetSource={assetSource}
                             now={now}
                             formatRemaining={formatRemaining}
@@ -280,13 +322,15 @@ export default function HeroCarousel() {
                         <BirthdaySlideContent
                             slide={slide}
                             isActive={index === currentIndex}
+                            loadImages={loadImages}
                             assetSource={assetSource}
                             formatDate={formatDate}
                             t={t}
                         />
                     )}
                 </div>
-            ))}
+                );
+            })}
 
             {/* Navigation Arrows */}
             {slides.length > 1 && (
@@ -339,6 +383,7 @@ export default function HeroCarousel() {
 function EventSlideContent({
     slide,
     isActive,
+    loadImages,
     assetSource,
     now,
     formatDate,
@@ -348,6 +393,7 @@ function EventSlideContent({
 }: {
     slide: EventSlide;
     isActive: boolean;
+    loadImages: boolean;
     assetSource: AssetSourceType;
     now: number;
     formatDate: (ts: number) => string;
@@ -375,28 +421,32 @@ function EventSlideContent({
     return (
         <Link href={`/events/${event.id}`} className="focus-ring block w-full h-full relative rounded-md3-xl">
             {/* Background */}
-            <Image
-                src={getEventBannerUrl(event.assetbundleName, assetSource)}
-                alt={event.name}
-                fill
-                className="object-cover"
-                unoptimized
-                loading={isActive ? "eager" : "lazy"}
-                fetchPriority={isActive ? "high" : undefined}
-            />
+            {loadImages && (
+                <Image
+                    src={getEventBannerUrl(event.assetbundleName, assetSource)}
+                    alt={event.name}
+                    fill
+                    className="object-cover"
+                    unoptimized
+                    loading={isActive ? "eager" : "lazy"}
+                    fetchPriority={isActive ? "high" : undefined}
+                />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-scrim/80 via-scrim/30 to-scrim/10" />
 
             {/* Event Logo (centered) */}
             <div className="absolute inset-0 flex items-center justify-center p-8 pb-16">
                 <div className="relative w-full h-full max-w-[400px] max-h-[120px] lg:max-h-[160px]">
-                    <Image
-                        src={getEventLogoUrl(event.assetbundleName, assetSource)}
-                        alt=""
-                        fill
-                        className="object-contain drop-shadow-xl"
-                        unoptimized
-                        loading="lazy"
-                    />
+                    {loadImages && (
+                        <Image
+                            src={getEventLogoUrl(event.assetbundleName, assetSource)}
+                            alt=""
+                            fill
+                            className="object-contain drop-shadow-xl"
+                            unoptimized
+                            loading="lazy"
+                        />
+                    )}
                 </div>
             </div>
 
@@ -460,6 +510,7 @@ function EventSlideContent({
 function GachaSlideContent({
     slide,
     isActive,
+    loadImages,
     assetSource,
     now,
     formatRemaining,
@@ -468,6 +519,7 @@ function GachaSlideContent({
 }: {
     slide: GachaSlide;
     isActive: boolean;
+    loadImages: boolean;
     assetSource: AssetSourceType;
     now: number;
     formatRemaining: (endTs: number) => string;
@@ -493,15 +545,17 @@ function GachaSlideContent({
         <Link href={`/gacha/${gacha.id}`} className="focus-ring block w-full h-full relative rounded-md3-xl">
             {/* Background: pickup card full art */}
             {pickupBgUrl ? (
-                <Image
-                    src={pickupBgUrl}
-                    alt={gacha.name}
-                    fill
-                    className="object-cover object-top"
-                    unoptimized
-                    loading={isActive ? "eager" : "lazy"}
-                    fetchPriority={isActive ? "high" : undefined}
-                />
+                loadImages && (
+                    <Image
+                        src={pickupBgUrl}
+                        alt={gacha.name}
+                        fill
+                        className="object-cover object-top"
+                        unoptimized
+                        loading={isActive ? "eager" : "lazy"}
+                        fetchPriority={isActive ? "high" : undefined}
+                    />
+                )
             ) : (
                 <div className="absolute inset-0 bg-tertiary-container" />
             )}
@@ -510,14 +564,16 @@ function GachaSlideContent({
             {/* Gacha Logo (centered) */}
             <div className="absolute inset-0 flex items-center justify-center p-8 pb-16">
                 <div className="relative w-full h-full max-w-[360px] max-h-[100px] lg:max-h-[140px]">
-                    <Image
-                        src={getGachaLogoUrl(gacha.assetbundleName, assetSource)}
-                        alt=""
-                        fill
-                        className="object-contain drop-shadow-xl"
-                        unoptimized
-                        loading="lazy"
-                    />
+                    {loadImages && (
+                        <Image
+                            src={getGachaLogoUrl(gacha.assetbundleName, assetSource)}
+                            alt=""
+                            fill
+                            className="object-contain drop-shadow-xl"
+                            unoptimized
+                            loading="lazy"
+                        />
+                    )}
                 </div>
             </div>
 
@@ -548,12 +604,14 @@ function GachaSlideContent({
 function BirthdaySlideContent({
     slide,
     isActive,
+    loadImages,
     assetSource,
     formatDate,
     t,
 }: {
     slide: BirthdaySlide;
     isActive: boolean;
+    loadImages: boolean;
     assetSource: AssetSourceType;
     formatDate: (ts: number) => string;
     t: ReturnType<typeof useI18n>["t"];
@@ -576,15 +634,17 @@ function BirthdaySlideContent({
             {/* Background */}
             {cardImageUrl ? (
                 <>
-                    <Image
-                        src={cardImageUrl}
-                        alt={birthday.name}
-                        fill
-                        className="object-cover object-top"
-                        unoptimized
-                        loading={isActive ? "eager" : "lazy"}
-                        fetchPriority={isActive ? "high" : undefined}
-                    />
+                    {loadImages && (
+                        <Image
+                            src={cardImageUrl}
+                            alt={birthday.name}
+                            fill
+                            className="object-cover object-top"
+                            unoptimized
+                            loading={isActive ? "eager" : "lazy"}
+                            fetchPriority={isActive ? "high" : undefined}
+                        />
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-r from-scrim/70 via-scrim/40 to-transparent" />
                 </>
             ) : (
