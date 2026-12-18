@@ -220,17 +220,24 @@ function PlannerContent() {
                 <Banner tone="error" className="mb-6 break-words">{error}</Banner>
             )}
             {rulesError && (
-                <Banner tone="error" title={t("common.state.loadingFailed")} className="mb-6 break-words">
-                    <span className="block mt-1 type-body-s font-mono">{rulesError}</span>
-                </Banner>
+                // Keeps the viewport the loader reserved (data-page-reserve), so the footer does not jump up.
+                <div data-page-reserve="">
+                    <Banner tone="error" title={t("common.state.loadingFailed")} className="mb-6 break-words">
+                        <span className="block mt-1 type-body-s font-mono">{rulesError}</span>
+                    </Banner>
+                </div>
             )}
 
+            {/* One reserved loader from the first frame until the rules arrive (event list, then rules),
+                so the footer is never shown and then pushed out. */}
             {selectedEventId == null ? (
-                !state.eventsLoading && (
-                    <EmptyState title={t("page.predictionPlanner.noEvent")} />
+                state.eventsLoading ? (
+                    <LoadingBlock reserveViewport label={t("page.predictionPlanner.loading")} />
+                ) : (
+                    <EmptyState reserveViewport title={t("page.predictionPlanner.noEvent")} />
                 )
             ) : waitingForRules ? (
-                <LoadingBlock label={t("page.predictionPlanner.loading")} />
+                <LoadingBlock reserveViewport label={t("page.predictionPlanner.loading")} />
             ) : rules && (
                 <div className="space-y-4 sm:space-y-6">
                     <RulesCard
@@ -273,9 +280,10 @@ function PlannerContent() {
     );
 }
 
-function LoadingBlock({ label }: { label: string }) {
+/** `reserveViewport`: the page keeps a viewport of height while it shows (globals.css, data-page-loading). */
+function LoadingBlock({ label, reserveViewport }: { label: string; reserveViewport?: boolean }) {
     return (
-        <div className="flex items-center justify-center py-16">
+        <div className="flex items-center justify-center py-16" data-page-loading={reserveViewport ? "" : undefined}>
             <div className="flex flex-col items-center gap-3">
                 <LoadingIndicator size={40} aria-label={label || undefined} />
                 <span className="type-body-m text-on-surface-variant">{label}</span>
@@ -287,7 +295,7 @@ function LoadingBlock({ label }: { label: string }) {
 export default function PredictionPlannerClient() {
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingBlock label="" />}>
+            <Suspense fallback={<LoadingBlock reserveViewport label="" />}>
                 <PlannerContent />
             </Suspense>
         </MainLayout>

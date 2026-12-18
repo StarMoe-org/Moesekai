@@ -74,6 +74,7 @@ export default function PredictionNextClient() {
         scopeStartAt,
         scopeEndAt,
         loading,
+        eventsLoading,
         error,
         now,
         worldLinkSnapshot,
@@ -230,8 +231,9 @@ export default function PredictionNextClient() {
                     </div>
                 )}
 
-                {/* Loading State */}
-                {loading && <LoadingState reserveViewport label={t("page.prediction.loading")} />}
+                {/* Loading State: from the first frame, while the event list loads (no event picked yet) as
+                    well as while the prediction loads, so the footer is never shown and then pushed out. */}
+                {(loading || (eventsLoading && !error)) && <LoadingState reserveViewport label={t("page.prediction.loading")} />}
 
                 {/* Main Content */}
                 {!loading && activePredictionData && (
@@ -539,7 +541,7 @@ export default function PredictionNextClient() {
 
                 {/* Empty State */}
                 {
-                    !loading && !activePredictionData && !error && selectedEventId && (
+                    !loading && !activePredictionData && !error && (selectedEventId != null || !eventsLoading) && (
                         <EmptyState reserveViewport icon={mdTimeline} title={t("page.prediction.empty")} />
                     )
                 }

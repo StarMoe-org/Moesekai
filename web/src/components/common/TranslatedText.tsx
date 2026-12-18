@@ -16,6 +16,12 @@ interface TranslatedTextProps {
     translationClassName?: string;
     /** Whether to show inline (side by side) instead of stacked */
     inline?: boolean;
+    /**
+     * Hold the translation line's height while translations are still loading, so a translation
+     * that arrives after the page renders does not push what is below it. Only for text that
+     * nearly always has a translation: an empty reserve collapses, which is a shift too.
+     */
+    reservePendingLine?: boolean;
 }
 
 /**
@@ -31,10 +37,20 @@ export function TranslatedText({
     originalClassName = "",
     translationClassName = "type-body-s text-on-surface-variant mt-0.5",
     inline = false,
+    reservePendingLine = false,
 }: TranslatedTextProps) {
-    const { t } = useTranslation();
+    const { t, pending } = useTranslation();
 
     const translation = t(category, field, original);
+
+    if (!translation && reservePendingLine && pending && !inline) {
+        return (
+            <span className="flex flex-col">
+                <span className={originalClassName}>{original}</span>
+                <span className={`${translationClassName} invisible`} aria-hidden="true">{"\u00a0"}</span>
+            </span>
+        );
+    }
 
     if (!translation) {
         // No translation available, just show original

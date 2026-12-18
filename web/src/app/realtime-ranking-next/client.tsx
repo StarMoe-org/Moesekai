@@ -16,7 +16,7 @@ import {
     RealtimeRankingRegion,
     isRealtimeRankingRegion,
 } from "@/types/realtime-ranking-next";
-import CurrentEventCard from "@/components/realtime-ranking/CurrentEventCard";
+import CurrentEventCard, { CurrentEventCardSkeleton } from "@/components/realtime-ranking/CurrentEventCard";
 import ParkingPeriodsModal from "@/components/realtime-ranking/ParkingPeriodsModal";
 import BoardHeader from "./_components/BoardHeader";
 import BoardList from "./_components/BoardList";
@@ -103,7 +103,7 @@ function RealtimeRankingNextContent() {
     const board = useRealtimeBoard(region, boardMode, regionReady);
     const worldLinkCharacterId = board.isWorldLinkMode && board.activeGroup ? board.activeGroup.gameCharacterId : null;
     const churnData = useChurnData(region, worldLinkCharacterId, regionReady);
-    const currentEvent = useCurrentEvent(
+    const { event: currentEvent, pending: currentEventPending } = useCurrentEvent(
         region,
         board.snapshot
             ? { eventId: board.snapshot.eventId, startAt: board.snapshot.startAt, endAt: board.snapshot.endAt }
@@ -188,11 +188,18 @@ function RealtimeRankingNextContent() {
                     onShowChurnChange={handleShowChurnChange}
                 />
 
-                <CurrentEventCard
-                    event={currentEvent}
-                    assetSource={effectiveAssetSource}
-                    themeColor={themeColor}
-                />
+                {/* The card's slot is held while the event is still being looked up (or the board, whose
+                    snapshot names it on regions without an event list, is loading), so a card that
+                    resolves after the list never pushes the list down. */}
+                {currentEvent ? (
+                    <CurrentEventCard
+                        event={currentEvent}
+                        assetSource={effectiveAssetSource}
+                        themeColor={themeColor}
+                    />
+                ) : currentEventPending || board.isLoading ? (
+                    <CurrentEventCardSkeleton />
+                ) : null}
 
                 {/* World Link toggle */}
                 {board.worldLinkAvailable && (

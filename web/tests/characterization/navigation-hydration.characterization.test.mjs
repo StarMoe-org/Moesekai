@@ -207,6 +207,7 @@ async function getComponentHarness() {
       useSearchParams: () => ({ get: () => null }),
       MainNavbar: () => null,
       MainFooter: () => null,
+      SekaiLoader: () => null,
       ScrollToTop: () => null,
       FilterDrawer: () => null,
       FilterTabHandle: () => null,
@@ -238,7 +239,7 @@ async function getComponentHarness() {
       const dependencies = globalThis.__moesekaiNavigationHydration;
       const React = dependencies.React;
       const { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useContext, createContext, Suspense } = React;
-      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter,
+      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter, SekaiLoader,
         ScrollToTop, FilterDrawer, FilterTabHandle, FilterDrawerGuide, BackgroundPattern,
         KeyboardShortcutsHelp, useKeyboardShortcuts, usePageListShortcuts,
         localizePathForBrowser, stripRouteLocale, OAuthMigrationPrompt, CommunityPromoPrompt,
@@ -569,7 +570,10 @@ test("AppShell restores the saved sidebar preference only after hydration", asyn
   sessionStorage.setItem("sidebar_open", "true");
   const container = document.getElementById("root");
   container.innerHTML = serverHtml;
-  assert.ok(container.querySelector("aside").classList.contains("-translate-x-full"), "SSR drawer must start fully offscreen before restoring storage");
+  // Until AppShell resolves the preference, the drawer is "pending": globals.css keeps it offscreen unless
+  // the head script marked html[data-sidebar="open"] (wide screens), so the server HTML never shows it open.
+  assert.ok(container.querySelector("aside").classList.contains("sidebar-pending"), "SSR drawer must start pending (offscreen by CSS) before restoring storage");
+  assert.doesNotMatch(container.querySelector("aside").className, /translate-x-0/);
   assert.doesNotMatch(container.querySelector("aside").className, /transition-transform/);
 
   dependencies.currentPathname = "/zh-cn/";
