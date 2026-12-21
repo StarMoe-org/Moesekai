@@ -129,11 +129,18 @@ export function Tooltip({
     label,
     children,
     side = "top",
+    align = "center",
     className,
 }: {
     label: React.ReactNode;
     children: React.ReactElement;
     side?: "top" | "bottom";
+    /**
+     * Which edge of the trigger the bubble lines up with. Next to the page's right (or left) edge
+     * use "end" (or "start"): a centred bubble reaches past the page there and, though invisible
+     * until hover, gives the whole page a horizontal scrollbar.
+     */
+    align?: "start" | "center" | "end";
     className?: string;
 }) {
     return (
@@ -142,7 +149,8 @@ export function Tooltip({
             <span
                 role="tooltip"
                 className={cn(
-                    "pointer-events-none absolute left-1/2 z-[250] -translate-x-1/2 whitespace-nowrap rounded-md3-xs bg-inverse-surface px-2 py-1 type-body-s text-inverse-on-surface",
+                    "pointer-events-none absolute z-[250] whitespace-nowrap rounded-md3-xs bg-inverse-surface px-2 py-1 type-body-s text-inverse-on-surface",
+                    align === "center" ? "left-1/2 -translate-x-1/2" : align === "end" ? "right-0" : "left-0",
                     "opacity-0 transition-opacity delay-300 duration-150 group-focus-within/tt:opacity-100 group-hover/tt:opacity-100",
                     side === "top" ? "bottom-full mb-1" : "top-full mt-1",
                 )}
