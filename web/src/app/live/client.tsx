@@ -38,7 +38,7 @@ function VirtualLiveContent() {
         storageKey: "live",
         defaultDisplayCount: 12,
         increment: 12,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTypes, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Storage key

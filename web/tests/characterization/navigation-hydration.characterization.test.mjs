@@ -208,6 +208,8 @@ async function getComponentHarness() {
       MainNavbar: () => null,
       MainFooter: () => null,
       SekaiLoader: () => null,
+      commitRouteScroll: () => {},
+      trackRouteScroll: () => () => {},
       ScrollToTop: () => null,
       FilterDrawer: () => null,
       FilterTabHandle: () => null,
@@ -239,7 +241,7 @@ async function getComponentHarness() {
       const dependencies = globalThis.__moesekaiNavigationHydration;
       const React = dependencies.React;
       const { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useContext, createContext, Suspense } = React;
-      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter, SekaiLoader,
+      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter, SekaiLoader, commitRouteScroll, trackRouteScroll,
         ScrollToTop, FilterDrawer, FilterTabHandle, FilterDrawerGuide, BackgroundPattern,
         KeyboardShortcutsHelp, useKeyboardShortcuts, usePageListShortcuts,
         localizePathForBrowser, stripRouteLocale, OAuthMigrationPrompt, CommunityPromoPrompt,

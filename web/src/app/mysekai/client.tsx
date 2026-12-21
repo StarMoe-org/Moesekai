@@ -64,7 +64,7 @@ function MysekaiContent() {
         storageKey: "mysekai",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedGenre, selectedSubGenre, selectedTag, selectedCharacters, selectedUnitIds, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Storage key

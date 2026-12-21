@@ -202,8 +202,6 @@ function LyricsContent() {
         storageKey: "lyrics",
         defaultDisplayCount: 30,
         increment: 30,
-        maxRestoredDisplayCount: 90,
-        isReady: !isLoading && (deferredSearchQuery.trim() === "" || aliasIndexSettled),
     });
 
     const resetFilters = () => {

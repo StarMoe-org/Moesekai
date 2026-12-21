@@ -41,7 +41,7 @@ function ComicContent() {
         storageKey: "comic",
         defaultDisplayCount: 24,
         increment: 24,
-        isReady: !isLoading,
+        resetKey: JSON.stringify([searchQuery, sortOrder]),
     });
 
     // Selected comic for full view

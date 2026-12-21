@@ -128,7 +128,6 @@ function MyMaterialsContent() {
         storageKey: "my-materials",
         defaultDisplayCount: 60,
         increment: 60,
-        isReady: !isLoading && !isFetchingUser,
     });
 
     // Fetch masterdata when account changes

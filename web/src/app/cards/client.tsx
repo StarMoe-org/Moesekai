@@ -74,7 +74,7 @@ function CardsContent() {
         storageKey: "cards",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Initialize from URL params first, then fallback to persistent view / sessionStorage filters

@@ -84,7 +84,7 @@ function HonorsContent() {
         storageKey: "honors",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTypes, selectedRarities, searchQuery, sortBy, sortOrder, groupOnce]) : null,
     });
 
     // ==================== Bonds Honor State ====================
@@ -109,7 +109,6 @@ function HonorsContent() {
         storageKey: "honors_bonds",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isBondsLoading && bondsDataLoaded,
     });
 
     const STORAGE_KEY = "honors_filters";

@@ -65,7 +65,7 @@ function CostumesContent() {
         storageKey: "costumes",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedPartTypes, selectedSources, selectedRarities, selectedGenders, selectedCharacters, selectedUnitIds, searchQuery, sortBy, sortOrder, onlyRelatedCardCostumes]) : null,
     });
 
     // Storage key

@@ -132,8 +132,7 @@ function MusicContent() {
         storageKey: "music",
         defaultDisplayCount: 30,
         increment: 30,
-        maxRestoredDisplayCount: 90,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTag, selectedCategories, hasEventOnly, searchQuery, sortBy, sortOrder, selectedDifficulty, selectedDifficulties, difficultyRange]) : null,
     });
 
     // Storage key

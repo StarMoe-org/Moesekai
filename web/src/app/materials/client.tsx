@@ -676,7 +676,6 @@ function MaterialsContent() {
         storageKey: "materials",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
     });
 
     /* eslint-disable react-hooks/set-state-in-effect */

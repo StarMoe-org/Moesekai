@@ -56,7 +56,7 @@ function StickerContent() {
         storageKey: "sticker",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: JSON.stringify([selectedChar1, selectedChar2, stampType, sortOrder]),
     });
 
     // Fetch stamps data

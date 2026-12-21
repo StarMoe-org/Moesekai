@@ -31,7 +31,6 @@ function MangaContent() {
         storageKey: "manga",
         defaultDisplayCount: 12,
         increment: 12,
-        isReady: !isLoading,
     });
 
     // Fetch mangas data

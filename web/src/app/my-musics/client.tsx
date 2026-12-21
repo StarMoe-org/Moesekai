@@ -152,7 +152,7 @@ function MyMusicsContent() {
         storageKey: "my-musics",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading && !isFetchingUser,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTag, selectedCategories, selectedDifficulty, searchQuery, sortBy, sortOrder, completionFilter]) : null,
     });
 
     // Storage key

@@ -41,7 +41,7 @@ function GachaContent() {
         storageKey: "gacha",
         defaultDisplayCount: 24,
         increment: 24,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([searchQuery, sortBy, sortOrder, selectedCategory, selectedCharacters, selectedUnitIds]) : null,
     });
 
     // Storage key

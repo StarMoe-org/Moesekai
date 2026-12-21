@@ -109,7 +109,6 @@ test("translation storage keys and cache ordering remain pinned to the baseline 
   assert.ok(themeSource.includes(`"${baseline.storage.localStorage.serverSource}"`));
   assert.ok(themeSource.includes(`"${baseline.storage.localStorage.assetSource}"`));
   assert.ok(musicSource.includes(`const STORAGE_KEY = "${baseline.storage.sessionStorage.musicFilters}"`));
-  assert.match(scrollSource, /const SCROLL_KEY = `\$\{storageKey\}_scroll`;/);
   assert.match(scrollSource, /const COUNT_KEY = `\$\{storageKey\}_displayCount`;/);
   assert.match(cacheSource, /const DB_NAME = "snowy-cache";/);
   assert.match(cacheSource, /const STORE_TRANSLATIONS = "translations";/);

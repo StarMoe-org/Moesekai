@@ -149,7 +149,6 @@ export default function StorySearchClient() {
         storageKey: "story-search",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isSearching && !isCorpusBusy,
     });
 
     // Initialize worker once

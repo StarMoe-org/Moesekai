@@ -165,11 +165,12 @@ export default function BoardRow({
         <motion.div
             layout
             data-rank={entry.rank}
+            data-scroll-key={entry.userId ? `player-${entry.userId}` : undefined}
             initial={entry.isNewEntry ? { opacity: 0, y: 6 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: "spring", stiffness: 320, damping: 28 }}
             onClick={handleRowClick}
-            className={`relative overflow-hidden transition-all duration-300 ${rowBg} ${trackedClasses} ${clickable ? "cursor-pointer state-layer" : ""} ${isStale ? "opacity-60" : ""}`}
+            className={`relative overflow-hidden transition-[background-color,opacity] duration-300 ${rowBg} ${trackedClasses} ${clickable ? "cursor-pointer state-layer" : ""} ${isStale ? "opacity-60" : ""}`}
         >
             <AnimatePresence>
                 {flashType && (

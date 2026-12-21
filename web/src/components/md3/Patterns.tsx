@@ -279,7 +279,7 @@ export function LoadMore({
         ) : null;
     }
     return (
-        <div ref={sentinelRef} className={withOverrides("mt-8 flex justify-center", className)}>
+        <div ref={sentinelRef} className={withOverrides("mt-8 flex justify-center [overflow-anchor:none]", className)}>
             <Button variant="tonal" color="secondary" size="s" onClick={onLoadMore} data-shortcut-load-more="true">
                 {label}
                 <span className="type-label-l opacity-80">

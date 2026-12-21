@@ -150,7 +150,7 @@ function MyCardsContent() {
         storageKey: "my-cards",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading && !isFetchingUser,
+        resetKey: filtersInitialized ? JSON.stringify([selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, searchQuery, sortBy, sortOrder, ownershipFilter]) : null,
     });
 
     // Storage key

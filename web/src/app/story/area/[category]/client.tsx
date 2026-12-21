@@ -11,7 +11,6 @@ import { IEventInfo } from "@/types/events";
 import { loadTranslations } from "@/lib/translations";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
-import { useSimpleScrollRestore } from "@/hooks/useSimpleScrollRestore";
 import { getAreaCategory, urlParamToCategory, type IActionSet, type AreaCategory } from "../areaCategory";
 
 type TranslationFn = ReturnType<typeof useI18n>["t"];
@@ -55,7 +54,6 @@ export default function StoryAreaDetailClient() {
     const [eventNameCn, setEventNameCn] = useState<string>("");
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    useSimpleScrollRestore(`story_area_${areaIdParam}`, !isLoading);
 
     useEffect(() => {
         async function load() {

@@ -21,6 +21,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { useQuickFilterContext } from "@/contexts/QuickFilterContext";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { localizePathForBrowser, stripRouteLocale } from "@/lib/localized-path";
+import { commitRouteScroll, trackRouteScroll } from "@/lib/route-scroll";
 
 /**
  * How the content column follows the rails (navigation pane, docked filter pane) as they
@@ -118,6 +119,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         document.documentElement.dataset.appHydrated = "true";
     }, []);
+    // New pages open at the top, returns land where the visitor was (lib/route-scroll).
+    useLayoutEffect(() => {
+        commitRouteScroll(pathname);
+    }, [pathname]);
+    useEffect(() => trackRouteScroll(), []);
     const isLegacyGameRoute = /^\/(?:guess-who|guess-jacket)\/multiplayer(?:\/|$)/.test(routePath);
     useEffect(() => {
         document.documentElement.dataset.legacyGame = String(isLegacyGameRoute);
@@ -593,8 +599,9 @@ function AppChrome({
 
             {!immersiveMode && (
                 <>
-                    {/* Footer */}
-                    <div className={`relative z-[5] ${hasMounted ? RAIL_SHIFT_TRANSITION : ""} ${railOffsetClass}`}>
+                    {/* Footer. Never the scroll anchor: content arriving above it must not carry the visitor
+                        down with it (nor keep the load-more sentinel on screen, loading the whole list). */}
+                    <div className={`relative z-[5] [overflow-anchor:none] ${hasMounted ? RAIL_SHIFT_TRANSITION : ""} ${railOffsetClass}`}>
                         <MainFooter onOpenReleaseNotes={handleOpenReleaseNotes} />
                     </div>
 

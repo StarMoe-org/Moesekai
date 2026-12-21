@@ -105,7 +105,7 @@ export function useEventListData({ storageKey }: UseEventListDataConfig): UseEve
         storageKey,
         defaultDisplayCount: 12,
         increment: 12,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTypes, selectedEventUnits, selectedCharacters, selectedUnitIds, selectedBannerChars, selectedBannerUnitIds, selectedBonusAttr, searchQuery, sortBy, sortOrder]) : null,
     });
 
     const STORAGE_KEY = `${storageKey}_filters`;

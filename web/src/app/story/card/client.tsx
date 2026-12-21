@@ -49,7 +49,7 @@ function StoryCardContent() {
         storageKey: "story_cards",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, searchQuery, sortBy, sortOrder]) : null,
     });
 
     const STORAGE_KEY = "story_cards_filters";

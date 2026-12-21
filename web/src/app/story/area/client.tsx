@@ -8,7 +8,6 @@ import { IEventInfo } from "@/types/events";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
-import { useSimpleScrollRestore } from "@/hooks/useSimpleScrollRestore";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
 import { getAreaCategory, categoryToUrlParam, type IActionSet, type AreaCategory } from "./areaCategory";
 
@@ -51,7 +50,6 @@ export default function StoryAreaListClient() {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
-    useSimpleScrollRestore("story_area", !isLoading);
 
     useEffect(() => {
         async function load() {
