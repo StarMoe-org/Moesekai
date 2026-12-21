@@ -733,7 +733,7 @@ export default function StorySearchClient() {
                                 />
                             </Tooltip>
                         )}
-                        <Tooltip label={t("page.storySearch.corpus.refreshCache")}>
+                        <Tooltip align="end" label={t("page.storySearch.corpus.refreshCache")}>
                             <IconButton
                                 icon={mdDelete}
                                 label={t("page.storySearch.corpus.refreshCache")}
