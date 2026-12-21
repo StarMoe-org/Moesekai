@@ -1377,7 +1377,7 @@ export const zhTWPagePrimary = {
             title: "卡牌",
             titleHighlight: "圖鑒",
             description: "瀏覽並探索世界計劃中的所有卡牌",
-            searchPlaceholder: "搜尋卡牌名稱或ID...",
+            searchPlaceholder: "搜尋卡牌名稱、角色或 ID...",
             countUnit: "張",
             filterTitle: "卡牌篩選",
             loadingFallback: "正在載入卡牌...",

@@ -72,7 +72,6 @@ export default function CommunityStoriesClient() {
         storageKey: "community-stories",
         defaultDisplayCount: 20,
         increment: 20,
-        isReady: !loading,
     });
 
     useEffect(() => {

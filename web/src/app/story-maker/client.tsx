@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { StoryStudioHub, type StoryHubSortKey, type StoryStudioHubSlots } from "@moesekai/story-editor";
 import MainLayout from "@/components/MainLayout";
@@ -21,7 +21,6 @@ function isSortKey(value: string | null): value is StoryHubSortKey {
 function StoryMakerContent() {
     const { t } = useI18n();
     const searchParams = useSearchParams();
-    const [loading, setLoading] = useState(true);
     const {
         isOpen: desktopGuideOpen,
         openGuide: openDesktopGuide,
@@ -36,7 +35,6 @@ function StoryMakerContent() {
         storageKey: "story-maker",
         defaultDisplayCount: 12,
         increment: 12,
-        isReady: !loading,
     });
 
     const handleFilterChange = useCallback(
@@ -75,7 +73,6 @@ function StoryMakerContent() {
                 initialSortBy={initialSortBy}
                 onFilterChange={handleFilterChange}
                 scrollRestore={{ displayCount, loadMore, resetDisplayCount }}
-                onLoadingChange={setLoading}
                 showMobileNotice
                 slots={slots}
             />

@@ -312,6 +312,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
             document.documentElement.dataset.themePreference = colorSchemePreference;
             document.documentElement.style.colorScheme = nextResolvedColorScheme;
             document.documentElement.classList.toggle("dark", nextResolvedColorScheme === "dark");
+            const surface = getComputedStyle(document.documentElement).getPropertyValue("--md-sys-color-surface").trim();
+            if (surface) document.getElementById("site-theme-color")?.setAttribute("content", surface);
 
             setResolvedColorScheme((current) =>
                 current === nextResolvedColorScheme ? current : nextResolvedColorScheme

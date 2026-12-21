@@ -13,6 +13,7 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
 
 function VirtualLiveContent() {
     const { t } = useI18n();
@@ -38,7 +39,7 @@ function VirtualLiveContent() {
         storageKey: "live",
         defaultDisplayCount: 12,
         increment: 12,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTypes, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Storage key
@@ -140,10 +141,10 @@ function VirtualLiveContent() {
                 // Match by ID
                 if (vl.id === queryAsNumber) return true;
                 // Match by Japanese name
-                if (vl.name.toLowerCase().includes(query)) return true;
+                if (textMatches(vl.name, query)) return true;
                 // Match by Chinese name translation
                 const chineseName = translations?.virtualLive?.name?.[vl.name];
-                if (chineseName && chineseName.toLowerCase().includes(query)) return true;
+                if (chineseName && textMatches(chineseName, query)) return true;
                 return false;
             });
         }

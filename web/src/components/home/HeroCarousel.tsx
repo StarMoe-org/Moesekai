@@ -54,8 +54,8 @@ export default function HeroCarousel() {
     const [now, setNow] = useState(() => Date.now());
 
     // Touch handling
-    const touchStartX = useRef(0);
-    const touchEndX = useRef(0);
+    const touchStart = useRef({ x: 0, y: 0 });
+    const touchEnd = useRef({ x: 0, y: 0 });
 
     // Slide images mount only when the slide is showing or has been shown; the next
     // slide's image is fetched once the page has loaded and gone idle. Stacked slides
@@ -193,22 +193,28 @@ export default function HeroCarousel() {
 
     // Touch handlers
     const handleTouchStart = useCallback((e: React.TouchEvent) => {
-        touchStartX.current = e.touches[0].clientX;
+        const point = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        touchStart.current = point;
+        touchEnd.current = point; // a tap never moves: it must not count as a swipe
         setIsPaused(true);
     }, []);
 
     const handleTouchMove = useCallback((e: React.TouchEvent) => {
-        touchEndX.current = e.touches[0].clientX;
+        touchEnd.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, []);
 
     const handleTouchEnd = useCallback(() => {
-        const diff = touchStartX.current - touchEndX.current;
-        if (Math.abs(diff) > 50) {
+        const diff = touchStart.current.x - touchEnd.current.x;
+        const vertical = Math.abs(touchStart.current.y - touchEnd.current.y);
+        // Mostly sideways: a diagonal page scroll leaves the slide alone.
+        if (Math.abs(diff) > 50 && Math.abs(diff) > vertical * 1.2) {
             if (diff > 0) goNext();
             else goPrev();
         }
         setIsPaused(false);
     }, [goNext, goPrev]);
+
+    const handleTouchCancel = useCallback(() => setIsPaused(false), []);
 
     // Stamina reserve calculation (for event slides)
     const STAMINA_RECOVERY_MINUTES = 30;
@@ -275,6 +281,10 @@ export default function HeroCarousel() {
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
+            onFocus={() => setIsPaused(true)}
+            onBlur={() => setIsPaused(false)}
+            style={{ touchAction: "pan-y" }}
         >
             {/* Slides — MD3 emphasized settle; reduced-motion falls back via CSS tokens */}
             {slides.map((slide, index) => {
@@ -291,7 +301,8 @@ export default function HeroCarousel() {
                             ? "opacity-0 -translate-x-6 scale-[0.98] z-0"
                             : "opacity-0 translate-x-6 scale-[0.98] z-0"
                     }`}
-                    aria-hidden={index !== currentIndex}
+                    // Only the slide on show can be tapped or focused.
+                    inert={index !== currentIndex}
                 >
                     {slide.type === "event" && (
                         <EventSlideContent

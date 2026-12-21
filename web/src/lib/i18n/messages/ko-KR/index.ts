@@ -69,6 +69,9 @@ export const koKRMessages = {
         },
         errorBoundary: {
             title: "페이지를 불러오는 중 문제가 발생했습니다",
+            notFoundTitle: "페이지를 찾을 수 없습니다",
+            notFoundDescription: "링크가 오래되었거나 페이지가 이동했을 수 있습니다. 홈으로 돌아가거나 상단의 검색을 이용해 주세요.",
+            backHome: "홈으로 돌아가기",
             description: "네트워크 문제나 페이지 업데이트 때문일 수 있습니다. 페이지를 새로고침해 보세요.",
             refreshPage: "페이지 새로고침"
         },
@@ -1054,6 +1057,7 @@ export const koKRMessages = {
             noResults: "일치하는 결과가 없습니다",
             loadingIndex: "데이터 인덱스 불러오는 중...",
             musicAliasHint: "별칭 포함",
+            viewAll: "{group}에서 전체 {count}건 보기",
             footer: {
                 navigate: "이동",
                 open: "열기",
@@ -2720,7 +2724,7 @@ export const koKRMessages = {
             title: "카드",
             titleHighlight: "도감",
             description: "프로젝트 세카이의 모든 카드 보기",
-            searchPlaceholder: "카드 이름 또는 ID 검색...",
+            searchPlaceholder: "카드 이름, 캐릭터 또는 ID 검색...",
             countUnit: "장",
             filterTitle: "카드 필터",
             loadingFallback: "카드 불러오는 중...",

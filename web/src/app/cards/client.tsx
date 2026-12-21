@@ -17,6 +17,8 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { Banner, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
 
 interface ICardSupply {
     id: number;
@@ -74,7 +76,7 @@ function CardsContent() {
         storageKey: "cards",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Initialize from URL params first, then fallback to persistent view / sessionStorage filters
@@ -264,17 +266,18 @@ function CardsContent() {
         [searchQuery]
     );
 
-    // Term matcher for the cards page (text = fuzzy match on prefix/translation/skill name)
+    // Term matcher for the cards page (text = fuzzy match on prefix/translation/skill/character name)
+    const matchesCharacter = useCharacterMatcher();
     const matchCardTerm = useCallback((term: SearchTerm, card: ICardInfo & { cardSupplyType: string }): boolean => {
         switch (term.kind) {
             case "text": {
                 const q = term.value.toLowerCase().trim();
                 if (!q) return true;
-                if (card.prefix.toLowerCase().includes(q)) return true;
+                if (textMatches(card.prefix, q)) return true;
                 const chinesePrefix = translations?.cards?.prefix?.[card.prefix];
-                if (chinesePrefix && chinesePrefix.toLowerCase().includes(q)) return true;
-                if (card.cardSkillName.toLowerCase().includes(q)) return true;
-                return false;
+                if (chinesePrefix && textMatches(chinesePrefix, q)) return true;
+                if (textMatches(card.cardSkillName, q)) return true;
+                return matchesCharacter(card.characterId, q);
             }
             case "id-eq":
                 return card.id === term.value;
@@ -287,7 +290,7 @@ function CardsContent() {
             default:
                 return false; // level/difficulty/bpm are not registered on this page
         }
-    }, [translations]);
+    }, [translations, matchesCharacter]);
 
     // Filter and sort cards
     const filteredCards = useMemo(() => {

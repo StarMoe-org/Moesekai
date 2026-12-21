@@ -12,6 +12,7 @@ import BaseFilters, {
 } from "@/components/common/BaseFilters";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { AssetSourceType } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
@@ -676,7 +677,6 @@ function MaterialsContent() {
         storageKey: "materials",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
     });
 
     /* eslint-disable react-hooks/set-state-in-effect */
@@ -1259,8 +1259,7 @@ function MaterialsContent() {
                             currentHasActiveFilters
                                 ? t("page.materials.resetHint")
                                 : t(`page.materials.noData.${activeTab}`)
-                        }
-                    />
+                        } action={<ResetFiltersButton />} />
                 ) : (
                     <>
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">

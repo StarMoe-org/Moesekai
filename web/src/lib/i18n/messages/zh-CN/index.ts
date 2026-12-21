@@ -71,6 +71,9 @@ export const zhCNMessages = {
         },
         errorBoundary: {
             title: "页面加载出错了",
+            notFoundTitle: "没有找到这个页面",
+            notFoundDescription: "链接可能已失效，或页面已被移动。可以返回首页，或使用顶栏的搜索查找内容。",
+            backHome: "返回首页",
             description: "这可能是由于网络问题或页面更新导致的，请尝试刷新页面。",
             refreshPage: "刷新页面",
         },
@@ -1056,6 +1059,7 @@ export const zhCNMessages = {
             noResults: "没有找到匹配的结果",
             loadingIndex: "正在加载数据索引...",
             musicAliasHint: "含别名",
+            viewAll: "在{group}中查看全部 {count} 条",
             footer: {
                 navigate: "导航",
                 open: "跳转",
@@ -2722,7 +2726,7 @@ export const zhCNMessages = {
             title: "卡牌",
             titleHighlight: "图鉴",
             description: "浏览并探索世界计划中的所有卡牌",
-            searchPlaceholder: "搜索卡牌名称或ID...",
+            searchPlaceholder: "搜索卡牌名称、角色或 ID...",
             countUnit: "张",
             filterTitle: "卡牌筛选",
             loadingFallback: "正在加载卡牌...",

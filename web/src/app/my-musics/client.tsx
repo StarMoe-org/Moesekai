@@ -47,9 +47,11 @@ import {
 } from "@/lib/user-music-results";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { Banner, Button, EmptyState, ErrorState, Icon, LoadMore, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
 import { mdImage, mdKeyboardArrowDown, mdLibraryMusic } from "@/components/md3/icons";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
 
 // ==================== Types ====================
 
@@ -152,7 +154,7 @@ function MyMusicsContent() {
         storageKey: "my-musics",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading && !isFetchingUser,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTag, selectedCategories, selectedDifficulty, searchQuery, sortBy, sortOrder, completionFilter]) : null,
     });
 
     // Storage key
@@ -394,9 +396,9 @@ function MyMusicsContent() {
             const qNum = parseInt(q, 10);
             result = result.filter(m => {
                 if (m.id === qNum) return true;
-                if (m.title.toLowerCase().includes(q)) return true;
+                if (textMatches(m.title, q)) return true;
                 const cn = translations?.music?.title?.[m.title];
-                if (cn && cn.toLowerCase().includes(q)) return true;
+                if (cn && textMatches(cn, q)) return true;
                 return false;
             });
         }
@@ -803,7 +805,7 @@ function MyMusicsContent() {
                         ))}
                     </div>
                 ) : filteredMusics.length === 0 ? (
-                    <EmptyState icon={mdLibraryMusic} title={t("page.myMusics.noResult")} />
+                    <EmptyState icon={mdLibraryMusic} title={t("page.myMusics.noResult")} action={<ResetFiltersButton />} />
                 ) : (
                     <div ref={gridRef} className="relative grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-3">
                         {displayedMusicsWithSeparators.map((item, _index) => {

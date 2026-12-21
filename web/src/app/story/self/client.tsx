@@ -7,7 +7,6 @@ import { getCharacterIconUrl } from "@/lib/assets";
 import { IGameChara, ICharaProfile, UNIT_FIELD_LABEL_KEYS } from "@/types/types";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
-import { useSimpleScrollRestore } from "@/hooks/useSimpleScrollRestore";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
 
 const UNIT_ORDER = ["light_sound", "idol", "street", "theme_park", "school_refusal", "piapro"];
@@ -19,7 +18,6 @@ export default function StorySelfListClient() {
     const [profiles, setProfiles] = useState<ICharaProfile[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    useSimpleScrollRestore("story_self", !isLoading);
 
     useEffect(() => {
         async function load() {

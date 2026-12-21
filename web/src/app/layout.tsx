@@ -125,9 +125,7 @@ export default async function RootLayout({
           sidebarOpen = false;
         } else {
           var savedSidebarOpen = sessionStorage.getItem('sidebar_open');
-          sidebarOpen = savedSidebarOpen !== null
-            ? savedSidebarOpen === 'true'
-            : window.innerWidth >= 768 && screen.width >= 768;
+          sidebarOpen = savedSidebarOpen !== 'false' && window.innerWidth >= 768 && screen.width >= 768;
         }
         document.documentElement.dataset.sidebar = sidebarOpen ? 'open' : 'closed';
         if (localStorage.getItem('sidebar_groups') !== null || localStorage.getItem('sidebar_order') !== null) {
@@ -173,6 +171,14 @@ export default async function RootLayout({
         document.documentElement.dataset.themePreference = colorSchemePreference;
         document.documentElement.style.colorScheme = resolvedColorScheme;
         document.documentElement.classList.toggle('dark', resolvedColorScheme === 'dark');
+
+        // The status bar follows the theme chosen on the site, not only the system's: the first
+        // matching theme-color wins, so this one goes ahead of Next's.
+        var themeColorMeta = document.createElement('meta');
+        themeColorMeta.id = 'site-theme-color';
+        themeColorMeta.name = 'theme-color';
+        themeColorMeta.content = ${JSON.stringify(MD3_DEFAULT_SURFACE)}[resolvedColorScheme];
+        document.head.insertBefore(themeColorMeta, document.head.firstChild);
 
         // MD3 Dynamic Color: palettes are pre-generated per seed in md3-schemes.css,
         // so only the seed id needs to be applied before paint.

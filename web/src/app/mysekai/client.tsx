@@ -26,7 +26,9 @@ import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getMysekaiGenreDisplayName, getMysekaiTagDisplayName } from "@/lib/mysekai-i18n";
+import { textMatches } from "@/lib/search-match";
 
 function MysekaiContent() {
     const searchParams = useSearchParams();
@@ -64,7 +66,7 @@ function MysekaiContent() {
         storageKey: "mysekai",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedGenre, selectedSubGenre, selectedTag, selectedCharacters, selectedUnitIds, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Storage key
@@ -228,10 +230,10 @@ function MysekaiContent() {
             const query = searchQuery.toLowerCase();
             result = result.filter(f => {
                 // Match by Japanese name
-                if (f.name.toLowerCase().includes(query)) return true;
+                if (textMatches(f.name, query)) return true;
                 // Match by Chinese name translation
                 const chineseName = translations?.mysekai?.fixtureName?.[f.name];
-                if (chineseName && chineseName.toLowerCase().includes(query)) return true;
+                if (chineseName && textMatches(chineseName, query)) return true;
                 return false;
             });
         }
@@ -477,7 +479,7 @@ function MysekaiContent() {
 
                         {/* Empty State */}
                         {!isLoading && filteredFixtures.length === 0 && (
-                            <EmptyState title={t("page.mysekai.noResult")} />
+                            <EmptyState title={t("page.mysekai.noResult")} action={<ResetFiltersButton />} />
                         )}
                     </>
                 )}

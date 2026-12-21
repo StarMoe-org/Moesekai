@@ -186,6 +186,7 @@ export const zhTWSearch = {
         noResults: "找不到符合條件的結果",
         loadingIndex: "正在載入資料索引...",
         musicAliasHint: "包含別名",
+        viewAll: "在{group}中查看全部 {count} 筆",
         footer: {
             navigate: "導覽",
             open: "前往",

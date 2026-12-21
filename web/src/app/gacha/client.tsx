@@ -14,6 +14,7 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
 
 function GachaContent() {
     const { t } = useI18n();
@@ -41,7 +42,7 @@ function GachaContent() {
         storageKey: "gacha",
         defaultDisplayCount: 24,
         increment: 24,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([searchQuery, sortBy, sortOrder, selectedCategory, selectedCharacters, selectedUnitIds]) : null,
     });
 
     // Storage key
@@ -188,10 +189,10 @@ function GachaContent() {
                 // Match by ID
                 if (gacha.id === queryAsNumber) return true;
                 // Match by Japanese name
-                if (gacha.name.toLowerCase().includes(query)) return true;
+                if (textMatches(gacha.name, query)) return true;
                 // Match by Chinese name translation
                 const chineseName = translations?.gacha?.name?.[gacha.name];
-                if (chineseName && chineseName.toLowerCase().includes(query)) return true;
+                if (chineseName && textMatches(chineseName, query)) return true;
                 return false;
             });
         }

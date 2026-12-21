@@ -180,10 +180,9 @@ function SekaiCardThumbnail({
         >
             <svg
                 viewBox={`0 0 ${BASE_SIZE} ${BASE_SIZE}`}
-                width="100%"
-                height="100%"
                 xmlns="http://www.w3.org/2000/svg"
-                className="drop-shadow-sm"
+                // Its own ratio: a percentage height resolves against nothing in a Safari table cell.
+                className="block h-auto w-full drop-shadow-sm"
             >
                 {/* 1. Card Image */}
                 {/* Use a mask or clipPath if needed, but usually the frame covers edges. 

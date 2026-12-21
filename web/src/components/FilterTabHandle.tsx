@@ -1,6 +1,7 @@
 "use client";
 import React, { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { useFilterSummary } from "@/lib/filter-summary";
 import { useQuickFilterContext } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { FILTER_DRAWER_ID } from "@/components/FilterDrawer";
@@ -26,6 +27,7 @@ export default function FilterTabHandle(_props: FilterTabHandleProps) {
     const { t } = useI18n();
     const reduced = useReducedMotion();
     const { hasFilters, isOpen, isDocked, toggle, filterTitle } = useQuickFilterContext();
+    const { active, countText } = useFilterSummary();
     const [extended, setExtended] = useState(true);
 
     useEffect(() => {
@@ -66,7 +68,7 @@ export default function FilterTabHandle(_props: FilterTabHandleProps) {
                     transition={reduced ? reducedMotionFade : md3SpatialDefault}
                     aria-controls={FILTER_DRAWER_ID}
                     aria-expanded={isOpen}
-                    aria-label={t("common.filter.openQuickFilter")}
+                    aria-label={active ? `${t("common.filter.openQuickFilter")} (${countText})` : t("common.filter.openQuickFilter")}
                     title={t("common.filter.openQuickFilter")}
                     data-filter-fab="true"
                     className={cn(
@@ -76,8 +78,17 @@ export default function FilterTabHandle(_props: FilterTabHandleProps) {
                         extended ? "px-4" : "w-14 justify-center px-0",
                     )}
                 >
-                    <Icon path={mdFilterList} size={24} />
-                    {extended && <span className="max-w-[12rem] truncate whitespace-nowrap type-label-l">{label}</span>}
+                    <span className="relative flex">
+                        <Icon path={mdFilterList} size={24} />
+                        {/* Filters are on: visible with the panel closed, and after coming back to the page. */}
+                        {active && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-error ring-2 ring-primary-container" />}
+                    </span>
+                    {extended && (
+                        <span className="max-w-[12rem] truncate whitespace-nowrap type-label-l">
+                            {label}
+                            {active && countText && <span className="ml-1.5 tabular-nums opacity-80">{countText.split(" / ")[0]}</span>}
+                        </span>
+                    )}
                 </motion.button>
             )}
         </AnimatePresence>

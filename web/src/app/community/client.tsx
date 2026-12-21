@@ -78,7 +78,6 @@ export default function CommunityFeedClient() {
         storageKey: "community",
         defaultDisplayCount: 20,
         increment: 20,
-        isReady: !loading,
     });
 
     // Restore filter state from URL query parameters on initial mount / searchParams change

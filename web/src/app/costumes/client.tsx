@@ -10,6 +10,7 @@ import ViewToggle, { type ListViewMode } from "@/components/cards/ViewToggle";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getCostumeThumbnailUrl } from "@/lib/assets";
 import {
     ICostumeInfo,
@@ -23,6 +24,7 @@ import { TranslatedText } from "@/components/common/TranslatedText";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
 
 // ... imports remain the same
 
@@ -65,7 +67,7 @@ function CostumesContent() {
         storageKey: "costumes",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedPartTypes, selectedSources, selectedRarities, selectedGenders, selectedCharacters, selectedUnitIds, searchQuery, sortBy, sortOrder, onlyRelatedCardCostumes]) : null,
     });
 
     // Storage key
@@ -195,9 +197,9 @@ function CostumesContent() {
             const query = searchQuery.toLowerCase();
             result = result.filter(c => {
                 const translatedName = t("costumes", "name", c.name);
-                return c.name.toLowerCase().includes(query) ||
-                    c.designer.toLowerCase().includes(query) ||
-                    (translatedName && translatedName.toLowerCase().includes(query));
+                return textMatches(c.name, query) ||
+                    textMatches(c.designer, query) ||
+                    (translatedName && textMatches(translatedName, query));
             });
         }
 
@@ -447,7 +449,7 @@ function CostumesContent() {
 
                         {/* Empty State */}
                         {!isLoading && filteredCostumes.length === 0 && (
-                            <EmptyState title={tI18n("page.costumes.noResult")} />
+                            <EmptyState title={tI18n("page.costumes.noResult")} action={<ResetFiltersButton />} />
                         )}
                     </>
                 )}

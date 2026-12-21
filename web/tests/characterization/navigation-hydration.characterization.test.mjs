@@ -96,7 +96,7 @@ async function getComponentHarness() {
     const localizedLinkPrelude = `
       const dependencies = globalThis.__moesekaiNavigationHydration;
       const React = dependencies.React;
-      const { useI18n, localizePath, Link } = dependencies;
+      const { useI18n, localizePath, Link, startNavigation } = dependencies;
     `;
     dependencies.useI18n = function useI18n() {
       const locale = React.useContext(LocaleContext);
@@ -106,8 +106,14 @@ async function getComponentHarness() {
         t: (key) => key,
       };
     };
+    Object.assign(dependencies, {
+      startNavigation: () => {},
+      usePendingPath: () => null,
+      useOverlay: () => ({ overlayRef: { current: null }, onFocusCapture: () => {} }),
+      useCloseWatcher: () => {},
+    });
     dependencies.localizePath = localizedPath.localizePath;
-    dependencies.Link = function LinkStub({ href, onClick, children, prefetch, ...props }) {
+    dependencies.Link = function LinkStub({ href, onClick, onNavigate: _onNavigate, children, prefetch, ...props }) {
       const resolvedHref = typeof href === "string" ? href : href.pathname ?? "";
       return React.createElement("a", {
         ...props,
@@ -198,6 +204,7 @@ async function getComponentHarness() {
         Icon, IconButton, NavigationDrawerItem, cn, ${Object.keys(icons).join(", ")},
         AccountCenter, navigationGroups, SIDEBAR_GROUP_LABEL_KEYS,
         applySidebarOrder, getServerSidebarOrder, readSidebarOrder, subscribeSidebarOrder,
+        usePendingPath, useOverlay, useCloseWatcher,
       } = dependencies;
     `;
     const Sidebar = await importTsxComponent("src/components/Sidebar.tsx", sidebarPrelude);
@@ -208,6 +215,9 @@ async function getComponentHarness() {
       MainNavbar: () => null,
       MainFooter: () => null,
       SekaiLoader: () => null,
+      commitRouteScroll: () => {},
+      trackRouteScroll: () => () => {},
+      endNavigation: () => {},
       ScrollToTop: () => null,
       FilterDrawer: () => null,
       FilterTabHandle: () => null,
@@ -239,7 +249,7 @@ async function getComponentHarness() {
       const dependencies = globalThis.__moesekaiNavigationHydration;
       const React = dependencies.React;
       const { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useContext, createContext, Suspense } = React;
-      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter, SekaiLoader,
+      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter, SekaiLoader, commitRouteScroll, trackRouteScroll, startNavigation, endNavigation,
         ScrollToTop, FilterDrawer, FilterTabHandle, FilterDrawerGuide, BackgroundPattern,
         KeyboardShortcutsHelp, useKeyboardShortcuts, usePageListShortcuts,
         localizePathForBrowser, stripRouteLocale, OAuthMigrationPrompt, CommunityPromoPrompt,

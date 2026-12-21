@@ -15,6 +15,8 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { textMatches } from "@/lib/search-match";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
 
 interface ICardSupply {
     id: number;
@@ -49,7 +51,7 @@ function StoryCardContent() {
         storageKey: "story_cards",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, searchQuery, sortBy, sortOrder]) : null,
     });
 
     const STORAGE_KEY = "story_cards_filters";
@@ -153,6 +155,7 @@ function StoryCardContent() {
         fetchCards();
     }, []);
 
+    const matchesCharacter = useCharacterMatcher();
     const filteredCards = useMemo(() => {
         let result = [...cards];
         if (selectedCharacters.length > 0) result = result.filter(c => selectedCharacters.includes(c.characterId));
@@ -167,11 +170,11 @@ function StoryCardContent() {
             const qNum = parseInt(q, 10);
             result = result.filter(c => {
                 if (c.id === qNum) return true;
-                if (c.prefix.toLowerCase().includes(q)) return true;
+                if (textMatches(c.prefix, q)) return true;
                 const cn = translations?.cards?.prefix?.[c.prefix];
-                if (cn && cn.toLowerCase().includes(q)) return true;
-                if (c.cardSkillName.toLowerCase().includes(q)) return true;
-                return false;
+                if (cn && textMatches(cn, q)) return true;
+                if (textMatches(c.cardSkillName, q)) return true;
+                return matchesCharacter(c.characterId, q);
             });
         }
         const now = Date.now();
@@ -184,7 +187,7 @@ function StoryCardContent() {
             return sortOrder === "asc" ? cmp : -cmp;
         });
         return result;
-    }, [cards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, searchQuery, sortBy, sortOrder, isShowSpoiler, translations]);
+    }, [cards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, searchQuery, sortBy, sortOrder, isShowSpoiler, translations, matchesCharacter]);
 
     const displayedCards = useMemo(() => filteredCards.slice(0, displayCount), [filteredCards, displayCount]);
 

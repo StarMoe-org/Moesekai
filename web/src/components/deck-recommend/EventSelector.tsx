@@ -19,6 +19,7 @@ import EventBonusAttrIcons from "@/components/events/EventBonusAttrIcons";
 import { IActionSet, IEventStory, buildEventRawUnitMap, rawUnitToFilterId, buildEventBannerCharMap } from "@/lib/eventUnit";
 import { buildEventBonusAttrsMap, matchesBonusAttrFilter } from "@/lib/eventBonus";
 import { type Wl3SimulationGroup, getWl3SimulationGroupByEventId } from "@/lib/world-bloom-simulation";
+import { textMatches } from "@/lib/search-match";
 
 // Build unit icon mapping from UNIT_DATA (same as EventItem)
 const EVENT_UNIT_ICON: Record<string, { icon: string; labelKey: string }> = Object.fromEntries(
@@ -259,9 +260,9 @@ export default function EventSelector({
             const qNum = parseInt(q, 10);
             result = result.filter(e => {
                 if (e.id === qNum) return true;
-                if (e.name.toLowerCase().includes(q)) return true;
+                if (textMatches(e.name, q)) return true;
                 const cn = translations?.events?.name?.[e.name];
-                if (cn && cn.toLowerCase().includes(q)) return true;
+                if (cn && textMatches(cn, q)) return true;
                 return false;
             });
         }

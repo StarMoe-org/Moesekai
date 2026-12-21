@@ -534,3 +534,45 @@ button[data-shortcut-load-more="true"]::after {
     }
   }
 }
+
+/* Next page on its way (components/RouteProgress): shows after 150 ms, races to most of the width,
+   then creeps until the page arrives. */
+.route-progress > span {
+  transform: scaleX(0);
+  animation: route-progress 10s 150ms cubic-bezier(0.1, 0.7, 0.1, 1) both;
+}
+@keyframes route-progress {
+  0% { transform: scaleX(0.04); }
+  100% { transform: scaleX(0.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-progress > span { animation-name: route-progress-still; animation-duration: 1ms; }
+}
+@keyframes route-progress-still {
+  0%, 100% { transform: none; opacity: 0.7; }
+}
+
+/* iPhone and iPad zoom the page into any field under 16px and stay zoomed in. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* Plain range inputs keep the accent handle in Safari, which drops accent-color once restyled. */
+input[type="range"].appearance-none::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--md-sys-color-primary);
+}
+
+/* A drag across a chart moves its crosshair; Safari would select the axis labels. */
+.echarts-for-react {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

@@ -12,6 +12,7 @@ import BondsDegreeImage from "@/components/honor/BondsDegreeImage";
 import BaseFilters, { FilterSection, FilterToggle } from "@/components/common/BaseFilters";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { fetchMasterData } from "@/lib/fetch";
 import { getHonorLevelSongRequirement, resolveHonorLevelDescriptions } from "@/lib/honor-level-descriptions";
 import {
@@ -25,6 +26,7 @@ import { supportsHonorStyle } from "@/lib/honor-art";
 import { getCharacterIconUrl } from "@/lib/assets";
 import { getCharacterName } from "@/lib/i18n";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader, SegmentedButton } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
 
 type HonorTab = "normal" | "bonds";
 
@@ -84,7 +86,7 @@ function HonorsContent() {
         storageKey: "honors",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTypes, selectedRarities, searchQuery, sortBy, sortOrder, groupOnce]) : null,
     });
 
     // ==================== Bonds Honor State ====================
@@ -109,7 +111,6 @@ function HonorsContent() {
         storageKey: "honors_bonds",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isBondsLoading && bondsDataLoaded,
     });
 
     const STORAGE_KEY = "honors_filters";
@@ -288,7 +289,7 @@ function HonorsContent() {
 
         if (searchQuery) {
             const query = searchQuery.toLowerCase();
-            result = result.filter(h => h.name.toLowerCase().includes(query));
+            result = result.filter(h => textMatches(h.name, query));
         }
 
         if (groupOnce) {
@@ -356,7 +357,7 @@ function HonorsContent() {
         // Search
         if (bondsSearchQuery) {
             const query = bondsSearchQuery.toLowerCase();
-            result = result.filter(h => h.name.toLowerCase().includes(query));
+            result = result.filter(h => textMatches(h.name, query));
         }
 
         // Group once
@@ -597,7 +598,7 @@ function HonorsContent() {
                             />
 
                             {!isLoading && filteredHonors.length === 0 && (
-                                <EmptyState title={t("page.honors.noResult.normal")} />
+                                <EmptyState title={t("page.honors.noResult.normal")} action={<ResetFiltersButton />} />
                             )}
                         </>
                     )}
@@ -660,7 +661,7 @@ function HonorsContent() {
                             />
 
                             {!isBondsLoading && filteredBondsHonors.length === 0 && bondsDataLoaded && (
-                                <EmptyState title={t("page.honors.noResult.bonds")} />
+                                <EmptyState title={t("page.honors.noResult.bonds")} action={<ResetFiltersButton />} />
                             )}
                         </>
                     )}

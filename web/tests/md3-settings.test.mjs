@@ -59,7 +59,7 @@ const motionDiv = React.forwardRef(function MotionDiv({ children, ...props }, re
 });
 const mocks = {
     "next/navigation": { usePathname: () => "/" },
-    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: motionDiv }, useReducedMotion: () => true },
+    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: motionDiv }, useReducedMotion: () => true, useDragControls: () => ({ start() {} }) },
     "@/contexts/I18nContext": { useI18n: () => ({ t: (key, values) => values?.name ? `${key}: ${values.name}` : key, locale: "en-US", setLocale: noop }) },
     "@/contexts/ThemeContext": { CHAR_COLORS: { 21: "#33ccbb", 22: "#ffee11" }, useTheme: () => ({ themeCharId: selected, setThemeCharacter: (id) => { selected = id; }, colorSchemePreference: "system", serverSource: "tw", assetSource: "main" }) },
     "@/contexts/MasterDataContext": { useMasterData: () => ({ cloudVersion: "1", localVersion: "1", forceRefreshData: noop }) },

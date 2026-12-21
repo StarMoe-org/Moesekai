@@ -403,7 +403,7 @@ function ExchangesContent() {
         storageKey: "exchanges",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([filters]) : null,
     });
 
     useEffect(() => {

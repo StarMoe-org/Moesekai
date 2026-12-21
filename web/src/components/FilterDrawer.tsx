@@ -1,6 +1,9 @@
 "use client";
 import React, { useCallback, useEffect, useId, useRef } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion, useDragControls } from "framer-motion";
+import { guardTouchScroll } from "@/lib/touch-scroll-guard";
+import { useCloseWatcher } from "@/hooks/useCloseWatcher";
+import { FilterProbeContext, useFilterSummary } from "@/lib/filter-summary";
 import { usePathname } from "next/navigation";
 import { stripRouteLocale } from "@/lib/localized-path";
 import { useQuickFilterContext } from "@/contexts/QuickFilterContext";
@@ -8,7 +11,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import { md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { Icon, IconButton, cn } from "@/components/md3";
-import { mdClose, mdFilterList, mdLeftPanelClose, mdLeftPanelOpen } from "@/components/md3/icons";
+import { mdClose, mdFilterList, mdRestartAlt, mdLeftPanelClose, mdLeftPanelOpen } from "@/components/md3/icons";
 import { FilterDrawerContext } from "@/components/common/BaseFilters";
 import { isKeyboardEventComposing } from "@/lib/shortcuts";
 
@@ -86,12 +89,15 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
     useEffect(() => {
         if (!isModal) return;
 
-        // Skip autofocus on touch devices to avoid virtual keyboard / viewport jump.
-        if (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches) {
-            return;
-        }
-
         const panel = panelRef.current;
+
+        // Skip autofocus on touch devices to avoid virtual keyboard / viewport jump. A search field
+        // still focused when the sheet leaves would make Safari scroll the page to its end.
+        if (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches) {
+            return () => {
+                if (document.activeElement instanceof HTMLElement && panel?.contains(document.activeElement)) document.activeElement.blur();
+            };
+        }
 
         // One frame late: the panel is mounted by AnimatePresence in the same
         // commit, and focusing a node mid-enter transition makes some browsers
@@ -133,10 +139,10 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
     // Background scroll lock, floating mode only.
     useEffect(() => {
         if (!isModal) return;
-        // Skip locking body overflow on touch devices to prevent full-page layout reflow and viewport flicker.
-        // The modal scrim and drawer content with `overscroll-contain` already prevent background scrolling natively.
+        // Skip locking body overflow on touch devices to prevent full-page layout reflow and viewport flicker;
+        // there the guard keeps drags inside the sheet.
         if (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches) {
-            return;
+            return guardTouchScroll(() => panelRef.current?.parentElement);
         }
         const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = "hidden";
@@ -201,6 +207,11 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
         scrimPointerDownRef.current = false;
     }, [close]);
 
+    const summary = useFilterSummary();
+    const sheetDragControls = useDragControls();
+    const startSheetDrag = isModal && isCompact ? (event: React.PointerEvent) => sheetDragControls.start(event) : undefined;
+    useCloseWatcher(isModal, close);
+
     const resolvedTitle = filterTitle || t("common.filter.title");
 
     // Header and filter body, shared by the floating sheet and the docked pane.
@@ -208,17 +219,40 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
         <div ref={panelRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
             {/* Drag handle (bottom sheet only) */}
             {isModal && (
-                <div className="flex shrink-0 cursor-grab justify-center pb-1 pt-3 active:cursor-grabbing sm:hidden" aria-hidden="true">
+                <div
+                    className="flex shrink-0 cursor-grab touch-none justify-center pb-1 pt-3 active:cursor-grabbing sm:hidden"
+                    onPointerDown={startSheetDrag}
+                    aria-hidden="true"
+                >
                     <span className="h-1 w-8 rounded-full bg-on-surface-variant/40" />
                 </div>
             )}
 
             {/* Header */}
-            <div className="flex h-14 shrink-0 items-center gap-2 pl-5 pr-2 sm:h-16">
+            <div
+                className={cn("flex h-14 shrink-0 items-center gap-2 pl-5 pr-2 sm:h-16", isModal && "touch-none")}
+                onPointerDown={startSheetDrag}
+            >
                 <Icon path={mdFilterList} size={24} className="text-primary" />
-                <h2 id={titleId} className="min-w-0 flex-1 truncate type-title-m">
+                <h2 id={titleId} className="min-w-0 truncate type-title-m">
                     {resolvedTitle}
                 </h2>
+                <span aria-live="polite" className="min-w-0 flex-1 truncate type-label-l tabular-nums text-on-surface-variant">
+                    {summary.countText}
+                </span>
+                {summary.active && summary.onReset && (isModal ? (
+                    <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={summary.onReset}
+                        className="state-layer focus-ring h-10 shrink-0 cursor-pointer rounded-full px-3 type-label-l text-primary"
+                    >
+                        {t("common.filter.reset")}
+                    </button>
+                ) : (
+                    // The docked pane is narrow: the count needs the room.
+                    <IconButton icon={mdRestartAlt} label={t("common.filter.reset")} onClick={summary.onReset} />
+                ))}
                 <IconButton
                     ref={collapseRef}
                     icon={isModal ? mdClose : mdLeftPanelClose}
@@ -238,7 +272,6 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
                     ref={scrollRef}
                     data-filter-drawer-body="true"
                     onScroll={handleBodyScroll}
-                    onPointerDownCapture={isModal && isCompact ? (e) => e.stopPropagation() : undefined}
                     className="min-h-0 flex-grow overflow-y-auto overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1"
                 >
                     {filterContent}
@@ -249,6 +282,9 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
 
     return (
         <>
+            {/* Draws nothing: reports what the filters are doing (lib/filter-summary). */}
+            {hasFilters && <FilterProbeContext.Provider value={true}>{filterContent}</FilterProbeContext.Provider>}
+
             {/* Scrim — modal (floating) sheet only */}
             <AnimatePresence>
                 {isModal && (
@@ -277,6 +313,9 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
                         exit={reducedMotion ? { opacity: 0 } : isCompact ? { y: "100%" } : { x: "100%", opacity: 0 }}
                         transition={reducedMotion ? reducedMotionFade : md3SpatialDefault}
                         drag={isCompact && !reducedMotion ? "y" : false}
+                        // From the handle and header only: the filters below have sliders of their own.
+                        dragListener={false}
+                        dragControls={sheetDragControls}
                         dragConstraints={{ top: 0, bottom: 0 }}
                         dragElastic={{ top: 0, bottom: 0.6 }}
                         onDragEnd={(_, info) => {

@@ -137,7 +137,8 @@ export function buildLocalizedMetadata({
             canonical,
             languages,
         },
-        icons: { icon: DEFAULT_ICON_URL },
+        icons: { icon: DEFAULT_ICON_URL, apple: "/apple-touch-icon.png" },
+        appleWebApp: { title: "Moesekai", capable: false },
         openGraph: {
             title: titleText,
             description,
