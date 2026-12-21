@@ -50,11 +50,11 @@ export default function BoardHeader({
     showChurn,
     onShowChurnChange,
 }: BoardHeaderProps) {
-    const { t, formatNumber } = useI18n();
+    const { t, formatDate, formatNumber } = useI18n();
     const regionRow = useSelectedInView<HTMLDivElement>(region);
 
     const updatedLabel = updatedAt
-        ? new Date(updatedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        ? formatDate(updatedAt, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
         : "—";
 
     return (

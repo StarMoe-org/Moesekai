@@ -111,6 +111,11 @@ export function useRealtimeBoard(
             // A poll that fails for the board on screen leaves it as it is and says so in the header.
             const shown = currentMode === "worldlink" ? worldLinkResult : latestResult;
             if (isPoll && shown.status === "rejected") throw shown.reason;
+            // A World Link poll that times out comes back as null; taking it as "no chapters" would drop the reader
+            // onto the overall board.
+            if (isPoll && currentMode === "worldlink" && shown.status === "fulfilled" && !shown.value && worldLinkSnapshotRef.current) {
+                throw new Error("timeout");
+            }
 
             const latest = latestResult.status === "fulfilled" ? latestResult.value : snapshotRef.current;
             const worldLink = worldLinkResult.status === "fulfilled" ? worldLinkResult.value : worldLinkSnapshotRef.current;
