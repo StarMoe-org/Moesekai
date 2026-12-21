@@ -232,11 +232,11 @@ export interface ChurnScoreChangeV2 {
 
 export interface ChurnParkingPeriodV2 {
     /** Unix timestamp in milliseconds. */
-    start_time?: number;
-    since_ms?: number;
-    /** Unix timestamp in milliseconds; undefined means still parking. */
+    start_time: number;
+    /** Unix timestamp in milliseconds; undefined while still parking. */
     end_time?: number;
     duration_s?: number;
+    ongoing: boolean;
 }
 
 export interface ChurnEntryV2 {

@@ -14,6 +14,7 @@ import {
     readPlannerAccount,
 } from "@/lib/deck-recommend/planner-args";
 import type { EventRules } from "@/lib/event-rules/types";
+import { readPlannerForm, savePlannerForm } from "@/lib/goal-planner/saved-form";
 import type { PtPlan, SongOption } from "@/lib/goal-planner/types";
 import type {
     PlannerDeckEngine,
@@ -240,7 +241,13 @@ export default function PtSourcePanel({ rules, server, eventId, eventType, chapt
         return accountServer === server && userId ? { server: accountServer as "jp" | "cn", userId } : null;
     }, [accountKey, server]);
 
-    const [modeChoice, setModeChoice] = useState<Mode | null>(value?.mode ?? null);
+    // The panel is mounted anew for every event (key), and only in the browser, once the event's rules are there.
+    const [saved] = useState(() => {
+        const form = readPlannerForm();
+        return { pt: form.pt, event: form.event?.key === `${server}:${eventId}` ? form.event : null };
+    });
+
+    const [modeChoice, setModeChoice] = useState<Mode | null>(value?.mode ?? saved.pt.mode ?? null);
     const mode: Mode = modeChoice ?? (account ? "deck" : "manual");
 
     // Preloads the engine and the account's data, as the deck-recommend page does.
@@ -249,14 +256,14 @@ export default function PtSourcePanel({ rules, server, eventId, eventType, chapt
         if (mode === "deck" && account) warmup(account.server, account.userId);
     }, [mode, account, warmup]);
 
-    const [liveChoice, setLiveChoice] = useState<LiveChoice>("coop");
-    const [musicChoice, setMusicChoice] = useState<number | null>(null);
-    const [difficultyChoice, setDifficultyChoice] = useState("master");
+    const [liveChoice, setLiveChoice] = useState<LiveChoice>(saved.pt.live ?? "coop");
+    const [musicChoice, setMusicChoice] = useState<number | null>(saved.pt.musicId ?? null);
+    const [difficultyChoice, setDifficultyChoice] = useState(saved.pt.difficulty ?? "master");
     const [search, setSearch] = useState("");
-    const [fire, setFire] = useState(value?.manualFire ?? 5);
-    const [autoFireChoice, setAutoFireChoice] = useState(value?.autoFire ?? 5);
-    const [customRoom, setCustomRoom] = useState(false);
-    const [gapInput, setGapInput] = useState("");
+    const [fire, setFire] = useState(value?.manualFire ?? saved.pt.fire ?? 5);
+    const [autoFireChoice, setAutoFireChoice] = useState(value?.autoFire ?? saved.pt.autoFire ?? 5);
+    const [customRoom, setCustomRoom] = useState(saved.pt.customRoom ?? false);
+    const [gapInput, setGapInput] = useState(saved.pt.gap ?? "");
 
     const [songData, setSongData] = useState<SongData | null>(null);
 
@@ -267,15 +274,40 @@ export default function PtSourcePanel({ rules, server, eventId, eventType, chapt
     const [gapBonusInput, setGapBonusInput] = useState("");
     const runIdRef = useRef(0);
 
-    const [manualBonus, setManualBonus] = useState("");
-    const [manualPower, setManualPower] = useState("");
-    const [manualEffectiveSkill, setManualEffectiveSkill] = useState("");
+    const [manualBonus, setManualBonus] = useState(saved.event?.bonus ?? "");
+    const [manualPower, setManualPower] = useState(saved.pt.power ?? "");
+    const [manualEffectiveSkill, setManualEffectiveSkill] = useState(saved.pt.effectiveSkill ?? "");
     const [manualProfile, setManualProfile] = useState<{ ctx: string; profile: PlannerDeckProfile } | null>(null);
 
     const initialDirect = value?.mode === "direct" ? value : null;
-    const [directManual, setDirectManual] = useState(initialDirect ? String(initialDirect.manualPtPerPlay) : "");
-    const [directAuto, setDirectAuto] = useState(initialDirect ? String(initialDirect.autoPtPerPlay) : "");
-    const [directPph, setDirectPph] = useState(initialDirect ? String(Math.round(initialDirect.playsPerHour * 10) / 10) : "");
+    const [directManual, setDirectManual] = useState(initialDirect ? String(initialDirect.manualPtPerPlay) : saved.event?.directManual ?? "");
+    const [directAuto, setDirectAuto] = useState(initialDirect ? String(initialDirect.autoPtPerPlay) : saved.event?.directAuto ?? "");
+    const [directPph, setDirectPph] = useState(initialDirect ? String(Math.round(initialDirect.playsPerHour * 10) / 10) : saved.event?.directPlaysPerHour ?? "");
+
+    useEffect(() => {
+        savePlannerForm({
+            pt: {
+                mode: modeChoice ?? undefined,
+                live: liveChoice,
+                musicId: musicChoice ?? undefined,
+                difficulty: difficultyChoice,
+                fire,
+                autoFire: autoFireChoice,
+                customRoom,
+                gap: gapInput,
+                power: manualPower,
+                effectiveSkill: manualEffectiveSkill,
+            },
+            event: {
+                key: `${server}:${eventId}`,
+                bonus: manualBonus,
+                directManual,
+                directAuto,
+                directPlaysPerHour: directPph,
+            },
+        });
+    }, [modeChoice, liveChoice, musicChoice, difficultyChoice, fire, autoFireChoice, customRoom, gapInput, manualPower,
+        manualEffectiveSkill, manualBonus, directManual, directAuto, directPph, server, eventId]);
 
     const [gains, setGains] = useState<GainState | null>(null);
 
@@ -650,7 +682,7 @@ export default function PtSourcePanel({ rules, server, eventId, eventType, chapt
     ) : null;
 
     return (
-        <Surface as="section" tone="card" radius="lg" className="p-4 sm:p-5 space-y-4">
+        <Surface as="section" id="planner-pt" tone="card" radius="lg" className="scroll-mt-24 p-4 sm:p-5 space-y-4 max-sm:scroll-mt-28">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <h2 className="type-title-l text-on-surface">{t("page.predictionPlanner.pt.title")}</h2>
                 <SegmentedButton
@@ -853,7 +885,13 @@ export default function PtSourcePanel({ rules, server, eventId, eventType, chapt
                         <NumberField label={t("page.predictionPlanner.pt.manual.power")} value={manualPower} onChange={setManualPower} placeholder="0" />
                         <NumberField label={t("page.predictionPlanner.pt.manual.effectiveSkill")} value={manualEffectiveSkill} onChange={setManualEffectiveSkill} placeholder="0" />
                     </div>
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+                        {/* Why the button cannot be pressed yet. */}
+                        {!songsLoading && musicId === null ? (
+                            <span className="type-body-s text-on-surface-variant">{t("page.predictionPlanner.pt.needSong")}</span>
+                        ) : !(parseNumberInput(manualPower) ?? 0) && (
+                            <span className="type-body-s text-on-surface-variant">{t("page.predictionPlanner.pt.manual.needPower")}</span>
+                        )}
                         <Button
                             icon={mdCalculate}
                             onClick={calculateManual}

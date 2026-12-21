@@ -3676,6 +3676,7 @@ export const koKRMessages = {
                 unarchivedChapterChartHint: "챕터별 보더 이력이 아카이브되지 않았습니다",
             },
             stopPredictionNotice: "Moesekai는 이벤트 종료 몇 시간 전에 예측을 멈춥니다",
+            staleNotice: "컷 데이터가 {time} 이후 업데이트되지 않았습니다. 아래 예측은 참고용으로만 봐 주세요.",
             loading: "예측 데이터 불러오는 중...",
             table: {
                 activeTitle: "보더별 예측 한눈에 보기",
@@ -3694,7 +3695,8 @@ export const koKRMessages = {
                 detailTitle: "T{rank} 상세 추세 예측",
                 noTierData: "아직 T{rank} 보더 데이터가 없습니다",
                 actualScore: "실제 점수",
-                predictedScore: "예측 점수"
+                predictedScore: "예측 점수",
+                now: "현재"
             },
             pgai: {
                 noKlineData: "아직 캔들 차트 데이터가 없습니다",
@@ -3814,6 +3816,7 @@ export const koKRMessages = {
                 liveType: "라이브 종류",
                 song: "곡",
                 songSearch: "곡 검색",
+                needSong: "먼저 악곡을 선택해 주세요",
                 difficulty: "난이도",
                 fire: "불 소모",
                 autoFire: "오토 불 소모",
@@ -3845,6 +3848,7 @@ export const koKRMessages = {
                     power: "종합력",
                     effectiveSkill: "실효치(%)",
                     calculate: "계산",
+                    needPower: "종합력을 입력하면 계산할 수 있습니다",
                 },
                 direct: {
                     manualPt: "수동 1회당 PT",
@@ -3890,6 +3894,9 @@ export const koKRMessages = {
             },
             results: {
                 title: "달성 계획",
+                needPt: "1회당 PT를 입력하거나 계산하면 필요한 시간과 체력이 여기에 표시됩니다.",
+                needTarget: "목표 점수를 입력하면 필요한 시간과 체력이 여기에 표시됩니다.",
+                goFill: "입력하러 가기",
                 gap: "부족한 점수",
                 remaining: "{days}일 {hours}시간 남음",
                 remainingHours: "{hours}시간 남음",
@@ -3945,6 +3952,7 @@ export const koKRMessages = {
             loadFailed: "불러오지 못했습니다. 나중에 다시 시도해 주세요.",
             track: "이 플레이어 추적",
             untrack: "추적 해제",
+            jumpTo: "순위로 이동",
             viewDetail: "상세 보기",
             list: {
                 tierLine: "보더",

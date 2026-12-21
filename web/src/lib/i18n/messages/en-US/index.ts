@@ -3655,6 +3655,7 @@ export const enUSMessages = {
                 unarchivedChapterChartHint: "Per-chapter historical tier series is not archived",
             },
             stopPredictionNotice: "Moesekai stops prediction a few hours before the event ends",
+            staleNotice: "Border data has not been updated since {time}. Treat the predictions below as a rough guide.",
             loading: "Loading prediction data...",
             table: {
                 activeTitle: "Tier Prediction Overview",
@@ -3674,6 +3675,7 @@ export const enUSMessages = {
                 noTierData: "No T{rank} tier data available",
                 actualScore: "Actual Score",
                 predictedScore: "Predicted Score",
+                now: "Now",
             },
             pgai: {
                 noKlineData: "No K-line data available",
@@ -3793,6 +3795,7 @@ export const enUSMessages = {
                 liveType: "Live type",
                 song: "Song",
                 songSearch: "Search songs",
+                needSong: "Choose a song first",
                 difficulty: "Difficulty",
                 fire: "Boost",
                 autoFire: "Auto boost",
@@ -3824,6 +3827,7 @@ export const enUSMessages = {
                     power: "Total power",
                     effectiveSkill: "Effective skill value (%)",
                     calculate: "Calculate",
+                    needPower: "Enter your total power to calculate",
                 },
                 direct: {
                     manualPt: "Manual PT per play",
@@ -3869,6 +3873,9 @@ export const enUSMessages = {
             },
             results: {
                 title: "Plan",
+                needPt: "Enter or calculate your PT per play to see the time and stamina you need.",
+                needTarget: "Enter a target score to see the time and stamina you need.",
+                goFill: "Go to the form",
                 gap: "Score gap",
                 remaining: "{days} d {hours} h left",
                 remainingHours: "{hours} h left",
@@ -3924,6 +3931,7 @@ export const enUSMessages = {
             loadFailed: "Failed to load. Please try again later.",
             track: "Track this player",
             untrack: "Untrack",
+            jumpTo: "Jump to rank",
             viewDetail: "View detail",
             list: {
                 tierLine: "Tier",

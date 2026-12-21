@@ -64,7 +64,12 @@ function RealtimeRankingNextContent() {
         setManualRegion(newRegion);
     }, []);
     const line = useRealtimeRankingLine();
-    const [boardMode, setBoardMode] = useState<RealtimeRankingNextBoardMode>("overall");
+    // ?wl=<character> opens that chapter's board: a reload, a shared link and Back from a player return to it.
+    const [urlCharacterId] = useState(() => {
+        const wl = searchParams.get("wl");
+        return wl && /^\d+$/.test(wl) ? Number(wl) : null;
+    });
+    const [boardMode, setBoardMode] = useState<RealtimeRankingNextBoardMode>(urlCharacterId != null ? "worldlink" : "overall");
     const [masterData, setMasterData] = useState<RealtimeRankingMasterData>(EMPTY_MASTER_DATA);
     const [trackedUserId, setTrackedUserId] = useState<string | null>(null);
 
@@ -74,6 +79,7 @@ function RealtimeRankingNextContent() {
         if (typeof window === "undefined") return;
         try {
             if (localStorage.getItem(SHOW_CHURN_STORAGE_KEY) === "1") {
+                // eslint-disable-next-line react-hooks/set-state-in-effect
                 setShowChurn(true);
             }
         } catch {
@@ -100,7 +106,7 @@ function RealtimeRankingNextContent() {
         [line, region],
     );
 
-    const board = useRealtimeBoard(region, boardMode, regionReady);
+    const board = useRealtimeBoard(region, boardMode, regionReady, urlCharacterId);
     const worldLinkCharacterId = board.isWorldLinkMode && board.activeGroup ? board.activeGroup.gameCharacterId : null;
     const churnData = useChurnData(region, worldLinkCharacterId, regionReady);
     const { event: currentEvent, pending: currentEventPending } = useCurrentEvent(
@@ -117,6 +123,7 @@ function RealtimeRankingNextContent() {
     useEffect(() => {
         if (!regionReady) return;
         let cancelled = false;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setMasterData(EMPTY_MASTER_DATA);
         fetchRealtimeRankingMasterData(region)
             .then((data) => { if (!cancelled) setMasterData(data); })
@@ -124,18 +131,21 @@ function RealtimeRankingNextContent() {
         return () => { cancelled = true; };
     }, [region, regionReady]);
 
-    // Sync region to URL.
+    // Sync region and World Link chapter to URL.
+    const shownCharacterId = boardMode === "worldlink" ? board.selectedCharacterId : null;
     useEffect(() => {
         if (!regionReady) return;
-        const params = new URLSearchParams(Array.from(searchParams.entries()));
+        const params = new URLSearchParams(window.location.search);
         params.set("region", region);
+        if (shownCharacterId != null) params.set("wl", String(shownCharacterId));
+        else params.delete("wl");
         replaceCurrentUrlSearchParams(params);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [region, regionReady]);
+    }, [region, regionReady, shownCharacterId]);
 
     // Auto leave WL mode if it becomes unavailable.
     useEffect(() => {
         if (!board.isLoading && boardMode === "worldlink" && !board.worldLinkAvailable) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
             setBoardMode("overall");
         }
     }, [board.isLoading, board.worldLinkAvailable, boardMode]);
@@ -145,6 +155,7 @@ function RealtimeRankingNextContent() {
     const isScreenshotMode = searchParams.get("mode") === "screenshot";
     useEffect(() => {
         if (typeof window === "undefined") return;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         if (!eventId) { setTrackedUserId(null); return; }
         try {
             setTrackedUserId(localStorage.getItem(`rr-next:tracked:${region}:${eventId}`));
@@ -154,7 +165,7 @@ function RealtimeRankingNextContent() {
     }, [region, eventId]);
 
     const eventIdRef = useRef<number | undefined>(eventId);
-    eventIdRef.current = eventId;
+    useEffect(() => { eventIdRef.current = eventId; }, [eventId]);
 
     const handleTrackToggle = useCallback((userId: string) => {
         const ev = eventIdRef.current;
@@ -232,9 +243,10 @@ function RealtimeRankingNextContent() {
                     </Surface>
                 )}
 
-                {board.error && (
-                    // With no board to show, keep the viewport the loader reserved (data-page-reserve).
-                    <div data-page-reserve={board.entries.length === 0 ? "" : undefined}>
+                {board.error && board.entries.length === 0 && !board.isLoading && (
+                    // Only with no board to show: a failed poll is named in the header and the rows stay where they
+                    // are. Keeps the viewport the loader reserved (data-page-reserve).
+                    <div data-page-reserve="">
                         <ErrorState
                             className="mb-6"
                             title={t("page.realtimeRankingNext.loadFailed")}
@@ -266,6 +278,7 @@ function RealtimeRankingNextContent() {
                 <ParkingPeriodsModal
                     userId={parkingModalUserId}
                     churnEntry={selectedParkingChurnEntry}
+                    updatedAt={board.snapshot?.updatedAt ?? 0}
                     onClose={() => setParkingModalUserId(null)}
                 />
 

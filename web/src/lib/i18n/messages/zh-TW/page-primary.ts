@@ -2308,6 +2308,7 @@ export const zhTWPagePrimary = {
                 unarchivedChapterChartHint: "該單章節歷史榜線資料未歸檔收錄",
             },
             stopPredictionNotice: "活動結束前數小時 Moesekai 停止預測",
+            staleNotice: "榜線資料自 {time} 起未更新，以下預測僅供參考。",
             loading: "載入預測資料...",
             table: {
                 activeTitle: "各榜線預測一覽",
@@ -2327,6 +2328,7 @@ export const zhTWPagePrimary = {
                 noTierData: "目前沒有 T{rank} 榜線資料",
                 actualScore: "實際分數",
                 predictedScore: "預測分數",
+                now: "目前",
             },
             pgai: {
                 noKlineData: "目前沒有 K 線資料",
@@ -2446,6 +2448,7 @@ export const zhTWPagePrimary = {
                 liveType: "Live 類型",
                 song: "歌曲",
                 songSearch: "搜尋歌曲",
+                needSong: "請先選擇歌曲",
                 difficulty: "難度",
                 fire: "每局消耗體力",
                 autoFire: "Auto 每局消耗體力",
@@ -2477,6 +2480,7 @@ export const zhTWPagePrimary = {
                     power: "綜合力",
                     effectiveSkill: "實效（%）",
                     calculate: "計算",
+                    needPower: "填寫綜合力後即可計算",
                 },
                 direct: {
                     manualPt: "每局 PT",
@@ -2522,6 +2526,9 @@ export const zhTWPagePrimary = {
             },
             results: {
                 title: "達成方案",
+                needPt: "填寫或計算每局 PT 後，這裡會顯示所需的時長與體力。",
+                needTarget: "填寫目標分數後，這裡會顯示所需的時長與體力。",
+                goFill: "前往填寫",
                 gap: "分數缺口",
                 remaining: "剩餘 {days} 天 {hours} 小時",
                 remainingHours: "剩餘 {hours} 小時",
@@ -2577,6 +2584,7 @@ export const zhTWPagePrimary = {
             loadFailed: "載入失敗，請稍後重試。",
             track: "追蹤此玩家",
             untrack: "取消追蹤",
+            jumpTo: "跳至名次",
             viewDetail: "檢視詳細資訊",
             list: {
                 tierLine: "榜線",

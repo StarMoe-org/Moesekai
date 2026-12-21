@@ -5,6 +5,7 @@ import { fetchChurnV2, fetchWorldLinkChurnV2 } from "@/lib/realtime-ranking-next
 import { ChurnEntryV2, RealtimeRankingRegion } from "@/types/realtime-ranking-next";
 import { entryKey } from "../_lib/board-utils";
 import { shouldKeepPreviousChurn } from "@/lib/realtime-ranking-resilience";
+import { pollWhileVisible } from "@/lib/poll-visible";
 import { useRealtimeRankingLine } from "@/lib/realtime-ranking-line";
 
 const CHURN_POLL_INTERVAL = 15_000;
@@ -28,7 +29,7 @@ export function useChurnData(
     const [churnData, setChurnData] = useState<Map<string, ChurnEntryV2>>(new Map());
     const requestIdRef = useRef(0);
     const retryTimerRef = useRef<number | null>(null);
-    const pollTimerRef = useRef<number | null>(null);
+    const stopPollingRef = useRef<(() => void) | null>(null);
     const churnSizeRef = useRef(0);
 
     const load = useCallback(async (
@@ -79,16 +80,14 @@ export function useChurnData(
                 window.clearTimeout(retryTimerRef.current);
                 retryTimerRef.current = null;
             }
-            if (pollTimerRef.current != null) {
-                window.clearInterval(pollTimerRef.current);
-                pollTimerRef.current = null;
-            }
+            stopPollingRef.current?.();
+            stopPollingRef.current = null;
         };
         clearTimers();
 
         const startPolling = () => {
-            if (disposed || pollTimerRef.current != null) return;
-            pollTimerRef.current = window.setInterval(
+            if (disposed || stopPollingRef.current != null) return;
+            stopPollingRef.current = pollWhileVisible(
                 () => void load(region, worldLinkCharacterId, false),
                 CHURN_POLL_INTERVAL,
             );

@@ -1,6 +1,8 @@
 "use client";
-import React, { useState, useMemo } from "react";
+import React, { Suspense, useState, useMemo } from "react";
 import dynamic from "next/dynamic";
+import { useReducedMotion } from "framer-motion";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import {
     Banner,
@@ -30,9 +32,10 @@ import ActivityStats from "@/components/events/ActivityStats";
 import { PredictionServerEventControls, PredictionWlChapterBar } from "@/components/prediction/PredictionEventPicker";
 import PlannerEntryCard from "@/components/prediction/PlannerEntryCard";
 import { useI18n } from "@/contexts/I18nContext";
+import { useSelectedInView } from "@/hooks/useSelectedInView";
 import { PredictionData, TierKLine } from "@/types/prediction";
 import { IEventInfo, EventType, getEventStatus, EVENT_STATUS_DISPLAY } from "@/types/events";
-import { useTheme } from "@/contexts/ThemeContext";
+import { replaceAssetSourceRegion, useTheme } from "@/contexts/ThemeContext";
 import { getEventBannerUrl, getEventLogoUrl } from "@/lib/assets";
 import { getCharacterName } from "@/lib/i18n";
 import {
@@ -41,11 +44,17 @@ import {
     looksLikeWorldLinkEvent,
     PREDICTION_RANK_TIERS,
 } from "@/lib/prediction/use-prediction-event";
+import { parsePositiveInt, usePredictionUrlOptions, usePredictionUrlSync } from "@/lib/prediction/use-prediction-url";
 
 const EntityCommunitySection = dynamic(
     () => import("@/components/community/EntityCommunitySection"),
     { ssr: false },
 );
+
+const DEFAULT_CHART_RANK = 100;
+/** The board is polled every 10 s; past this the source itself has stopped. */
+const STALE_AFTER_MS = 30 * 60_000;
+const NO_VALUE = "—";
 
 interface LegacyTierKline {
     rank: number;
@@ -57,10 +66,12 @@ interface LegacyTierKline {
     currentIndex?: number;
 }
 
-export default function PredictionNextClient() {
+function PredictionNextContent() {
     const { t, formatDate, formatNumber } = useI18n();
-    const { assetSource } = useTheme();
-    const eventData = usePredictionEvent();
+    const { assetSource: chosenAssetSource } = useTheme();
+    const reducedMotion = useReducedMotion();
+    const searchParams = useSearchParams();
+    const eventData = usePredictionEvent(usePredictionUrlOptions());
     const {
         server,
         selectedEventId,
@@ -79,31 +90,23 @@ export default function PredictionNextClient() {
         now,
         worldLinkSnapshot,
     } = eventData;
-    const [selectedRank, setSelectedRank] = useState<number>(100);
+    const [selectedRank, setSelectedRank] = useState<number>(() => parsePositiveInt(searchParams.get("rank")) ?? DEFAULT_CHART_RANK);
+    usePredictionUrlSync(eventData, selectedRank === DEFAULT_CHART_RANK ? null : selectedRank);
+    // The event belongs to the page's server, which may differ from the site-wide one.
+    const assetSource = replaceAssetSourceRegion(chosenAssetSource, server);
+
+    const showDetailChart = (rank: number) => {
+        setSelectedRank(rank);
+        document.getElementById("detailed-chart")?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    };
 
     const activeWlChapter = useMemo(
         () => findActiveWlChapter(eventWorldBlooms, selectedWlChapter),
         [eventWorldBlooms, selectedWlChapter],
     );
 
-    // Process chart data (trim 1% from start/end) - Replacing original currentChart definition
-    const currentChart = useMemo(() => {
-        const raw = activePredictionData?.data?.charts?.find(c => c.Rank === selectedRank);
-        if (!raw) return undefined;
-
-        const trimData = (points: { t: string, y: number }[]) => {
-            if (!points || points.length < 10) return points;
-            const trimCount = Math.floor(points.length * 0.01);
-            if (trimCount === 0) return points;
-            return points.slice(trimCount, points.length - trimCount);
-        };
-
-        return {
-            ...raw,
-            HistoryPoints: trimData(raw.HistoryPoints),
-            PredictPoints: raw.PredictPoints
-        };
-    }, [activePredictionData, selectedRank]);
+    const currentChart = activePredictionData?.data?.charts?.find(c => c.Rank === selectedRank);
+    const rankRow = useSelectedInView<HTMLDivElement>(selectedRank, activePredictionData != null);
 
     // Get available ranks from data
     const availableRanks = activePredictionData?.data?.charts?.map(c => c.Rank) || [];
@@ -189,7 +192,12 @@ export default function PredictionNextClient() {
             else updateTime = formatDate(dataTimestamp, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
         }
 
+        const staleSince = status === 'ongoing' && dataTimestamp && now - dataTimestamp > STALE_AFTER_MS
+            ? formatEventDate(dataTimestamp)
+            : null;
+
         return {
+            staleSince,
             banner: {
                 mockEvent,
                 status,
@@ -205,14 +213,7 @@ export default function PredictionNextClient() {
     }, [selectedEventId, eventMeta, masterEvent, dataTimestamp, now, t, formatDate, activeWlChapter, scopeStartAt, scopeEndAt]);
 
     return (
-        <MainLayout>
-            <PageContainer>
-                <PageHeader
-                    eyebrow={t("page.prediction.badge")}
-                    title={t("page.predictionNext.title")}
-                    description={t("page.predictionNext.description")}
-                />
-
+        <>
                 {/* Controls */}
                 <PredictionServerEventControls state={eventData}>
                     {/* Warning for >99% progress */}
@@ -242,7 +243,7 @@ export default function PredictionNextClient() {
                         <PredictionWlChapterBar state={eventData} />
                         {/* Event Banner */}
                         {eventState && (() => {
-                            const { banner, isActive } = eventState;
+                            const { banner, isActive, staleSince } = eventState;
                             const isUpcoming = banner.status === "upcoming";
                             const isEnded = banner.status === "ended";
                             const showPredictionColumns = isActive || isUpcoming;
@@ -331,6 +332,12 @@ export default function PredictionNextClient() {
                                         </div>
                                     </Card>
 
+                                    {staleSince && (
+                                        <Banner tone="warning" className="mb-6">
+                                            {t("page.prediction.staleNotice", { time: staleSince })}
+                                        </Banner>
+                                    )}
+
                                     {/* Row 1: PGAI + Activity Stats (Only if Active) */}
                                     {isActive && (
                                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 min-h-[320px] mb-6">
@@ -388,14 +395,18 @@ export default function PredictionNextClient() {
                                             <table className="w-full type-body-m">
                                                 <thead className="bg-surface-container-high">
                                                     <tr>
-                                                        <th scope="col" className="w-24 px-4 py-3 text-left type-label-l text-on-surface-variant">{t("page.prediction.table.tier")}</th>
-                                                        <th scope="col" className="px-4 py-3 text-right type-label-l text-on-surface-variant">
+                                                        <th scope="col" className="py-3 pl-4 pr-2 text-left type-label-l text-on-surface-variant sm:w-24 sm:px-4">{t("page.prediction.table.tier")}</th>
+                                                        <th scope="col" className="px-2 py-3 text-right type-label-l text-on-surface-variant max-sm:last:pr-4 sm:px-4">
                                                             {isEnded ? t("page.prediction.table.finalScore") : t("page.prediction.table.currentScore")}
                                                         </th>
-                                                        {showPredictionColumns && <th scope="col" className="px-4 py-3 text-right type-label-l text-on-surface-variant">{t("page.prediction.table.predictedScore")}</th>}
-                                                        {showPredictionColumns && <th scope="col" className="px-4 py-3 text-right type-label-l text-on-surface-variant">{t("page.prediction.table.gap")}</th>}
-                                                        {showPredictionColumns && <th scope="col" className="px-4 py-3 text-right type-label-l text-on-surface-variant">{t("page.prediction.table.speed")}</th>}
-                                                        {showPredictionColumns && <th scope="col" className="w-32 px-4 py-3 text-center type-label-l text-on-surface-variant">{t("page.prediction.table.trend")}</th>}
+                                                        {showPredictionColumns && (
+                                                            <>
+                                                                <th scope="col" className="px-2 py-3 text-right type-label-l text-on-surface-variant sm:px-4">{t("page.prediction.table.predictedScore")}</th>
+                                                                <th scope="col" className="px-4 py-3 text-right type-label-l text-on-surface-variant max-sm:hidden">{t("page.prediction.table.gap")}</th>
+                                                                <th scope="col" className="px-4 py-3 text-right type-label-l text-on-surface-variant max-sm:hidden">{t("page.prediction.table.speed")}</th>
+                                                                <th scope="col" className="py-3 pl-2 pr-4 text-center type-label-l text-on-surface-variant sm:w-32 sm:px-4">{t("page.prediction.table.trend")}</th>
+                                                            </>
+                                                        )}
                                                     </tr>
                                                 </thead>
                                                 <tbody>
@@ -418,23 +429,40 @@ export default function PredictionNextClient() {
                                                                 }
                                                                 : undefined);
 
-                                                        const historyData = chart.HistoryPoints.map(p => p.y);
-                                                        const predictData = (chart.PredictPoints || []).map(p => p.y);
-
                                                         // Numeric trend data colors: preserve the original red-rise / green-fall encoding.
                                                         const trendColor = tierStats && tierStats.ChangePct < 0 ? '#10b981' : '#ef4444';
+
+                                                        // Phones have no room for the gap and speed columns; those two go under
+                                                        // the prediction and the tier.
+                                                        const gap = `+${formatNumber(isUpcoming ? chart.PredictedScore : chart.PredictedScore - chart.CurrentScore)}`;
+                                                        const speed = isUpcoming || !tierStats ? null : (
+                                                            <>
+                                                                <span className="whitespace-nowrap text-on-surface">{tierStats.Speed != null ? `${formatNumber(tierStats.Speed)} /h` : NO_VALUE}</span>
+                                                                <span className={`type-label-s ${tierStats.ChangePct >= 0 ? 'text-error' : 'text-secondary'}`}>
+                                                                    {tierStats.ChangePct >= 0 ? '+' : ''}{tierStats.ChangePct?.toFixed(1) ?? '0'}%
+                                                                </span>
+                                                            </>
+                                                        );
+                                                        const selected = showPredictionColumns && chart.Rank === selectedRank;
 
                                                         return (
                                                             <tr
                                                                 key={chart.Rank}
                                                                 // No state-layer here: its ::before on a table row becomes an extra first
                                                                 // cell and shifts every column. The cells carry the hover tint instead.
-                                                                className={`border-t border-outline-variant cursor-pointer transition-colors [&>td]:transition-colors hover:[&>td]:bg-on-surface/8 active:[&>td]:bg-on-surface/10 ${showPredictionColumns && chart.Rank === selectedRank ? 'bg-secondary-container' : ''
-                                                                    }`}
-                                                                onClick={() => showPredictionColumns && setSelectedRank(chart.Rank)}
+                                                                className={`border-t border-outline-variant ${showPredictionColumns ? 'cursor-pointer transition-colors [&>td]:transition-colors hover:[&>td]:bg-on-surface/8 active:[&>td]:bg-on-surface/10' : ''} ${selected ? 'bg-secondary-container' : ''}`}
+                                                                onClick={showPredictionColumns ? () => showDetailChart(rank) : undefined}
                                                             >
-                                                                <td className="px-4 py-3 font-bold text-primary">T{chart.Rank}</td>
-                                                                <td className="px-4 py-3 text-right text-on-surface font-mono font-bold">
+                                                                <td className="py-3 pl-4 pr-2 sm:px-4">
+                                                                    {showPredictionColumns ? (
+                                                                        // The row's action for the keyboard and screen readers; a click bubbles to the row.
+                                                                        <button type="button" aria-pressed={selected} className="focus-ring rounded-md3-xs font-bold text-primary">T{rank}</button>
+                                                                    ) : (
+                                                                        <span className="font-bold text-primary">T{rank}</span>
+                                                                    )}
+                                                                    {showPredictionColumns && speed && <div className="mt-0.5 flex flex-col type-label-s tabular-nums sm:hidden">{speed}</div>}
+                                                                </td>
+                                                                <td className="px-2 py-3 text-right font-bold tabular-nums text-on-surface max-sm:last:pr-4 sm:px-4">
                                                                     {isChapterUnarchived ? (
                                                                         <span className="text-on-surface-variant font-normal select-none">-</span>
                                                                     ) : (
@@ -443,37 +471,21 @@ export default function PredictionNextClient() {
                                                                 </td>
                                                                 {showPredictionColumns && (
                                                                     <>
-                                                                        <td className="px-4 py-3 text-right text-tertiary font-mono font-bold">
-                                                                            {formatNumber(chart.PredictedScore)}
+                                                                        <td className="px-2 py-3 text-right tabular-nums sm:px-4">
+                                                                            <span className="font-bold text-tertiary">{formatNumber(chart.PredictedScore)}</span>
+                                                                            <div className="mt-0.5 type-label-s text-on-surface-variant sm:hidden">{gap}</div>
                                                                         </td>
-                                                                        <td className="px-4 py-3 text-right text-on-surface-variant font-mono">
-                                                                            {isUpcoming ? `+${formatNumber(chart.PredictedScore)}` : `+${formatNumber(chart.PredictedScore - chart.CurrentScore)}`}
+                                                                        <td className="px-4 py-3 text-right tabular-nums text-on-surface-variant max-sm:hidden">{gap}</td>
+                                                                        <td className="px-4 py-3 text-right tabular-nums max-sm:hidden">
+                                                                            {speed ? <div className="flex flex-col items-end">{speed}</div> : <span className="text-on-surface-variant">{NO_VALUE}</span>}
                                                                         </td>
-                                                                        <td className="px-4 py-3 text-right font-mono">
-                                                                            {tierStats ? (
-                                                                                isUpcoming ? (
-                                                                                    <span className="text-on-surface-variant">0 /h</span>
-                                                                                ) : (
-                                                                                    <div className="flex flex-col items-end">
-                                                                                        <span className="text-on-surface">{tierStats.Speed != null ? formatNumber(tierStats.Speed) : '-'} /h</span>
-                                                                                        <span className={`type-label-s ${tierStats.ChangePct >= 0 ? 'text-error' : 'text-secondary'}`}>
-                                                                                            {tierStats.ChangePct >= 0 ? '+' : ''}{tierStats.ChangePct?.toFixed(1) ?? '0'}%
-                                                                                        </span>
-                                                                                    </div>
-                                                                                )
-                                                                            ) : '-'}
-                                                                        </td>
-                                                                        <td className="px-4 py-3 text-center">
-                                                                            <div className="flex justify-center items-center">
-                                                                                <Sparkline
-                                                                                    data={historyData}
-                                                                                    prediction={predictData.length > 0 ? predictData : undefined}
-                                                                                    progress={isUpcoming ? 0.05 : Math.max(0.05, Math.min(0.95, (banner.progressPercent || 50) / 100))}
-                                                                                    color={trendColor}
-                                                                                    width={100}
-                                                                                    height={30}
-                                                                                />
-                                                                            </div>
+                                                                        <td className="py-3 pl-2 pr-4 sm:px-4">
+                                                                            <Sparkline
+                                                                                history={chart.HistoryPoints}
+                                                                                prediction={chart.PredictPoints}
+                                                                                color={trendColor}
+                                                                                className="mx-auto h-[30px] w-14 sm:w-[100px]"
+                                                                            />
                                                                         </td>
                                                                     </>
                                                                 )}
@@ -496,19 +508,20 @@ export default function PredictionNextClient() {
 
                                     {/* Row 4: Large Detailed Chart (When Event is Active or Upcoming) */}
                                     {showPredictionColumns && (
-                                        <div id="detailed-chart" className="scroll-mt-24 mb-6">
-                                            <Card variant="outlined" radius="xl" className="p-6">
+                                        <div id="detailed-chart" className="mb-6 scroll-mt-24 max-sm:scroll-mt-28">
+                                            <Card variant="outlined" radius="xl" className="p-4 sm:p-6">
                                                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
                                                     <h3 className="type-title-l text-on-surface shrink-0">
                                                         {t("page.prediction.chart.detailTitle", { rank: selectedRank })}
                                                     </h3>
                                                     {/* Rank Selector for Chart */}
-                                                    <div className="flex gap-2 overflow-x-auto pb-2 w-full sm:w-auto sm:flex-wrap sm:justify-end no-scrollbar">
+                                                    <div ref={rankRow} className="flex gap-2 overflow-x-auto pb-2 w-full sm:w-auto sm:flex-wrap sm:justify-end scrollbar-hide">
                                                         {(availableRanks.length > 0 ? availableRanks : PREDICTION_RANK_TIERS).map(rank => (
                                                             <Button
                                                                 key={rank}
                                                                 size="xs"
                                                                 variant={selectedRank === rank ? "filled" : "outlined"}
+                                                                aria-pressed={selectedRank === rank}
                                                                 onClick={() => setSelectedRank(rank)}
                                                                 className="shrink-0 snap-start"
                                                             >
@@ -519,7 +532,13 @@ export default function PredictionNextClient() {
                                                 </div>
 
                                                 {currentChart ? (
-                                                    <PredictionChart data={currentChart} className="h-[350px] sm:h-[450px]" showPredictionAtAllRanks />
+                                                    <PredictionChart
+                                                        // A new event starts with its whole span in view.
+                                                        key={`${server}:${selectedEventId}:${selectedWlChapter}`}
+                                                        data={currentChart}
+                                                        className="h-[350px] sm:h-[450px]"
+                                                        showPredictionAtAllRanks
+                                                    />
                                                 ) : (
                                                     <div className="flex h-[350px] items-center justify-center rounded-md3-lg bg-surface-container-high text-on-surface-variant sm:h-[450px]">
                                                         {t("page.prediction.chart.noTierData", { rank: selectedRank })}
@@ -557,6 +576,30 @@ export default function PredictionNextClient() {
                         showRelatedPosts={false}
                     />
                 )}
+        </>
+    );
+}
+
+export default function PredictionNextClient() {
+    const { t } = useI18n();
+    return (
+        <MainLayout>
+            <PageContainer>
+                <PageHeader
+                    eyebrow={t("page.prediction.badge")}
+                    title={t("page.predictionNext.title")}
+                    description={t("page.predictionNext.description")}
+                />
+                {/* The URL's parameters are read on the client; the title stays in the page's static HTML. */}
+                <Suspense fallback={(
+                    <>
+                        {/* The room the server and event controls take. */}
+                        <div className="mb-8 h-24 sm:h-10" />
+                        <LoadingState reserveViewport label={t("page.prediction.loading")} />
+                    </>
+                )}>
+                    <PredictionNextContent />
+                </Suspense>
             </PageContainer>
         </MainLayout>
     );

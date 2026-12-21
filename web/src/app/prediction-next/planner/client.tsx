@@ -1,6 +1,5 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import MainLayout from "@/components/MainLayout";
 import { Banner, EmptyState, LoadingIndicator, PageContainer, PageHeader } from "@/components/md3";
 import PredictionEventPicker from "@/components/prediction/PredictionEventPicker";
@@ -16,12 +15,12 @@ import ResultsPanel from "@/components/planner/ResultsPanel";
 import { useI18n } from "@/contexts/I18nContext";
 import { useEventRules } from "@/hooks/useEventRules";
 import { usePredictionEvent } from "@/lib/prediction/use-prediction-event";
+import { usePredictionUrlOptions, usePredictionUrlSync } from "@/lib/prediction/use-prediction-url";
 import { compareSongs, planGoal } from "@/lib/goal-planner/core";
 import { remainingChapterWindows } from "@/lib/goal-planner/chapters";
-import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
+import { readPlannerForm, savePlannerForm } from "@/lib/goal-planner/saved-form";
 import type { RuleScope } from "@/lib/event-rules/types";
 import type { PlannerInput, PtPlan, SongOption, TierPoint } from "@/lib/goal-planner/types";
-import type { UsePredictionEventOptions } from "@/lib/prediction/types";
 import type { RankChart, ServerType } from "@/types/prediction";
 
 /** Offset of the region's clock from UTC; Auto counts reset at local 04:00. */
@@ -31,20 +30,6 @@ const DEFAULT_DAILY_MANUAL_HOURS = 6;
 const PLAN_CLOCK_MS = 60_000;
 const DEFAULT_TARGET = defaultTargetValue();
 const NO_SONG_OPTIONS: SongOption[] = [];
-
-function parseServer(value: string | null): ServerType | undefined {
-    return value === "jp" || value === "cn" ? value : undefined;
-}
-
-function parsePositiveInt(value: string | null): number | undefined {
-    if (!value || !/^\d+$/.test(value)) return undefined;
-    const parsed = Number(value);
-    return parsed > 0 ? parsed : undefined;
-}
-
-function parseChapter(value: string | null): "overall" | number | undefined {
-    return value === "overall" ? "overall" : parsePositiveInt(value);
-}
 
 function tierPoints(rows: readonly RankChart[], pick: (row: RankChart) => number): TierPoint[] {
     return rows
@@ -64,26 +49,9 @@ function isSamePlan(a: PtPlan, b: PtPlan): boolean {
 
 function PlannerContent() {
     const { t } = useI18n();
-    const searchParams = useSearchParams();
-    const [initialOptions] = useState<UsePredictionEventOptions>(() => ({
-        initialServer: parseServer(searchParams.get("server")),
-        initialEventId: parsePositiveInt(searchParams.get("event")) ?? null,
-        initialChapter: parseChapter(searchParams.get("chapter")),
-    }));
-    const state = usePredictionEvent(initialOptions);
-    const { server, selectedEventId, selectedWlChapter, setSelectedWlChapter, eventWorldBlooms, isWorldBloomEvent } = state;
-
-    useEffect(() => {
-        if (selectedEventId == null) return;
-        const params = new URLSearchParams(window.location.search);
-        params.set("server", server);
-        params.set("event", String(selectedEventId));
-        if (isWorldBloomEvent) params.set("chapter", String(selectedWlChapter));
-        else params.delete("chapter");
-        if (params.toString() !== new URLSearchParams(window.location.search).toString()) {
-            replaceCurrentUrlSearchParams(params);
-        }
-    }, [server, selectedEventId, selectedWlChapter, isWorldBloomEvent]);
+    const state = usePredictionEvent(usePredictionUrlOptions());
+    const { server, selectedEventId, selectedWlChapter, setSelectedWlChapter, eventWorldBlooms } = state;
+    usePredictionUrlSync(state);
 
     const chapterCharacterId = typeof selectedWlChapter === "number"
         && eventWorldBlooms.some((chapter) => chapter.gameCharacterId === selectedWlChapter)
@@ -124,16 +92,41 @@ function PlannerContent() {
         [eventKey],
     );
 
+    // The inputs of the last visit; nothing that shows them renders before the event's rules load.
+    const [saved] = useState(readPlannerForm);
+
     // Target state is kept per event scope; a chosen tier carries over, scores re-follow the new scope.
-    const [targetState, setTargetState] = useState<{ key: string; value: TargetValue }>({ key: "", value: DEFAULT_TARGET });
+    const [targetState, setTargetState] = useState<{ key: string; value: TargetValue }>(() => {
+        const { scope: savedScope, currentScore, targetScore } = saved.event ?? {};
+        return {
+            key: savedScope ?? "",
+            value: {
+                targetTier: targetScore != null ? null : saved.time.targetTier ?? DEFAULT_TARGET.targetTier,
+                targetScore: targetScore ?? 0,
+                currentScore: currentScore ?? 0,
+                currentScoreEdited: currentScore != null,
+            },
+        };
+    });
     const storedTarget = useMemo<TargetValue>(() => {
         if (targetState.key === scopeKey) return targetState.value;
         const carriedTier = targetState.value.targetTier;
         return carriedTier == null ? DEFAULT_TARGET : { ...DEFAULT_TARGET, targetTier: carriedTier };
     }, [targetState, scopeKey]);
     const handleTargetChange = useCallback(
-        (value: TargetValue) => setTargetState({ key: scopeKey, value }),
-        [scopeKey],
+        (value: TargetValue) => {
+            setTargetState({ key: scopeKey, value });
+            savePlannerForm({
+                time: value.targetTier != null ? { targetTier: value.targetTier } : undefined,
+                event: {
+                    key: eventKey,
+                    scope: scopeKey,
+                    currentScore: value.currentScoreEdited ? value.currentScore : undefined,
+                    targetScore: value.targetTier == null && value.targetScore > 0 ? value.targetScore : undefined,
+                },
+            });
+        },
+        [eventKey, scopeKey],
     );
 
     const planNow = Math.floor(state.now / PLAN_CLOCK_MS) * PLAN_CLOCK_MS;
@@ -162,17 +155,19 @@ function PlannerContent() {
         [storedTarget, tiers, predictedTiers],
     );
 
-    const [dailyManualHours, setDailyManualHours] = useState(DEFAULT_DAILY_MANUAL_HOURS);
+    const [dailyManualHours, setDailyManualHours] = useState(() => Math.min(24, saved.time.dailyManualHours ?? DEFAULT_DAILY_MANUAL_HOURS));
     // null follows the event's daily Auto limit for the chosen pass.
-    const [dailyAutoRunsChoice, setDailyAutoRunsChoice] = useState<number | null>(null);
+    const [dailyAutoRunsChoice, setDailyAutoRunsChoice] = useState<number | null>(saved.time.dailyAutoRuns ?? null);
     const autoDailyLimit = rules?.autoDailyLimit ?? 0;
     const dailyAutoRuns = Math.min(dailyAutoRunsChoice ?? autoDailyLimit, autoDailyLimit);
     const handleTimeChange = useCallback(
         (next: TimeValue) => {
             setDailyManualHours(next.dailyManualHours);
-            if (next.dailyAutoRuns !== dailyAutoRuns) setDailyAutoRunsChoice(next.dailyAutoRuns);
+            const autoRuns = next.dailyAutoRuns !== dailyAutoRuns ? next.dailyAutoRuns : dailyAutoRunsChoice;
+            setDailyAutoRunsChoice(autoRuns);
+            savePlannerForm({ time: { dailyManualHours: next.dailyManualHours, dailyAutoRuns: autoRuns ?? undefined } });
         },
-        [dailyAutoRuns],
+        [dailyAutoRuns, dailyAutoRunsChoice],
     );
 
     const plannerInput = useMemo<PlannerInput | null>(() => {
@@ -273,7 +268,12 @@ function PlannerContent() {
                             onTimeChange={handleTimeChange}
                         />
                     )}
-                    <ResultsPanel result={result} comparison={comparison} rules={rules} />
+                    <ResultsPanel
+                        result={result}
+                        comparison={comparison}
+                        rules={rules}
+                        missing={!pt ? "pt" : target.targetScore <= 0 && !state.loading ? "target" : null}
+                    />
                 </div>
             )}
         </PageContainer>

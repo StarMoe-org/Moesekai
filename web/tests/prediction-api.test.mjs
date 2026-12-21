@@ -18,14 +18,16 @@ const SRC_ROOT = fileURLToPath(new URL("../src/", import.meta.url));
 const SRC_URL = pathToFileURL(SRC_ROOT).href;
 const CHART_URL = pathToFileURL(resolvePath(SRC_ROOT, "components/events/PredictionChart.tsx")).href;
 const PGAI_URL = pathToFileURL(resolvePath(SRC_ROOT, "components/events/PGAIChart.tsx")).href;
+const TIME_CHART_URL = pathToFileURL(resolvePath(SRC_ROOT, "components/events/TimeChart.tsx")).href;
 const ACTIVITY_URL = pathToFileURL(resolvePath(SRC_ROOT, "components/events/ActivityStats.tsx")).href;
 
 // 与 prediction-engine.test.mjs 相同的加载钩子：@/ 别名与无扩展名导入按 tsconfig 解析，src 下的 .ts 用 TypeScript
-// 转译，不带 type 属性的 JSON 导入转成 ES 模块。.tsx 里只有 PredictionChart、PGAIChart 与 ActivityStats 按 JSX 转译，其余给空模块；
-// 两个 React context 和 echarts-for-react 换成最小实现（后者记下传给图表的 option，供断言）。
+// 转译，不带 type 属性的 JSON 导入转成 ES 模块。.tsx 里只有 PredictionChart、PGAIChart、TimeChart 与 ActivityStats 按 JSX 转译，其余给空模块；
+// 两个 React context、framer-motion 和 echarts-for-react 换成最小实现（后者记下传给图表的 option，供断言）。
 const STUBS = {
   "@/contexts/I18nContext": "const t = (key) => key; const formatNumber = (n) => String(n); const api = { t, formatNumber }; export function useI18n() { return api; }",
   "@/contexts/ThemeContext": "const theme = { serverSource: 'jp' }; export function useTheme() { return theme; }",
+  "framer-motion": "export const useReducedMotion = () => false;",
   "echarts-for-react": "export default function ReactECharts(props) { globalThis.__predictionChartOption = props.option; return null; }",
 };
 registerHooks({
@@ -50,7 +52,7 @@ registerHooks({
       });
       return { format: "module", source: outputText, shortCircuit: true };
     };
-    if (url === CHART_URL || url === PGAI_URL || url === ACTIVITY_URL) return transpile(true);
+    if (url === CHART_URL || url === PGAI_URL || url === TIME_CHART_URL || url === ACTIVITY_URL) return transpile(true);
     if (url.startsWith("file:") && url.endsWith(".tsx")) return { format: "module", source: "export {};", shortCircuit: true };
     if (url.startsWith(SRC_URL) && url.endsWith(".ts")) return transpile(false);
     if (url.startsWith("file:") && url.endsWith(".json") && !url.includes("/node_modules/") && context.importAttributes?.type !== "json") {
@@ -494,7 +496,8 @@ test("PGAIChart: without kline data it shows a dash and no change; with data, th
   const empty = render([]);
   assert.ok(empty.html.includes("—"), empty.html);
   assert.ok(!/[▲▼]|\d%/.test(empty.html), `no change figure without data: ${empty.html}`);
-  assert.equal(empty.option.title.text, "page.prediction.pgai.noKlineData");
+  assert.ok(empty.html.includes("page.prediction.pgai.noKlineData"), empty.html);
+  assert.equal(empty.option, null, "no chart is drawn without data");
 
   const points = RK_KLINES.map((k) => ({ t: k.time_bucket.replace(/Z$/, "+08:00"), o: k.open, c: k.close, l: k.low, h: k.high, v: k.volume }));
   const full = render(points);
@@ -609,6 +612,21 @@ test("tier cards on the rk path: the index is rk's index_value; without rk's tie
   ]);
   const unindexed = await api.fetchPredictionData(198, "jp");
   assert.deepEqual(cards(unindexed), [[100, null, noSpeeds.hourly(100)], [1000, null, noSpeeds.hourly(1000)]]);
+
+  // 日服 #230 进行中 rk 对 T50、T100 一直返回 0，而分数在涨：速度改由历史点计算，指数视为没有。
+  const zeroSpeeds = rkRunning(207);
+  stubFetch([
+    [/rk\.exmeaning\.com\/public\/event\/207\/latest/, json(zeroSpeeds.latest)],
+    [/rk\.exmeaning\.com\/public\/event\/207\/timeline/, json(zeroSpeeds.timeline)],
+    [/rk\.exmeaning\.com\/public\/event\/207\/kline/, json({
+      event_id: 207, status: "active", klines: [],
+      tier_speeds: [{ rank: 100, speed_ph: 0, index_value: 0 }, { rank: 1000, speed_ph: 345_678, index_value: 11216 }],
+    })],
+  ]);
+  const zeroed = cards(await api.fetchPredictionData(207, "jp"));
+  assert.equal(zeroed[0][1], null);
+  assert.equal(zeroed[0][2], zeroSpeeds.hourly(100));
+  assert.deepEqual(zeroed[1], [1000, 11216, 345_678]);
 
   // A live sync moves the scores; the index stays rk's (or null) instead of becoming the new score.
   const sync = (source, data) => live.applyLiveSyncToPrediction(data, source.syncAt(50.5), "jp", source.rules.scopeStartAt, source.rules.scopeAggregateAt, source.contextFor);

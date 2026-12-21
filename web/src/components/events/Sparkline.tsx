@@ -1,83 +1,69 @@
 "use client";
 import React from 'react';
+import { toTimePairs, type TimePair } from '@/lib/time-series';
+import type { TimePoint } from '@/types/prediction';
+import { ACTUAL_COLOR, PREDICTED_COLOR } from './chartOptions';
 
-// Simplified type for table cell usage
 interface SparklineProps {
-    data: number[];
-    prediction?: number[]; // Optional prediction line
-    progress?: number;     // e.g. 0.48 (time elapsed / total time)
+    history: TimePoint[];
+    prediction?: TimePoint[];
     color?: string;
     predColor?: string;
-    width?: number;
-    height?: number;
+    /** Sets the drawn size; the line fills it. */
+    className?: string;
 }
 
+// The viewBox is stretched to the drawn size; the strokes keep their width (non-scaling-stroke).
+const WIDTH = 100;
+const HEIGHT = 30;
+
+/** A trend in a table cell: the scores so far and the forecast after them, both on the event's own time scale. */
 export default function Sparkline({
-    data,
+    history,
     prediction,
-    progress = 0.5,
-    color = '#33CCBB',
-    predColor = '#f59e0b',
-    width = 100,
-    height = 30
+    color = ACTUAL_COLOR,
+    predColor = PREDICTED_COLOR,
+    className = 'h-[30px] w-[100px]',
 }: SparklineProps) {
-    if (!data || data.length === 0) return null;
+    const actual = toTimePairs(history);
+    if (actual.length === 0) return null;
 
-    // Combine data limits to scale both lines to same y-axis
-    const allValues = [...data, ...(prediction || [])];
-    const max = Math.max(...allValues);
-    const min = Math.min(...allValues);
-    const range = max - min || 1;
+    const last = actual[actual.length - 1];
+    const ahead = toTimePairs(prediction).filter(([t]) => t > last[0]);
+    const forecast = ahead.length > 0 ? [last, ...ahead] : [];
 
-    const hasPrediction = Array.isArray(prediction) && prediction.length > 0;
-    const historyCount = data.length;
+    const start = actual[0][0];
+    const span = (forecast[forecast.length - 1] ?? last)[0] - start || 1;
+    const values = [...actual, ...forecast].map(([, y]) => y);
+    const min = Math.min(...values);
+    const range = Math.max(...values) - min || 1;
 
-    // Proportionally divide width between history and prediction based on true time progress
-    const cleanProgress = Math.max(0.05, Math.min(0.95, progress));
-    const historyWidth = hasPrediction ? cleanProgress * width : width;
-    const predictWidth = hasPrediction ? (1 - cleanProgress) * width : 0;
-
-    // Path for history (starts from x=0 to x=historyWidth)
-    const historyPath = data.map((val, i) => {
-        const x = historyCount > 1 ? (i / (historyCount - 1)) * historyWidth : 0;
-        const y = height - ((val - min) / range) * height;
-        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(' ');
-
-    // Path for prediction (starts from last history point at x=historyWidth to x=width)
-    let predictionPath = '';
-    if (hasPrediction && prediction.length > 0) {
-        const lastHistoryVal = data[data.length - 1];
-        const fullPredPoints = [lastHistoryVal, ...prediction];
-        predictionPath = fullPredPoints.map((val, i) => {
-            const x = historyWidth + (i / Math.max(1, fullPredPoints.length - 1)) * predictWidth;
-            const y = height - ((val - min) / range) * height;
-            return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)},${y.toFixed(1)}`;
-        }).join(' ');
-    }
+    const path = (points: readonly TimePair[]) => points
+        .map(([t, y], i) => `${i === 0 ? 'M' : 'L'}${(((t - start) / span) * WIDTH).toFixed(1)},${(HEIGHT - ((y - min) / range) * HEIGHT).toFixed(1)}`)
+        .join(' ');
 
     return (
-        <svg width={width} height={height} className="overflow-visible">
-            {/* Prediction Line */}
-            {predictionPath && (
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden className={`overflow-visible ${className}`}>
+            {forecast.length > 0 && (
                 <path
-                    d={predictionPath}
+                    d={path(forecast)}
                     fill="none"
                     stroke={predColor}
                     strokeWidth="1.5"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     strokeDasharray="3 2"
+                    vectorEffect="non-scaling-stroke"
                 />
             )}
-            {/* History Line */}
             <path
-                d={historyPath}
+                d={path(actual)}
                 fill="none"
                 stroke={color}
                 strokeWidth="1.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
             />
         </svg>
     );

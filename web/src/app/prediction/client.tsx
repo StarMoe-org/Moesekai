@@ -9,6 +9,7 @@ import PGAIChart from "@/components/events/PGAIChart";
 import Sparkline from "@/components/events/Sparkline";
 import ActivityStats from "@/components/events/ActivityStats";
 import { useI18n } from "@/contexts/I18nContext";
+import { useSelectedInView } from "@/hooks/useSelectedInView";
 import { fetchPredictionData, fetchEventList } from "@/lib/prediction-api";
 import { PredictionData, EventListItem, ServerType, TierKLine } from "@/types/prediction";
 import { IEventInfo, getEventStatus, EVENT_STATUS_DISPLAY } from "@/types/events";
@@ -149,24 +150,8 @@ export default function PredictionClient() {
             .finally(() => setLoading(false));
     }, [selectedEventId, server, t]);
 
-    // Process chart data (trim 1% from start/end) - Replacing original currentChart definition
-    const currentChart = useMemo(() => {
-        const raw = predictionData?.data?.charts?.find(c => c.Rank === selectedRank);
-        if (!raw) return undefined;
-
-        const trimData = (points: { t: string, y: number }[]) => {
-            if (!points || points.length < 10) return points;
-            const trimCount = Math.floor(points.length * 0.01);
-            if (trimCount === 0) return points;
-            return points.slice(trimCount, points.length - trimCount);
-        };
-
-        return {
-            ...raw,
-            HistoryPoints: trimData(raw.HistoryPoints),
-            PredictPoints: trimData(raw.PredictPoints)
-        };
-    }, [predictionData, selectedRank]);
+    const currentChart = predictionData?.data?.charts?.find(c => c.Rank === selectedRank);
+    const rankRow = useSelectedInView<HTMLDivElement>(selectedRank, predictionData != null);
 
     // Get available ranks from data
     const availableRanks = predictionData?.data?.charts?.map(c => c.Rank) || [];
@@ -504,14 +489,6 @@ export default function PredictionClient() {
                                                                 }
                                                                 : undefined);
 
-                                                        const totalLen = chart.HistoryPoints.length;
-                                                        const trimCount = Math.floor(totalLen * 0.01);
-                                                        const historyData = chart.HistoryPoints.slice(trimCount, totalLen - trimCount).map(p => p.y);
-
-                                                        const predLen = chart.PredictPoints?.length || 0;
-                                                        const predTrim = Math.floor(predLen * 0.01);
-                                                        const predictData = chart.PredictPoints?.slice(predTrim, predLen - predTrim).map(p => p.y) || [];
-
                                                         // Determine colors
                                                         const trendColor = tierStats && tierStats.ChangePct < 0 ? '#10b981' : '#ef4444';
 
@@ -523,18 +500,18 @@ export default function PredictionClient() {
                                                                 onClick={() => isActive && setSelectedRank(chart.Rank)}
                                                             >
                                                                 <td className="px-4 py-3 font-medium text-primary">T{chart.Rank}</td>
-                                                                <td className="px-4 py-3 text-right text-on-surface font-mono font-medium">
+                                                                <td className="px-4 py-3 text-right text-on-surface tabular-nums font-medium">
                                                                     {formatNumber(chart.CurrentScore)}
                                                                 </td>
                                                                 {isActive && (
                                                                     <>
-                                                                        <td className="px-4 py-3 text-right text-tertiary font-mono font-medium">
+                                                                        <td className="px-4 py-3 text-right text-tertiary tabular-nums font-medium">
                                                                             {chart.Rank > 10000 ? '-' : formatNumber(chart.PredictedScore)}
                                                                         </td>
-                                                                        <td className="px-4 py-3 text-right text-on-surface-variant font-mono">
+                                                                        <td className="px-4 py-3 text-right text-on-surface-variant tabular-nums">
                                                                             {chart.Rank > 10000 ? '-' : `+${formatNumber(chart.PredictedScore - chart.CurrentScore)}`}
                                                                         </td>
-                                                                        <td className="px-4 py-3 text-right font-mono">
+                                                                        <td className="px-4 py-3 text-right tabular-nums">
                                                                             {tierStats ? (
                                                                                 <div className="flex flex-col items-end">
                                                                                     <span className="text-on-surface">{tierStats.Speed != null ? formatNumber(tierStats.Speed) : '-'} /h</span>
@@ -547,12 +524,9 @@ export default function PredictionClient() {
                                                                         <td className="px-4 py-3 text-center">
                                                                             <div className="flex justify-center items-center">
                                                                                 <Sparkline
-                                                                                    data={historyData}
-                                                                                    prediction={(predictData.length > 0 && chart.Rank <= 10000) ? predictData : undefined}
-                                                                                    progress={Math.max(0.05, Math.min(0.95, (banner.progressPercent || 50) / 100))}
+                                                                                    history={chart.HistoryPoints}
+                                                                                    prediction={chart.Rank <= 10000 ? chart.PredictPoints : undefined}
                                                                                     color={trendColor}
-                                                                                    width={100}
-                                                                                    height={30}
                                                                                 />
                                                                             </div>
                                                                         </td>
@@ -575,11 +549,12 @@ export default function PredictionClient() {
                                                         {t("page.prediction.chart.detailTitle", { rank: selectedRank })}
                                                     </h3>
                                                     {/* Rank Selector for Chart */}
-                                                    <div className="flex gap-2 overflow-x-auto pb-2 w-full sm:w-auto sm:flex-wrap sm:justify-end no-scrollbar">
+                                                    <div ref={rankRow} className="flex gap-2 overflow-x-auto pb-2 w-full sm:w-auto sm:flex-wrap sm:justify-end scrollbar-hide">
                                                         {(availableRanks.length > 0 ? availableRanks : RANK_TIERS).map(rank => (
                                                             <button
                                                                 key={rank}
                                                                 onClick={() => setSelectedRank(rank)}
+                                                                aria-pressed={selectedRank === rank}
                                                                 className={cn(
                                                                     "state-layer focus-ring h-8 px-3 rounded-md3-sm type-label-l whitespace-nowrap flex-shrink-0 snap-start border transition-colors",
                                                                     selectedRank === rank
@@ -594,7 +569,12 @@ export default function PredictionClient() {
                                                 </div>
 
                                                 {currentChart ? (
-                                                    <PredictionChart data={currentChart} className="h-[350px] sm:h-[450px] !p-0" />
+                                                    <PredictionChart
+                                                        // A new event starts with its whole span in view.
+                                                        key={`${server}:${selectedEventId}`}
+                                                        data={currentChart}
+                                                        className="h-[350px] sm:h-[450px] !p-0"
+                                                    />
                                                 ) : (
                                                     <div className="h-[350px] sm:h-[450px] flex items-center justify-center type-body-m text-on-surface-variant bg-surface-container rounded-md3-lg">
                                                         {t("page.prediction.chart.noTierData", { rank: selectedRank })}
