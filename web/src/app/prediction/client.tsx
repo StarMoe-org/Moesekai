@@ -329,7 +329,7 @@ export default function PredictionClient() {
 
                 {/* Error Message */}
                 {error && (
-                    <ErrorState className="mb-6" title={t("common.state.loadingFailed")} message={error} />
+                    <ErrorState className="mb-6" title={t("common.state.loadingFailed")} message={error} retryLabel={t("common.action.retry")} />
                 )}
 
                 {/* Loading State */}

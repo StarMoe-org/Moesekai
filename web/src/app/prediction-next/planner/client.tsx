@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import MainLayout from "@/components/MainLayout";
-import { Banner, EmptyState, LoadingIndicator, PageContainer, PageHeader } from "@/components/md3";
+import { EmptyState, ErrorState, LoadingIndicator, PageContainer, PageHeader } from "@/components/md3";
 import PredictionEventPicker from "@/components/prediction/PredictionEventPicker";
 import RulesCard from "@/components/planner/RulesCard";
 import PtSourcePanel from "@/components/planner/PtSourcePanel";
@@ -212,14 +212,19 @@ function PlannerContent() {
             <PredictionEventPicker state={state} />
 
             {error && (
-                <Banner tone="error" className="mb-6 break-words">{error}</Banner>
+                <div data-page-reserve={selectedEventId == null ? "" : undefined}>
+                    <ErrorState title={t("common.state.loadingFailed")} message={error} retryLabel={t("common.action.retry")} className="mb-6 break-words" />
+                </div>
             )}
             {rulesError && (
                 // Keeps the viewport the loader reserved (data-page-reserve), so the footer does not jump up.
                 <div data-page-reserve="">
-                    <Banner tone="error" title={t("common.state.loadingFailed")} className="mb-6 break-words">
-                        <span className="block mt-1 type-body-s font-mono">{rulesError}</span>
-                    </Banner>
+                    <ErrorState
+                        title={t("common.state.loadingFailed")}
+                        message={<span className="block mt-1 type-body-s font-mono">{rulesError}</span>}
+                        retryLabel={t("common.action.retry")}
+                        className="mb-6 break-words"
+                    />
                 </div>
             )}
 
@@ -228,7 +233,7 @@ function PlannerContent() {
             {selectedEventId == null ? (
                 state.eventsLoading ? (
                     <LoadingBlock reserveViewport label={t("page.predictionPlanner.loading")} />
-                ) : (
+                ) : !error && (
                     <EmptyState reserveViewport title={t("page.predictionPlanner.noEvent")} />
                 )
             ) : waitingForRules ? (

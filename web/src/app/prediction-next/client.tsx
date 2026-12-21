@@ -228,7 +228,7 @@ function PredictionNextContent() {
                 {error && (
                     // Keeps the viewport the loader reserved (data-page-reserve), so the footer does not jump up.
                     <div data-page-reserve="">
-                        <ErrorState title={t("common.state.loadingFailed")} message={error} className="mb-6" />
+                        <ErrorState title={t("common.state.loadingFailed")} message={error} retryLabel={t("common.action.retry")} className="mb-6" />
                     </div>
                 )}
 
