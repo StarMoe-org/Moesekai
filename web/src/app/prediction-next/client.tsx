@@ -74,6 +74,7 @@ export default function PredictionNextClient() {
         scopeStartAt,
         scopeEndAt,
         loading,
+        eventsLoading,
         error,
         now,
         worldLinkSnapshot,
@@ -230,8 +231,9 @@ export default function PredictionNextClient() {
                     </div>
                 )}
 
-                {/* Loading State */}
-                {loading && <LoadingState reserveViewport label={t("page.prediction.loading")} />}
+                {/* Loading State: from the first frame, while the event list loads (no event picked yet) as
+                    well as while the prediction loads, so the footer is never shown and then pushed out. */}
+                {(loading || (eventsLoading && !error)) && <LoadingState reserveViewport label={t("page.prediction.loading")} />}
 
                 {/* Main Content */}
                 {!loading && activePredictionData && (
@@ -425,7 +427,9 @@ export default function PredictionNextClient() {
                                                         return (
                                                             <tr
                                                                 key={chart.Rank}
-                                                                className={`state-layer border-t border-outline-variant cursor-pointer transition-colors ${showPredictionColumns && chart.Rank === selectedRank ? 'bg-secondary-container' : ''
+                                                                // No state-layer here: its ::before on a table row becomes an extra first
+                                                                // cell and shifts every column. The cells carry the hover tint instead.
+                                                                className={`border-t border-outline-variant cursor-pointer transition-colors [&>td]:transition-colors hover:[&>td]:bg-on-surface/8 active:[&>td]:bg-on-surface/10 ${showPredictionColumns && chart.Rank === selectedRank ? 'bg-secondary-container' : ''
                                                                     }`}
                                                                 onClick={() => showPredictionColumns && setSelectedRank(chart.Rank)}
                                                             >
@@ -539,7 +543,7 @@ export default function PredictionNextClient() {
 
                 {/* Empty State */}
                 {
-                    !loading && !activePredictionData && !error && selectedEventId && (
+                    !loading && !activePredictionData && !error && (selectedEventId != null || !eventsLoading) && (
                         <EmptyState reserveViewport icon={mdTimeline} title={t("page.prediction.empty")} />
                     )
                 }

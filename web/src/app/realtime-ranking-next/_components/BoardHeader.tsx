@@ -106,14 +106,14 @@ export default function BoardHeader({
                 </Chip>
             </div>
 
-            {/* Status Bar */}
+            {/* Status Bar. Its line count does not change when the first snapshot lands: the event item is
+                always there ("—" until the snapshot names the event), and on phones the sync controls
+                always take the second line (where the filled-in items push them anyway). */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md3-lg bg-surface-card border border-outline-variant/70 px-4 py-2 type-body-s text-on-surface-variant">
-                {eventId != null && (
-                    <span className="inline-flex items-center gap-1.5">
-                        <span>{t("page.realtimeRankingNext.eventId")}</span>
-                        <span className="type-label-l text-on-surface">#{eventId}</span>
-                    </span>
-                )}
+                <span className="inline-flex items-center gap-1.5">
+                    <span>{t("page.realtimeRankingNext.eventId")}</span>
+                    <span className="type-label-l text-on-surface">{eventId != null ? `#${eventId}` : "—"}</span>
+                </span>
                 <span className="inline-flex items-center gap-1.5">
                     <span>{t("page.realtimeRankingNext.totalEntries")}</span>
                     <span className="type-label-l text-on-surface">{formatNumber(totalEntries)}</span>
@@ -123,7 +123,7 @@ export default function BoardHeader({
                     <span className="type-label-l text-on-surface tabular-nums">{updatedLabel}</span>
                 </span>
 
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex items-center gap-2 max-sm:basis-full max-sm:justify-end">
                     <span
                         className={`rounded-md3-sm px-2.5 py-0.5 type-label-s ${
                             isRefreshing

@@ -2,11 +2,13 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
 import { useTheme } from "./ThemeContext";
 import { useI18n } from "./I18nContext";
-import { loadTranslations, getTranslation, hasTranslation, TranslationData, TranslationMap } from "@/lib/translations";
+import { loadTranslations, getTranslation, hasTranslation, getTranslationTargetLocale, TranslationData, TranslationMap } from "@/lib/translations";
 
 interface TranslationContextType {
     translations: TranslationData | null;
     isLoading: boolean;
+    /** Translations are on for a locale that has them, and are still loading. */
+    pending: boolean;
     // Helper function: returns translation if setting is ON and translation exists, otherwise original
     t: (category: keyof TranslationData, subCategory: string, original: string) => string | null;
     // Check if translation exists for a text
@@ -89,8 +91,10 @@ export function TranslationProvider({ children }: TranslationProviderProps) {
         return hasTranslation(map, original);
     }, [useLLMTranslation, translations]);
 
+    const pending = useLLMTranslation && isLoading && getTranslationTargetLocale(locale) !== null;
+
     return (
-        <TranslationContext.Provider value={{ translations, isLoading, t, hasT }}>
+        <TranslationContext.Provider value={{ translations, isLoading, pending, t, hasT }}>
             {children}
         </TranslationContext.Provider>
     );

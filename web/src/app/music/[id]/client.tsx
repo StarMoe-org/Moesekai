@@ -114,7 +114,7 @@ export default function MusicDetailPage() {
     const searchParams = useSearchParams();
     const { assetSource } = useTheme();
     const { setDetailName } = useBreadcrumb();
-    const { t, formatDate, formatNumber } = useI18n();
+    const { t, formatDate, formatNumber, locale } = useI18n();
     const musicId = Number(params.id);
     const isScreenshotMode = searchParams.get('mode') === 'screenshot';
 
@@ -126,12 +126,15 @@ export default function MusicDetailPage() {
     const [limitedTimeMusics, setLimitedTimeMusics] = useState<IlimitedTimeMusicsInfo[]>([]);
     const [outsideCharacters, setOutsideCharacters] = useState<Record<number, string>>({});
     const [hasPublishedLyrics, setHasPublishedLyrics] = useState(false);
+    // Until the lyrics index answers, an invisible stand-in holds the lyrics link's place (97% of songs have lyrics)
+    const [lyricsChecked, setLyricsChecked] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [mounted, setMounted] = useState(false);
 
     // Duration and ranking states
-    const [musicDuration, setMusicDuration] = useState<number | null>(null);
+    // undefined while music_metas.json loads (the row shows "…"), null when there is no duration
+    const [musicDuration, setMusicDuration] = useState<number | null | undefined>(undefined);
     const [rankings, setRankings] = useState<MusicRankings | null>(null);
     const [selectedRankingCategory, setSelectedRankingCategory] = useState<RankingCategoryKey>("pt_per_hour_multi");
 
@@ -141,6 +144,8 @@ export default function MusicDetailPage() {
 
     // Alias states
     const [aliases, setAliases] = useState<string[]>([]);
+    // Until the aliases answer, an invisible stand-in holds the button's place in the title row
+    const [aliasesLoaded, setAliasesLoaded] = useState(false);
     const [aliasesOpen, setAliasesOpen] = useState(false);
     // SweetSea's data on the song: original release date, original MVs, VocaDB / UtaiteDB entries
     const [extra, setExtra] = useState<MusicExtraSong | null>(null);
@@ -163,6 +168,7 @@ export default function MusicDetailPage() {
     // Lyrics availability is optional and must never block the music detail page.
     useEffect(() => {
         setHasPublishedLyrics(false);
+        setLyricsChecked(false);
         if (!LYRICS_ENTRY_VISIBLE) return;
 
         const controller = new AbortController();
@@ -174,6 +180,9 @@ export default function MusicDetailPage() {
             })
             .catch(() => {
                 if (active) setHasPublishedLyrics(false);
+            })
+            .finally(() => {
+                if (active) setLyricsChecked(true);
             });
 
         return () => {
@@ -256,11 +265,10 @@ export default function MusicDetailPage() {
                 try {
                     const metaData = await fetchMusicMetas();
                     const thisMusicMeta = metaData.find(m => m.music_id === musicId);
-                    if (thisMusicMeta) {
-                        setMusicDuration(thisMusicMeta.music_time);
-                    }
+                    setMusicDuration(thisMusicMeta ? thisMusicMeta.music_time : null);
                 } catch (err) {
                     console.warn("Failed to fetch music duration:", err);
+                    setMusicDuration(null);
                 }
             };
             void mainData.finally(() => { void loadDuration(); });
@@ -335,6 +343,8 @@ export default function MusicDetailPage() {
                     setAliasesOpen(false);
                 } catch (err) {
                     console.warn("Failed to load music aliases:", err);
+                } finally {
+                    setAliasesLoaded(true);
                 }
             };
             const loadExtra = async () => {
@@ -416,6 +426,9 @@ export default function MusicDetailPage() {
         10: t("page.music.releaseConditions.gift"),
     };
     const releaseCondition = releaseConditionMap[music.releaseConditionId] ?? String(music.releaseConditionId);
+    // The title's Chinese line is held while translations load: 96% of Japanese-script titles have one
+    // in zh-CN (the English files carry no titles, and Latin titles are rarely translated).
+    const reserveTitleTranslation = locale === "zh-CN" && /[\u3040-\u30ff\u3400-\u9fff]/.test(music.title);
     const releaseConditionText = isLimitedMusic
         ? t("page.music.releaseConditionLimited", { condition: releaseCondition })
         : releaseCondition;
@@ -465,8 +478,20 @@ export default function MusicDetailPage() {
                                     field="title"
                                     originalClassName=""
                                     translationClassName="block type-title-l text-on-surface-variant mt-1"
+                                    reservePendingLine={reserveTitleTranslation}
                                 />
                             </h1>
+                            {!aliasesLoaded && (
+                                // Same box as the aliases button (99% of songs have aliases), so the row wraps
+                                // where it will once they answer.
+                                <span
+                                    aria-hidden="true"
+                                    className="invisible inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md3-sm border pl-2 pr-1 type-label-m"
+                                >
+                                    {t("page.music.aliasesLabel")}
+                                    <Icon path={mdKeyboardArrowDown} size={18} />
+                                </span>
+                            )}
                             {aliases.length > 0 && (
                                 <button
                                     type="button"
@@ -478,6 +503,15 @@ export default function MusicDetailPage() {
                                     {t("page.music.aliasesLabel")}
                                     <Icon path={mdKeyboardArrowDown} size={18} className={`transition-transform duration-200 ${aliasesOpen ? "rotate-180" : ""}`} />
                                 </button>
+                            )}
+                            {LYRICS_ENTRY_VISIBLE && !lyricsChecked && (
+                                <span
+                                    aria-hidden="true"
+                                    className="invisible inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md3-sm pl-2 pr-1.5 type-label-m"
+                                >
+                                    {t("page.music.goToLyrics")}
+                                    <Icon path={mdOpenInNew} size={16} />
+                                </span>
                             )}
                             {LYRICS_ENTRY_VISIBLE && hasPublishedLyrics && (
                                 <Link
@@ -574,6 +608,7 @@ export default function MusicDetailPage() {
                                             field="title"
                                             originalClassName=""
                                             translationClassName="block type-body-s text-on-surface-variant mt-0.5"
+                                            reservePendingLine={reserveTitleTranslation}
                                         />
                                     }
                                 />
@@ -581,10 +616,13 @@ export default function MusicDetailPage() {
                                 <InfoRow label={t("page.music.fields.arranger")} value={music.arranger} />
                                 <InfoRow label={t("page.music.fields.lyricist")} value={music.lyricist} />
                                 {/* Duration */}
-                                {musicDuration != null && (
+                                {/* "…" while music_metas.json loads, so the rows below do not move when it lands */}
+                                {musicDuration !== null && (
                                     <InfoRow
                                         label={t("page.music.fields.duration")}
-                                        value={`${Math.floor(musicDuration / 60)}:${Math.floor(musicDuration % 60).toString().padStart(2, "0")}`}
+                                        value={musicDuration === undefined
+                                            ? "…"
+                                            : `${Math.floor(musicDuration / 60)}:${Math.floor(musicDuration % 60).toString().padStart(2, "0")}`}
                                     />
                                 )}
                                 {/* BPM */}

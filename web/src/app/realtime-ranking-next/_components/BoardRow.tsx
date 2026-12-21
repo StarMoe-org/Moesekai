@@ -298,7 +298,9 @@ export default function BoardRow({
                             )}
                         </div>
                     </div>
-                    <div className="mt-1 flex items-center gap-2 max-w-full overflow-hidden">
+                    {/* Held at its final height: the honor tiles (26.7 / 30.2 px) draw once master data loads, the
+                        1H chip (20 px) once churn data does; either used to grow the row under the reader. */}
+                    <div className={`mt-1 flex items-center gap-2 max-w-full overflow-hidden ${entry.honors.length > 0 ? "min-h-[27px] sm:min-h-[31px]" : !isTierLine ? "min-h-5" : ""}`}>
                         <PlayerHonorPreview honors={entry.honors} masterData={masterData} assetSource={assetSource} compact />
                         {!isTierLine && !showChurn && speed1h > 0 && (
                             <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-primary-container px-1.5 py-0.5 type-label-s text-on-primary-container tabular-nums">
@@ -320,7 +322,8 @@ export default function BoardRow({
                         {formatNumber(entry.score)}
                         <span className="ml-0.5 type-label-s text-on-surface-variant">P</span>
                     </motion.div>
-                    <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
+                    {/* 20 px, the height of a change chip: the line goes NEW → «—» → chip as churn data lands. */}
+                    <div className="mt-0.5 flex min-h-5 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
                         <RankChangeBadge rankDelta={displayRankDelta} isNewEntry={entry.isNewEntry} hasChurnData={!!churnEntry} />
                         <AnimatePresence mode="wait">
                             {displayScoreDelta !== 0 ? (
