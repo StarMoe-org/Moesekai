@@ -2724,7 +2724,7 @@ export const koKRMessages = {
             title: "카드",
             titleHighlight: "도감",
             description: "프로젝트 세카이의 모든 카드 보기",
-            searchPlaceholder: "카드 이름 또는 ID 검색...",
+            searchPlaceholder: "카드 이름, 캐릭터 또는 ID 검색...",
             countUnit: "장",
             filterTitle: "카드 필터",
             loadingFallback: "카드 불러오는 중...",

@@ -2727,7 +2727,7 @@ export const enUSMessages = {
             title: "Card",
             titleHighlight: "Encyclopedia",
             description: "Browse and explore all cards in Project SEKAI",
-            searchPlaceholder: "Search card name or ID...",
+            searchPlaceholder: "Search card name, character or ID...",
             countUnit: "cards",
             filterTitle: "Card Filters",
             loadingFallback: "Loading cards...",

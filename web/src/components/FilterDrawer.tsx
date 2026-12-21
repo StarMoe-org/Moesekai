@@ -11,7 +11,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import { md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { Icon, IconButton, cn } from "@/components/md3";
-import { mdClose, mdFilterList, mdLeftPanelClose, mdLeftPanelOpen } from "@/components/md3/icons";
+import { mdClose, mdFilterList, mdRestartAlt, mdLeftPanelClose, mdLeftPanelOpen } from "@/components/md3/icons";
 import { FilterDrawerContext } from "@/components/common/BaseFilters";
 import { isKeyboardEventComposing } from "@/lib/shortcuts";
 
@@ -240,7 +240,7 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
                 <span aria-live="polite" className="min-w-0 flex-1 truncate type-label-l tabular-nums text-on-surface-variant">
                     {summary.countText}
                 </span>
-                {summary.active && summary.onReset && (
+                {summary.active && summary.onReset && (isModal ? (
                     <button
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
@@ -249,7 +249,10 @@ export default function FilterDrawer({ isSidebarOpen }: FilterDrawerProps) {
                     >
                         {t("common.filter.reset")}
                     </button>
-                )}
+                ) : (
+                    // The docked pane is narrow: the count needs the room.
+                    <IconButton icon={mdRestartAlt} label={t("common.filter.reset")} onClick={summary.onReset} />
+                ))}
                 <IconButton
                     ref={collapseRef}
                     icon={isModal ? mdClose : mdLeftPanelClose}

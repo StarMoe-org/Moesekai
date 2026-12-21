@@ -2726,7 +2726,7 @@ export const zhCNMessages = {
             title: "卡牌",
             titleHighlight: "图鉴",
             description: "浏览并探索世界计划中的所有卡牌",
-            searchPlaceholder: "搜索卡牌名称或ID...",
+            searchPlaceholder: "搜索卡牌名称、角色或 ID...",
             countUnit: "张",
             filterTitle: "卡牌筛选",
             loadingFallback: "正在加载卡牌...",

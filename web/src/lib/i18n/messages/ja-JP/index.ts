@@ -2726,7 +2726,7 @@ export const jaJPMessages = {
       title: 'カード',
       titleHighlight: 'Encyclopedia',
       description: 'Browse and explore all cards in Project SEKAI',
-      searchPlaceholder: 'Search card name or ID...',
+      searchPlaceholder: 'カード名・キャラクター・IDで検索...',
       countUnit: 'cards',
       filterTitle: 'Card Filters',
       loadingFallback: 'Loading cards...',
