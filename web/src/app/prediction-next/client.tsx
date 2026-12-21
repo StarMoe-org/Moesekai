@@ -427,7 +427,9 @@ export default function PredictionNextClient() {
                                                         return (
                                                             <tr
                                                                 key={chart.Rank}
-                                                                className={`state-layer border-t border-outline-variant cursor-pointer transition-colors ${showPredictionColumns && chart.Rank === selectedRank ? 'bg-secondary-container' : ''
+                                                                // No state-layer here: its ::before on a table row becomes an extra first
+                                                                // cell and shifts every column. The cells carry the hover tint instead.
+                                                                className={`border-t border-outline-variant cursor-pointer transition-colors [&>td]:transition-colors hover:[&>td]:bg-on-surface/8 active:[&>td]:bg-on-surface/10 ${showPredictionColumns && chart.Rank === selectedRank ? 'bg-secondary-container' : ''
                                                                     }`}
                                                                 onClick={() => showPredictionColumns && setSelectedRank(chart.Rank)}
                                                             >
