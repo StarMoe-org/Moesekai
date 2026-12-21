@@ -6,14 +6,16 @@ import MainLayout from "@/components/MainLayout";
 import BaseFilters from "@/components/common/BaseFilters";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getComicUrl } from "@/lib/assets";
 import { fetchMasterData } from "@/lib/fetch";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
-import { Card, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import { oldComicTips } from "@/lib/oldComicTips";
+import { textMatches } from "@/lib/search-match";
 
 interface ITipInfo {
     id: number;
@@ -80,7 +82,7 @@ function ComicContent() {
         // Search filter
         if (searchQuery.trim()) {
             const query = searchQuery.toLowerCase();
-            result = result.filter(c => c.title.toLowerCase().includes(query));
+            result = result.filter(c => textMatches(c.title, query));
         }
 
         // Sort
@@ -147,6 +149,8 @@ function ComicContent() {
             <div className="min-w-0">
                 {isLoading ? (
                     <LoadingState reserveViewport />
+                ) : filteredComics.length === 0 && !error ? (
+                    <EmptyState title={t("common.state.noResult")} action={<ResetFiltersButton />} />
                 ) : (
                     <>
                         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
@@ -168,7 +172,7 @@ function ComicContent() {
                                         />
                                     </div>
                                     <div className="p-4">
-                                        <div className="line-clamp-1 type-title-s text-on-surface">
+                                        <div className="type-title-s text-on-surface">
                                             <TranslatedText
                                                 original={comic.title}
                                                 category="comic"

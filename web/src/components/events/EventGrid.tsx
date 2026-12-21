@@ -4,6 +4,7 @@ import { IEventInfo } from "@/types/events";
 import type { CardAttribute } from "@/types/types";
 import { useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { EmptyState } from "@/components/md3";
 import { mdCalendarMonth } from "@/components/md3/icons";
 import DatabaseTable from "@/components/cards/DatabaseTable";
@@ -56,7 +57,7 @@ export default function EventGrid({ events, isLoading = false, basePath = "/even
 
     // Empty state
     if (events.length === 0) {
-        return <EmptyState icon={mdCalendarMonth} title={t("page.events.noResult")} description={t("page.events.noResultHint")} />;
+        return <EmptyState icon={mdCalendarMonth} title={t("page.events.noResult")} description={t("page.events.noResultHint")} action={<ResetFiltersButton />} />;
     }
 
     if (view === "table") {

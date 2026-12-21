@@ -22,6 +22,7 @@ import { useQuickFilterContext } from "@/contexts/QuickFilterContext";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { localizePathForBrowser, stripRouteLocale } from "@/lib/localized-path";
 import { commitRouteScroll, trackRouteScroll } from "@/lib/route-scroll";
+import { endNavigation, startNavigation } from "@/lib/nav-pending";
 
 /**
  * How the content column follows the rails (navigation pane, docked filter pane) as they
@@ -35,6 +36,11 @@ const RAIL_SHIFT_TRANSITION = "transition-[margin] duration-400 ease-md3-emphasi
 // the first AppShell to mount takes it, later mounts (after a bare route such as
 // /blank) read sessionStorage as before. AppShell keeps the attribute in sync.
 let headScriptSidebarConsumed = false;
+
+/** Same rule as the head script: innerWidth alone misreports the layout viewport on old phones. */
+function canDockSidebar(): boolean {
+    return window.innerWidth >= 768 && screen.width >= 768;
+}
 
 function ScreenshotParamsListener({ onChange }: { onChange: (isScreenshot: boolean) => void }) {
     const searchParams = useSearchParams();
@@ -122,6 +128,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     // New pages open at the top, returns land where the visitor was (lib/route-scroll).
     useLayoutEffect(() => {
         commitRouteScroll(pathname);
+        endNavigation();
     }, [pathname]);
     useEffect(() => trackRouteScroll(), []);
     const isLegacyGameRoute = /^\/(?:guess-who|guess-jacket)\/multiplayer(?:\/|$)/.test(routePath);
@@ -196,6 +203,8 @@ function AppChrome({
 
     const anyOverlayOpen = isSearchOpen || isSettingsOpen || isShortcutsHelpOpen || isReleaseNotesOpen;
 
+    const isMediumUp = useMediaQuery("(min-width: 48rem)", false);
+
     // The chrome outlives the page, so overlays opened on one page close when the route changes.
     const [overlayRoutePath, setOverlayRoutePath] = useState(routePath);
     if (overlayRoutePath !== routePath) {
@@ -204,6 +213,8 @@ function AppChrome({
         setIsSettingsOpen(false);
         setIsShortcutsHelpOpen(false);
         setIsReleaseNotesOpen(false);
+        // The phone menu too, however the page changed (iPhone's swipe back leaves it open otherwise).
+        if (sidebarResolved && !isMediumUp) setIsSidebarOpen(false);
     }
 
     /**
@@ -389,12 +400,9 @@ function AppChrome({
             : fromHeadScript === "open" || fromHeadScript === "closed"
             ? fromHeadScript === "open"
             : (() => {
-                const saved = sessionStorage.getItem("sidebar_open");
-                if (saved !== null) return saved === "true";
-                // Check both window.innerWidth and screen.width to avoid old mobile browsers
-                // reporting the layout viewport width through innerWidth.
-                const isWideScreen = window.innerWidth >= 768 && screen.width >= 768;
-                return isWideScreen;
+                // On phones the menu covers the page: it always starts closed.
+                if (!canDockSidebar()) return false;
+                return sessionStorage.getItem("sidebar_open") !== "false";
             })();
         // Deliberately synchronous in a layout effect: the resolved state must commit
         // before the next paint, or the intermediate frame is exactly the shift this avoids.
@@ -433,7 +441,6 @@ function AppChrome({
      * beside the sidebar. Nothing yields, so opening the filters never shifts
      * the page under the scrim.
      */
-    const isMediumUp = useMediaQuery("(min-width: 48rem)", false);
     const sidebarYieldsToDrawer = isFilterDrawerModal && !isMediumUp;
     const effectiveSidebarOpen = isScreenshotMode || immersiveMode || sidebarYieldsToDrawer
         ? false
@@ -469,7 +476,7 @@ function AppChrome({
         if (isScreenshotMode || immersiveMode) return;
         setIsSidebarOpen(prev => {
             const newState = !prev;
-            sessionStorage.setItem('sidebar_open', String(newState));
+            if (canDockSidebar()) sessionStorage.setItem('sidebar_open', String(newState));
             // Opening the menu dismisses a floating filter sheet, so a menu
             // drawer and a filter sheet never stack. The reverse direction needs
             // no action here: below `md`, `effectiveSidebarOpen` already treats
@@ -483,7 +490,7 @@ function AppChrome({
 
     const handleSidebarClose = useCallback(() => {
         setIsSidebarOpen(false);
-        if (!isScreenshotMode && !immersiveMode) {
+        if (!isScreenshotMode && !immersiveMode && canDockSidebar()) {
             sessionStorage.setItem('sidebar_open', 'false');
         }
     }, [immersiveMode, isScreenshotMode]);
@@ -495,6 +502,7 @@ function AppChrome({
     const handleSearchNavigate = useCallback((href: string) => {
         skipNextOverlayHistoryCleanupRef.current = true;
         setIsSearchOpen(false);
+        startNavigation(localizePathForBrowser(href));
         router.replace(localizePathForBrowser(href));
     }, [router]);
 
@@ -521,6 +529,12 @@ function AppChrome({
         setIsSettingsOpen(true);
     }, []);
 
+    const goTo = useCallback((path: string) => {
+        const href = localizePathForBrowser(path);
+        startNavigation(href);
+        router.push(href);
+    }, [router]);
+
     // Keyboard shortcut handlers.
     const shortcutHandlers = useMemo(() => ({
         onToggleSidebar: handleMenuToggle,
@@ -530,12 +544,12 @@ function AppChrome({
         onToggleTrainedThumbnail: () => setUseTrainedThumbnail(!useTrainedThumbnail),
         onNavigateBack: () => router.back(),
         onNavigateForward: () => window.history.forward(),
-        onNavigateHome: () => router.push(localizePathForBrowser("/")),
-        onNavigateCards: () => router.push(localizePathForBrowser("/cards")),
-        onNavigateMusic: () => router.push(localizePathForBrowser("/music")),
-        onNavigateEvents: () => router.push(localizePathForBrowser("/events")),
-        onNavigateProfile: () => router.push(localizePathForBrowser("/profile")),
-    }), [router, useTrainedThumbnail, setUseTrainedThumbnail, handleMenuToggle]);
+        onNavigateHome: () => goTo("/"),
+        onNavigateCards: () => goTo("/cards"),
+        onNavigateMusic: () => goTo("/music"),
+        onNavigateEvents: () => goTo("/events"),
+        onNavigateProfile: () => goTo("/profile"),
+    }), [goTo, router, useTrainedThumbnail, setUseTrainedThumbnail, handleMenuToggle]);
 
     // The modal filter sheet traps focus like the other overlays, so page
     // shortcuts must not act on the content behind it.
@@ -586,6 +600,7 @@ function AppChrome({
                         isOpen={effectiveSidebarOpen}
                         pending={!sidebarResolved}
                         onClose={handleSidebarClose}
+                        isModal={!isMediumUp}
                         hasMounted={hasMounted}
                         disableKeyboardNavigation={isShortcutScopeLocked}
                     />

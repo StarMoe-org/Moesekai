@@ -71,6 +71,9 @@ export const enUSMessages = {
         },
         errorBoundary: {
             title: "Something went wrong while loading this page",
+            notFoundTitle: "Page not found",
+            notFoundDescription: "The link may be out of date, or the page may have moved. Go back to the home page, or use the search in the top bar.",
+            backHome: "Back to home",
             description: "This may be caused by a network issue or a page update. Please try refreshing the page.",
             refreshPage: "Refresh Page",
         },
@@ -1057,6 +1060,7 @@ export const enUSMessages = {
             noResults: "No matching results found",
             loadingIndex: "Loading data index...",
             musicAliasHint: "includes aliases",
+            viewAll: "See all {count} in {group}",
             footer: {
                 navigate: "Navigate",
                 open: "Open",

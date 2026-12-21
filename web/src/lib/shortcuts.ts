@@ -190,7 +190,7 @@ export const SHORTCUTS: ShortcutDefinition[] = [
         id: "toggle-search-wildcard",
         group: "search",
         scope: "commandPalette",
-        combos: ["mod+q"],
+        combos: ["alt+q"],
     },
     {
         id: "toggle-shortcuts-help",

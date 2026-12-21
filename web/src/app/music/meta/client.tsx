@@ -23,6 +23,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { Button, ErrorState, Icon, LoadingState, PageContainer, PageHeader, Select, SegmentedButton, TextField } from "@/components/md3";
 import { mdHelp, mdKeyboardArrowDown, mdKeyboardArrowUp, mdLeaderboard, mdSearch } from "@/components/md3/icons";
+import { textMatches } from "@/lib/search-match";
 
 // Items per page options
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
@@ -345,7 +346,7 @@ function MusicMetaContent() {
             result = result.filter((meta) => {
                 const music = musicMap.get(meta.music_id);
                 const title = music?.title || "";
-                return meta.music_id === queryNum || title.toLowerCase().includes(query);
+                return meta.music_id === queryNum || textMatches(title, query);
             });
         }
 

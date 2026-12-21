@@ -113,6 +113,13 @@ export default function CharacterFilter({
     }, [charaUnits]);
 
     const toggleCharacter = (id: number) => {
+        // Everything on show is still selected (a group was just picked): the first tap narrows down
+        // to that character instead of removing it. Further taps add and remove as usual.
+        if (allSelected && displayedCharacters.length + characterExtraCount > 1) {
+            onCharacterChange([...selectedCharacters.filter(c => !displayedCharacters.includes(c)), id]);
+            if (characterExtraCount > 0) onCharacterExtraAllToggle?.(false);
+            return;
+        }
         if (selectedCharacters.includes(id)) {
             onCharacterChange(selectedCharacters.filter(c => c !== id));
         } else {

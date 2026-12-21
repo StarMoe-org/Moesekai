@@ -2,6 +2,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "@/components/LocalizedLink";
 import { usePathname } from "next/navigation";
+import { findGroupMatch, findNavMatch } from "@/lib/navigation";
+import RouteProgress from "./RouteProgress";
 import SettingsPanel, { type SettingsTab } from "./SettingsPanel";
 import CommandPalette from "./CommandPalette";
 import NotificationBell from "./community/NotificationBell";
@@ -55,6 +57,8 @@ export default function MainNavbar({
 }: MainNavbarProps) {
     const pathname = usePathname();
     const isHome = stripRouteLocale(pathname) === "/";
+    // Pages outside the menu (privacy, unknown URLs) have none: no empty capsule for them.
+    const hasBreadcrumb = Boolean(findGroupMatch(pathname) || findNavMatch(pathname));
     const { t } = useI18n();
     const [scrolled, setScrolled] = useState(false);
 
@@ -72,6 +76,7 @@ export default function MainNavbar({
 
     return (
         <header data-scrolled={scrolled} className="scroll-edge fixed inset-x-0 top-0 z-[100] text-on-surface">
+            <RouteProgress />
             <div className="flex h-16 items-center gap-2 px-2 sm:px-3">
                 {/* Leading capsule: menu, logo and, from sm, the breadcrumb. */}
                 <div className="glass flex h-12 min-w-0 items-center gap-1 rounded-full pl-1 pr-2 sm:pr-4">
@@ -154,7 +159,7 @@ export default function MainNavbar({
             </div>
 
             {/* Row 2: breadcrumb on compact windows (non-home only), in its own capsule so content scrolling under it stays behind glass. */}
-            {!isHome && (
+            {!isHome && hasBreadcrumb && (
                 <div className="flex h-10 items-start px-2 sm:hidden">
                     <div className="glass flex h-9 min-w-0 max-w-full items-center gap-1.5 overflow-visible rounded-full px-3">
                         <Breadcrumb />

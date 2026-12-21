@@ -5,6 +5,7 @@ import MainLayout from "@/components/MainLayout";
 import BaseFilters, { FilterButton, FilterSection } from "@/components/common/BaseFilters";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getCharacterName } from "@/lib/i18n";
 import { getStampUrl, getCharacterIconUrl } from "@/lib/assets";
 import { fetchMasterData } from "@/lib/fetch";
@@ -12,7 +13,7 @@ import { TranslatedText } from "@/components/common/TranslatedText";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
-import { Card, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
 
 interface IStampInfo {
@@ -322,6 +323,8 @@ function StickerContent() {
             <div className="min-w-0">
                 {isLoading ? (
                     <LoadingState />
+                ) : filteredStamps.length === 0 && !error ? (
+                    <EmptyState title={t("common.state.noResult")} action={<ResetFiltersButton />} />
                 ) : (
                     <>
                         <div ref={gridRef} className="relative grid grid-cols-[repeat(auto-fill,minmax(90px,1fr))] gap-3">

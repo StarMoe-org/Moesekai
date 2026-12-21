@@ -7,7 +7,7 @@ import { isKeyboardEventComposing } from "@/lib/shortcuts";
 import { cn, withOverrides } from "./cn";
 import { Icon } from "./Icon";
 import { mdCheck, mdKeyboardArrowDown } from "./icons";
-import { OverlayParentContext, useOverlay } from "./useOverlay";
+import { moveFocus, OverlayParentContext, useOverlay } from "./useOverlay";
 
 export interface SelectOption<T extends string | number> {
     value: T;
@@ -113,7 +113,10 @@ export function Select<T extends string | number>({
     const missingRequired = invalid && (value === null || value === "");
     const error = errorText || (missingRequired ? t("common.md3.selectRequired") : undefined);
     const description = error || supportingText;
-    const focusTrigger = useCallback(() => (searchable ? inputRef.current : buttonRef.current)?.focus({ preventScroll: true }), [searchable]);
+    const focusTrigger = useCallback(() => {
+        const trigger = searchable ? inputRef.current : buttonRef.current;
+        if (trigger) moveFocus(trigger);
+    }, [searchable]);
     const close = useCallback((restore = true) => {
         setOpen(false);
         typeahead.current = "";

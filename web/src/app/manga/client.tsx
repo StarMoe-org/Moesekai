@@ -4,13 +4,15 @@ import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
 import BaseFilters from "@/components/common/BaseFilters";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { IMangaItem, IMangaData } from "@/types/manga";
 import { getMangaImageUrl } from "@/lib/assets";
 import { fetchMangaData } from "@/lib/fetch";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
-import { Card, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
 
 // ==================== Component ====================
 
@@ -60,7 +62,7 @@ function MangaContent() {
             const query = searchQuery.trim().toLowerCase();
             result = result.filter((m) => {
                 // Match by title
-                if (m.title.toLowerCase().includes(query)) return true;
+                if (textMatches(m.title, query)) return true;
                 // Match by episode number (e.g. "123" or "#123")
                 const numQuery = query.replace(/^#/, "");
                 if (/^\d+$/.test(numQuery) && m.id === parseInt(numQuery, 10)) return true;
@@ -122,6 +124,8 @@ function MangaContent() {
             <div className="min-w-0">
                 {isLoading ? (
                     <LoadingState />
+                ) : filteredMangas.length === 0 && !error ? (
+                    <EmptyState title={t("common.state.noResult")} action={<ResetFiltersButton />} />
                 ) : (
                     <>
                         <div ref={gridRef} className="relative grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-4">

@@ -1,4 +1,5 @@
 "use client";
+import { FilterProbeContext, reportFilterSummary } from "@/lib/filter-summary";
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/contexts/I18nContext";
@@ -239,14 +240,27 @@ export default function BaseFilters({
     };
 
     // Shared filter inner content (Search, Sort, Custom sections, Reset)
-    const countText = filteredCount === totalCount
-        ? `${totalCount}${countUnit ? ` ${countUnit}` : ""}`
+    // "a / b" only when the visitor's filters made the difference: hidden spoilers do too.
+    const countText = filteredCount === totalCount || !hasActiveFilters
+        ? `${filteredCount}${countUnit ? ` ${countUnit}` : ""}`
         : `${filteredCount} / ${totalCount}${countUnit ? ` ${countUnit}` : ""}`;
+
+    const isProbe = React.useContext(FilterProbeContext);
+    const onResetRef = React.useRef(onReset);
+    useEffect(() => { onResetRef.current = onReset; }, [onReset]);
+    const stableReset = React.useCallback(() => onResetRef.current?.(), []);
+    const canReset = Boolean(onReset);
+    useEffect(() => {
+        if (!isProbe) return;
+        reportFilterSummary({ active: hasActiveFilters, countText: totalCount > 0 ? countText : "", onReset: canReset ? stableReset : undefined });
+    }, [isProbe, hasActiveFilters, totalCount, countText, canReset, stableReset]);
+    useEffect(() => isProbe ? () => reportFilterSummary(null) : undefined, [isProbe]);
+    if (isProbe) return null;
 
     const filterControls = (
         <div className={compact ? "space-y-3 workspace-compact-filters" : "space-y-5"}>
-            {/* Filter item count summary if provided */}
-            {totalCount > 0 && (
+            {/* Filter item count summary if provided; the drawer shows it in its header, which stays in view */}
+            {totalCount > 0 && !isInsideDrawer && (
                 <div className="flex min-h-8 items-center justify-between px-0.5 type-label-l text-on-surface-variant">
                     <span>{countText}</span>
                     {hasActiveFilters && onReset && (

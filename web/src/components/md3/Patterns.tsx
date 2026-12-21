@@ -50,7 +50,7 @@ export function PageHeader({
     return (
         <header className={withOverrides("mb-4 sm:mb-6", centered && "text-center", className)}>
             <div className={cn("flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2", centered ? "justify-center" : "justify-between")}>
-                <div className={cn("min-w-0 max-w-full", centered && "mx-auto")}>
+                <div className={cn("min-w-0 max-w-full", centered ? "mx-auto" : "grow")}>
                     {/* Neutral: the highlight below is the header's one accent, in the true character color. */}
                     {eyebrow && <div className="mb-1 type-label-m text-on-surface-variant">{eyebrow}</div>}
                     <h1 className="break-words type-headline-s text-on-surface sm:type-headline-m">

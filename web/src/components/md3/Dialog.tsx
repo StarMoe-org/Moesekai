@@ -81,7 +81,7 @@ export function Dialog({
             {isOpen && (
                 <div className={cn("fixed inset-0 z-[200] isolate flex items-center justify-center", fullscreenOnMobile ? "p-0 sm:p-6" : "p-4 sm:p-6")}>
                     <motion.div
-                        className="absolute inset-0 bg-scrim/32"
+                        className="absolute inset-0 touch-none bg-scrim/32"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
@@ -145,7 +145,7 @@ export function Dialog({
                                 )}
                             </div>
                         )}
-                        <div className={withOverrides("min-h-0 flex-1 overflow-y-auto px-6 pb-6", (title || icon) ? "pt-4" : "pt-6", bodyClassName)}>
+                        <div className={withOverrides("min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6", (title || icon) ? "pt-4" : "pt-6", bodyClassName)}>
                             {supportingText && <div className="mb-4 type-body-m text-on-surface-variant">{supportingText}</div>}
                             {children}
                         </div>

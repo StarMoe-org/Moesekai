@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject, type FocusEvent as ReactFocusEvent } from "react";
 import { isKeyboardEventComposing } from "@/lib/shortcuts";
+import { guardTouchScroll } from "@/lib/touch-scroll-guard";
 
 interface OverlayEntry {
     ref: RefObject<HTMLElement | null>;
@@ -20,18 +21,24 @@ const retiredHistoryTokens = new Set<number>();
 let nextHistoryToken = 0;
 let bodyLockCount = 0;
 let bodyOverflowBeforeLock = "";
+let releaseTouchGuard: (() => void) | null = null;
 let pendingHistoryBack = false;
 let listenersInstalled = false;
 let redirectingFocus = false;
 // Safari never focuses a clicked button, so it rings whatever script focuses next. Focus an
 // overlay moves after a pointer press asks for no ring; after a key press the browser decides.
 let pointerInputLast = false;
+// The control that was pressed, which Safari does not report as the focused element.
+let lastPressed: HTMLElement | null = null;
 if (typeof document !== "undefined") {
-    document.addEventListener("pointerdown", () => { pointerInputLast = true; }, true);
+    document.addEventListener("pointerdown", (event) => {
+        pointerInputLast = true;
+        lastPressed = (event.target as Element | null)?.closest?.<HTMLElement>('button, a[href], summary, [role="button"], [role="combobox"]') ?? null;
+    }, true);
     document.addEventListener("keydown", () => { pointerInputLast = false; }, true);
 }
 
-function moveFocus(target: HTMLElement) {
+export function moveFocus(target: HTMLElement) {
     // focusVisible is not in TypeScript's DOM types yet; browsers without it ignore it.
     target.focus({ preventScroll: true, ...(pointerInputLast ? { focusVisible: false } : {}) } as FocusOptions);
 }
@@ -182,7 +189,11 @@ export function useOverlay(isOpen: boolean, onClose: () => void, { syncHistory =
     useEffect(() => {
         if (!isOpen || !mounted) return;
         const root = overlayRef.current;
-        entry.previousFocus ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        // The opener. A field the layer focused itself is not one: returning to it while the layer
+        // leaves makes Safari scroll the page to its end when the field is removed.
+        const focused = document.activeElement;
+        entry.previousFocus ??= focused instanceof HTMLElement && focused !== document.body && !root?.contains(focused)
+            ? focused : pointerInputLast && lastPressed?.isConnected && !root?.contains(lastPressed) ? lastPressed : null;
         const descendantIndex = overlayStack.findIndex((other) => isDescendant(other, entry));
         if (descendantIndex < 0) overlayStack.push(entry);
         else overlayStack.splice(descendantIndex, 0, entry);
@@ -190,6 +201,7 @@ export function useOverlay(isOpen: boolean, onClose: () => void, { syncHistory =
             if (bodyLockCount === 0) bodyOverflowBeforeLock = document.body.style.overflow;
             bodyLockCount += 1;
             document.body.style.overflow = "hidden";
+            releaseTouchGuard ??= guardTouchScroll(() => [...overlayStack].reverse().find((item) => item.modal)?.ref.current);
         }
         installGlobalListeners();
 
@@ -213,7 +225,11 @@ export function useOverlay(isOpen: boolean, onClose: () => void, { syncHistory =
             for (const other of overlayStack) {
                 if (other.previousFocus && root?.contains(other.previousFocus)) other.previousFocus = entry.previousFocus;
             }
-            if (modal && --bodyLockCount === 0) document.body.style.overflow = bodyOverflowBeforeLock;
+            if (modal && --bodyLockCount === 0) {
+                document.body.style.overflow = bodyOverflowBeforeLock;
+                releaseTouchGuard?.();
+                releaseTouchGuard = null;
+            }
             if (entry.historyToken !== null) {
                 retiredHistoryTokens.add(entry.historyToken);
                 entry.historyToken = null;
@@ -224,6 +240,7 @@ export function useOverlay(isOpen: boolean, onClose: () => void, { syncHistory =
                 if (next?.modal) focusEntry(next, entry.previousFocus);
                 else if (entry.previousFocus?.isConnected) moveFocus(entry.previousFocus);
             }
+            if (document.activeElement instanceof HTMLElement && root?.contains(document.activeElement)) document.activeElement.blur();
             entry.previousFocus = null;
             removeGlobalListeners();
         };

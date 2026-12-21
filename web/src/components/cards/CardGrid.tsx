@@ -4,6 +4,7 @@ import { ICardInfo, ISkillInfo } from "@/types/types";
 import CardItem from "./CardItem";
 import CardTable from "./CardTable";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { EmptyState } from "@/components/md3";
 import { mdStyle } from "@/components/md3/icons";
 import type { CardViewMode } from "./ViewToggle";
@@ -74,7 +75,7 @@ export default function CardGrid({ cards, isLoading = false, hrefPrefix, view: r
     }
 
     if (cards.length === 0) {
-        return <EmptyState icon={mdStyle} title={t("page.cards.noResult")} description={t("page.cards.noResultHint")} />;
+        return <EmptyState icon={mdStyle} title={t("page.cards.noResult")} description={t("page.cards.noResultHint")} action={<ResetFiltersButton />} />;
     }
 
     if (view === "table") {

@@ -64,6 +64,9 @@ export const zhTWCommon = {
     },
     errorBoundary: {
         title: "頁面載入時發生錯誤",
+        notFoundTitle: "找不到這個頁面",
+        notFoundDescription: "連結可能已失效，或頁面已被移動。可以返回首頁，或使用頂欄的搜尋尋找內容。",
+        backHome: "返回首頁",
         description: "這可能是網路連線或頁面更新所造成，請嘗試重新整理頁面。",
         refreshPage: "重新整理頁面",
     },

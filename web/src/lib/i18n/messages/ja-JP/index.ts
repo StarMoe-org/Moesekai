@@ -71,6 +71,9 @@ export const jaJPMessages = {
     },
     errorBoundary: {
       title: 'ページの読み込み中にエラーが発生しました',
+      notFoundTitle: 'ページが見つかりません',
+      notFoundDescription: 'リンクが古いか、ページが移動した可能性があります。ホームに戻るか、上部の検索をご利用ください。',
+      backHome: 'ホームに戻る',
       description: 'ネットワークの問題、またはページ更新が原因の可能性があります。ページを再読み込みしてください。',
       refreshPage: 'ページを再読み込み'
     },
@@ -1056,6 +1059,7 @@ export const jaJPMessages = {
       noResults: '一致する結果が見つかりません',
       loadingIndex: 'Loading data index...',
       musicAliasHint: 'includes aliases',
+      viewAll: '{group}で全 {count} 件を見る',
       footer: {
         navigate: 'Navigate',
         open: '開く',

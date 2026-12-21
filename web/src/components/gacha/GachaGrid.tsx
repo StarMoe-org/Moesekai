@@ -3,6 +3,7 @@ import React from "react";
 import GachaItem from "./GachaItem";
 import { IGachaInfo } from "@/types/types";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { EmptyState } from "@/components/md3";
 import { mdDeployedCode } from "@/components/md3/icons";
 import DatabaseTable from "@/components/cards/DatabaseTable";
@@ -46,7 +47,7 @@ export default function GachaGrid({ gachas, isLoading = false, view = "grid" }: 
     }
 
     if (gachas.length === 0) {
-        return <EmptyState icon={mdDeployedCode} title={t("page.gacha.noResult")} description={t("page.gacha.noResultHint")} />;
+        return <EmptyState icon={mdDeployedCode} title={t("page.gacha.noResult")} description={t("page.gacha.noResultHint")} action={<ResetFiltersButton />} />;
     }
 
     if (view === "table") {

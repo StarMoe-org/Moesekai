@@ -37,11 +37,13 @@ import { fetchMusicAliases } from "@/lib/musicAliases";
 import { SEARCH_INDEX_URL } from "@/lib/lyrics-aliases.mjs";
 import { fetchMusicBpmMap, MusicBpmEntry } from "@/lib/musicBpm";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import ExternalLink from "@/components/ExternalLink";
 import { SWEETSEA_SITE } from "@/lib/musicExtra";
 import { EmptyState, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
 import { mdMusicNote } from "@/components/md3/icons";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
 
 // Search index item (from search-index.json)
 interface SearchIndexItem {
@@ -336,16 +338,16 @@ function MusicContent() {
             case "text": {
                 const q = term.value.toLowerCase().trim();
                 if (!q) return true;
-                if (music.title.toLowerCase().includes(q)) return true;
+                if (textMatches(music.title, q)) return true;
                 const cn = musicCnMap.get(music.id);
-                if (cn && cn.toLowerCase().includes(q)) return true;
+                if (cn && textMatches(cn, q)) return true;
                 const en = musicEnMap.get(music.id);
-                if (en && en.toLowerCase().includes(q)) return true;
-                if (music.composer.toLowerCase().includes(q)) return true;
-                if (music.lyricist.toLowerCase().includes(q)) return true;
-                if (music.arranger.toLowerCase().includes(q)) return true;
+                if (en && textMatches(en, q)) return true;
+                if (textMatches(music.composer, q)) return true;
+                if (textMatches(music.lyricist, q)) return true;
+                if (textMatches(music.arranger, q)) return true;
                 const aliases = musicAliasesMap.get(music.id);
-                if (aliases && aliases.some(alias => alias.toLowerCase().includes(q))) return true;
+                if (aliases && aliases.some(alias => textMatches(alias, q))) return true;
                 return false;
             }
             case "id-eq":
@@ -495,15 +497,15 @@ function MusicContent() {
         for (const music of filteredMusics) {
             const hits: string[] = [];
             for (const q of textTerms) {
-                if (music.title.toLowerCase().includes(q)
-                    || music.composer.toLowerCase().includes(q)
-                    || music.lyricist.toLowerCase().includes(q)
-                    || music.arranger.toLowerCase().includes(q)) continue;
+                if (textMatches(music.title, q)
+                    || textMatches(music.composer, q)
+                    || textMatches(music.lyricist, q)
+                    || textMatches(music.arranger, q)) continue;
                 const cn = musicCnMap.get(music.id);
-                if (cn && cn.toLowerCase().includes(q)) continue;
+                if (cn && textMatches(cn, q)) continue;
                 const en = musicEnMap.get(music.id);
-                if (en && en.toLowerCase().includes(q)) continue;
-                const alias = musicAliasesMap.get(music.id)?.find(a => a.toLowerCase().includes(q));
+                if (en && textMatches(en, q)) continue;
+                const alias = musicAliasesMap.get(music.id)?.find(a => textMatches(a, q));
                 if (alias && !hits.includes(alias)) hits.push(alias);
             }
             if (hits.length > 0) map.set(music.id, hits);
@@ -700,7 +702,7 @@ function MusicContent() {
                         ))}
                     </div>
                 ) : displayedMusicsWithSeparators.filter(item => item.type === 'music').length === 0 ? (
-                    <EmptyState icon={mdMusicNote} title={t("page.music.noResult")} description={t("page.music.noResultHint")} />
+                    <EmptyState icon={mdMusicNote} title={t("page.music.noResult")} description={t("page.music.noResultHint")} action={<ResetFiltersButton />} />
                 ) : (
                     <div ref={gridRef} className={`relative ${MUSIC_GRID_CLASS}`}>
                         {displayedMusicsWithSeparators.map((item) => {

@@ -8,6 +8,7 @@ import MusicFilters, { parseMusicDifficulties, parseMusicLevelParams, useMusicLe
 import MusicItem from "@/components/music/MusicItem";
 import { MUSIC_GRID_CLASS } from "@/components/music/music-layout";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { EmptyState, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
 import { mdLyrics } from "@/components/md3/icons";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -25,6 +26,7 @@ import { fetchLyricsMusicCatalog } from "@/lib/lyrics-music-source";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import type { IMusicInfo, IMusicTagInfo, MusicCategoryType, MusicTagType } from "@/types/music";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
 
 function LyricsContent() {
     const searchParams = useSearchParams();
@@ -178,13 +180,13 @@ function LyricsContent() {
                 const indexEntry = lyricsByMusicId.get(music.id);
                 const aliases = musicAliasesById.get(music.id);
                 return music.id === numericQuery
-                    || music.title.toLowerCase().includes(query)
-                    || music.pronunciation.toLowerCase().includes(query)
-                    || music.composer.toLowerCase().includes(query)
-                    || music.lyricist.toLowerCase().includes(query)
-                    || Boolean(indexEntry?.title["zh-CN"]?.toLowerCase().includes(query))
-                    || Boolean(indexEntry?.title["en-US"]?.toLowerCase().includes(query))
-                    || Boolean(aliases?.some((alias) => alias.toLowerCase().includes(query)));
+                    || textMatches(music.title, query)
+                    || textMatches(music.pronunciation, query)
+                    || textMatches(music.composer, query)
+                    || textMatches(music.lyricist, query)
+                    || Boolean(textMatches(indexEntry?.title["zh-CN"], query))
+                    || Boolean(textMatches(indexEntry?.title["en-US"], query))
+                    || Boolean(aliases?.some((alias) => textMatches(alias, query)));
             });
         }
         if (!isShowSpoiler) result = result.filter((music) => music.publishedAt <= now);
@@ -312,7 +314,7 @@ function LyricsContent() {
                         ))}
                     </div>
                 ) : filteredMusics.length === 0 ? (
-                    <EmptyState icon={mdLyrics} title={t("page.lyrics.empty")} description={t("page.lyrics.emptyHint")} />
+                    <EmptyState icon={mdLyrics} title={t("page.lyrics.empty")} description={t("page.lyrics.emptyHint")} action={<ResetFiltersButton />} />
                 ) : (
                     <>
                         <div ref={gridRef} className={`relative ${MUSIC_GRID_CLASS}`}>

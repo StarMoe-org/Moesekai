@@ -99,6 +99,7 @@ import {
 import { CHAR_COLORS, ATTR_NAMES, UNIT_DATA, UNIT_ICON_FILES, UNIT_ID_LABEL_KEYS, getCardDefaultTrainedStatus, type CardAttribute, type CardRarityType, type ICardInfo } from "@/types/types";
 import type { IBondsHonor, IBondsHonorWord, IGameCharaUnit, IHonorGroup, IHonorInfo, IHonorMission } from "@/types/honor";
 import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
+import { textMatches } from "@/lib/search-match";
 
 /** A sprite plus the natural size the composition needs. */
 interface Sprite extends PlayerFrameSize {
@@ -2065,7 +2066,7 @@ function PlayerFramesContent() {
         if (pickerRarities.length > 0 && !pickerRarities.includes(card.cardRarityType ?? "")) return false;
         if (pickerAttrs.length > 0 && !pickerAttrs.includes(card.attr ?? "")) return false;
         const query = pickerQuery.trim().toLowerCase();
-        return query === "" || (card.prefix ?? "").toLowerCase().includes(query);
+        return query === "" || textMatches((card.prefix ?? ""), query);
     });
 
     /** Whether the reset row is worth showing: any of the picker's own filters is set. */
@@ -2179,9 +2180,9 @@ function PlayerFramesContent() {
             const bondsWords = bondsWordsOf(honorLibrary, honor);
             if (
                 query &&
-                !honorName(honor).toLowerCase().includes(query) &&
-                !(group?.name ?? "").toLowerCase().includes(query) &&
-                !bondsWords.some(word => (word.name ?? "").toLowerCase().includes(query))
+                !textMatches(honorName(honor), query) &&
+                !textMatches((group?.name ?? ""), query) &&
+                !bondsWords.some(word => textMatches((word.name ?? ""), query))
             ) {
                 continue;
             }

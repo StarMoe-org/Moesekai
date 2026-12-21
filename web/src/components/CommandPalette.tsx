@@ -1,17 +1,20 @@
 "use client";
-import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useDeferredValue } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { searchableNavItems, SEARCH_GROUP_LABEL_KEYS, SEARCH_GROUP_ROUTES, SEARCH_STATIC_GROUP_LABEL_KEYS, NAV_ITEM_LABEL_KEYS } from "@/lib/navigation";
-import { CHARACTER_NAMES } from "@/types/types";
+import { CHARACTER_NAMES, CHAR_NAMES } from "@/types/types";
+import { getCharacterName } from "@/lib/i18n/characters";
+import { buildCharacterSearchNames, foldSearchText, scoreFolded, scoreNames } from "@/lib/search-match";
 import { getPrimaryShortcutLabel, isKeyboardEventComposing } from "@/lib/shortcuts";
 import { fetchMusicAliases } from "@/lib/musicAliases";
 import { SEARCH_INDEX_URL } from "@/lib/lyrics-aliases.mjs";
 import { SWEETSEA_SITE } from "@/lib/musicExtra";
 import { useI18n } from "@/contexts/I18nContext";
 import { md3EffectsDefault, md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
-import { CircularProgress, Icon, IconButton, Switch, cn } from "@/components/md3";
-import { mdArrowBack, mdClose, mdSearch } from "@/components/md3/icons";
+import { CircularProgress, Icon, IconButton, Switch, cn, withOverrides } from "@/components/md3";
+import { useOverlay } from "@/components/md3/useOverlay";
+import { mdArrowBack, mdArrowForward, mdClose, mdSearch } from "@/components/md3/icons";
 
 // Dynamic search index item from search-index.json
 interface SearchIndexItem {
@@ -26,7 +29,34 @@ interface SearchIndexItem {
 // Search result with matched alias info
 interface SearchResultItem extends SearchIndexItem {
     matchedAlias?: string; // The alias that matched the search query
+    score: number;         // lower is better, see lib/search-match
 }
+
+/** An index item with its names folded once, for matching while the visitor types. */
+interface PreparedItem {
+    item: SearchIndexItem;
+    names: string[];
+}
+
+/** One row of the result list: a page, a character, an item, or "see all" of a group. */
+interface ResultRow {
+    key: string;
+    href: string;
+    title: string;
+    subtitle?: string;
+    tag?: string;
+    isMore?: boolean;
+}
+
+interface ResultGroup {
+    key: string;
+    title: string;
+    isMusic?: boolean;
+    rows: ResultRow[];
+}
+
+// Lists that read ?search=, so that "see all" can hand the query over.
+const SEARCHABLE_LIST_GROUPS = new Set(["cards", "music", "events", "gacha"]);
 
 interface CommandPaletteProps {
     isOpen: boolean;
@@ -157,128 +187,154 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
         });
     }, [deferredQuery, searchRegex, t]);
 
-    // Filter dynamic search index items based on query
-    const dynamicFiltered = useMemo(() => {
-        const qStr = deferredQuery.trim();
-        if (!qStr || !searchIndex) return [];
-        const q = qStr.toLowerCase();
+    const characterNames = useMemo(() => buildCharacterSearchNames((id) => [
+        getCharacterName(t, id, "full"), getCharacterName(t, id, "short"), CHARACTER_NAMES[id], CHAR_NAMES[id],
+    ].filter(Boolean)), [t]);
 
-        const matched: SearchResultItem[] = searchIndex.map((item) => {
-            const idStr = item.id.toString();
-            if (searchRegex) {
-                if (searchRegex.test(idStr)) return { ...item };
-                if (searchRegex.test(item.n)) return { ...item };
-                if (item.cn && searchRegex.test(item.cn)) return { ...item };
-                if (item.en && searchRegex.test(item.en)) return { ...item };
-                if (item.c) {
-                    const charName = CHARACTER_NAMES[item.c];
-                    if (charName && searchRegex.test(charName)) return { ...item };
-                }
-                // Match music aliases
-                if (item.g === "music" && musicAliasesMap) {
-                    const aliases = musicAliasesMap.get(item.id);
-                    if (aliases) {
-                        const matchedAlias = aliases.find(alias => searchRegex!.test(alias));
-                        if (matchedAlias) return { ...item, matchedAlias };
-                    }
-                }
-                return null;
-            } else {
-                if (idStr === qStr) return { ...item }; // Exact ID match
-                if (item.n.toLowerCase().includes(q)) return { ...item };
-                if (item.cn && item.cn.toLowerCase().includes(q)) return { ...item };
-                if (item.en && item.en.toLowerCase().includes(q)) return { ...item };
-                // For cards, also search by character name
-                if (item.c) {
-                    const charName = CHARACTER_NAMES[item.c];
-                    if (charName && charName.toLowerCase().includes(q)) return { ...item };
-                }
-                // Match music aliases
-                if (item.g === "music" && musicAliasesMap) {
-                    const aliases = musicAliasesMap.get(item.id);
-                    if (aliases) {
-                        const matchedAlias = aliases.find(alias => alias.toLowerCase().includes(q));
-                        if (matchedAlias) return { ...item, matchedAlias };
-                    }
-                }
-                return null;
-            }
-        }).filter((item): item is SearchResultItem => item !== null);
+    const preparedIndex = useMemo<PreparedItem[]>(() => (searchIndex ?? []).map((item) => ({
+        item,
+        names: [item.n, item.cn, item.en].filter((name): name is string => Boolean(name)).map(foldSearchText),
+    })), [searchIndex]);
 
-        // Group and limit results
-        const grouped: Record<string, SearchResultItem[]> = {};
-        for (const item of matched) {
-            if (!grouped[item.g]) grouped[item.g] = [];
-            if (grouped[item.g].length < MAX_DYNAMIC_PER_GROUP) {
-                grouped[item.g].push(item);
-            }
-        }
-
-        return Object.entries(grouped).flatMap(([, items]) => items);
-    }, [deferredQuery, searchIndex, searchRegex, musicAliasesMap]);
-
-    // Combined flat list for keyboard navigation
-    const totalItems = filtered.length + dynamicFiltered.length;
-
-    // Group filtered static items
-    const grouped = useMemo(() => {
-        const groups: { titleKey: string; items: typeof filtered }[] = [];
-        const groupMap = new Map<string, typeof filtered>();
+    // Every result, best match first within its group and between groups.
+    const resultGroups = useMemo<ResultGroup[]>(() => {
+        const groups: ResultGroup[] = [];
         for (const item of filtered) {
-            const existing = groupMap.get(item.group);
-            if (existing) {
-                existing.push(item);
-            } else {
-                const arr = [item];
-                groupMap.set(item.group, arr);
-                groups.push({ titleKey: SEARCH_STATIC_GROUP_LABEL_KEYS[item.group] ?? item.group, items: arr });
+            const key = `nav-${item.group}`;
+            let group = groups.find((candidate) => candidate.key === key);
+            if (!group) {
+                group = { key, title: t(SEARCH_STATIC_GROUP_LABEL_KEYS[item.group] ?? item.group), rows: [] };
+                groups.push(group);
             }
+            group.rows.push({ key: item.href, href: item.href, title: t(NAV_ITEM_LABEL_KEYS[item.href] ?? item.href), tag: item.href });
         }
-        return groups;
-    }, [filtered]);
 
-    // Group dynamic items
-    const dynamicGrouped = useMemo(() => {
-        const groups: { titleKey: string; items: SearchResultItem[] }[] = [];
-        const groupMap = new Map<string, SearchResultItem[]>();
-        for (const item of dynamicFiltered) {
-            const groupKey = SEARCH_GROUP_LABEL_KEYS[item.g] || item.g;
-            const existing = groupMap.get(groupKey);
-            if (existing) {
-                existing.push(item);
+        const text = deferredQuery.trim();
+        if (!text) return groups;
+        const query = foldSearchText(text);
+        const characterScore = (id: number): number | null => searchRegex
+            ? (characterNames.get(id)?.some((name) => searchRegex.test(name)) || searchRegex.test(CHARACTER_NAMES[id] ?? "") ? 2 : null)
+            : scoreNames(characterNames.get(id), query);
+
+        const characters = [...characterNames.keys()]
+            .map((id) => ({ id, score: characterScore(id) }))
+            .filter((match): match is { id: number; score: number } => match.score !== null)
+            .sort((x, y) => x.score - y.score || x.id - y.id);
+        if (characters.length > 0 && characters.length <= MAX_DYNAMIC_PER_GROUP) {
+            groups.push({
+                key: "characters",
+                title: t(NAV_ITEM_LABEL_KEYS["/character"] ?? "/character"),
+                rows: characters.map(({ id }) => ({ key: `character-${id}`, href: `/character/${id}`, title: getCharacterName(t, id, "full"), tag: `#${id}` })),
+            });
+        }
+
+        const matches = new Map<string, SearchResultItem[]>();
+        for (const { item, names } of preparedIndex) {
+            let score: number | null = null;
+            let matchedAlias: string | undefined;
+            if (searchRegex) {
+                if ([String(item.id), item.n, item.cn, item.en].some((name) => name && searchRegex.test(name))) score = 2;
             } else {
-                const arr = [item];
-                groupMap.set(groupKey, arr);
-                groups.push({ titleKey: groupKey, items: arr });
+                score = String(item.id) === text ? 0 : scoreNames(names, query);
             }
+            if (item.c && score === null && characterScore(item.c) !== null) score = 3;
+            if (item.g === "music" && (score === null || score > 0)) {
+                for (const alias of musicAliasesMap?.get(item.id) ?? []) {
+                    const aliasScore = searchRegex ? (searchRegex.test(alias) ? 2 : null) : scoreFolded(foldSearchText(alias), query);
+                    // An alias that is exactly the query beats a title that merely contains it.
+                    const ranked = aliasScore === null ? null : aliasScore === 0 ? 0.5 : aliasScore + 2;
+                    if (ranked !== null && (score === null || ranked < score)) {
+                        score = ranked;
+                        matchedAlias = alias;
+                    }
+                }
+            }
+            if (score === null) continue;
+            const group = matches.get(item.g);
+            if (group) group.push({ ...item, score, matchedAlias });
+            else matches.set(item.g, [{ ...item, score, matchedAlias }]);
+        }
+
+        const byBestMatch = [...matches].map(([group, items]) => {
+            items.sort((x, y) => x.score - y.score || y.id - x.id);
+            return { group, items };
+        }).sort((x, y) => x.items[0].score - y.items[0].score);
+
+        for (const { group, items } of byBestMatch) {
+            const route = SEARCH_GROUP_ROUTES[group] || `/${group}`;
+            const title = t(SEARCH_GROUP_LABEL_KEYS[group] || group);
+            const rows: ResultRow[] = items.slice(0, MAX_DYNAMIC_PER_GROUP).map((item) => {
+                const localized = (locale === "zh-CN" ? item.cn : locale === "en-US" ? item.en : "") || "";
+                const translated = localized !== item.n ? localized : "";
+                // The song list leads with the original title, the other lists with the translated one.
+                const leadsWithTranslation = item.g !== "music" && Boolean(translated);
+                const alias = item.matchedAlias && item.matchedAlias !== translated ? `(${item.matchedAlias})` : "";
+                return {
+                    key: `${item.g}-${item.id}`,
+                    href: `${route}/${item.id}`,
+                    title: leadsWithTranslation ? translated : item.n,
+                    subtitle: [
+                        [leadsWithTranslation ? item.n : translated, alias].filter(Boolean).join(" "),
+                        item.c ? getCharacterName(t, item.c, "full") : "",
+                    ].filter(Boolean).join(" · "),
+                    tag: `#${item.id}`,
+                };
+            });
+            if (items.length > MAX_DYNAMIC_PER_GROUP && !searchRegex && SEARCHABLE_LIST_GROUPS.has(group)) {
+                rows.push({
+                    key: `${group}-all`,
+                    href: `${route}?search=${encodeURIComponent(text)}`,
+                    title: t("search.commandPalette.viewAll", { group: title, count: items.length }),
+                    isMore: true,
+                });
+            }
+            groups.push({ key: `dyn-${group}`, title, isMusic: group === "music", rows });
         }
         return groups;
-    }, [dynamicFiltered]);
+    }, [characterNames, deferredQuery, filtered, locale, musicAliasesMap, preparedIndex, searchRegex, t]);
+
+    // Flat list for keyboard navigation
+    const flatRows = useMemo(() => resultGroups.flatMap((group) => group.rows), [resultGroups]);
+    const totalItems = flatRows.length;
+
+    // Focus trap, Escape from anywhere, scroll lock and focus return, as in every other dialog.
+    // AppShell owns the palette's history entry.
+    const { overlayRef, onFocusCapture } = useOverlay(isOpen, onClose, { syncHistory: false, autoFocus: false });
 
     // Reset state when opening/closing
     useEffect(() => {
         if (isOpen) {
             setQuery("");
             setActiveIndex(0);
-            // Focus input after animation starts
-            requestAnimationFrame(() => inputRef.current?.focus());
         }
     }, [isOpen]);
 
-    // Prevent body scroll while preserving any existing overflow override.
-    useEffect(() => {
-        if (!isOpen) return;
-        const previousBodyOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        return () => {
-            document.body.style.overflow = previousBodyOverflow;
-        };
+    // In the same task as the tap: iOS only brings up the keyboard for a focus it can tie to it.
+    useLayoutEffect(() => {
+        if (isOpen) inputRef.current?.focus({ preventScroll: true });
     }, [isOpen]);
+
+    // Full screen on phones: end above the on-screen keyboard, so every result can be scrolled to.
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        if (!isOpen || !viewport) return;
+        const fit = () => {
+            overlayRef.current?.style.setProperty("--palette-h", `${Math.round(viewport.height)}px`);
+            overlayRef.current?.style.setProperty("--palette-top", `${Math.round(viewport.offsetTop)}px`);
+        };
+        fit();
+        viewport.addEventListener("resize", fit);
+        viewport.addEventListener("scroll", fit);
+        return () => {
+            viewport.removeEventListener("resize", fit);
+            viewport.removeEventListener("scroll", fit);
+        };
+    }, [isOpen, overlayRef]);
 
     // Reset active index when filtered results change
     useEffect(() => {
         setActiveIndex(0);
-    }, [filtered, dynamicFiltered]);
+    }, [flatRows]);
 
     const navigate = useCallback(
         (href: string) => {
@@ -328,33 +384,22 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                 case "Enter":
                     if (totalItems === 0) return;
                     e.preventDefault();
-                    if (activeIndex < filtered.length) {
-                        navigate(filtered[activeIndex].href);
-                    } else {
-                        const dynIdx = activeIndex - filtered.length;
-                        if (dynamicFiltered[dynIdx]) {
-                            const item = dynamicFiltered[dynIdx];
-                            const route = SEARCH_GROUP_ROUTES[item.g] || `/${item.g}`;
-                            navigate(`${route}/${item.id}`);
-                        }
+                    if (flatRows[activeIndex]) navigate(flatRows[activeIndex].href);
+                    break;
+                default:
+                    // The shortcut that opened the palette closes it too.
+                    if (e.code === "KeyK" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+                        e.preventDefault();
+                        onClose();
                     }
-                    break;
-                case "Escape":
-                    e.preventDefault();
-                    onClose();
-                    break;
-                case "q":
-                case "Q":
-                case "œ":
-                    // macOS Option+Q triggers œ, keep both for compatibility
-                    if (e.ctrlKey || e.metaKey) {
+                    // By key position: Option+Q types œ on a Mac.
+                    if (e.code === "KeyQ" && e.altKey && !e.ctrlKey && !e.metaKey) {
                         e.preventDefault();
                         setUseWildcard((prev) => !prev);
                     }
-                    break;
             }
         },
-        [filtered, dynamicFiltered, activeIndex, navigate, onClose, totalItems]
+        [flatRows, activeIndex, navigate, onClose, totalItems]
     );
 
     // Flat index counter for rendering
@@ -376,7 +421,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                 <div className="fixed inset-0 z-[200] isolate flex items-start justify-center sm:px-4 sm:pt-[min(15vh,6rem)]">
                     {/* Scrim */}
                     <motion.div
-                        className="absolute inset-0 bg-scrim/32"
+                        className="absolute inset-0 touch-none bg-scrim/32"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
@@ -386,10 +431,13 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
 
                     {/* Search view — full screen on compact, docked dialog on wider windows */}
                     <motion.div
+                        ref={overlayRef}
+                        onFocusCapture={onFocusCapture}
+                        tabIndex={-1}
                         role="dialog"
                         aria-modal="true"
                         aria-label={t("search.commandPalette.placeholder")}
-                        className="relative flex h-full w-full flex-col overflow-hidden bg-surface-container-high text-on-surface shadow-elev-3 sm:h-auto sm:max-h-[70vh] sm:max-w-xl sm:rounded-md3-xl"
+                        className="relative top-[var(--palette-top,0px)] flex h-[var(--palette-h,100%)] w-full flex-col overflow-hidden sm:top-0 bg-surface-container-high outline-none text-on-surface shadow-elev-3 sm:h-auto sm:max-h-[70vh] sm:max-w-xl sm:rounded-md3-xl"
                         style={{ transformOrigin: "top center" }}
                         initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scaleY: 0.9, y: -12 }}
                         animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scaleY: 1, y: 0 }}
@@ -410,6 +458,15 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                                 <input
                                     ref={inputRef}
                                     type="text"
+                                    role="combobox"
+                                    aria-expanded={totalItems > 0}
+                                    aria-controls="command-palette-results"
+                                    aria-activedescendant={totalItems > 0 ? `command-palette-row-${activeIndex}` : undefined}
+                                    aria-autocomplete="list"
+                                    enterKeyHint="go"
+                                    autoComplete="off"
+                                    autoCorrect="off"
+                                    spellCheck={false}
                                     value={query}
                                     onChange={(e) => setQuery(e.target.value)}
                                     onCompositionStart={handleCompositionStart}
@@ -428,12 +485,12 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                                         }}
                                     />
                                 )}
-                                <kbd className={cn(kbdClass, "hidden sm:inline-flex")}>{t("common.shortcut.escape")}</kbd>
+                                <kbd className={withOverrides(kbdClass, "hidden sm:inline-flex")}>{t("common.shortcut.escape")}</kbd>
                             </div>
                             <div className="mt-2 flex items-center justify-between gap-2 px-3">
                                 <span className="flex items-center gap-1.5 type-label-l text-on-surface-variant">
                                     {t("search.commandPalette.wildcard")}
-                                    <kbd className={cn(kbdClass, "hidden font-mono sm:inline-flex")}>{wildcardShortcut}</kbd>
+                                    <kbd className={withOverrides(kbdClass, "hidden font-mono sm:inline-flex")}>{wildcardShortcut}</kbd>
                                 </span>
                                 <Switch
                                     checked={useWildcard}
@@ -446,95 +503,48 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                         <div className="h-px shrink-0 bg-outline-variant" role="separator" />
 
                         {/* Results */}
-                        <div ref={listRef} role="listbox" className="flex-1 overflow-y-auto overscroll-contain py-2">
+                        <div ref={listRef} id="command-palette-results" role="listbox" aria-label={t("search.commandPalette.placeholder")} className="flex-1 overflow-y-auto overscroll-contain py-2">
                             {totalItems === 0 && !isLoadingIndex ? (
                                 <div className="px-4 py-10 text-center type-body-m text-on-surface-variant">
                                     {t("search.commandPalette.noResults")}
                                 </div>
                             ) : (
                                 <>
-                                    {/* Static navigation results */}
-                                    {grouped.map((group) => (
-                                        <div key={group.titleKey} role="group">
-                                            <div className={groupHeaderClass}>{t(group.titleKey)}</div>
-                                            {group.items.map((item) => {
-                                                flatIndex++;
-                                                const isActive = flatIndex === activeIndex;
-                                                const idx = flatIndex;
-                                                return (
-                                                    <button
-                                                        key={item.href}
-                                                        type="button"
-                                                        role="option"
-                                                        aria-selected={isActive}
-                                                        data-active={isActive}
-                                                        onClick={() => navigate(item.href)}
-                                                        onMouseEnter={() => setActiveIndex(idx)}
-                                                        className={rowClass(isActive)}
-                                                    >
-                                                        <span className="truncate type-body-l">{t(NAV_ITEM_LABEL_KEYS[item.href] ?? item.href)}</span>
-                                                        <span className={cn("shrink-0 type-label-m", isActive ? "text-on-secondary-container/70" : "text-on-surface-variant")}>
-                                                            {item.href}
-                                                        </span>
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    ))}
-
-                                    {/* Dynamic search results */}
-                                    {dynamicGrouped.map((group) => (
-                                        <div key={`dyn-${group.titleKey}`} role="group">
+                                    {resultGroups.map((group) => (
+                                        <div key={group.key} role="group" aria-label={group.title}>
                                             <div className={groupHeaderClass}>
-                                                {t(group.titleKey)}
-                                                {group.titleKey === SEARCH_GROUP_LABEL_KEYS.music && (
+                                                {group.title}
+                                                {group.isMusic && (
                                                     <span className="type-label-s text-on-surface-variant">
                                                         ({t("search.commandPalette.musicAliasHint")} · <a href="https://github.com/Team-Haruki" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-primary hover:underline">haruki</a> / <a href={SWEETSEA_SITE} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-primary hover:underline">SweetSea</a>)
                                                     </span>
                                                 )}
                                             </div>
-                                            {group.items.map((item) => {
+                                            {group.rows.map((row) => {
                                                 flatIndex++;
                                                 const isActive = flatIndex === activeIndex;
                                                 const idx = flatIndex;
-                                                const route = SEARCH_GROUP_ROUTES[item.g] || `/${item.g}`;
-                                                const href = `${route}/${item.id}`;
-                                                // For cards, show character name; for music with matched alias, show the alias
-                                                const subtitle = item.c
-                                                    ? CHARACTER_NAMES[item.c] || ""
-                                                    : "";
-                                                // Show the active target title while all indexed locales remain searchable.
-                                                const localizedTitle = item.g === "music"
-                                                    ? (locale === "zh-CN" ? item.cn : locale === "en-US" ? item.en : "") || ""
-                                                    : "";
-                                                const aliasHint = item.g === "music" && item.matchedAlias && item.matchedAlias !== localizedTitle
-                                                    ? `(${item.matchedAlias})`
-                                                    : "";
-                                                const musicSubtitle = [localizedTitle, aliasHint].filter(Boolean).join(" ");
+                                                const quiet = isActive ? "text-on-secondary-container/70" : "text-on-surface-variant";
                                                 return (
                                                     <button
-                                                        key={`${item.g}-${item.id}`}
+                                                        key={row.key}
+                                                        id={`command-palette-row-${idx}`}
                                                         type="button"
                                                         role="option"
+                                                        tabIndex={-1}
                                                         aria-selected={isActive}
                                                         data-active={isActive}
-                                                        onClick={() => navigate(href)}
+                                                        onClick={() => navigate(row.href)}
                                                         onMouseEnter={() => setActiveIndex(idx)}
                                                         className={rowClass(isActive)}
                                                     >
                                                         <span className="flex min-w-0 flex-col items-start">
-                                                            <span className="max-w-full truncate type-body-l">{item.n}</span>
-                                                            {(musicSubtitle || subtitle) && (
-                                                                <span className={cn("max-w-full truncate type-body-m", isActive ? "text-on-secondary-container/70" : "text-on-surface-variant")}>
-                                                                    {musicSubtitle}
-                                                                    {musicSubtitle && subtitle ? " · " : ""}
-                                                                    {subtitle}
-                                                                </span>
-                                                            )}
+                                                            <span className={cn("max-w-full truncate", row.isMore ? "type-label-l text-primary" : "type-body-l")}>{row.title}</span>
+                                                            {row.subtitle && <span className={cn("max-w-full truncate type-body-m", quiet)}>{row.subtitle}</span>}
                                                         </span>
-                                                        <span className={cn("shrink-0 font-mono type-label-m", isActive ? "text-on-secondary-container/70" : "text-on-surface-variant")}>
-                                                            #{item.id}
-                                                        </span>
+                                                        {row.isMore
+                                                            ? <Icon path={mdArrowForward} size={18} className="shrink-0 text-primary" />
+                                                            : <span className={cn("shrink-0 type-label-m", row.tag?.startsWith("#") && "font-mono", quiet)}>{row.tag}</span>}
                                                     </button>
                                                 );
                                             })}

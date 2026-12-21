@@ -41,6 +41,7 @@ const ALLOWLIST = new Map([
     ["src/app/design-system/client.tsx", "Development-only design-system demo route"],
     ["src/lib/oldComicTips.ts", "Official comic titles and source tips"],
     ["src/lib/mysekai-i18n.ts", "Masterdata-derived MySekai translation map"],
+    ["src/lib/search-match.ts", "Character names in Japanese, kana and romaji, matched by search in every UI language"],
     ["src/lib/songConstants.ts", "Official song aliases and search correction data"],
     ["src/lib/lyrics-performers.ts", "Audited nonvisual persisted performer source IDs shared with the lyrics producer"],
     ["src/types/types.ts", "Project SEKAI official unit and character names plus legacy type constants"],

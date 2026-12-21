@@ -25,6 +25,8 @@ import { fetchMasterDataForServer, type ServerSourceType } from "@/lib/fetch";
 import { getCardSkillTypes } from "@/lib/skill";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import { parseSearchQuery, matchExpr, type SearchTerm, type SearchExpr } from "@/lib/searchQuery";
+import { textMatches } from "@/lib/search-match";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
 
 export interface CardSelectorModalProps {
     isOpen: boolean;
@@ -181,18 +183,19 @@ export default function CardSelectorModal({
     );
 
     // Search term matcher
+    const matchesCharacter = useCharacterMatcher();
     const matchCardTerm = useCallback(
         (term: SearchTerm, card: ICardInfo & { cardSupplyType: string }): boolean => {
             switch (term.kind) {
                 case "text": {
                     const q = term.value.toLowerCase().trim();
                     if (!q) return true;
-                    if (card.prefix?.toLowerCase().includes(q)) return true;
+                    if (textMatches(card.prefix, q)) return true;
                     const chinesePrefix = translations?.cards?.prefix?.[card.prefix];
-                    if (chinesePrefix && chinesePrefix.toLowerCase().includes(q)) return true;
-                    if (card.cardSkillName?.toLowerCase().includes(q)) return true;
-                    if (card.gachaPhrase?.toLowerCase().includes(q)) return true;
-                    return false;
+                    if (chinesePrefix && textMatches(chinesePrefix, q)) return true;
+                    if (textMatches(card.cardSkillName, q)) return true;
+                    if (textMatches(card.gachaPhrase, q)) return true;
+                    return matchesCharacter(card.characterId, q);
                 }
                 case "id-eq":
                     return card.id === term.value;
@@ -206,7 +209,7 @@ export default function CardSelectorModal({
                     return false;
             }
         },
-        [translations],
+        [translations, matchesCharacter],
     );
 
     // Filtered and sorted pool

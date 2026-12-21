@@ -35,10 +35,13 @@ import { useGameAccounts, useViewedGameAccount } from "@/lib/account/hooks";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import { getCharacterName } from "@/lib/i18n";
 import { Banner, Chip, EmptyState, ErrorState, LinearProgress, LoadMore, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
 
 // ==================== Types ====================
 
@@ -348,6 +351,7 @@ function MyCardsContent() {
     }, [activeAccount]);
 
     // Filter and sort
+    const matchesCharacter = useCharacterMatcher();
     const filteredCards = useMemo(() => {
         let result = [...allCards];
 
@@ -389,10 +393,10 @@ function MyCardsContent() {
             const qNum = parseInt(q, 10);
             result = result.filter((c) => {
                 if (c.id === qNum) return true;
-                if (c.prefix.toLowerCase().includes(q)) return true;
+                if (textMatches(c.prefix, q)) return true;
                 const cn = translations?.cards?.prefix?.[c.prefix];
-                if (cn && cn.toLowerCase().includes(q)) return true;
-                return false;
+                if (cn && textMatches(cn, q)) return true;
+                return matchesCharacter(c.characterId, q);
             });
         }
 
@@ -439,7 +443,7 @@ function MyCardsContent() {
         });
 
         return result;
-    }, [allCards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, skills, searchQuery, sortBy, sortOrder, ownershipFilter, userCards, translations]);
+    }, [allCards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, skills, searchQuery, sortBy, sortOrder, ownershipFilter, userCards, translations, matchesCharacter]);
 
     // Progress stats
     const progressStats = useMemo(() => {
@@ -614,7 +618,7 @@ function MyCardsContent() {
                         ))}
                     </div>
                 ) : filteredCards.length === 0 ? (
-                    <EmptyState title={t("page.myCards.noResult")} />
+                    <EmptyState title={t("page.myCards.noResult")} action={<ResetFiltersButton />} />
                 ) : (
                     <div ref={gridRef} className="relative grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-3">
                         {displayedCards.map((card) => {
