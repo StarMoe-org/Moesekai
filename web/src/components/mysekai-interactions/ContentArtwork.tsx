@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import { cn } from "@/components/md3";
 import SdPortrait from "./SdPortrait";
 import type { MolyEntry, MolyFixture } from "@/lib/moly/contract";
 import { resourceImage, type ResourceSnapshot } from "@/lib/moly/catalog";
@@ -53,12 +54,15 @@ export default function ContentArtwork({
     entry,
     snapshot,
     large = false,
+    tile = false,
     character,
     fixture: selectFixture,
 }: {
     entry: MolyEntry;
     snapshot: ResourceSnapshot;
     large?: boolean;
+    /** In a list: a square beside the text on a phone, a flat band above it from `sm` up. */
+    tile?: boolean;
     character?(id: number): void;
     fixture?(id: number): void;
 }) {
@@ -151,12 +155,16 @@ export default function ContentArtwork({
 
     return (
         <div
-            className="relative flex aspect-[16/10] w-full items-center justify-center gap-2 overflow-hidden rounded-md3-md bg-surface-container p-2.5 sm:aspect-[4/3]"
+            className={cn(
+                "relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-md3-md bg-surface-container p-2.5",
+                tile ? "aspect-square sm:aspect-[2/1] max-sm:flex-col max-sm:gap-0.5 max-sm:p-1" : "aspect-[16/10] sm:aspect-[4/3]",
+                tile && (units.length + fixtures.length > 1 ? "max-sm:[&>*]:[zoom:0.78]" : "max-sm:[&>*]:[zoom:1.3]"),
+            )}
             aria-hidden={true}
         >
             {/* Character SD portraits stacked */}
             {units.length > 0 && (
-                <div className="flex items-center -space-x-2 shrink-0">
+                <div className={cn("flex items-center -space-x-2 shrink-0", tile && "max-sm:[&>:nth-child(n+3)]:hidden")}>
                     {units.slice(0, 3).map(unit => {
                         const person = entry.characters.find(c => c.id === unit);
                         const name = person?.name ?? `SD ${unit}`;
@@ -175,7 +183,7 @@ export default function ContentArtwork({
 
             {/* Subtle separator if both exist */}
             {units.length > 0 && fixtures.length > 0 && (
-                <span className="select-none px-0.5 type-label-l text-outline">
+                <span className={cn("select-none px-0.5 type-label-l text-outline", tile && "max-sm:hidden")}>
                     ×
                 </span>
             )}

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, Suspense } from "react";
+import { useDeferredValue, useState, useEffect, useMemo, Suspense } from "react";
 import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
 import BaseFilters, { FilterButton, FilterSection } from "@/components/common/BaseFilters";
@@ -9,11 +9,13 @@ import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getCharacterName } from "@/lib/i18n";
 import { getStampUrl, getCharacterIconUrl } from "@/lib/assets";
 import { fetchMasterData } from "@/lib/fetch";
-import { TranslatedText } from "@/components/common/TranslatedText";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
+import { useUrlFilters } from "@/hooks/useUrlFilters";
+import { useTranslation } from "@/contexts/TranslationContext";
+import { textMatches } from "@/lib/search-match";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
-import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader, cn } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
 
 interface IStampInfo {
@@ -28,6 +30,12 @@ interface IStampInfo {
     description?: string;
 }
 
+const NO_FILTERS = { char1: "", char2: "", type: "", search: "", sortOrder: "desc" };
+/** 0 is a choice of its own ("Other"). */
+const toCharacter = (value: string): number | null => (/^\d+$/.test(value) ? Number(value) : null);
+/** Nearly every name starts with its kind in brackets, which the narrow caption has no room for. */
+const withoutKind = (name: string) => name.replace(/^\[[^\]]+\][\s:：]*/, "") || name;
+
 /** Stamps with no known character (missing or out-of-range ids) are picked together as "Other". */
 const OTHER_CHARACTER = 0;
 const isKnownCharacter = (id: number | null | undefined): id is number => typeof id === "number" && id >= 1 && id <= 26;
@@ -36,20 +44,35 @@ const matchesCharacter = (s: IStampInfo, selected: number) =>
         ? !isKnownCharacter(s.characterId1) && !isKnownCharacter(s.characterId2)
         : s.characterId1 === selected || s.characterId2 === selected;
 
+/** Two lines for the name and one for its translation. */
+function StampCaption({ name }: { name: string }) {
+    const { t: translate } = useTranslation();
+    const translated = translate("sticker", "name", name);
+    return (
+        <span className="mt-1 block text-center type-label-s text-on-surface-variant">
+            <span className="line-clamp-2 break-words">{withoutKind(name)}</span>
+            {translated && <span className="block truncate text-outline">{withoutKind(translated)}</span>}
+        </span>
+    );
+}
+
 function StickerContent() {
     const { isShowSpoiler, assetSource } = useTheme();
     const { t } = useI18n();
+    const { t: translate } = useTranslation();
     const gridRef = useGridReflowAnimation<HTMLDivElement>();
 
     const [stamps, setStamps] = useState<IStampInfo[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    // Filter states
-    const [selectedChar1, setSelectedChar1] = useState<number | null>(null);
-    const [selectedChar2, setSelectedChar2] = useState<number | null>(null);
-    const [stampType, setStampType] = useState<string>("");
-    const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
+    const { filters, setFilters, ready } = useUrlFilters("sticker_filters", NO_FILTERS);
+    const selectedChar1 = toCharacter(filters.char1);
+    const selectedChar2 = toCharacter(filters.char2);
+    const stampType = filters.type;
+    const sortOrder = filters.sortOrder === "asc" ? "asc" : "desc";
+    const searchQuery = filters.search;
+    const deferredSearch = useDeferredValue(searchQuery.trim());
     const [selectedStamp, setSelectedStamp] = useState<IStampInfo | null>(null);
 
     // Pagination with scroll restore
@@ -57,7 +80,7 @@ function StickerContent() {
         storageKey: "sticker",
         defaultDisplayCount: 48,
         increment: 48,
-        resetKey: JSON.stringify([selectedChar1, selectedChar2, stampType, sortOrder]),
+        resetKey: ready ? JSON.stringify(filters) : null,
     });
 
     // Fetch stamps data
@@ -105,6 +128,12 @@ function StickerContent() {
             }
         }
 
+        if (deferredSearch) {
+            const id = /^#?(\d+)$/.exec(deferredSearch)?.[1];
+            result = result.filter(s =>
+                String(s.id) === id || textMatches(s.name, deferredSearch) || textMatches(translate("sticker", "name", s.name), deferredSearch));
+        }
+
         // Spoiler filter
         if (!isShowSpoiler) {
             const now = Date.now();
@@ -115,7 +144,7 @@ function StickerContent() {
         result.sort((a, b) => sortOrder === "asc" ? a.id - b.id : b.id - a.id);
 
         return result;
-    }, [stamps, selectedChar1, selectedChar2, stampType, sortOrder, isShowSpoiler]);
+    }, [stamps, selectedChar1, selectedChar2, stampType, sortOrder, deferredSearch, translate, isShowSpoiler]);
 
     // Displayed stamps
     const displayedStamps = useMemo(() => {
@@ -145,127 +174,70 @@ function StickerContent() {
         return Array.from(types);
     }, [stamps]);
 
+    const pickButtonClass = (selected: boolean) => cn(
+        "state-layer focus-ring flex aspect-square cursor-pointer items-center justify-center rounded-full type-label-m transition-colors duration-150 ease-md3-standard",
+        selected ? "bg-primary-container text-on-primary-container" : "border border-outline-variant text-on-surface-variant",
+    );
+    const renderCharacterPicker = (name: "char1" | "char2", selected: number | null, label: string) => {
+        const pick = (id: number | null) => setFilters({ [name]: id === null || selected === id ? "" : String(id) });
+        return (
+            <FilterSection label={label}>
+                <div role="group" aria-label={label} className="grid grid-cols-5 gap-2">
+                    <button type="button" aria-pressed={selected === null} onClick={() => pick(null)} className={pickButtonClass(selected === null)}>
+                        {t("page.sticker.anyCharacter")}
+                    </button>
+                    {characters.map(id => {
+                        const characterName = getCharacterName(t, id);
+                        return (
+                            <button
+                                key={id}
+                                type="button"
+                                aria-pressed={selected === id}
+                                onClick={() => pick(id)}
+                                className={cn(
+                                    "focus-ring relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden rounded-full transition-shadow duration-150 ease-md3-standard",
+                                    selected === id ? "ring-[3px] ring-primary" : "ring-1 ring-outline-variant hover:ring-primary",
+                                )}
+                                title={characterName}
+                            >
+                                <Image src={getCharacterIconUrl(id)} alt={characterName} fill className="object-cover" unoptimized />
+                            </button>
+                        );
+                    })}
+                    {hasOtherCharacters && (
+                        <button type="button" aria-pressed={selected === OTHER_CHARACTER} onClick={() => pick(OTHER_CHARACTER)} className={pickButtonClass(selected === OTHER_CHARACTER)}>
+                            {t("page.sticker.otherCharacter")}
+                        </button>
+                    )}
+                </div>
+            </FilterSection>
+        );
+    };
+
     const quickFilterContent = (
         <BaseFilters
             filteredCount={filteredStamps.length}
             totalCount={stamps.length}
             countUnit={t("page.sticker.countUnit")}
-            showSearch={false}
+            searchQuery={searchQuery}
+            onSearchChange={(search) => setFilters({ search })}
+            searchPlaceholder={t("page.sticker.searchPlaceholder")}
             sortOptions={[{ id: "id", label: "ID" }]}
             sortBy="id"
             sortOrder={sortOrder}
-            onSortChange={(_: string, order: "asc" | "desc") => setSortOrder(order)}
+            onSortChange={(_: string, order: "asc" | "desc") => setFilters({ sortOrder: order })}
+            hasActiveFilters={Boolean(filters.char1 || filters.char2 || stampType || searchQuery.trim())}
+            onReset={() => setFilters({ ...NO_FILTERS, sortOrder })}
         >
-            <FilterSection label={t("page.sticker.sectionLabel.character1")}>
-                <div className="grid grid-cols-5 gap-2">
-                    <button
-                        key="all1"
-                        onClick={() => setSelectedChar1(null)}
-                        className={`state-layer focus-ring flex aspect-square items-center justify-center rounded-full type-label-m transition-colors duration-150 ease-md3-standard ${selectedChar1 === null
-                            ? "bg-primary-container text-on-primary-container"
-                            : "border border-outline-variant text-on-surface-variant"
-                            }`}
-                        title={t("page.sticker.anyCharacter")}
-                    >
-                        ALL
-                    </button>
-                    {characters.map(id => {
-                        const characterName = getCharacterName(t, id);
-                        return (
-                            <button
-                                key={`char1-${id}`}
-                                onClick={() => setSelectedChar1(selectedChar1 === id ? null : id)}
-                                className={`focus-ring relative flex aspect-square items-center justify-center overflow-hidden rounded-full transition-shadow duration-150 ease-md3-standard ${selectedChar1 === id
-                                    ? "ring-[3px] ring-primary"
-                                    : "ring-1 ring-outline-variant hover:ring-primary"
-                                    }`}
-                                title={characterName}
-                            >
-                                <Image
-                                    src={getCharacterIconUrl(id)}
-                                    alt={characterName}
-                                    fill
-                                    className="object-cover"
-                                    unoptimized
-                                />
-                            </button>
-                        );
-                    })}
-                    {hasOtherCharacters && (
-                        <button
-                            key="other1"
-                            onClick={() => setSelectedChar1(selectedChar1 === OTHER_CHARACTER ? null : OTHER_CHARACTER)}
-                            aria-pressed={selectedChar1 === OTHER_CHARACTER}
-                            className={`state-layer focus-ring flex aspect-square items-center justify-center rounded-full type-label-m transition-colors duration-150 ease-md3-standard ${selectedChar1 === OTHER_CHARACTER
-                                ? "bg-primary-container text-on-primary-container"
-                                : "border border-outline-variant text-on-surface-variant"
-                                }`}
-                            title={t("page.sticker.otherCharacter")}
-                        >
-                            {t("page.sticker.otherCharacter")}
-                        </button>
-                    )}
-                </div>
-            </FilterSection>
-
-            <FilterSection label={t("page.sticker.sectionLabel.character2")}>
-                <div className="grid grid-cols-5 gap-2">
-                    <button
-                        key="all2"
-                        onClick={() => setSelectedChar2(null)}
-                        className={`state-layer focus-ring flex aspect-square items-center justify-center rounded-full type-label-m transition-colors duration-150 ease-md3-standard ${selectedChar2 === null
-                            ? "bg-primary-container text-on-primary-container"
-                            : "border border-outline-variant text-on-surface-variant"
-                            }`}
-                        title={t("page.sticker.anyCharacter")}
-                    >
-                        ALL
-                    </button>
-                    {characters.map(id => {
-                        const characterName = getCharacterName(t, id);
-                        return (
-                            <button
-                                key={`char2-${id}`}
-                                onClick={() => setSelectedChar2(selectedChar2 === id ? null : id)}
-                                className={`focus-ring relative flex aspect-square items-center justify-center overflow-hidden rounded-full transition-shadow duration-150 ease-md3-standard ${selectedChar2 === id
-                                    ? "ring-[3px] ring-primary"
-                                    : "ring-1 ring-outline-variant hover:ring-primary"
-                                    }`}
-                                title={characterName}
-                            >
-                                <Image
-                                    src={getCharacterIconUrl(id)}
-                                    alt={characterName}
-                                    fill
-                                    className="object-cover"
-                                    unoptimized
-                                />
-                            </button>
-                        );
-                    })}
-                    {hasOtherCharacters && (
-                        <button
-                            key="other2"
-                            onClick={() => setSelectedChar2(selectedChar2 === OTHER_CHARACTER ? null : OTHER_CHARACTER)}
-                            aria-pressed={selectedChar2 === OTHER_CHARACTER}
-                            className={`state-layer focus-ring flex aspect-square items-center justify-center rounded-full type-label-m transition-colors duration-150 ease-md3-standard ${selectedChar2 === OTHER_CHARACTER
-                                ? "bg-primary-container text-on-primary-container"
-                                : "border border-outline-variant text-on-surface-variant"
-                                }`}
-                            title={t("page.sticker.otherCharacter")}
-                        >
-                            {t("page.sticker.otherCharacter")}
-                        </button>
-                    )}
-                </div>
-            </FilterSection>
+            {renderCharacterPicker("char1", selectedChar1, t("page.sticker.sectionLabel.character1"))}
+            {renderCharacterPicker("char2", selectedChar2, t("page.sticker.sectionLabel.character2"))}
 
             <FilterSection label={t("page.sticker.sectionLabel.stampType")}>
                 <div className="flex flex-wrap gap-2">
                     <FilterButton
                         key="type-all"
                         selected={stampType === ""}
-                        onClick={() => setStampType("")}
+                        onClick={() => setFilters({ type: "" })}
                     >
                         {t("page.sticker.allTypes")}
                     </FilterButton>
@@ -273,7 +245,7 @@ function StickerContent() {
                         <FilterButton
                             key={`type-${type}`}
                             selected={stampType === type}
-                            onClick={() => setStampType(stampType === type ? "" : type)}
+                            onClick={() => setFilters({ type: stampType === type ? "" : type })}
                         >
                             {type === "text" ? t("page.sticker.stampTypes.text") : type === "illustration" ? t("page.sticker.stampTypes.illustration") : type}
                         </FilterButton>
@@ -284,10 +256,7 @@ function StickerContent() {
     );
 
     useQuickFilter(t("page.sticker.filterTitle"), quickFilterContent, [
-        selectedChar1,
-        selectedChar2,
-        stampType,
-        sortOrder,
+        filters,
         filteredStamps.length,
         stamps.length,
         characters,
@@ -334,6 +303,7 @@ function StickerContent() {
                                     key={stamp.id}
                                     onClick={() => setSelectedStamp(stamp)}
                                     data-shortcut-item="true"
+                                    title={stamp.name}
                                     className="cursor-zoom-in p-2"
                                 >
                                     <div className="relative aspect-square">
@@ -345,15 +315,7 @@ function StickerContent() {
                                             unoptimized
                                         />
                                     </div>
-                                    <div className="mt-1 text-center type-label-s text-on-surface-variant">
-                                        <TranslatedText
-                                            original={stamp.name}
-                                            category="sticker"
-                                            field="name"
-                                            originalClassName="truncate block"
-                                            translationClassName="block truncate type-label-s text-outline"
-                                        />
-                                    </div>
+                                    <StampCaption name={stamp.name} />
                                 </Card>
                             ))}
                         </div>

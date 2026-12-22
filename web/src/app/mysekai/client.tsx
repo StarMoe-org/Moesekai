@@ -5,6 +5,7 @@ import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import MainLayout from "@/components/MainLayout";
 import DatabaseTable from "@/components/cards/DatabaseTable";
 import ViewToggle, { type ListViewMode } from "@/components/cards/ViewToggle";
+import { resolveListView, saveListView } from "@/lib/list-view";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import BaseFilters, { FilterButton, FilterSection } from "@/components/common/BaseFilters";
 import CharacterFilter from "@/components/common/CharacterFilter";
@@ -51,6 +52,10 @@ function MysekaiContent() {
     // Filter states
     const [searchQuery, setSearchQuery] = useState("");
     const [view, setView] = useState<ListViewMode>("grid");
+    const handleViewChange = (next: ListViewMode) => {
+        setView(next);
+        saveListView("mysekai", next);
+    };
     const [selectedGenre, setSelectedGenre] = useState<number | null>(null);
     const [selectedSubGenre, setSelectedSubGenre] = useState<number | null>(null);
     const [selectedTag, setSelectedTag] = useState<number | null>(null);
@@ -83,7 +88,7 @@ function MysekaiContent() {
         const sort = searchParams.get("sortBy");
         const order = searchParams.get("sortOrder");
         const viewParam = searchParams.get("view");
-        if (viewParam) setView(viewParam === "table" || viewParam === "list" ? "table" : "grid");
+        setView(resolveListView("mysekai", viewParam));
 
         // If URL has params, use them
         const hasUrlParams = genre || subGenre || tag || chars || units || search || sort || order || viewParam;
@@ -400,6 +405,7 @@ function MysekaiContent() {
                 title={t("page.mysekai.title")}
                 highlight={t("page.mysekai.titleHighlight")}
                 description={t("page.mysekai.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} />}
             />
 
             {sourceRegion && <div className="mb-6"><InteractionEntryLink region={sourceRegion} /></div>}
@@ -421,7 +427,6 @@ function MysekaiContent() {
                     <LoadingState reserveViewport />
                 ) : (
                     <>
-                        <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={setView} /></div>
                         {view === "table" ? <DatabaseTable rows={displayedFixtures.map(fixture => ({
                             id: fixture.id,
                             href: mysekaiDatabaseHref(dataSource ?? serverSource, fixture.id, serverSource),

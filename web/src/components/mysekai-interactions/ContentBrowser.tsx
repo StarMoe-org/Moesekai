@@ -93,7 +93,7 @@ export default function ContentBrowser({
                     />
                 </div>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-4">
                     {results.slice((page - 1) * pageSize, page * pageSize).map(entry => {
                         const isSelected = selected === entry.key;
                         const isActive = active === entry.key;
@@ -104,32 +104,41 @@ export default function ContentBrowser({
                                 aria-pressed={isSelected}
                                 onClick={() => select(entry.key)}
                                 data-content-key={entry.key}
-                                className={`state-layer focus-ring group relative flex flex-col rounded-md3-lg p-3 text-left transition-[background-color,box-shadow] duration-200 ease-md3-standard ${
+                                className={`state-layer focus-ring group relative flex gap-3 rounded-md3-lg p-3 text-left sm:flex-col sm:gap-0 transition-[background-color,box-shadow] duration-200 ease-md3-standard ${
                                     isSelected
                                         ? "bg-secondary-container text-on-secondary-container ring-2 ring-primary"
                                         : "bg-surface-card ring-1 ring-outline-variant/70 hover:shadow-elev-1"
                                 }`}
                             >
-                                {/* Artwork Container */}
-                                <div className="relative">
-                                    <ContentArtwork entry={entry} snapshot={snapshot} />
+                                <div className="w-24 shrink-0 self-center sm:w-full sm:self-auto">
+                                    <ContentArtwork entry={entry} snapshot={snapshot} tile />
+                                </div>
 
-                                    {/* Category badge */}
-                                    <div className="absolute top-2 left-2 pointer-events-none">
+                                {/* What sets one entry off from the next is its line, so that gets the room. */}
+                                <div className="flex min-w-0 flex-1 flex-col sm:mt-2.5">
+                                    <h3 className="line-clamp-2 type-title-s text-on-surface" title={entry.title}>
+                                        {entry.title}
+                                    </h3>
+                                    <p className="mt-1 line-clamp-1 type-body-s text-on-surface-variant">
+                                        {entry.characters.map(c => c.name).join(" · ")}
+                                    </p>
+
+                                    <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2 type-label-s text-on-surface-variant">
                                         {entry.presentation.category === "fixture_performance" ? (
                                             <PerformanceBadge />
                                         ) : (
-                                            <span className="inline-block rounded-md3-sm bg-surface-container-lowest px-2 py-0.5 type-label-s text-primary shadow-elev-1">
+                                            <span className="rounded-md3-xs bg-surface-container-high px-1.5 py-0.5 text-primary">
                                                 {t(`page.mysekaiInteractions.category.${entry.presentation.category}`)}
                                             </span>
                                         )}
-                                    </div>
-
-                                    {/* Live active dot indicator */}
-                                    {isActive && (
-                                        <div className="absolute top-2 right-2 flex items-center gap-1 rounded-md3-sm bg-primary px-2 py-0.5 type-label-s text-on-primary shadow-elev-1">
-                                            <span className="h-1.5 w-1.5 rounded-full bg-on-primary animate-pulse" />
-                                            <span>
+                                        <span className="rounded-md3-xs bg-surface-container-high px-1.5 py-0.5">
+                                            {entry.presentation.textMode === "bubble"
+                                                ? t("page.mysekaiInteractions.bubble")
+                                                : t(`page.mysekaiInteractions.behavior.${entry.presentation.behavior}`)}
+                                        </span>
+                                        {isActive ? (
+                                            <span className="ml-auto flex items-center gap-1 rounded-md3-xs bg-primary px-1.5 py-0.5 text-on-primary">
+                                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-on-primary motion-reduce:animate-none" />
                                                 {t(
                                                     `page.mysekaiInteractions.phase.${
                                                         phase === "completed"
@@ -140,30 +149,8 @@ export default function ContentBrowser({
                                                     }`
                                                 )}
                                             </span>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Card Copy */}
-                                <div className="flex-1 flex flex-col mt-2.5 min-w-0">
-                                    <h3
-                                        className="line-clamp-1 type-title-s text-on-surface"
-                                        title={entry.title}
-                                    >
-                                        {entry.title}
-                                    </h3>
-                                    <p className="mt-1 line-clamp-1 type-body-s text-on-surface-variant">
-                                        {entry.characters.map(c => c.name).join(" · ")}
-                                    </p>
-
-                                    <div className="mt-3 flex items-center justify-between border-t border-outline-variant pt-2 type-label-m text-on-surface-variant">
-                                        <span className="rounded-md3-xs bg-surface-container-high px-1.5 py-0.5">
-                                            {entry.presentation.textMode === "bubble"
-                                                ? t("page.mysekaiInteractions.bubble")
-                                                : t(`page.mysekaiInteractions.behavior.${entry.presentation.behavior}`)}
-                                        </span>
-                                        {!entry.available && (
-                                            <span className="text-tertiary">
+                                        ) : !entry.available && (
+                                            <span className="ml-auto text-tertiary">
                                                 {t("page.mysekaiInteractions.unavailable")}
                                             </span>
                                         )}

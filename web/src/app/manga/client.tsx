@@ -6,6 +6,7 @@ import BaseFilters from "@/components/common/BaseFilters";
 import { useI18n } from "@/contexts/I18nContext";
 import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
+import { useUrlFilters } from "@/hooks/useUrlFilters";
 import { IMangaItem, IMangaData } from "@/types/manga";
 import { getMangaImageUrl } from "@/lib/assets";
 import { fetchMangaData } from "@/lib/fetch";
@@ -13,6 +14,8 @@ import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
 import { textMatches } from "@/lib/search-match";
+
+const NO_FILTERS = { search: "", sortOrder: "desc" };
 
 // ==================== Component ====================
 
@@ -24,15 +27,16 @@ function MangaContent() {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    // Filter states
-    const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-    const [searchQuery, setSearchQuery] = useState("");
+    const { filters, setFilters, ready } = useUrlFilters("manga_filters", NO_FILTERS);
+    const sortOrder = filters.sortOrder === "asc" ? "asc" : "desc";
+    const searchQuery = filters.search;
 
     // Pagination with scroll restore — 12 per batch
-    const { displayCount, loadMore, resetDisplayCount } = useScrollRestore({
+    const { displayCount, loadMore } = useScrollRestore({
         storageKey: "manga",
         defaultDisplayCount: 12,
         increment: 12,
+        resetKey: ready ? JSON.stringify(filters) : null,
     });
 
     // Fetch mangas data
@@ -88,12 +92,14 @@ function MangaContent() {
             totalCount={mangas.length}
             countUnit={t("page.manga.countUnit")}
             searchQuery={searchQuery}
-            onSearchChange={(q) => { setSearchQuery(q); resetDisplayCount(); }}
+            onSearchChange={(search) => setFilters({ search })}
             searchPlaceholder={t("page.manga.searchPlaceholder")}
             sortOptions={[{ id: "id", label: t("page.manga.sortLabelEpisode") }]}
             sortBy="id"
             sortOrder={sortOrder}
-            onSortChange={(_: string, order: "asc" | "desc") => setSortOrder(order)}
+            onSortChange={(_: string, order: "asc" | "desc") => setFilters({ sortOrder: order })}
+            hasActiveFilters={Boolean(searchQuery.trim())}
+            onReset={() => setFilters({ search: "" })}
         />
     );
 

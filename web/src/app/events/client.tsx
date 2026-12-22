@@ -4,7 +4,8 @@ import { useSearchParams } from "next/navigation";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import MainLayout from "@/components/MainLayout";
 import EventGrid from "@/components/events/EventGrid";
-import ViewToggle from "@/components/cards/ViewToggle";
+import ViewToggle, { type ListViewMode } from "@/components/cards/ViewToggle";
+import { saveListView, useListView } from "@/lib/list-view";
 import EventFilters from "@/components/events/EventFilters";
 import { useEventListData } from "@/hooks/useEventListData";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
@@ -14,10 +15,11 @@ import { ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@
 function EventsContent() {
     const { t } = useI18n();
     const searchParams = useSearchParams();
-    const view: "grid" | "table" = ["table", "list"].includes(searchParams.get("view") ?? "") ? "table" : "grid";
+    const view = useListView("events", searchParams.get("view"));
     const data = useEventListData({ storageKey: "events", basePath: "/events" });
 
-    const handleViewChange = (next: "grid" | "table") => {
+    const handleViewChange = (next: ListViewMode) => {
+        saveListView("events", next);
         const params = new URLSearchParams(searchParams.toString());
         if (next === "grid") params.delete("view"); else params.set("view", next);
         replaceCurrentUrlSearchParams(params);
@@ -73,6 +75,7 @@ function EventsContent() {
                 title={t("page.events.title")}
                 highlight={t("page.events.titleHighlight")}
                 description={t("page.events.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} />}
             />
 
             {data.error && (
@@ -87,7 +90,6 @@ function EventsContent() {
             {/* Event Grid. Filters live in the global FilterDrawer (registered
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
-                <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={handleViewChange} /></div>
                 <EventGrid events={data.displayedEvents} isLoading={data.isLoading} eventUnitMap={data.eventUnitMap} eventBannerCharMap={data.eventBannerCharMap} eventBonusAttrsMap={data.eventBonusAttrsMap} eventStoryIds={data.eventStoryIds} view={view} />
 
                 {!data.isLoading && (

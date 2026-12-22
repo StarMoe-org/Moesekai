@@ -1,14 +1,13 @@
 "use client";
-import { useState } from "react";
-import Image from "next/image";
 import Link from "@/components/LocalizedLink";
-import { IMusicInfo, getMusicJacketUrl, MUSIC_CATEGORY_COLORS, MusicCategoryType, MusicDifficultyType, MusicChartLevelMap, DIFFICULTY_COLORS, formatPlayLevel } from "@/types/music";
+import { IMusicInfo, MUSIC_CATEGORY_COLORS, MusicCategoryType, MusicDifficultyType, MusicChartLevelMap, DIFFICULTY_COLORS, formatPlayLevel } from "@/types/music";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { formatBpmValue } from "@/lib/musicBpm";
+import MusicJacket from "./MusicJacket";
 import { Icon } from "@/components/md3";
-import { mdMusicNote, mdSearch } from "@/components/md3/icons";
+import { mdSearch } from "@/components/md3/icons";
 
 const ALL_DIFFICULTIES: MusicDifficultyType[] = ["easy", "normal", "hard", "expert", "master", "append"];
 const JACKET_OVERLAY_BADGE_CLASS = "inline-flex h-5 items-center rounded-md3-xs bg-scrim/60 px-1.5 font-mono text-[10px] font-normal leading-4 text-white";
@@ -31,39 +30,28 @@ interface MusicItemProps {
 }
 
 export default function MusicItem({ music, isSpoiler, constant, difficulties, showDifficulty, bpm, cnTitle, enTitle, href, hrefBase = "/music", jacketTopLeftLabel, matchedAliases }: MusicItemProps) {
-    const { assetSource, useLLMTranslation } = useTheme();
+    const { useLLMTranslation } = useTheme();
     const { locale, t } = useI18n();
     const { t: translateMasterText } = useTranslation();
-    const jacketUrl = getMusicJacketUrl(music.assetbundleName, assetSource);
     const indexedTitle = locale === "zh-CN" ? cnTitle : locale === "en-US" ? enTitle : undefined;
     const translatedTitle = translateMasterText("music", "title", music.title) ?? (useLLMTranslation ? indexedTitle : undefined);
     const itemHref = href ?? `${hrefBase}/${music.id}`;
-    // Keyed by URL so a later source switch tries the new jacket again.
-    const [failedJacket, setFailedJacket] = useState<string | null>(null);
 
     return (
-        <Link href={itemHref} className="group state-layer focus-ring flex h-full rounded-md3-md [content-visibility:auto] [contain-intrinsic-size:auto_320px]" data-shortcut-item="true">
+        // Tiles off screen are skipped only where the browser hides the corrected heights (Safari has no scroll anchoring).
+        <Link href={itemHref} className="group state-layer focus-ring flex h-full rounded-md3-md supports-[overflow-anchor:auto]:[content-visibility:auto] supports-[overflow-anchor:auto]:[contain-intrinsic-size:auto_320px]" data-shortcut-item="true">
             {/* Fills the grid row; the difficulty row sits at the bottom so a row of cards lines up. */}
             <div className="relative flex w-full flex-col rounded-md3-md overflow-hidden bg-surface-card text-on-surface shadow-elev-1 transition-shadow duration-200 ease-md3-standard group-hover:shadow-elev-2">
                 {/* Jacket Image */}
-                <div className="relative aspect-square overflow-hidden">
-                    {failedJacket === jacketUrl ? (
-                        <div className="absolute inset-0 flex items-center justify-center bg-surface-container-high text-on-surface-variant">
-                            <Icon path={mdMusicNote} size={40} />
-                        </div>
-                    ) : (
-                        <Image
-                            src={jacketUrl}
-                            alt={music.title}
-                            fill
-                            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
-                            className="object-cover"
-                            unoptimized
-                            loading="lazy"
-                            decoding="async"
-                            onError={() => setFailedJacket(jacketUrl)}
-                        />
-                    )}
+                <div className="relative aspect-square overflow-hidden bg-surface-container-high">
+                    <MusicJacket
+                        assetbundleName={music.assetbundleName}
+                        alt={music.title}
+                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+                        className="object-cover"
+                        loading="lazy"
+                        decoding="async"
+                    />
 
                     {/* Category Tags Overlay */}
                     <div className="absolute bottom-2 left-2 flex flex-wrap gap-1">
