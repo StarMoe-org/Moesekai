@@ -40,10 +40,11 @@ import { fetchMusicAliases, getMusicAliases } from "@/lib/musicAliases";
 import { fetchMusicExtra, SWEETSEA_SITE, utaitedbSongUrl, vocadbSongUrl, type MusicExtraMv, type MusicExtraSong } from "@/lib/musicExtra";
 import ExternalLink from "@/components/ExternalLink";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import ChartAnalysisCard from "@/components/music/ChartAnalysisCard";
 import { useI18n } from "@/contexts/I18nContext";
 import { Button, EmptyState, Icon, LoadingState, PageContainer } from "@/components/md3";
-import { mdArrowBack, mdBarChart, mdCalendarMonth, mdDownload, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdLink, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule, mdZoomIn } from "@/components/md3/icons";
+import { mdArrowBack, mdBarChart, mdCalendarMonth, mdDownload, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdLink, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule } from "@/components/md3/icons";
 
 // Difficulty order for tabs
 const DIFFICULTY_ORDER: MusicDifficultyType[] = ["easy", "normal", "hard", "expert", "master", "append"];
@@ -559,9 +560,10 @@ export default function MusicDetailPage() {
                     <div className="contents lg:flex lg:flex-col lg:gap-6">
                         <div className="order-1 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                             {/* Jacket Image */}
-                            <div
-                                className="relative aspect-square bg-surface-container cursor-zoom-in"
-                                onClick={() => setImageViewerOpen(true)}
+                            <ImagePreviewTrigger
+                                onOpen={() => setImageViewerOpen(true)}
+                                label={t("page.music.clickExpand")}
+                                className="aspect-square bg-surface-container"
                             >
                                 <Image
                                     src={jacketUrl}
@@ -571,11 +573,7 @@ export default function MusicDetailPage() {
                                     unoptimized
                                     priority
                                 />
-                                <div className="absolute bottom-3 right-3 bg-inverse-surface/80 text-inverse-on-surface type-label-m px-2 py-1 rounded-md3-sm flex items-center gap-1">
-                                    <Icon path={mdZoomIn} size={16} />
-                                    {t("page.music.clickExpand")}
-                                </div>
-                            </div>
+                            </ImagePreviewTrigger>
                         </div>
 
                         {/* Chart Analysis Card */}

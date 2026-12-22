@@ -31,10 +31,11 @@ import { getCharacterName } from "@/lib/i18n";
 import { fetchMasterData } from "@/lib/fetch";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
 import { ICostumeInfo, IMoeCostumeData, PART_TYPE_LABEL_KEYS } from "@/types/costume";
 import { Button, Icon, LoadingIndicator, LoadingState, PageContainer, EmptyState, SegmentedButton } from "@/components/md3";
-import { mdApparel, mdArrowBack, mdBarChart, mdBolt, mdCalendarMonth, mdChevronRight, mdInfo, mdMenuBook, mdPaid, mdSchedule, mdStopCircle, mdVolumeUp, mdZoomIn } from "@/components/md3/icons";
+import { mdApparel, mdArrowBack, mdBarChart, mdBolt, mdCalendarMonth, mdChevronRight, mdInfo, mdMenuBook, mdPaid, mdSchedule, mdStopCircle, mdVolumeUp } from "@/components/md3/icons";
 
 // Max levels by rarity
 const MAX_LEVELS = CARD_RARITY_MAX_LEVELS;
@@ -535,9 +536,10 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
                                     )}
 
                                     {/* Main Image */}
-                                    <div
-                                        className="relative aspect-[7/4] bg-surface-container cursor-zoom-in group"
-                                        onClick={() => setImageViewerOpen(true)}
+                                    <ImagePreviewTrigger
+                                        onOpen={() => setImageViewerOpen(true)}
+                                        label={t("page.cards.clickExpand")}
+                                        className="aspect-[7/4] bg-surface-container"
                                     >
                                         {/* Loading Spinner (behind image) */}
                                         <div className="absolute inset-0 flex items-center justify-center">
@@ -553,11 +555,7 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
                                             unoptimized
                                             priority
                                         />
-                                        <div className="absolute bottom-3 right-3 z-20 bg-inverse-surface/80 text-inverse-on-surface type-label-m px-2 py-1 rounded-md3-sm flex items-center gap-1">
-                                            <Icon path={mdZoomIn} size={16} />
-                                            {t("page.cards.clickExpand")}
-                                        </div>
-                                    </div>
+                                    </ImagePreviewTrigger>
 
                                     {/* Thumbnails: only when there are two states to pick between. */}
                                     {trainable && !isBirthday && !cardDefaultTrained && (

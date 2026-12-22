@@ -29,6 +29,7 @@ import SekaiCardThumbnail from "@/components/cards/SekaiCardThumbnail";
 import { fetchMasterData, fetchMasterDataForServer } from "@/lib/fetch";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import { Button, Card, EmptyState, Icon, IconButton, LoadingState, PageContainer, SectionCard, Slider, Tabs } from "@/components/md3";
 import {
     mdArrowBack,
@@ -437,9 +438,9 @@ export default function EventDetailPage() {
                                     onValueChange={(v) => setActiveImageTab(v)}
                                 />
                                 {/* Image Content */}
-                                <div
-                                    className="relative aspect-[16/9] bg-surface-container cursor-zoom-in group"
-                                    onClick={() => setImageViewerOpen(true)}
+                                <ImagePreviewTrigger
+                                    onOpen={() => setImageViewerOpen(true)}
+                                    className="group aspect-[16/9] bg-surface-container"
                                 >
                                     {/* Letterboxed and transparent assets sit on the dimmed event background
                                         instead of a grey band, the way the game itself presents them. */}
@@ -487,11 +488,11 @@ export default function EventDetailPage() {
                                             unoptimized
                                         />
                                     )}
-                                    <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 rounded-full bg-inverse-surface/70 py-1 pl-1.5 pr-2.5 type-label-s text-inverse-on-surface transition-opacity duration-200 [@media(hover:hover)]:opacity-0 group-hover:opacity-100">
+                                    <span className="absolute bottom-2 right-2 z-10 flex items-center gap-1 rounded-full bg-inverse-surface/70 py-1 pl-1.5 pr-2.5 type-label-s text-inverse-on-surface transition-opacity duration-200 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
                                         <Icon path={mdZoomIn} size={16} />
                                         {t("page.events.clickExpand")}
-                                    </div>
-                                </div>
+                                    </span>
+                                </ImagePreviewTrigger>
                             </div>
                         )}
                     </div>

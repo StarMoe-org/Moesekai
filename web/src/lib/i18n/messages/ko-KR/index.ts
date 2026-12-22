@@ -65,7 +65,10 @@ export const koKRMessages = {
             downloadSuccess: "다운로드 완료",
             downloadHintPrefix: "다운로드가 시작되지 않으면 ",
             downloadHintAction: "이미지 우클릭(모바일은 길게 누르기) → 이미지 저장",
-            downloadHintSuffix: "을 시도해 보세요. 또는 최신 브라우저를 설치하세요:"
+            downloadHintSuffix: "을 시도해 보세요. 또는 최신 브라우저를 설치하세요:",
+            zoomIn: "이미지 확대",
+            zoomOut: "원래 크기로",
+            zoomHint: "두 손가락으로 확대·축소하고, 두 번 탭하면 확대하거나 원래 크기로 돌아갑니다"
         },
         errorBoundary: {
             title: "페이지를 불러오는 중 문제가 발생했습니다",

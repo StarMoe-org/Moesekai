@@ -37,6 +37,7 @@ import { getCharacterName } from "@/lib/i18n/characters";
 import { UNIT_FIELD_TO_ID, UNIT_ICON_FILES } from "@/types/types";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import { useI18n } from "@/contexts/I18nContext";
 import type { IMaterialInfo } from "@/types/material";
 import type { IHonorGroup, IHonorInfo } from "@/types/honor";
@@ -56,7 +57,6 @@ import {
     mdRedeem,
     mdRefresh,
     mdSchedule,
-    mdZoomIn,
 } from "@/components/md3/icons";
 
 interface IMusic {
@@ -823,9 +823,10 @@ export default function VirtualLiveDetailClient() {
                             <div className="px-4 py-3 border-b border-outline-variant">
                                 <span className="type-title-s text-on-surface-variant">{t("page.live.bannerTitle")}</span>
                             </div>
-                            <div
-                                className="relative aspect-[16/5] bg-surface-container cursor-zoom-in"
-                                onClick={() => setImageViewerOpen(true)}
+                            <ImagePreviewTrigger
+                                onOpen={() => setImageViewerOpen(true)}
+                                label={t("page.live.clickExpand")}
+                                className="aspect-[16/5] bg-surface-container"
                             >
                                 <Image
                                     src={bannerUrl}
@@ -835,11 +836,7 @@ export default function VirtualLiveDetailClient() {
                                     unoptimized
                                     priority
                                 />
-                                <div className="absolute bottom-3 right-3 bg-inverse-surface/80 text-inverse-on-surface type-label-m px-2 py-1 rounded-md3-sm flex items-center gap-1">
-                                    <Icon path={mdZoomIn} size={16} />
-                                    {t("page.live.clickExpand")}
-                                </div>
-                            </div>
+                            </ImagePreviewTrigger>
                         </div>
                     </div>
 

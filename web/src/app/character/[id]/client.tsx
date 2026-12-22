@@ -28,6 +28,7 @@ import { fetchMasterData } from "@/lib/fetch";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import ColorPreview from "@/components/helpers/ColorPreview";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
 import { formatCharacterDisplayName } from "@/lib/character-name";
 import { Button, EmptyState, Icon, LoadingState, PageContainer, SectionCard, SegmentedButton, Surface } from "@/components/md3";
@@ -182,8 +183,10 @@ export default function CharacterDetailClient() {
                         </div>
 
                         {/* Image Display */}
-                        <div className="relative mx-3 flex min-h-[400px] cursor-zoom-in items-center justify-center rounded-md3-lg bg-surface-container p-4"
-                            onClick={() => setImageViewerOpen(true)}>
+                        <ImagePreviewTrigger
+                            onOpen={() => setImageViewerOpen(true)}
+                            className="mx-3 flex min-h-[400px] w-[calc(100%-1.5rem)] items-center justify-center rounded-md3-lg bg-surface-container p-4"
+                        >
                             {activeTab === "trim" && (
                                 <div className="w-full h-auto relative aspect-[3/4]">
                                     <Image
@@ -217,7 +220,7 @@ export default function CharacterDetailClient() {
                                     />
                                 </div>
                             )}
-                        </div>
+                        </ImagePreviewTrigger>
                         <div className="flex items-center justify-center gap-1.5 p-3 type-label-m text-on-surface-variant">
                             <Icon path={mdZoomIn} size={16} />
                             {t("page.character.clickExpand")}

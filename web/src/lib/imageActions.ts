@@ -1,5 +1,7 @@
 "use client";
 
+import { isAppleMobile } from "@/lib/platform";
+
 const EXTENSION_BY_MIME: Record<string, string> = {
     "image/png": "png",
     "image/jpeg": "jpg",
@@ -22,11 +24,11 @@ function sanitizeFileName(fileName: string): string {
 }
 
 function ensureFileExtension(fileName: string, mimeType: string): string {
-    if (/\.[a-zA-Z0-9]+$/.test(fileName)) {
-        return fileName;
-    }
-    const ext = EXTENSION_BY_MIME[mimeType] || "png";
-    return `${fileName}.${ext}`;
+    const ext = EXTENSION_BY_MIME[mimeType];
+    // The page's WebP stands in when the PNG cannot be loaded: the name says what the file is.
+    if (ext && /\.(png|jpe?g|webp|gif|avif)$/i.test(fileName)) return fileName.replace(/\.[a-z]+$/i, `.${ext}`);
+    if (/\.[a-zA-Z0-9]+$/.test(fileName)) return fileName;
+    return `${fileName}.${ext ?? "png"}`;
 }
 
 function toAbsoluteUrl(imageUrl: string): string {
@@ -167,8 +169,27 @@ export async function createSvgPreviewBlob(svgElement: SVGSVGElement): Promise<B
     }
 }
 
-export async function saveImageBlob(blob: Blob, fileName: string): Promise<void> {
+/**
+ * Saves an image; false when the reader closed the share sheet without choosing anything.
+ *
+ * On an iPhone or iPad a download goes to the Files app, so the system's share sheet is offered
+ * instead: it saves to Photos and sends to other apps. It only opens shortly after a tap; when it
+ * cannot, the image is downloaded as everywhere else.
+ */
+export async function saveImageBlob(blob: Blob, fileName: string): Promise<boolean> {
     const safeName = ensureFileExtension(sanitizeFileName(fileName), blob.type);
+
+    if (isAppleMobile()) {
+        const files = [new File([blob], safeName, { type: blob.type })];
+        if (navigator.canShare?.({ files })) {
+            try {
+                await navigator.share({ files });
+                return true;
+            } catch (error) {
+                if (error instanceof DOMException && error.name === "AbortError") return false;
+            }
+        }
+    }
 
     const objectUrl = URL.createObjectURL(blob);
     try {
@@ -179,6 +200,7 @@ export async function saveImageBlob(blob: Blob, fileName: string): Promise<void>
     } finally {
         URL.revokeObjectURL(objectUrl);
     }
+    return true;
 }
 
 /**
@@ -208,9 +230,9 @@ export function copyImageBlob(image: Blob | Promise<Blob>): Promise<void> {
 export async function saveImageFromUrl(
     imageUrl: string,
     fileName: string,
-): Promise<void> {
+): Promise<boolean> {
     const blob = await fetchImageBlob(imageUrl);
-    await saveImageBlob(blob, fileName);
+    return saveImageBlob(blob, fileName);
 }
 
 export function copyImageFromUrl(imageUrl: string): Promise<void> {

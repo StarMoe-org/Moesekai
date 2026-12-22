@@ -68,6 +68,9 @@ export const enUSMessages = {
             downloadHintPrefix: "If the download did not start, try",
             downloadHintAction: "right-clicking the image (long-press on mobile) → Save Image",
             downloadHintSuffix: ". Or install the latest browser:",
+            zoomIn: "Enlarge Image",
+            zoomOut: "Reset Zoom",
+            zoomHint: "Pinch to zoom, double-tap to enlarge or reset",
         },
         errorBoundary: {
             title: "Something went wrong while loading this page",

@@ -15,6 +15,7 @@ import SekaiCardThumbnail from "@/components/cards/SekaiCardThumbnail";
 import { fetchMasterData } from "@/lib/fetch";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import CardSelectorModal from "@/components/cards/CardSelectorModal";
 import { useI18n } from "@/contexts/I18nContext";
 import { getGachaInfoTranslation, loadGachaInfoTranslations, resolveGachaInfoText, type GachaInfoField, type GachaInfoTranslations } from "@/lib/gachaInfoTranslations";
@@ -45,7 +46,6 @@ import {
     mdTune,
     mdViewInAr,
     mdWandStars,
-    mdZoomIn,
 } from "@/components/md3/icons";
 
 const STAGE_3D_KEY = "gacha-stage-3d";
@@ -903,9 +903,10 @@ export default function GachaDetailClient() {
                                     onValueChange={(v) => setActiveImageTab(v)}
                                 />
                                 {/* Image Content */}
-                                <div
-                                    className="relative aspect-[16/9] bg-surface-container cursor-zoom-in group"
-                                    onClick={() => setImageViewerOpen(true)}
+                                <ImagePreviewTrigger
+                                    onOpen={() => setImageViewerOpen(true)}
+                                    label={t("page.gacha.clickExpand")}
+                                    className="aspect-[16/9] bg-surface-container"
                                 >
                                     {activeImageTab === "logo" && (
                                         <Image
@@ -926,11 +927,7 @@ export default function GachaDetailClient() {
                                             unoptimized
                                         />
                                     )}
-                                    <div className="absolute bottom-3 right-3 z-10 bg-inverse-surface/80 text-inverse-on-surface type-label-m px-2 py-1 rounded-md3-sm flex items-center gap-1">
-                                        <Icon path={mdZoomIn} size={16} />
-                                        {t("page.gacha.clickExpand")}
-                                    </div>
-                                </div>
+                                </ImagePreviewTrigger>
                             </div>
                         )}
                     </div>

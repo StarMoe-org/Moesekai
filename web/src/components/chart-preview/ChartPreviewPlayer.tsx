@@ -14,6 +14,7 @@ import { normalizeOffsetMs } from "@/lib/chart-preview/url";
 import { HudTimeline } from "@/lib/chart-preview/hudTimeline";
 import { generateOverlayV3BackgroundObjectUrl } from "@/lib/chart-preview/overlayBackgroundGen";
 import { MOE_LOGO_URL } from "@/lib/assets";
+import { isAppleMobile } from "@/lib/platform";
 import { Button, Chip, Icon, IconButton, LoadingIndicator } from "@/components/md3";
 import {
     mdBookmark,
@@ -370,9 +371,7 @@ export default function ChartPreviewPlayer({
     }, [previewState, t]);
 
     useEffect(() => {
-        if (typeof window === "undefined") return;
-        const ua = navigator.userAgent;
-        setIsIOS(/iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+        setIsIOS(isAppleMobile());
     }, []);
 
     useEffect(() => {
