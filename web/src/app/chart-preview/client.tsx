@@ -6,10 +6,11 @@ import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
-import { fetchMasterData } from "@/lib/fetch";
+import { fetchMasterDataForServer } from "@/lib/fetch";
 import { getMusicScoreUrl, getMusicVocalAudioUrl, getMusicJacketUrl } from "@/lib/assets";
-import { useTheme } from "@/contexts/ThemeContext";
+import { replaceAssetSourceRegion, useTheme, type ServerSourceType } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { useOpenAtTop } from "@/hooks/useOpenAtTop";
 import MusicSelector from "@/components/deck-recommend/MusicSelector";
 import { Button, Chip, LoadingState, PageContainer, PageHeader, SectionCard, SegmentedButton, TextField, isModalHistoryRoundTrip } from "@/components/md3";
 import { mdArrowBack, mdHome, mdLink, mdMusicNote, mdPlayArrowFill } from "@/components/md3/icons";
@@ -29,10 +30,28 @@ const DIFFICULTIES: { value: MusicDifficultyType; color: string }[] = [
     { value: "append", color: "#f472b6" },
 ];
 
+interface SongData {
+    vocals: IMusicVocalInfo[];
+    musics: IMusicInfo[];
+    difficulties: IMusicDifficultyInfo[];
+}
+
+async function loadSongData(server: ServerSourceType): Promise<SongData> {
+    const [vocals, musics, difficulties] = await Promise.all([
+        fetchMasterDataForServer<IMusicVocalInfo[]>(server, "musicVocals.json"),
+        fetchMasterDataForServer<IMusicInfo[]>(server, "musics.json"),
+        fetchMasterDataForServer<IMusicDifficultyInfo[]>(server, "musicDifficulties.json"),
+    ]);
+    return { vocals, musics, difficulties };
+}
+
+const NO_SONGS: SongData = { vocals: [], musics: [], difficulties: [] };
+
 function ChartPreviewInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
-    const { assetSource } = useTheme();
+    const { assetSource: siteAssetSource, serverSource, hasHydratedThemeSettings } = useTheme();
+    const { headingRef, openAtTop } = useOpenAtTop<HTMLHeadingElement>();
     const { t } = useI18n();
     const getDifficultyLabel = useCallback((difficulty: MusicDifficultyType) => {
         return t(`page.chartPreview.difficulties.${difficulty}`);
@@ -55,11 +74,9 @@ function ChartPreviewInner() {
     const urlFrom = searchParams.get("from");
     const urlVocalId = searchParams.get("vocalId");
 
-    // Vocals for BGM lookup
-    const [vocals, setVocals] = useState<IMusicVocalInfo[]>([]);
-    // Music data for song info display
-    const [musics, setMusics] = useState<IMusicInfo[]>([]);
-    const [musicDifficulties, setMusicDifficulties] = useState<IMusicDifficultyInfo[]>([]);
+    // The songs of the site's server, and the Japanese ones, which the picker lists.
+    const [siteSongs, setSiteSongs] = useState<SongData>(NO_SONGS);
+    const [jpSongs, setJpSongs] = useState<SongData>(NO_SONGS);
 
     // UI states
     const [selectedMusicId, setSelectedMusicId] = useState<string>(urlMusicId || "");
@@ -94,25 +111,25 @@ function ChartPreviewInner() {
             setParamsInitialized(true);
             return;
         }
+        if (!hasHydratedThemeSettings) return;
+        let cancelled = false;
         Promise.all([
-            fetchMasterData<IMusicVocalInfo[]>("musicVocals.json"),
-            fetchMasterData<IMusicInfo[]>("musics.json"),
-            fetchMasterData<IMusicDifficultyInfo[]>("musicDifficulties.json"),
+            loadSongData(serverSource).then((data) => { if (!cancelled) setSiteSongs(data); }),
+            serverSource === "jp" ? undefined : loadSongData("jp").then((data) => { if (!cancelled) setJpSongs(data); }),
         ])
-            .then(([vocalsData, musicsData, diffsData]) => {
-                setVocals(vocalsData);
-                setMusics(musicsData);
-                setMusicDifficulties(diffsData);
-            })
             .catch(() => { })
             .finally(() => {
+                if (cancelled) return;
                 // Auto-enter preview if URL has musicId + preview=true
                 if (urlMusicId && urlPreview === "true") {
                     setPreviewActive(true);
                 }
                 setParamsInitialized(true);
             });
-    }, [urlSus, urlMusicId, urlPreview]);
+        return () => { cancelled = true; };
+    // The URL is read once: what is chosen afterwards is written to it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [urlSus, serverSource, hasHydratedThemeSettings]);
 
     // Sync state to URL (skip for legacy sus mode)
     useEffect(() => {
@@ -143,6 +160,11 @@ function ChartPreviewInner() {
     // Get first vocal for BGM
     const musicIdNum = selectedMusicId ? Number(selectedMusicId) : null;
 
+    // A song that the site's server does not have yet is played from the Japanese one.
+    const isSiteSong = serverSource === "jp" || siteSongs.musics.some((music) => music.id === musicIdNum) || !jpSongs.musics.some((music) => music.id === musicIdNum);
+    const { vocals, musics, difficulties: musicDifficulties } = isSiteSong ? siteSongs : jpSongs;
+    const assetSource = isSiteSong ? siteAssetSource : replaceAssetSourceRegion(siteAssetSource, "jp");
+
     // Available difficulties for the selected song
     const availableDifficulties = useMemo(() => {
         if (!musicIdNum) return [];
@@ -171,11 +193,10 @@ function ChartPreviewInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [availableDifficulties]);
 
-    // Reset vocal selection when song changes
-    useEffect(() => {
-         
-        setSelectedVocalId(null);
-    }, [musicIdNum]);
+    const chooseMusic = (id: string) => {
+        if (id !== selectedMusicId) setSelectedVocalId(null);
+        setSelectedMusicId(id);
+    };
 
     const selectedVocal = useMemo(() => {
         if (!musicIdNum) return null;
@@ -254,10 +275,12 @@ function ChartPreviewInner() {
         if (mode === "song" && !selectedMusicId) return;
         if (mode === "url" && !customSus) return;
         setPreviewActive(true);
+        openAtTop();
     };
 
     const handleBack = () => {
         setPreviewActive(false);
+        openAtTop();
     };
 
     const renderHeader = (showDescription = false) => (
@@ -290,6 +313,18 @@ function ChartPreviewInner() {
                         arranger={activeArranger}
                         vocal={activeVocal}
                     />
+                </PageContainer>
+            </MainLayout>
+        );
+    }
+
+    // A link into the preview: the chart, its song and its server are known once the data is there.
+    if (previewActive && mode === "song" && selectedMusicId && !paramsInitialized) {
+        return (
+            <MainLayout>
+                <PageContainer>
+                    {renderHeader()}
+                    <LoadingState label={t("page.chartPreview.loading")} />
                 </PageContainer>
             </MainLayout>
         );
@@ -328,7 +363,7 @@ function ChartPreviewInner() {
                                     />
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                    <h2 className="truncate type-title-m text-on-surface sm:type-title-l">
+                                    <h2 ref={headingRef} tabIndex={-1} className="truncate type-title-m text-on-surface outline-none sm:type-title-l">
                                         {selectedMusic.title}
                                     </h2>
                                     <div className="mt-0.5 flex items-center gap-2">
@@ -349,7 +384,7 @@ function ChartPreviewInner() {
                                 </div>
                             </>
                         ) : (
-                            <h2 className="min-w-0 flex-1 truncate type-title-l text-on-surface sm:type-headline-s">
+                            <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 truncate type-title-l text-on-surface outline-none sm:type-headline-s">
                                 {selectedMusicId ? t("page.chartPreview.previewTitleWithId", { id: selectedMusicId }) : t("page.chartPreview.metadataTitle")}
                             </h2>
                         )}
@@ -377,6 +412,7 @@ function ChartPreviewInner() {
                         rawOffsetMs={activeOffset}
                         fillerSec={selectedMusic?.fillerSec}
                         onFullscreenChange={setIsPlayerFullscreen}
+                        onChooseAnother={handleBack}
                         coverUrl={activeCoverUrl}
                         title={activeTitle}
                         difficulty={activeDifficulty}
@@ -414,7 +450,7 @@ function ChartPreviewInner() {
                         {/* Music Selector (reused from deck-recommend) */}
                         <MusicSelector
                             selectedMusicId={selectedMusicId}
-                            onSelect={setSelectedMusicId}
+                            onSelect={chooseMusic}
                             showRecommendations={false}
                         />
 
@@ -531,6 +567,7 @@ function ChartPreviewInner() {
                             />
                             <TextField
                                 type="number"
+                                inputMode="decimal"
                                 label={t("page.chartPreview.offsetOptional")}
                                 placeholder="0"
                                 value={customOffset}

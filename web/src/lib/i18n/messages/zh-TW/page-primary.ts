@@ -3079,7 +3079,6 @@ export const zhTWPagePrimary = {
                 selectEventTitle: "選擇活動",
                 simulation: "模擬",
                 wl3SimulationTitle: "WL3 模擬 · {title}",
-                first50Only: "僅顯示前 50 個結果，請使用搜尋精確搜尋",
                 music: "歌曲",
                 selectMusicPlaceholder: "按一下選擇歌曲...",
                 selectMusicTitle: "選擇歌曲",
