@@ -122,7 +122,13 @@ export function sseWebAspectRatio(settings: SseWebSettings): number {
  * ratio that fits it. Without a chosen height a touch device is capped at
  * 1920 on its long side.
  */
-export function sseWebRenderSize(settings: SseWebSettings, shownWidth: number, fullscreen: boolean): [number, number] {
+export function sseWebRenderSize(
+    settings: SseWebSettings,
+    shownWidth: number,
+    fullscreen: boolean,
+    /** What a full screen fills, in CSS pixels. */
+    screen: { width: number; height: number } = window.screen,
+): [number, number] {
     const dpr = window.devicePixelRatio || 1;
     const [across, down] = SSE_WEB_ASPECTS[settings.aspect];
     const multiple = (units: number): [number, number] => {
@@ -132,7 +138,7 @@ export function sseWebRenderSize(settings: SseWebSettings, shownWidth: number, f
     const chosen = settings.resolution === "auto" ? null : Number(settings.resolution);
     if (!fullscreen) return multiple(chosen ? chosen / down : shownWidth * dpr / across);
 
-    let [width, height] = [window.screen.width * dpr, window.screen.height * dpr];
+    let [width, height] = [screen.width * dpr, screen.height * dpr];
     const cap = window.matchMedia("(pointer: coarse)").matches ? 1920 / Math.max(width, height) : 1;
     if (cap < 1) [width, height] = [width * cap, height * cap];
     if (settings.fullscreenFillsScreen && width > height) {

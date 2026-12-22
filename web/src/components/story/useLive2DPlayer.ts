@@ -1,9 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getServerDisplayCode } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { ServerType } from "@/lib/account-servers";
+import { setAudioSession } from "@/lib/audio-session";
+import { isAppleMobile } from "@/lib/platform";
 import { sseWebCoreUrl, sseWebFonts, sseWebSources, type SseWebFontFile } from "@/lib/sseWeb/config";
 import {
     loadSsePlayer, sseWebScriptBase,
@@ -14,6 +16,7 @@ import {
     storeSseWebSettings,
     type SseWebAntialiasing, type SseWebSettings,
 } from "@/lib/sseWeb/settings";
+import { claimStorySlot, stopStoryAudio } from "@/lib/story-exclusive";
 
 export type Live2DPhase = "idle" | "loading" | "ready" | "failed";
 
@@ -94,6 +97,19 @@ const TOOLBAR_IDLE_MS = 3000;
  */
 const TOOLBAR_ZONE_PX = 112;
 
+/** A browser that lets the page sound starts well within this; one that waits for a tap never does. */
+const PLAY_STARTS_WITHIN_MS = 500;
+
+const subscribeNever = () => () => {};
+
+/**
+ * Whether the stage has the whole screen: the browser's full screen, or on a phone without one (an
+ * iPhone) the page's top layer, where nothing around the stage holds it.
+ */
+export function isStageFullscreen(stage: HTMLElement | null): boolean {
+    return stage !== null && (document.fullscreenElement === stage || stage.hasAttribute("popover"));
+}
+
 /**
  * Closes the player that is loading or playing now, for the next one to take its place: one
  * plays at a time on the whole site (each holds an episode's files and models in memory).
@@ -145,6 +161,16 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     /** The MSAA sample counts the player's device takes. */
     const [msaaSampleCounts, setMsaaSampleCounts] = useState<number[]>([4]);
     const [fullscreen, setFullscreen] = useState(false);
+    /** The full screen is the page's own top layer, not the browser's. */
+    const [inPage, setInPage] = useState(false);
+    /** What the page's scrolling was before the top layer. */
+    const pageOverflowRef = useRef<string | null>(null);
+    /** Counts what was last asked for: a start the browser held back gives way to anything later. */
+    const playRequestRef = useRef(0);
+    const wantsPlayRef = useRef(false);
+    // known in the browser only, and without loading the player
+    const lacksWebGpu = useSyncExternalStore(subscribeNever, () => !("gpu" in navigator), () => false);
+    const onAppleMobile = useSyncExternalStore(subscribeNever, isAppleMobile, () => false);
     /** In full screen: the pointer moved lately, so it is shown. */
     const [pointerAwake, setPointerAwake] = useState(false);
     const pointerTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -157,13 +183,73 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     const [stats, setStats] = useState<Live2DStats | null>(null);
     const ratio = sseWebAspectRatio(settings);
 
+    const leaveInPage = useCallback(() => {
+        const stage = stageRef.current;
+        if (stage?.hasAttribute("popover")) {
+            stage.hidePopover();
+            stage.removeAttribute("popover");
+        }
+        if (pageOverflowRef.current === null) return;
+        document.documentElement.style.overflow = pageOverflowRef.current;
+        pageOverflowRef.current = null;
+        setInPage(false);
+        setFullscreen(false);
+    }, []);
+
     const release = useCallback(() => {
         epochRef.current++;
+        leaveInPage();
+        if (playerRef.current) setAudioSession("auto");
         playerRef.current?.destroy();
         playerRef.current = null;
         // the canvas went to the player's worker for good: the next player gets a new one
         stageRef.current?.querySelector("canvas")?.remove();
+    }, [leaveInPage]);
+
+    const pause = useCallback(() => {
+        playRequestRef.current++;
+        wantsPlayRef.current = false;
+        playerRef.current?.pause();
+        setPlaying(false);
     }, []);
+
+    /**
+     * Plays. Outside a tap (an episode took longer to load than a tap is remembered for) a browser may
+     * hold the sound back, and the picture follows the sound: the stage then shows its play mark.
+     */
+    const play = useCallback(async () => {
+        const player = playerRef.current;
+        if (!player) return;
+        const epoch = epochRef.current;
+        const request = ++playRequestRef.current;
+        wantsPlayRef.current = true;
+        stopStoryAudio();
+        setAudioSession("playback");
+        const started = player.play().then(() => {
+            if (epoch !== epochRef.current) return true;
+            if (request === playRequestRef.current) setPlaying(true);
+            else if (!wantsPlayRef.current) player.pause();
+            return true;
+        }).catch(() => false);
+        const inTime = await Promise.race([started, new Promise<boolean>(resolve => setTimeout(() => resolve(false), PLAY_STARTS_WITHIN_MS))]);
+        if (!inTime && epoch === epochRef.current && request === playRequestRef.current) setPlaying(false);
+    }, []);
+
+    // A clip of the page played meanwhile takes the story's place, as any other clip's.
+    useEffect(() => {
+        if (!playing) return;
+        const [releaseVoice, releaseBgm] = [claimStorySlot("voice", pause), claimStorySlot("bgm", pause)];
+        // as playback an iPhone would go on with the sound behind the home screen, without its picture
+        const onVisibility = () => {
+            if (document.visibilityState === "hidden" && isAppleMobile()) pause();
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => {
+            releaseVoice();
+            releaseBgm();
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
+    }, [playing, pause]);
 
     // what closes this player, as the site's other players know it
     const closeRef = useRef<() => void>(() => {});
@@ -261,19 +347,15 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
             setPhase("ready");
             callbacks.current.onActiveChange?.(true);
             callbacks.current.onNode?.(player.node, player.nodes);
-            if (options.play) {
-                void player.play();
-                setPlaying(true);
-            } else {
-                setPlaying(false);
-            }
+            setPlaying(false);
+            if (options.play) await play();
         } catch (error) {
             if (epoch !== epochRef.current) return;
             fail(error as SsePlayerError);
         }
         // `volume` is read once, for the new player; later changes go through setVolume
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fail, release, selector, region, t]);
+    }, [fail, play, release, selector, region, t]);
 
     // The player's events, and its position a few times a second (waiting for a click or an
     // answer has no event of its own).
@@ -337,7 +419,10 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         const follow = () => {
             clearTimeout(pending);
             pending = setTimeout(() => {
-                const [width, height] = sseWebRenderSize(settings, stage.clientWidth, document.fullscreenElement === stage);
+                const [width, height] = sseWebRenderSize(
+                    settings, stage.clientWidth, isStageFullscreen(stage),
+                    stage.hasAttribute("popover") ? { width: stage.clientWidth, height: stage.clientHeight } : undefined,
+                );
                 playerRef.current?.resize(width, height);
             }, 200);
         };
@@ -409,12 +494,11 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         const player = playerRef.current;
         if (!player) return;
         if (playing) {
-            player.pause();
-            setPlaying(false);
+            pause();
         } else {
             if (position.ended) player.seek(0);
-            void player.play();
             setPlaying(true);
+            void play();
         }
     };
 
@@ -437,9 +521,37 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     const toggleFullscreen = () => {
         const stage = stageRef.current;
         if (!stage) return;
-        if (document.fullscreenElement === stage) void document.exitFullscreen();
-        else void stage.requestFullscreen().catch(() => {});
+        if (inPage) leaveInPage();
+        else if (document.fullscreenElement === stage) void document.exitFullscreen();
+        else if (document.fullscreenEnabled && typeof stage.requestFullscreen === "function") void stage.requestFullscreen().catch(enterInPage);
+        else enterInPage();
     };
+
+    /** The top layer: over the page and out of the window the stage may be in, whatever moves or scales that. */
+    const enterInPage = () => {
+        const stage = stageRef.current;
+        if (!stage || typeof stage.showPopover !== "function" || !playerRef.current) return;
+        stage.setAttribute("popover", "manual");
+        stage.showPopover();
+        pageOverflowRef.current = document.documentElement.style.overflow;
+        document.documentElement.style.overflow = "hidden";
+        setInPage(true);
+        setFullscreen(true);
+        // a touch has no hover: the way out is shown first
+        setPointerAtBottom(true);
+        clearTimeout(touchTimerRef.current);
+        touchTimerRef.current = setTimeout(() => setPointerAtBottom(false), TOOLBAR_IDLE_MS);
+    };
+    useEffect(() => {
+        if (!inPage) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            leaveInPage();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [inPage, leaveInPage]);
 
     /**
      * In full screen: follows the pointer over the stage. The pointer shows while it moves; the
@@ -451,7 +563,8 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         setPointerAwake(true);
         clearTimeout(pointerTimerRef.current);
         pointerTimerRef.current = setTimeout(() => setPointerAwake(false), TOOLBAR_IDLE_MS);
-        const atBottom = event.currentTarget.getBoundingClientRect().bottom - event.clientY <= TOOLBAR_ZONE_PX;
+        const atBottom = event.currentTarget.getBoundingClientRect().bottom - event.clientY <= TOOLBAR_ZONE_PX
+            || (event.target as HTMLElement).closest("[data-player-toolbar]") !== null;
         if (event.pointerType === "mouse" || event.pointerType === "pen") {
             setPointerAtBottom(atBottom);
         } else if (event.type === "pointerdown" && atBottom) {
@@ -503,7 +616,8 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     }[failure.kind];
     const failureDetail = failure && (
         failure.kind === "unsupported"
-            ? t("page.story.live2d.errors.unsupportedDescription", { missing: failure.missing.map(m => t(MISSING_KEY[m])).join(t("page.story.live2d.listSeparator")) })
+            // every browser of an iPhone is the system's: another one would not help
+            ? onAppleMobile && failure.missing.includes("webgpu") ? t("page.story.live2d.errors.needsNewerSystem") : t("page.story.live2d.errors.unsupportedDescription", { missing: failure.missing.map(m => t(MISSING_KEY[m])).join(t("page.story.live2d.listSeparator")) })
             : failure.kind === "not-found"
                 ? t("page.story.live2d.errors.notFoundDescription")
                 : failure.kind === "network"
@@ -537,6 +651,10 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         failure,
         failureTitle,
         failureDetail,
+        /** Why this browser cannot play, known before anything is loaded; null when it may. */
+        unsupportedNote: !lacksWebGpu ? null : onAppleMobile
+            ? t("page.story.live2d.errors.needsNewerSystem")
+            : t("page.story.live2d.errors.unsupportedDescription", { missing: t(MISSING_KEY.webgpu) }),
         canRetry: failure?.kind === "network" || failure?.kind === "internal",
         playing,
         auto,
@@ -548,6 +666,7 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         buffering,
         notes,
         fullscreen,
+        inPage,
         // In full screen the toolbar floats over the picture's bottom, where the talk window's text
         // is: it shows only while the pointer is down there (or the keyboard is in it), whether
         // the story plays, is paused or waits for its reader.
