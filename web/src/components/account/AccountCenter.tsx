@@ -21,6 +21,7 @@ import AccountAvatar from "@/components/AccountAvatar";
 import { ServerRegionIcon } from "@/components/common/ServerRegion";
 import { Button, Icon, Snackbar, cn } from "@/components/md3";
 import { OverlayParentContext, useOverlay } from "@/components/md3/useOverlay";
+import { usePopupExit } from "@/components/md3/usePopupExit";
 import { mdAdd, mdCheck, mdLogin, mdLogout, mdManageAccounts, mdOpenInNew, mdPerson, mdUnfoldMore } from "@/components/md3/icons";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
@@ -204,7 +205,8 @@ export default function AccountCenter({ onNavigate }: { onNavigate?: () => void 
         onNavigate?.();
     }
 
-    const panel = open && placement && createPortal(
+    const { shown, leaving } = usePopupExit(open);
+    const panel = shown && placement && createPortal(
         <OverlayParentContext.Provider value={overlayContext}>
             <div
                 ref={panelRef}
@@ -212,7 +214,8 @@ export default function AccountCenter({ onNavigate }: { onNavigate?: () => void 
                 role="dialog"
                 aria-label={t("page.account.center.menu")}
                 onFocusCapture={onFocusCapture}
-                className="md3-menu-enter glass-thick fixed z-[300] flex flex-col overflow-hidden rounded-md3-xl text-on-surface"
+                inert={leaving}
+                className={cn(leaving ? "md3-menu-exit" : "md3-menu-enter", "glass-thick fixed z-[300] flex flex-col overflow-hidden rounded-md3-xl text-on-surface")}
                 style={{ left: placement.left, bottom: placement.bottom, width: placement.width, maxHeight: placement.maxHeight, transformOrigin: "bottom" }}
             >
                 {/* 1. Who you are */}

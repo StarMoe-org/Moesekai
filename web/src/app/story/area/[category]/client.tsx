@@ -11,6 +11,7 @@ import { IEventInfo } from "@/types/events";
 import { loadTranslations } from "@/lib/translations";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import { getAreaCategory, urlParamToCategory, type IActionSet, type AreaCategory } from "../areaCategory";
 
 type TranslationFn = ReturnType<typeof useI18n>["t"];
@@ -113,6 +114,8 @@ export default function StoryAreaDetailClient() {
         }
         return getStaticCategoryLabel(category, t);
     }, [category, eventName, eventNameCn, t]);
+    const { setDetailName } = useBreadcrumb();
+    useEffect(() => { if (!isLoading) setDetailName(eventNameCn || eventName || pageTitle); }, [eventName, eventNameCn, isLoading, pageTitle, setDetailName]);
 
     return (
         <MainLayout>

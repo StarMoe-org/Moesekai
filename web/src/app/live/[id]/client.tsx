@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useId, useMemo, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import Image from "next/image";
@@ -43,7 +43,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import type { IMaterialInfo } from "@/types/material";
 import type { IHonorGroup, IHonorInfo } from "@/types/honor";
 import DegreeImage from "@/components/honor/DegreeImage";
-import { Button, EmptyState, Icon, LoadingIndicator, LoadingState, PageContainer, SectionCard, cn } from "@/components/md3";
+import { Button, Collapse, EmptyState, Icon, LoadingIndicator, LoadingState, PageContainer, SectionCard, cn } from "@/components/md3";
 import {
     mdArrowBack,
     mdEvent,
@@ -938,7 +938,8 @@ export default function VirtualLiveDetailClient() {
                                                             </div>
                                                         )}
                                                     </div>
-                                                    <span className={`shrink-0 px-2 py-0.5 rounded-md3-sm type-label-m ${item.virtualLiveSetlistType === "music"
+                                                    {/* Without a song, the row's own label says the same. */}
+                                                    <span className={`shrink-0 px-2 py-0.5 rounded-md3-sm type-label-m ${item.virtualLiveSetlistType === "music" ? "" : "max-sm:hidden"} ${item.virtualLiveSetlistType === "music"
                                                         ? "bg-primary-container text-on-primary-container"
                                                         : "bg-surface-container-high text-on-surface-variant"
                                                         }`}>
@@ -950,6 +951,7 @@ export default function VirtualLiveDetailClient() {
                                                             size="s"
                                                             icon={scriptExpanded ? mdKeyboardArrowUp : mdMic}
                                                             onClick={() => toggleMcScript(item)}
+                                                            aria-expanded={scriptExpanded}
                                                             className="shrink-0"
                                                         >
                                                             {scriptExpanded ? t("page.live.setlistHideScript") : t("page.live.setlistViewScript")}
@@ -1158,71 +1160,60 @@ interface ISchedule {
 function SchedulesCard({ schedules, formatShortDate }: { schedules: ISchedule[], formatShortDate: (ts: number) => string }) {
     const { t } = useI18n();
     const [isExpanded, setIsExpanded] = useState(false);
+    const middleId = useId();
+    const [now] = useState(() => Date.now());
 
-    const firstSchedule = schedules[0];
-    const lastSchedule = schedules[schedules.length - 1];
-    const middleSchedules = schedules.slice(1, -1);
-    const hasMiddleSchedules = middleSchedules.length > 0;
+    const first = schedules[0];
+    const last = schedules[schedules.length - 1];
+    /** The show that is on, or else the one to wait for. */
+    const next = schedules.find((schedule) => schedule.endAt > now);
+    const others = schedules.slice(1, -1).filter((schedule) => schedule !== next);
+
+    const renderShow = (schedule: ISchedule, label: string, isNext: boolean) => (
+        <div className={cn("rounded-md3-lg p-3", isNext ? "bg-primary-container text-on-primary-container" : "bg-surface-container")}>
+            <div className="mb-1 flex items-center gap-2">
+                <span className="type-label-l">{label}</span>
+                <span className="type-label-m opacity-80">{t("page.live.scheduleSeq", { seq: schedule.seq })}</span>
+            </div>
+            <div className="type-body-m font-medium">{formatShortDate(schedule.startAt)}</div>
+            <div className="type-body-s opacity-80">~ {formatShortDate(schedule.endAt)}</div>
+        </div>
+    );
 
     return (
         <SectionCard icon={mdSchedule} title={t("page.live.schedulesTitle", { count: schedules.length })} bodyClassName="p-4 pt-3 space-y-3">
-            {/* First Schedule */}
-            <div className="p-3 bg-primary-container text-on-primary-container rounded-md3-lg">
-                <div className="flex items-center gap-2 mb-1">
-                    <span className="type-label-l">{t("page.live.scheduleFirst")}</span>
-                    <span className="type-label-m opacity-80">{t("page.live.scheduleSeq", { seq: firstSchedule.seq })}</span>
-                </div>
-                <div className="type-body-m font-medium">
-                    {formatShortDate(firstSchedule.startAt)}
-                </div>
-                <div className="type-body-s opacity-80">
-                    ~ {formatShortDate(firstSchedule.endAt)}
-                </div>
-            </div>
+            {next && renderShow(next, t(next.startAt <= now ? "page.live.scheduleOnNow" : "page.live.scheduleNext"), true)}
+            {first !== next && renderShow(first, t("page.live.scheduleFirst"), false)}
 
-            {/* Middle Schedules (Collapsible) */}
-            {hasMiddleSchedules && (
+            {others.length > 0 && (
                 <>
                     <Button
-                        variant="tonal"
+                        variant="outlined"
                         fullWidth
                         icon={mdKeyboardArrowDown}
                         onClick={() => setIsExpanded(!isExpanded)}
+                        aria-expanded={isExpanded}
+                        aria-controls={middleId}
                         className={isExpanded ? "[&>svg:first-child]:rotate-180" : undefined}
                     >
-                        {isExpanded ? t("page.live.scheduleMiddleCollapse") : t("page.live.scheduleMiddleExpand", { count: middleSchedules.length })}
+                        {isExpanded ? t("page.live.scheduleMiddleCollapse") : t("page.live.scheduleMiddleExpand", { count: others.length })}
                     </Button>
-
-                    {isExpanded && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
-                            {middleSchedules.map((schedule) => (
-                                <div key={schedule.id} className="p-2 bg-surface-container rounded-md3-sm">
-                                    <div className="type-label-s text-on-surface-variant mb-0.5">{t("page.live.scheduleSeq", { seq: schedule.seq })}</div>
-                                    <div className="type-body-s font-medium text-on-surface">
-                                        {formatShortDate(schedule.startAt)}
-                                    </div>
+                    {/* Its gap is inside it: a closed panel takes none. */}
+                    <Collapse open={isExpanded} id={middleId} className="mb-0!">
+                        {/* A few lives are given hundreds of times. */}
+                        <div className={cn("mb-3 grid grid-cols-2 gap-2", others.length > 80 && "max-h-[60dvh] overflow-y-auto")}>
+                            {others.map((schedule) => (
+                                <div key={schedule.id} className={cn("rounded-md3-sm bg-surface-container p-2", schedule.endAt <= now && "text-on-surface-variant")}>
+                                    <div className="mb-0.5 type-label-s text-on-surface-variant">{t("page.live.scheduleSeq", { seq: schedule.seq })}</div>
+                                    <div className="type-body-s font-medium">{formatShortDate(schedule.startAt)}</div>
                                 </div>
                             ))}
                         </div>
-                    )}
+                    </Collapse>
                 </>
             )}
 
-            {/* Last Schedule (if different from first) */}
-            {schedules.length > 1 && (
-                <div className="p-3 bg-tertiary-container text-on-tertiary-container rounded-md3-lg">
-                    <div className="flex items-center gap-2 mb-1">
-                        <span className="type-label-l">{t("page.live.scheduleLast")}</span>
-                        <span className="type-label-m opacity-80">{t("page.live.scheduleSeq", { seq: lastSchedule.seq })}</span>
-                    </div>
-                    <div className="type-body-m font-medium">
-                        {formatShortDate(lastSchedule.startAt)}
-                    </div>
-                    <div className="type-body-s opacity-80">
-                        ~ {formatShortDate(lastSchedule.endAt)}
-                    </div>
-                </div>
-            )}
+            {last !== first && last !== next && renderShow(last, t("page.live.scheduleLast"), false)}
         </SectionCard>
     );
 }

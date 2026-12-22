@@ -1,11 +1,11 @@
 "use client";
-import { useState, useEffect, useMemo, Suspense } from "react";
+import { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import Link from "@/components/LocalizedLink";
 import ExternalLink from '@/components/ExternalLink';
-import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
+import MusicJacket from "@/components/music/MusicJacket";
 import {
     IMusicInfo,
     IMusicMeta,
@@ -16,13 +16,12 @@ import {
     formatPlayLevel,
     DIFFICULTY_COLORS,
     DIFFICULTY_NAMES,
-    getMusicJacketUrl,
 } from "@/types/music";
-import { fetchMasterData, fetchMusicMetas } from "@/lib/fetch";
+import { fetchMasterData, fetchMasterDataForServer, fetchMusicMetas } from "@/lib/fetch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
-import { Button, ErrorState, Icon, LoadingState, PageContainer, PageHeader, Select, SegmentedButton, TextField } from "@/components/md3";
-import { mdHelp, mdKeyboardArrowDown, mdKeyboardArrowUp, mdLeaderboard, mdSearch } from "@/components/md3/icons";
+import { Button, ErrorState, Icon, IconButton, LoadingState, PageContainer, PageHeader, Select, SegmentedButton, TextField, cn } from "@/components/md3";
+import { mdArrowDownward, mdHelp, mdKeyboardArrowDown, mdKeyboardArrowUp, mdLeaderboard, mdSearch } from "@/components/md3/icons";
 import { textMatches } from "@/lib/search-match";
 
 // Items per page options
@@ -106,43 +105,15 @@ function useColumnCount() {
     return columns;
 }
 
-// Hook to determine if sticky columns should be enabled
-// When scrollable area is less than MIN_SCROLLABLE_WIDTH, disable sticky to allow full horizontal scroll
-const MIN_SCROLLABLE_WIDTH = 100; // Minimum pixels for scrollable area
-// Total sticky columns width: ID + Difficulty + Song Title (min-width)
-// sm+: 60 + 140 + 180 = 380px
-// xs:  45 + 95 + 180 = 320px
-const STICKY_COLUMNS_WIDTH_SM = 380;
-const STICKY_COLUMNS_WIDTH_XS = 320;
-
-function useEnableStickyColumns() {
-    const [enableSticky, setEnableSticky] = useState(true);
-
-    useEffect(() => {
-        const checkWidth = () => {
-            const screenWidth = window.innerWidth;
-            const isSm = screenWidth >= 640;
-            const stickyWidth = isSm ? STICKY_COLUMNS_WIDTH_SM : STICKY_COLUMNS_WIDTH_XS;
-            // Calculate scrollable area: screen width - sticky columns - container padding (px-4 = 32px total)
-            const scrollableArea = screenWidth - stickyWidth - 32;
-            setEnableSticky(scrollableArea >= MIN_SCROLLABLE_WIDTH);
-        };
-
-        checkWidth();
-        window.addEventListener("resize", checkWidth);
-        return () => window.removeEventListener("resize", checkWidth);
-    }, []);
-
-    return enableSticky;
-}
-
 function MusicMetaContent() {
     const searchParams = useSearchParams();
-    const { assetSource } = useTheme();
+    const { isShowSpoiler, serverSource } = useTheme();
     const { t, formatNumber } = useI18n();
-    const [musicMetas, setMusicMetas] = useState<IMusicMeta[]>([]);
-    const [musics, setMusics] = useState<IMusicInfo[]>([]);
-    const [difficulties, setDifficulties] = useState<IMusicDifficultyInfo[]>([]);
+    const [allMusicMetas, setMusicMetas] = useState<IMusicMeta[]>([]);
+    const [ownMusics, setMusics] = useState<IMusicInfo[]>([]);
+    const [ownDifficulties, setDifficulties] = useState<IMusicDifficultyInfo[]>([]);
+    /** The Japanese server's songs, for the ones that this server does not have yet. */
+    const [jpSongs, setJpSongs] = useState<{ musics: IMusicInfo[]; difficulties: IMusicDifficultyInfo[] } | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filtersInitialized, setFiltersInitialized] = useState(false);
@@ -170,15 +141,9 @@ function MusicMetaContent() {
     // Get responsive column count
     const columnCount = useColumnCount();
 
-    // Check if sticky columns should be enabled (false when scrollable area is too small)
-    const enableStickyColumns = useEnableStickyColumns();
-
-    // Calculate item counts based on columns to fill rows
-    // Default: 1 row, Expanded: 3 rows
-    const defaultRowCount = 1;
-    const expandedRowCount = columnCount >= 5 ? 3 : 5;
-    const defaultItemCount = columnCount * defaultRowCount;
-    const expandedItemCount = columnCount * expandedRowCount;
+    // Whole rows, and at least a podium: one column would otherwise show the first place alone.
+    const defaultItemCount = columnCount >= 3 ? columnCount : columnCount === 2 ? 4 : 3;
+    const expandedItemCount = columnCount >= 5 ? 15 : columnCount === 1 ? 10 : columnCount * 5;
 
     // Storage key for sessionStorage
     const STORAGE_KEY = "music_meta_filters";
@@ -287,21 +252,44 @@ function MusicMetaContent() {
         fetchData();
     }, []);
 
+    const needsJpSongs = isShowSpoiler && serverSource !== "jp";
+    useEffect(() => {
+        if (!needsJpSongs) return;
+        let cancelled = false;
+        Promise.all([
+            fetchMasterDataForServer<IMusicInfo[]>("jp", "musics.json"),
+            fetchMasterDataForServer<IMusicDifficultyInfo[]>("jp", "musicDifficulties.json"),
+        ]).then(
+            ([jpMusics, jpDifficulties]) => { if (!cancelled) setJpSongs({ musics: jpMusics, difficulties: jpDifficulties }); },
+            (err) => console.error("Error fetching the songs of the Japanese server:", err),
+        );
+        return () => { cancelled = true; };
+    }, [needsJpSongs]);
+
+    const ownMusicIds = useMemo(() => new Set(ownMusics.map((music) => music.id)), [ownMusics]);
+
     // Create music ID to info map
     const musicMap = useMemo(() => {
         const map = new Map<number, IMusicInfo>();
-        musics.forEach((m) => map.set(m.id, m));
+        if (needsJpSongs) jpSongs?.musics.forEach((m) => map.set(m.id, m));
+        ownMusics.forEach((m) => map.set(m.id, m));
         return map;
-    }, [musics]);
+    }, [jpSongs, needsJpSongs, ownMusics]);
 
     // Create difficulty map
     const difficultyMap = useMemo(() => {
         const map = new Map<string, MusicChartLevel>();
-        difficulties.forEach((d) => {
-            map.set(`${d.musicId}-${d.musicDifficulty}`, { level: d.playLevel, isPlus: d.isPlus === true });
-        });
+        const add = (d: IMusicDifficultyInfo) => map.set(`${d.musicId}-${d.musicDifficulty}`, { level: d.playLevel, isPlus: d.isPlus === true });
+        if (needsJpSongs) jpSongs?.difficulties.forEach(add);
+        ownDifficulties.forEach(add);
         return map;
-    }, [difficulties]);
+    }, [jpSongs, needsJpSongs, ownDifficulties]);
+
+    // The figures cover every server: ranks are given among the charts one can play here, or knows of.
+    const musicMetas = useMemo(
+        () => allMusicMetas.filter((meta) => musicMap.has(meta.music_id) && difficultyMap.has(`${meta.music_id}-${meta.difficulty}`)),
+        [allMusicMetas, musicMap, difficultyMap],
+    );
 
     // Toggle ranking expansion - just update state, no scroll
     const toggleRankingExpand = (id: string) => {
@@ -371,17 +359,19 @@ function MusicMetaContent() {
         });
 
         return result;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [musicMetas, searchQuery, sortField, sortOrder, musicMap]);
-
-    const paginatedMetas = useMemo(() => {
-        const start = (currentPage - 1) * pageSize;
-        return filteredMetas.slice(start, start + pageSize);
-    }, [filteredMetas, currentPage, pageSize]);
+    }, [musicMetas, searchQuery, sortField, sortOrder, musicMap, difficultyMap]);
 
     const totalPages = Math.ceil(filteredMetas.length / pageSize);
+    // Another server, or fewer spoilers, may have fewer pages than the one in the address.
+    const page = Math.min(currentPage, Math.max(1, totalPages));
+    const paginatedMetas = useMemo(() => {
+        const start = (page - 1) * pageSize;
+        return filteredMetas.slice(start, start + pageSize);
+    }, [filteredMetas, page, pageSize]);
 
-
+    // Another page of the table starts at its first row.
+    const tableRef = useRef<HTMLDivElement>(null);
+    useEffect(() => { tableRef.current?.scrollTo({ top: 0 }); }, [page, pageSize, sortField, sortOrder, searchQuery]);
 
     const handleSort = (field: keyof IMusicMeta) => {
         if (sortField === field) {
@@ -421,8 +411,13 @@ function MusicMetaContent() {
 
     const modeFields = getModeFields(liveMode);
 
-    // Ranking Item Component - Compact horizontal layout
-    const RankingItem = ({ meta, rank, category }: { meta: IMusicMeta; rank: number; category: RankingCategory }) => {
+    const spoilerBadge = (
+        <span className="ml-1 rounded-md3-xs bg-tertiary px-1.5 py-0.5 type-label-s text-on-tertiary">{t("common.badge.spoiler")}</span>
+    );
+
+    // The parts below are plain functions: as components declared here they would be new ones on
+    // every render, which loads each picture again and takes the focus off a pressed heading.
+    const renderRankingItem = (meta: IMusicMeta, rank: number, category: RankingCategory) => {
         const music = musicMap.get(meta.music_id);
         const level = difficultyMap.get(`${meta.music_id}-${meta.difficulty}`);
         const levelText = level ? formatPlayLevel(level.level, level.isPlus) : "?";
@@ -432,22 +427,14 @@ function MusicMetaContent() {
 
         return (
             <Link
+                key={`${category.id}-${meta.music_id}-${meta.difficulty}`}
                 href={`/music/${meta.music_id}`}
                 className="group state-layer focus-ring relative block rounded-md3-md"
             >
                 <div className="relative rounded-md3-md overflow-hidden bg-surface-card text-on-surface shadow-elev-1 group-hover:shadow-elev-2 transition-shadow duration-200 ease-md3-standard flex">
                     {/* Cover Image - Smaller */}
-                    <div className="relative w-20 h-20 sm:w-24 sm:h-24 flex-shrink-0 overflow-hidden">
-                        {music && (
-                            <Image
-                                src={getMusicJacketUrl(music.assetbundleName, assetSource)}
-                                alt={music.title}
-                                fill
-                                sizes="96px"
-                                className="object-cover"
-                                unoptimized
-                            />
-                        )}
+                    <div className="relative w-20 h-20 sm:w-24 sm:h-24 flex-shrink-0 overflow-hidden bg-surface-container-high">
+                        {music && <MusicJacket assetbundleName={music.assetbundleName} alt={music.title} sizes="96px" className="object-cover" />}
 
                         {/* Rank sits on the jacket: at five columns the info column is
                             too narrow to share a row with the score. */}
@@ -469,7 +456,7 @@ function MusicMetaContent() {
                     {/* Info Section */}
                     <div className="flex-1 p-2 sm:p-3 flex flex-col justify-center min-w-0">
                         <h3 className="type-title-s text-on-surface truncate group-hover:text-primary transition-colors">
-                            {music?.title || `Music ${meta.music_id}`}
+                            {music?.title}
                         </h3>
                         <p className="type-body-s text-on-surface-variant truncate mt-0.5">
                             {music?.composer}
@@ -479,6 +466,7 @@ function MusicMetaContent() {
                         <div className="mt-1.5 flex items-baseline gap-1">
                             <span className="type-title-l type-emphasized text-primary">{category.format(value)}</span>
                             <span className="type-label-s text-on-surface-variant">{t(category.subtitleKey)}</span>
+                            {!ownMusicIds.has(meta.music_id) && spoilerBadge}
                         </div>
                     </div>
                 </div>
@@ -486,25 +474,25 @@ function MusicMetaContent() {
         );
     };
 
-    // Ranking Section Component
-    const RankingSection = ({ category }: { category: RankingCategory }) => {
+    const renderRankingSection = (category: RankingCategory) => {
         const isExpanded = expandedRankings.has(category.id);
         const itemCount = isExpanded ? expandedItemCount : defaultItemCount;
         const items = getTopItems(category.field, itemCount, category.dedupeBySong);
 
         return (
-            <div className="mb-10">
+            <div key={category.id} className="mb-10">
                 {/* Section Header */}
                 <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-3">
                         <Icon path={mdLeaderboard} size={24} className="text-primary" />
-                        <h2 className="type-title-l text-on-surface">{t(category.titleKey)}</h2>
+                        <h2 className="type-title-l text-on-surface whitespace-nowrap">{t(category.titleKey)}</h2>
                         <span className="type-label-m text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded-md3-xs">{t(category.subtitleKey)}</span>
                     </div>
                     <Button
                         variant="text"
                         size="xs"
                         trailingIcon={isExpanded ? mdKeyboardArrowUp : mdKeyboardArrowDown}
+                        aria-expanded={isExpanded}
                         onClick={(e) => {
                             e.preventDefault();
                             toggleRankingExpand(category.id);
@@ -517,56 +505,62 @@ function MusicMetaContent() {
                 {/* Ranking Grid - Responsive: 1 col mobile, 2 sm, 3 lg, 5 xl */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
                     {items.map((meta, idx) => (
-                        <RankingItem
-                            key={`${category.id}-${meta.music_id}-${meta.difficulty}`}
-                            meta={meta}
-                            rank={idx + 1}
-                            category={category}
-                        />
+                        renderRankingItem(meta, idx + 1, category)
                     ))}
                 </div>
             </div>
         );
     };
 
-    // Table Header Component
-    const TableHeader = ({
-        field, main, sub, center = false, className = "",
-    }: {
-        field: keyof IMusicMeta; main: string; sub?: string; center?: boolean; className?: string;
-    }) => (
+    /** Every column can be sorted by; the names are also the choices of the phone's sort field. */
+    const columns: Array<{ field: keyof IMusicMeta; main: string; sub?: string; className?: string }> = [
+        { field: "music_id", main: "ID", className: "max-sm:hidden sm:sticky sm:left-0 sm:z-20 border-r border-outline-variant sm:w-[60px] sm:min-w-[60px]" },
+        { field: "difficulty", main: t("page.musicMeta.table.difficulty"), className: "max-sm:hidden sm:sticky sm:left-[60px] sm:z-20 border-r border-outline-variant sm:w-[140px] sm:min-w-[140px]" },
+        { field: "music_time", main: t("page.musicMeta.table.duration"), sub: t("page.musicMeta.units.seconds"), className: "w-[80px]" },
+        { field: "event_rate", main: t("page.musicMeta.table.eventRate"), className: "w-[100px]" },
+        { field: "base_score", main: t("page.musicMeta.table.baseScore"), className: "min-w-[100px]" },
+        { field: "fever_score", main: "Fever", className: "min-w-[100px]" },
+        ...(modeFields.cycles ? [{ field: modeFields.cycles, main: t("page.musicMeta.table.cycles"), sub: t("page.musicMeta.table.baseCycles"), className: "min-w-[90px]" }] : []),
+        { field: modeFields.score, main: t("page.musicMeta.table.score"), sub: t("page.musicMeta.units.pspi"), className: "min-w-[100px]" },
+        { field: modeFields.pt, main: t("page.musicMeta.table.eventPt"), sub: t("page.musicMeta.units.pspi"), className: "min-w-[100px]" },
+        ...(modeFields.hourly ? [{ field: modeFields.hourly, main: t("page.musicMeta.table.hourly"), sub: t("page.musicMeta.units.pspi"), className: "min-w-[100px]" }] : []),
+    ];
+
+    const renderHeading = ({ field, main, sub, className }: (typeof columns)[number]) => (
         <th
-            className={`px-3 py-3 ${center ? "text-center" : "text-left"} cursor-pointer hover:bg-surface-container-highest transition-colors whitespace-nowrap bg-surface-container-high ${className}`}
-            onClick={() => handleSort(field)}
+            key={field}
+            scope="col"
+            aria-sort={sortField !== field ? "none" : sortOrder === "asc" ? "ascending" : "descending"}
+            className={cn("sticky top-0 z-10 whitespace-nowrap bg-surface-container-high p-0", className)}
         >
-            <div className={`flex flex-col ${center ? "items-center" : "items-start"}`}>
+            <button
+                type="button"
+                onClick={() => handleSort(field)}
+                className="state-layer focus-ring flex min-h-14 w-full cursor-pointer flex-col items-center justify-center px-3 py-2"
+            >
                 <span className="type-title-s text-on-surface">
                     {main}
                     {sortField === field && <span className="ml-1">{sortOrder === "asc" ? "↑" : "↓"}</span>}
                 </span>
                 {sub && <span className="type-body-s text-on-surface-variant">{sub}</span>}
-            </div>
+            </button>
         </th>
     );
 
-    // Difficulty Badge Component
-    const DifficultyBadge = ({ musicId, difficulty }: { musicId: number; difficulty: string }) => {
-        const color = DIFFICULTY_COLORS[difficulty as MusicDifficultyType] || "#888";
-        const name = DIFFICULTY_NAMES[difficulty as MusicDifficultyType] || difficulty.toUpperCase();
+    const renderDifficulty = (musicId: number, difficulty: string, compact = false) => {
         const level = difficultyMap.get(`${musicId}-${difficulty}`);
-        const levelText = level ? formatPlayLevel(level.level, level.isPlus) : "?";
         return (
-            <div className="flex justify-center">
-                <span className="w-[85px] sm:w-[120px] px-2 py-0.5 rounded-md3-xs text-xs font-bold text-white inline-flex items-center justify-center gap-1" style={{ backgroundColor: color }}>
-                    <span className="hidden sm:inline">{name}</span>
-                    <span className="opacity-90">Lv.{levelText}</span>
-                </span>
-            </div>
+            <span
+                className={cn("inline-flex items-center justify-center rounded-md3-xs px-2 py-0.5 text-xs font-bold text-white", !compact && "w-[120px] gap-1")}
+                style={{ backgroundColor: DIFFICULTY_COLORS[difficulty as MusicDifficultyType] || "#888" }}
+            >
+                {!compact && <span>{DIFFICULTY_NAMES[difficulty as MusicDifficultyType] || difficulty.toUpperCase()}</span>}
+                <span className="opacity-90">Lv.{level ? formatPlayLevel(level.level, level.isPlus) : "?"}</span>
+            </span>
         );
     };
 
-    // Pagination Component
-    const Pagination = () => (
+    const pagination = (
         <div className="flex flex-wrap items-center justify-between gap-4 mt-4 px-2">
             <div className="flex items-center gap-2 type-body-m text-on-surface-variant">
                 <span>{t("page.musicMeta.pagination.perPagePrefix")}</span>
@@ -581,17 +575,16 @@ function MusicMetaContent() {
                 <span className="ml-2">{t("page.musicMeta.pagination.total", { count: formatNumber(filteredMetas.length) })}</span>
             </div>
             <div className="flex items-center gap-1">
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(1)} disabled={currentPage === 1}>{t("page.musicMeta.pagination.first")}</Button>
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1}>{t("page.musicMeta.pagination.previous")}</Button>
-                <span className="px-3 py-1 type-body-m text-on-surface-variant font-mono">{currentPage}/{totalPages || 1}</span>
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage >= totalPages}>{t("page.musicMeta.pagination.next")}</Button>
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(totalPages)} disabled={currentPage >= totalPages}>{t("page.musicMeta.pagination.last")}</Button>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(1)} disabled={page === 1}>{t("page.musicMeta.pagination.first")}</Button>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(page - 1)} disabled={page === 1}>{t("page.musicMeta.pagination.previous")}</Button>
+                <span className="px-3 py-1 type-body-m text-on-surface-variant font-mono">{page}/{totalPages || 1}</span>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(page + 1)} disabled={page >= totalPages}>{t("page.musicMeta.pagination.next")}</Button>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(totalPages)} disabled={page >= totalPages}>{t("page.musicMeta.pagination.last")}</Button>
             </div>
         </div>
     );
 
-    // PSPI Explanation Section
-    const PSPIExplanation = () => (
+    const pspiExplanation = (
         <div className="mt-12 p-6 bg-surface-card border border-outline-variant/70 rounded-md3-xl">
             <h2 className="type-title-l text-on-surface mb-4 flex items-center gap-2">
                 <Icon path={mdHelp} size={24} className="text-primary" />
@@ -621,8 +614,7 @@ function MusicMetaContent() {
         </div>
     );
 
-    // Credits Section
-    const CreditsSection = () => (
+    const creditsSection = (
         <div className="mt-8 py-6 border-t border-outline-variant text-center">
             <div className="type-label-l text-on-surface-variant mb-2">{t("page.musicMeta.creditsTitle")}</div>
             <div className="text-center type-body-m text-on-surface-variant py-8">
@@ -645,7 +637,14 @@ function MusicMetaContent() {
                 <SegmentedButton
                     className="w-auto"
                     value={liveMode}
-                    onValueChange={(v) => setLiveMode(v)}
+                    onValueChange={(mode) => {
+                        // The same figure of the other mode, where the table was sorted by one.
+                        const from = getModeFields(liveMode);
+                        const to = getModeFields(mode);
+                        const sorted = (Object.keys(from) as Array<keyof typeof from>).find((name) => from[name] === sortField);
+                        if (sorted) setSortField(to[sorted] ?? to.score);
+                        setLiveMode(mode);
+                    }}
                     options={LIVE_MODE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
                 />
                 <SegmentedButton
@@ -669,13 +668,13 @@ function MusicMetaContent() {
                 /* Overview Mode - Rankings */
                 <div>
                     {rankingCategories.map((category) => (
-                        <RankingSection key={category.id} category={category} />
+                        renderRankingSection(category)
                     ))}
                 </div>
             ) : (
                 /* Detailed Mode - Table */
                 <>
-                    <div className="mb-6 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between sticky top-[4.5rem] z-30 bg-surface-container p-4 rounded-md3-lg shadow-elev-1">
+                    <div className="mb-6 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between sticky top-[6.75rem] sm:top-[4.5rem] z-30 bg-surface-container p-4 rounded-md3-lg shadow-elev-1">
                         <div className="relative w-full sm:max-w-md">
                             <TextField
                                 data-shortcut-search="true"
@@ -688,23 +687,31 @@ function MusicMetaContent() {
                                 }}
                             />
                         </div>
+                        {/* A phone's table has no columns for the number and the difficulty to press. */}
+                        <div className="flex w-full items-center gap-2 sm:hidden">
+                            <Select
+                                aria-label={t("common.filter.sort")}
+                                value={columns.some((column) => column.field === sortField) ? String(sortField) : null}
+                                onValueChange={(field) => { if (field !== sortField) handleSort(field as keyof IMusicMeta); }}
+                                options={columns.map((column) => ({ value: String(column.field), label: column.main }))}
+                            />
+                            <IconButton
+                                icon={mdArrowDownward}
+                                label={t(sortOrder === "asc" ? "common.filter.ascending" : "common.filter.descending")}
+                                onClick={() => handleSort(sortField)}
+                                className={cn("shrink-0 [&>svg]:transition-transform [&>svg]:duration-300", sortOrder === "asc" && "[&>svg]:rotate-180")}
+                            />
+                        </div>
                     </div>
 
-                    <div className="overflow-x-auto rounded-md3-lg border border-outline-variant bg-surface-container-lowest">
+                    {/* Scrolls by itself, so the headings stay with the figures under them. */}
+                    <div ref={tableRef} className="max-h-[calc(100dvh-14rem)] sm:max-h-[calc(100dvh-10.5rem)] overflow-auto rounded-md3-lg border border-outline-variant bg-surface-container-lowest">
                         <table className="w-full type-body-m text-on-surface border-separate border-spacing-0">
-                            <thead className="bg-surface-container-high">
+                            <thead>
                                 <tr>
-                                    <TableHeader field="music_id" main="ID" center className={`${enableStickyColumns ? 'sticky left-0 z-20' : ''} border-r border-outline-variant w-[45px] min-w-[45px] sm:w-[60px]`} />
-                                    <TableHeader field="difficulty" main={t("page.musicMeta.table.difficulty")} center className={`${enableStickyColumns ? 'sticky left-[45px] sm:left-[60px] z-20 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.1)]' : ''} border-r border-outline-variant w-[95px] min-w-[95px] sm:w-[140px]`} />
-                                    <th className={`px-3 py-3 text-left type-title-s text-on-surface min-w-[180px] ${enableStickyColumns ? 'sticky left-[140px] sm:left-[200px] z-20 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.05)]' : ''} bg-surface-container-high border-r border-outline-variant`}>{t("page.musicMeta.table.songName")}</th>
-                                    <TableHeader field="music_time" main={t("page.musicMeta.table.duration")} sub={t("page.musicMeta.units.seconds")} center className="w-[80px]" />
-                                    <TableHeader field="event_rate" main={t("page.musicMeta.table.eventRate")} center className="w-[100px]" />
-                                    <TableHeader field="base_score" main={t("page.musicMeta.table.baseScore")} center className="min-w-[100px]" />
-                                    <TableHeader field="fever_score" main="Fever" center className="min-w-[100px]" />
-                                    {modeFields.cycles && <TableHeader field={modeFields.cycles} main={t("page.musicMeta.table.cycles")} sub={t("page.musicMeta.table.baseCycles")} center className="min-w-[90px]" />}
-                                    <TableHeader field={modeFields.score} main={t("page.musicMeta.table.score")} sub={t("page.musicMeta.units.pspi")} center className="min-w-[100px]" />
-                                    <TableHeader field={modeFields.pt} main={t("page.musicMeta.table.eventPt")} sub={t("page.musicMeta.units.pspi")} center className="min-w-[100px]" />
-                                    {modeFields.hourly && <TableHeader field={modeFields.hourly} main={t("page.musicMeta.table.hourly")} sub={t("page.musicMeta.units.pspi")} center className="min-w-[100px]" />}
+                                    {columns.slice(0, 2).map(renderHeading)}
+                                    <th scope="col" className="sticky left-0 top-0 z-20 w-[150px] min-w-[150px] border-r border-outline-variant bg-surface-container-high px-3 py-3 text-left type-title-s text-on-surface sm:left-[200px] sm:w-auto sm:min-w-[180px]">{t("page.musicMeta.table.songName")}</th>
+                                    {columns.slice(2).map(renderHeading)}
                                 </tr>
                             </thead>
                             <tbody>
@@ -713,13 +720,18 @@ function MusicMetaContent() {
                                     const music = musicMap.get(meta.music_id);
                                     return (
                                         <tr key={`${meta.music_id}-${meta.difficulty}`} className="transition-colors group">
-                                            <td className={`px-3 py-3 font-mono text-on-surface-variant text-center ${enableStickyColumns ? 'sticky left-0 z-10' : ''} border-r border-outline-variant ${rowBgClass}`}>{meta.music_id}</td>
-                                            <td className={`px-3 py-3 ${enableStickyColumns ? 'sticky left-[45px] sm:left-[60px] z-10 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.1)]' : ''} border-r border-outline-variant ${rowBgClass}`}><DifficultyBadge musicId={meta.music_id} difficulty={meta.difficulty} /></td>
-                                            <td className={`px-3 py-3 ${enableStickyColumns ? 'sticky left-[140px] sm:left-[200px] z-10 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.05)]' : ''} border-r border-outline-variant ${rowBgClass}`}>
-                                                <Link href={`/music/${meta.music_id}`} className="text-on-surface group-hover:text-primary font-medium transition-colors line-clamp-1" title={music?.title}>
-                                                    {music?.title || `Music ${meta.music_id}`}
+                                            <td className={cn("px-3 py-3 font-mono text-on-surface-variant text-center border-r border-outline-variant max-sm:hidden sm:sticky sm:left-0 sm:z-[5]", rowBgClass)}>{meta.music_id}</td>
+                                            <td className={cn("px-3 py-3 text-center border-r border-outline-variant max-sm:hidden sm:sticky sm:left-[60px] sm:z-[5]", rowBgClass)}>{renderDifficulty(meta.music_id, meta.difficulty)}</td>
+                                            <th scope="row" className={cn("sticky left-0 z-[5] px-3 py-2.5 text-left font-normal border-r border-outline-variant shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] sm:left-[200px] sm:py-3", rowBgClass)}>
+                                                <Link href={`/music/${meta.music_id}`} className="focus-ring line-clamp-2 rounded-md3-xs font-medium text-on-surface transition-colors group-hover:text-primary sm:line-clamp-1" title={music?.title}>
+                                                    {music?.title}
                                                 </Link>
-                                            </td>
+                                                {!ownMusicIds.has(meta.music_id) && <span className="max-sm:hidden">{spoilerBadge}</span>}
+                                                <span className="mt-1 flex items-center gap-1.5 type-label-s text-on-surface-variant sm:hidden">
+                                                    {renderDifficulty(meta.music_id, meta.difficulty, true)}
+                                                    <span className="font-mono">#{meta.music_id}</span>
+                                                </span>
+                                            </th>
                                             <td className={`px-3 py-3 text-on-surface-variant font-mono text-center ${rowBgClass}`}>{meta.music_time.toFixed(1)}</td>
                                             <td className={`px-3 py-3 text-on-surface-variant font-mono text-center ${rowBgClass}`}>{meta.event_rate}%</td>
                                             <td className={`px-3 py-3 text-on-surface-variant font-mono text-center ${rowBgClass}`}>{(meta.base_score * 100).toFixed(2)}%</td>
@@ -734,13 +746,13 @@ function MusicMetaContent() {
                             </tbody>
                         </table>
                     </div>
-                    <Pagination />
+                    {pagination}
                 </>
             )}
 
             {/* PSPI Explanation & Credits */}
-            <PSPIExplanation />
-            <CreditsSection />
+            {pspiExplanation}
+            {creditsSection}
         </PageContainer>
     );
 }

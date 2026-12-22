@@ -8,6 +8,7 @@ import { cn, withOverrides } from "./cn";
 import { Icon } from "./Icon";
 import { mdCheck, mdKeyboardArrowDown } from "./icons";
 import { moveFocus, OverlayParentContext, useOverlay } from "./useOverlay";
+import { usePopupExit, FrozenWhileLeaving } from "./usePopupExit";
 
 export interface SelectOption<T extends string | number> {
     value: T;
@@ -124,6 +125,7 @@ export function Select<T extends string | number>({
         if (restore) focusTrigger();
     }, [focusTrigger]);
     const { mounted, overlayRef, overlayContext, onFocusCapture, isTopOverlay } = useOverlay(isOpen, close, { syncHistory: false, modal: false, autoFocus: false });
+    const { shown, leaving } = usePopupExit(isOpen);
     const setQuery = (next: string) => {
         if (searchValue === undefined) setLocalSearch(next);
         onSearchChange?.(next);
@@ -290,11 +292,12 @@ export function Select<T extends string | number>({
                     {options.map((option) => <option key={`${typeof option.value}:${option.value}`} value={String(option.value)} disabled={option.disabled}>{optionText(option)}</option>)}
                 </select>
             )}
-            {mounted && isOpen && position && createPortal(
+            {mounted && shown && position && createPortal(
                 <OverlayParentContext.Provider value={overlayContext}>
                     <div ref={overlayRef} onFocusCapture={onFocusCapture} style={{ left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight }}
                         role="listbox" id={listId} aria-label={listLabel ?? label ?? ariaLabel} tabIndex={-1} data-placement={position.opensUpward ? "top" : "bottom"}
-                        onKeyDown={handleKeyDown} className="md3-menu-enter fixed z-[300] overflow-y-auto overscroll-contain rounded-md3-lg bg-surface-container-low p-1 text-on-surface shadow-elev-2 outline-none">
+                        inert={leaving} onKeyDown={handleKeyDown} className={cn(leaving ? "md3-menu-exit" : "md3-menu-enter", "fixed z-[300] overflow-y-auto overscroll-contain rounded-md3-lg bg-surface-container-low p-1 text-on-surface shadow-elev-2 outline-none")}>
+                        <FrozenWhileLeaving live={isOpen}>
                         {visible.length === 0 && <div className="px-4 py-3 type-body-m text-on-surface-variant" role="presentation">{noOptionsLabel ?? t("common.md3.selectNoOptions")}</div>}
                         {visible.map((option, index) => (
                             <React.Fragment key={`${typeof option.value}:${option.value}`}>
@@ -313,6 +316,7 @@ export function Select<T extends string | number>({
                                 </div>
                             </React.Fragment>
                         ))}
+                        </FrozenWhileLeaving>
                     </div>
                 </OverlayParentContext.Provider>, document.body,
             )}

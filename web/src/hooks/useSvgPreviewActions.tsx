@@ -4,7 +4,7 @@ import { RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { IconButton } from "@/components/md3/Button";
 import { mdCheck, mdContentCopy, mdDownload, mdRefresh } from "@/components/md3/icons";
-import { copyImageBlob, createSvgPreviewBlob, saveImageBlob } from "@/lib/imageActions";
+import { copyImageBlob, createSvgPreviewBlob, saveBlob } from "@/lib/imageActions";
 
 interface UseSvgPreviewActionsOptions {
     isOpen: boolean;
@@ -99,7 +99,7 @@ export function useSvgPreviewActions({
 
         try {
             const blob = await createSvgPreviewBlob(previewSvg);
-            if (!(await saveImageBlob(blob, fileName))) return;
+            if (!(await saveBlob(blob, fileName))) return;
             setSaveSuccess(true);
             if (saveResetTimerRef.current) {
                 window.clearTimeout(saveResetTimerRef.current);

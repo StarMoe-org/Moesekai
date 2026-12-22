@@ -36,6 +36,7 @@ import {
     mdWandStars,
 } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
@@ -95,6 +96,8 @@ function parseCharsParam(raw: string | null): number[] {
 export default function StorySearchClient() {
     const searchParams = useSearchParams();
     const { t } = useI18n();
+    const { notify, notice } = useNotice();
+    const handleCopyFailed = useCallback(() => notify(t("common.action.copyUnavailable")), [notify, t]);
     const { serverSource, hasHydratedThemeSettings } = useTheme();
 
     const [mode, setMode] = useState<StorySearchMode>("local");
@@ -975,6 +978,7 @@ export default function StorySearchClient() {
                                 isRegex={isRegex}
                                 caseSensitive={caseSensitive}
                                 lookup={linkLookup}
+                                onCopyFailed={handleCopyFailed}
                             />
                         ))}
                     </div>
@@ -1001,6 +1005,7 @@ export default function StorySearchClient() {
                     onLoadMore={loadMore}
                 />
             </PageContainer>
+            {notice}
         </MainLayout>
     );
 }

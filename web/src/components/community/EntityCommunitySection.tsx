@@ -276,6 +276,7 @@ export function EntityCommunitySection({
                         key={targetKey}
                         targetType={targetType}
                         targetId={normalizedTargetId}
+                        hideHeading={hasRelatedPosts}
                         onCommentCountChange={setCommentCount}
                     />
                 ) : postsLoading ? (

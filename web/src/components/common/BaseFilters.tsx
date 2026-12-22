@@ -125,6 +125,11 @@ function FilterSearchInput({ value, onChange, placeholder, className }: FilterSe
             e.stopPropagation();
             return;
         }
+        // The results are already there: the on-screen keyboard only covers the rest of the filters.
+        if (e.key === "Enter" && window.matchMedia("(pointer: coarse)").matches) {
+            e.currentTarget.blur();
+            return;
+        }
         if (e.key === "Escape") {
             if (localValue) {
                 e.preventDefault();
@@ -146,6 +151,12 @@ function FilterSearchInput({ value, onChange, placeholder, className }: FilterSe
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
             onKeyDown={handleKeyDown}
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             className={withOverrides("h-10 w-full rounded-md3-md bg-surface-container-high pl-10 pr-10 type-body-m text-on-surface placeholder:text-on-surface-variant caret-primary outline-none transition-shadow duration-150 focus:shadow-[inset_0_0_0_2px_var(--md-sys-color-primary)]", className)}
         />
     );
@@ -157,7 +168,7 @@ function FilterSearchInput({ value, onChange, placeholder, className }: FilterSe
  * one flat sheet, while filled chips sit on it like the search field does.
  */
 const MD3_CHIP_BASE =
-    "state-layer focus-ring relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md3-sm border px-3 py-1 type-label-l cursor-pointer transition-colors duration-150 ease-md3-standard";
+    "state-layer focus-ring relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md3-sm border px-3 py-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 type-label-l cursor-pointer transition-colors duration-150 ease-md3-standard";
 const MD3_CHIP_SELECTED = `${MD3_CHIP_BASE} border-transparent bg-primary-container text-on-primary-container`;
 const MD3_CHIP_UNSELECTED = `${MD3_CHIP_BASE} border-transparent bg-surface-container-high text-on-surface`;
 
@@ -286,11 +297,12 @@ export default function BaseFilters({
                 {searchHelp && (
                     <button
                         type="button"
+                        data-shortcut-search="true"
                         onClick={() => setShowSearchHelp(v => !v)}
                         aria-label={t("search.syntax.title")}
                         aria-expanded={showSearchHelp}
                         className={cn(
-                            "state-layer focus-ring absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full type-label-l",
+                            "state-layer focus-ring absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 after:absolute after:-inset-1.5 cursor-pointer items-center justify-center rounded-full type-label-l",
                             showSearchHelp ? "bg-primary text-on-primary" : "text-on-surface-variant",
                         )}
                     >
@@ -316,7 +328,7 @@ export default function BaseFilters({
                         <button
                             type="button"
                             onClick={onReset}
-                            className="state-layer focus-ring -mr-2 h-8 cursor-pointer rounded-full px-3 type-label-l text-primary"
+                            className="state-layer focus-ring -mr-2 h-8 cursor-pointer pointer-coarse:h-10 rounded-full px-3 type-label-l text-primary"
                         >
                             {t("common.filter.reset")}
                         </button>
@@ -413,7 +425,7 @@ export default function BaseFilters({
                         <button
                             type="button"
                             onClick={(event) => { event.stopPropagation(); onReset(); }}
-                            className="state-layer focus-ring -my-1 h-8 cursor-pointer rounded-full px-2 type-label-l text-primary"
+                            className="state-layer focus-ring -my-1 h-8 cursor-pointer pointer-coarse:h-10 rounded-full px-2 type-label-l text-primary"
                         >
                             {t("common.filter.reset")}
                         </button>

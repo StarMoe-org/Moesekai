@@ -131,6 +131,7 @@ async function readerStubs(pendingTranslation, translationRequests) {
   const parts = await importWebTypeScript("src/app/story/card/cardStoryParts.ts");
   const areas = await importWebTypeScript("src/app/story/area/areaCategory.ts");
   const t = (key) => key;
+  const setDetailName = () => {};
   const passthrough = ({ children }) => React.createElement("div", null, children);
   return {
     useParams: null,
@@ -164,6 +165,7 @@ async function readerStubs(pendingTranslation, translationRequests) {
     getCardThumbnailUrl: () => "/thumbnail.webp",
     useTheme: () => ({ assetSource: "main", serverSource: "jp", useLLMTranslation: true }),
     useI18n: () => ({ locale: "zh-CN", t }),
+    useBreadcrumb: () => ({ setDetailName }),
     fetchStoryAssetFromMirror: async (_kind, _assetSource, { scenarioId }) => ({ scenarioId }),
     StoryAssetMissingError: class StoryAssetMissingError extends Error {},
     processScenarioForDisplay: async (raw) => ({ characters: [], actions: [{ type: 1, body: SCRIPT_LINES[raw.scenarioId] }] }),

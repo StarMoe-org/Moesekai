@@ -24,6 +24,14 @@ export default function ScrollToTop() {
         return () => window.removeEventListener("scroll", onScroll);
     }, []);
 
+    // A message at the foot of a narrow page goes above this button (Snackbar).
+    useEffect(() => {
+        if (!isVisible) return;
+        const { style } = document.documentElement;
+        style.setProperty("--scroll-top-height", "60px");
+        return () => { style.removeProperty("--scroll-top-height"); };
+    }, [isVisible]);
+
     const filterFabVisible = hasFilters && !isOpen;
 
     const scrollToTop = () => {

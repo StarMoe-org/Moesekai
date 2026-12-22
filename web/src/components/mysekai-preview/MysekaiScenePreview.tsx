@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, ErrorState, Select } from "@/components/md3";
+import { Button, ErrorState, Select, Slider } from "@/components/md3";
 import { mdCenterFocusStrong, mdRefresh } from "@/components/md3/icons";
 
 import { useI18n } from "@/contexts/I18nContext";
@@ -320,13 +320,12 @@ export default function MysekaiScenePreview({
                             <span>{t("page.mysekaiPreview.preview.backWall")}</span>
                             <span>{Math.round(backWallOpacity * 100)}%</span>
                         </span>
-                        <input
-                            type="range"
+                        <Slider
                             min={0}
                             max={100}
                             value={Math.round(backWallOpacity * 100)}
-                            onChange={(event) => setBackWallOpacity(Number(event.target.value) / 100)}
-                            className="mt-2 w-full accent-primary"
+                            onValueChange={(value) => setBackWallOpacity(value / 100)}
+                            className="-mt-1"
                         />
                     </label>
                     <label className="block">
@@ -334,14 +333,13 @@ export default function MysekaiScenePreview({
                             <span>{t("page.mysekaiPreview.preview.sensitivity")}</span>
                             <span>{Math.round(lookSensitivity * 100)}%</span>
                         </span>
-                        <input
-                            type="range"
+                        <Slider
                             min={25}
                             max={220}
                             step={5}
                             value={Math.round(lookSensitivity * 100)}
-                            onChange={(event) => setLookSensitivity(Math.max(0.25, Math.min(2.2, Number(event.target.value) / 100)))}
-                            className="mt-2 w-full accent-primary"
+                            onValueChange={(value) => setLookSensitivity(Math.max(0.25, Math.min(2.2, value / 100)))}
+                            className="-mt-1"
                         />
                     </label>
                 </div>

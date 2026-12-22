@@ -170,13 +170,13 @@ export async function createSvgPreviewBlob(svgElement: SVGSVGElement): Promise<B
 }
 
 /**
- * Saves an image; false when the reader closed the share sheet without choosing anything.
+ * Saves an image, or any other file; false when the reader closed the share sheet without choosing anything.
  *
  * On an iPhone or iPad a download goes to the Files app, so the system's share sheet is offered
  * instead: it saves to Photos and sends to other apps. It only opens shortly after a tap; when it
  * cannot, the image is downloaded as everywhere else.
  */
-export async function saveImageBlob(blob: Blob, fileName: string): Promise<boolean> {
+export async function saveBlob(blob: Blob, fileName: string): Promise<boolean> {
     const safeName = ensureFileExtension(sanitizeFileName(fileName), blob.type);
 
     if (isAppleMobile()) {
@@ -232,7 +232,7 @@ export async function saveImageFromUrl(
     fileName: string,
 ): Promise<boolean> {
     const blob = await fetchImageBlob(imageUrl);
-    return saveImageBlob(blob, fileName);
+    return saveBlob(blob, fileName);
 }
 
 export function copyImageFromUrl(imageUrl: string): Promise<void> {

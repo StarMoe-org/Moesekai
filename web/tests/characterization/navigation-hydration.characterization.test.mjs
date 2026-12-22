@@ -655,6 +655,7 @@ test("Enter on a focused button or link is left to the browser, and opens the cu
   const usePageListShortcuts = await importTsxComponent("src/hooks/usePageListShortcuts.ts", `
     const { useCallback, useEffect, useRef } = globalThis.__moesekaiNavigationHydration.React;
     const { getShortcutById, isEditableEventTarget, isKeyboardEventComposing, matchesShortcutCombo, parseShortcutCombos } = globalThis.__moesekaiNavigationHydration.shortcuts;
+    const FILTER_DRAWER_ID = "filter-drawer";
   `, "usePageListShortcuts");
   function Page() {
     const [rootRef] = React.useState(() => ({ current: null }));

@@ -28,6 +28,7 @@ export default function VirtualLiveItem({ virtualLive, isSpoiler }: VirtualLiveI
         month: "short",
         day: "numeric",
     });
+    const formatDay = (timestamp: number) => formatLocaleDate(timestamp, { year: "numeric", month: "2-digit", day: "2-digit" });
 
     return (
         <Card href={`/live/${virtualLive.id}`} variant="elevated" className="group h-full" data-shortcut-item="true">
@@ -94,6 +95,7 @@ export default function VirtualLiveItem({ virtualLive, isSpoiler }: VirtualLiveI
                     </h3>
 
                     {/* Date Range */}
+                    <p className="type-label-m tabular-nums text-on-surface-variant sm:hidden">{formatDay(virtualLive.startAt)} ~ {formatDay(virtualLive.endAt)}</p>
                     <div className="type-label-m text-on-surface-variant hidden sm:block">
                         <div className="flex items-center gap-1">
                             <Icon path={mdCalendarMonth} size={14} />

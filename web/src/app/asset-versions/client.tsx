@@ -8,6 +8,7 @@ import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import DirectoryTreeSidebar from "@/components/common/DirectoryTreeSidebar";
 import ExplorerSplitPane from "@/components/common/ExplorerSplitPane";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { usePageServer } from "@/hooks/usePageServer";
@@ -180,6 +181,7 @@ function FilterChip({ selected, selectedClassName, onClick, children }: {
 function AssetVersionsContent() {
     const { assetSource } = useTheme();
     const { t, formatNumber, formatDate } = useI18n();
+    const { notify, notice } = useNotice();
 
     // ==================== Query & layout states ====================
 
@@ -788,12 +790,12 @@ function AssetVersionsContent() {
     };
 
     const handleCopyToClipboard = (text: string) => {
+        const failed = () => notify(/^https?:/.test(text) ? t("common.action.copyLinkFailed", { link: text }) : t("common.action.copyUnavailable"));
+        if (!navigator.clipboard) return failed();
         navigator.clipboard.writeText(text).then(() => {
             setCopyFeedback(true);
             setTimeout(() => setCopyFeedback(false), 2000);
-        }).catch(err => {
-            console.error("Clipboard copy failed:", err);
-        });
+        }, failed);
     };
 
     const toggleSortColumn = (col: "path" | "size") => {
@@ -2122,6 +2124,7 @@ function AssetVersionsContent() {
 
             {/* Terms of Service Overlay Modal */}
             <AssetTosModal open={showTos} onOpenChange={setShowTos} />
+            {notice}
         </PageContainer>
     );
 }

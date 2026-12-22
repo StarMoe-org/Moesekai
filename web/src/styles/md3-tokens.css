@@ -477,6 +477,16 @@
     animation: md3-menu-enter var(--md-sys-motion-duration-medium1) var(--ease-md3-emphasized-decelerate) both;
 }
 
+/* Leaving is quicker than arriving, and nothing presses it any more (usePopupExit). */
+@keyframes md3-menu-exit {
+    to { opacity: 0; transform: scale(0.98); }
+}
+
+.md3-menu-exit {
+    pointer-events: none;
+    animation: md3-menu-exit var(--md-sys-motion-duration-short2) var(--ease-md3-emphasized-accelerate) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .md3-menu-enter { animation-duration: 1ms; }
+    .md3-menu-enter, .md3-menu-exit { animation-duration: 1ms; }
 }

@@ -28,7 +28,7 @@ import {
     type ScoreControlResult,
     type SmartRoutePlan,
 } from "@/lib/score-control/score-control-calculator";
-import { Banner, Button, CircularProgress, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
+import { Banner, Button, CircularProgress, Collapse, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
 import { mdAllInclusive, mdCalculate, mdCheckCircle, mdInfo, mdKeyboardArrowDown, mdListAlt, mdRoute, mdSettings, mdStop, mdStyle, mdTune } from "@/components/md3/icons";
 import "./score-control.css";
 
@@ -1020,7 +1020,7 @@ export default function ScoreControlClient() {
                                 onChange={(e) => setTargetPT(Number(e.target.value))}
                                 placeholder="698"
                                 min={1}
-                                className="sc-number-input h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
+                                className="h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
                             />
                             <p className="mt-1 text-xs text-on-surface-variant">
                                 {t("page.scoreControl.targetPtHint")}
@@ -1038,7 +1038,7 @@ export default function ScoreControlClient() {
                                 placeholder="5"
                                 min={0}
                                 max={435}
-                                className="sc-number-input h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
+                                className="h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
                             />
                             <p className="mt-1 text-xs text-on-surface-variant">
                                 {t("page.scoreControl.minBonusHint")}
@@ -1056,7 +1056,7 @@ export default function ScoreControlClient() {
                                 placeholder="200"
                                 min={0}
                                 max={435}
-                                className="sc-number-input h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
+                                className="h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
                             />
                             <p className="mt-1 text-xs text-on-surface-variant">
                                 {t("page.scoreControl.maxBonusHint")}
@@ -1357,6 +1357,8 @@ export default function ScoreControlClient() {
                                     <div key={idx} className="bg-surface-card border border-outline-variant/70 rounded-md3-lg overflow-hidden">
                                         <button
                                             onClick={() => setExpandedRoute(isExpanded ? null : idx)}
+                                            aria-expanded={isExpanded}
+                                            aria-controls={`score-route-${idx}`}
                                             className="state-layer focus-ring w-full px-5 py-4 flex items-center justify-between text-left"
                                         >
                                             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
@@ -1385,7 +1387,7 @@ export default function ScoreControlClient() {
                                             <Icon path={mdKeyboardArrowDown} size={24} className={`text-on-surface-variant transition-transform flex-shrink-0 ml-2 ${isExpanded ? "rotate-180" : ""}`} />
                                         </button>
 
-                                        {isExpanded && (
+                                        <Collapse open={isExpanded} id={`score-route-${idx}`}>{() => (
                                             <div className="border-t border-outline-variant px-5 py-4 space-y-3">
                                                 {plan.steps.map((step, si) => (
                                                     <div key={si} className={`rounded-md3-md p-4 ${step.isAFK ? "bg-tertiary-container/40" : "bg-secondary-container/40"}`}>
@@ -1452,7 +1454,7 @@ export default function ScoreControlClient() {
                                                     <span className="text-tertiary type-label-l">{t("page.scoreControl.exactlyAchieved")}</span>
                                                 </div>
                                             </div>
-                                        )}
+                                        )}</Collapse>
                                     </div>
                                 );
                             })}
@@ -1623,7 +1625,7 @@ export default function ScoreControlClient() {
                                         const isExpanded = infiniteExpandedIdx === idx;
                                         return (
                                             <div key={idx} className="bg-surface-card border border-outline-variant/70 rounded-md3-lg overflow-hidden">
-                                                <button onClick={() => setInfiniteExpandedIdx(isExpanded ? null : idx)} className="state-layer focus-ring w-full px-5 py-4 flex items-center justify-between text-left">
+                                                <button onClick={() => setInfiniteExpandedIdx(isExpanded ? null : idx)} aria-expanded={isExpanded} aria-controls={`score-rate-${idx}`} className="state-layer focus-ring w-full px-5 py-4 flex items-center justify-between text-left">
                                                     <div className="flex items-center gap-2.5 flex-wrap min-w-0">
                                                         <span className="type-title-s text-on-surface whitespace-nowrap">#{idx + 1}</span>
                                                         <span className="type-label-s text-on-tertiary-container bg-tertiary-container px-2 py-0.5 rounded-md3-sm whitespace-nowrap">{t("page.scoreControl.rateBadge", { rate: result.eventRate })}</span>
@@ -1633,7 +1635,7 @@ export default function ScoreControlClient() {
                                                     <Icon path={mdKeyboardArrowDown} size={24} className={`text-on-surface-variant transition-transform flex-shrink-0 ml-2 ${isExpanded ? "rotate-180" : ""}`} />
                                                 </button>
 
-                                                {isExpanded && (
+                                                <Collapse open={isExpanded} id={`score-rate-${idx}`}>{() => (
                                                     <div className="border-t border-outline-variant px-5 py-4 space-y-3">
                                                         {/* Songs with cover images */}
                                                         <div className="rounded-md3-md p-3 border border-outline-variant bg-surface-container-low">
@@ -1696,7 +1698,7 @@ export default function ScoreControlClient() {
                                                             </div>
                                                         ))}
                                                     </div>
-                                                )}
+                                                )}</Collapse>
                                             </div>
                                         );
                                     })}

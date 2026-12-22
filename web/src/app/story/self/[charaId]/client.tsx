@@ -12,6 +12,7 @@ import { getCharacterIconUrl } from "@/lib/assets";
 import { IGameChara, ICharaProfile } from "@/types/types";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import { fetchStoryAssetFromMirror, StoryAssetMissingError } from "@/lib/storyAsset";
 import { processScenarioForDisplay } from "@/lib/storyLoader";
 import { IProcessedScenarioData } from "@/types/story";
@@ -24,6 +25,7 @@ const EntityCommunitySection = dynamic(
 
 export default function StorySelfReaderClient() {
     const params = useParams();
+    const { setDetailName } = useBreadcrumb();
     const { serverSource, assetSource, hasHydratedThemeSettings } = useTheme();
     const { t } = useI18n();
     const charaId = Number(params.charaId);
@@ -74,6 +76,7 @@ export default function StorySelfReaderClient() {
 
                 const charaName = `${c.firstName ?? ""}${c.givenName}`;
                 document.title = t("page.story.self.documentTitle", { name: charaName });
+                setDetailName(charaName);
 
                 await Promise.all([
                     loadPart(scenarioId1, setYear1, setMissing1, setError1),

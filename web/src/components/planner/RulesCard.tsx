@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
-import { Banner, Button, Chip, SegmentedButton, Surface } from "@/components/md3";
+import { Banner, Button, Chip, Collapse, SegmentedButton, Surface } from "@/components/md3";
 import { mdKeyboardArrowDown, mdKeyboardArrowUp, mdRefresh } from "@/components/md3/icons";
 import { getCharacterName } from "@/lib/i18n";
 import type {
@@ -257,7 +257,7 @@ export default function RulesCard({ rules, overrides, onOverridesChange, scope, 
                 </div>
             </div>
 
-            {expanded && (
+            <Collapse open={expanded}>{() => (
                 <dl className="mt-3 pt-1 border-t border-outline-variant divide-y divide-outline-variant">
                     <RuleRow
                         label={t("page.predictionPlanner.rules.items.chapters")}
@@ -362,7 +362,7 @@ export default function RulesCard({ rules, overrides, onOverridesChange, scope, 
                         )}
                     </RuleRow>
                 </dl>
-            )}
+            )}</Collapse>
         </Surface>
     );
 }

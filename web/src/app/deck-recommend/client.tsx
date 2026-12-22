@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useId, useRef, useCallback, useMemo } from "react";
 import Link from "@/components/LocalizedLink";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
@@ -57,7 +57,7 @@ import {
     resolveDeckAccount,
 } from "@/lib/deck-recommend/planner-args";
 import { useDeckEngine } from "@/lib/deck-recommend/use-deck-engine";
-import { Banner, Button, CircularProgress, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
+import { Banner, Button, CircularProgress, Collapse, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
 import { mdAccountCircle, mdCheck, mdContentCopy, mdDelete, mdKeyboardArrowDown, mdLeaderboard, mdPlayArrow, mdSave } from "@/components/md3/icons";
 import "./deck-recommend.css";
 
@@ -475,6 +475,7 @@ function DeckRow({
 }: DeckRowProps) {
     const { t } = useI18n();
     const [expanded, setExpanded] = useState(false);
+    const detailsId = useId();
     const [showRanking, setShowRanking] = useState(false);
 
     const masterById = useMemo(() => new Map(cardsMaster.map((c) => [c.id, c])), [cardsMaster]);
@@ -502,6 +503,8 @@ function DeckRow({
             <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
+                aria-expanded={expanded}
+                aria-controls={detailsId}
                 className="state-layer focus-ring w-full flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 p-3 sm:p-4 text-left"
             >
                 <div className="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto min-w-0">
@@ -565,7 +568,7 @@ function DeckRow({
                 </div>
                 <Icon path={mdKeyboardArrowDown} size={20} className={`text-on-surface-variant transition-transform flex-shrink-0 hidden sm:block ${expanded ? "rotate-180" : ""}`} />
             </button>
-            {expanded && (
+            <Collapse open={expanded} id={detailsId}>{() => (
                 <div className="px-3 sm:px-4 pb-3 sm:pb-4 border-t border-outline-variant">
                     <div className="py-2.5 flex flex-wrap items-center gap-2 sm:gap-3 text-xs border-b border-outline-variant">
                         <div className="flex items-center gap-1.5 bg-surface-container-low border border-outline-variant rounded-md3-sm px-2.5 py-1.5">
@@ -636,7 +639,7 @@ function DeckRow({
                         </table>
                     </div>
                 </div>
-            )}
+            )}</Collapse>
         </div>
     );
 }

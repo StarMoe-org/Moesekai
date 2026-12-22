@@ -9,12 +9,15 @@ import {
     parseShortcutCombos,
     type ParsedShortcutCombo,
 } from "@/lib/shortcuts";
+import { FILTER_DRAWER_ID } from "@/lib/filter-summary";
 
 interface UsePageListShortcutsOptions {
     rootRef: RefObject<HTMLElement | null>;
     disabled?: boolean;
     /** Changing it (e.g. on navigation, when the root outlives the page) forgets the focused item. */
     resetKey?: string;
+    /** Shows the page's filter panel; absent on pages without filters. */
+    openFilters?: () => void;
 }
 
 const LIST_ITEM_FALLBACK_SELECTOR = "a.group.block[href], a.block.group[href]";
@@ -57,7 +60,7 @@ function isElementDisabled(element: HTMLElement): boolean {
 function isElementEligible(element: HTMLElement): boolean {
     if (!isElementVisible(element)) return false;
     if (isElementDisabled(element)) return false;
-    if (element.closest("[data-shortcut-ignore='true']")) return false;
+    if (element.closest("[data-shortcut-ignore='true'], [inert]")) return false;
     return true;
 }
 
@@ -98,10 +101,24 @@ function getFilterTarget(root: HTMLElement): HTMLElement | null {
         .find((element) => isElementEligible(element));
     if (!panel) return null;
 
+    // The search field has a shortcut of its own.
     const firstInteractive = Array.from(panel.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR))
-        .find((element) => isElementEligible(element));
+        .find((element) => isElementEligible(element) && element.dataset.shortcutSearch !== "true");
 
     return firstInteractive ?? panel;
+}
+
+/** The page itself first, then the filter panel, which is mounted beside it. */
+function findInPageOrFilters<T>(root: HTMLElement | null, find: (root: HTMLElement) => T | null): T | null {
+    const drawer = document.getElementById(FILTER_DRAWER_ID);
+    return (root && find(root)) ?? (drawer && find(drawer)) ?? null;
+}
+
+/** Runs `attempt` once the panel that was just opened has rendered. */
+function onceRendered(attempt: () => boolean, frames = 10) {
+    requestAnimationFrame(() => {
+        if (!attempt() && frames > 0) onceRendered(attempt, frames - 1);
+    });
 }
 
 function getLoadMoreButton(root: HTMLElement): HTMLButtonElement | null {
@@ -127,7 +144,7 @@ function getCurrentFocusedIndex(items: HTMLElement[], focusedItem: HTMLElement |
     return -1;
 }
 
-export function usePageListShortcuts({ rootRef, disabled = false, resetKey }: UsePageListShortcutsOptions) {
+export function usePageListShortcuts({ rootRef, disabled = false, resetKey, openFilters }: UsePageListShortcutsOptions) {
     const focusedItemRef = useRef<HTMLElement | null>(null);
     const lastFocusedIndexRef = useRef<number>(-1);
 
@@ -205,30 +222,34 @@ export function usePageListShortcuts({ rootRef, disabled = false, resetKey }: Us
     }, [rootRef]);
 
     const focusSearchInput = useCallback(() => {
-        const root = rootRef.current;
-        if (!root) return;
-
-        const input = getSearchInput(root);
-        if (!input) return;
-
-        clearFocusedItem();
-        input.focus({ preventScroll: true });
-        input.select();
-        input.scrollIntoView({ block: "nearest" });
-    }, [clearFocusedItem, rootRef]);
+        const attempt = () => {
+            const input = findInPageOrFilters(rootRef.current, getSearchInput);
+            if (!input) return false;
+            clearFocusedItem();
+            input.focus({ preventScroll: true });
+            input.select();
+            input.scrollIntoView({ block: "nearest" });
+            return true;
+        };
+        if (attempt() || !openFilters) return;
+        openFilters();
+        onceRendered(attempt);
+    }, [clearFocusedItem, openFilters, rootRef]);
 
     const focusFilters = useCallback(() => {
-        const root = rootRef.current;
-        if (!root) return;
-
-        const filterTarget = getFilterTarget(root);
-        if (!filterTarget) return;
-
-        clearFocusedItem();
-        ensureFocusable(filterTarget);
-        filterTarget.focus({ preventScroll: true });
-        filterTarget.scrollIntoView({ block: "nearest" });
-    }, [clearFocusedItem, rootRef]);
+        const attempt = () => {
+            const filterTarget = findInPageOrFilters(rootRef.current, getFilterTarget);
+            if (!filterTarget) return false;
+            clearFocusedItem();
+            ensureFocusable(filterTarget);
+            filterTarget.focus({ preventScroll: true });
+            filterTarget.scrollIntoView({ block: "nearest" });
+            return true;
+        };
+        if (attempt() || !openFilters) return;
+        openFilters();
+        onceRendered(attempt);
+    }, [clearFocusedItem, openFilters, rootRef]);
 
     const triggerLoadMore = useCallback(() => {
         const root = rootRef.current;
@@ -280,11 +301,13 @@ export function usePageListShortcuts({ rootRef, disabled = false, resetKey }: Us
             if (event.defaultPrevented || isKeyboardEventComposing(event)) return;
             if (isEditableEventTarget(event.target)) return;
 
+            const isInFilters = event.target instanceof HTMLElement && event.target.closest(`#${FILTER_DRAWER_ID}`) !== null;
             if (
                 event.target instanceof Node &&
                 event.target !== document.body &&
                 event.target !== document.documentElement &&
-                !root.contains(event.target)
+                !root.contains(event.target) &&
+                !isInFilters
             ) {
                 return;
             }
@@ -305,6 +328,23 @@ export function usePageListShortcuts({ rootRef, disabled = false, resetKey }: Us
                 return;
             }
 
+            const isFocusSearch = LIST_SEARCH_COMBOS.some((combo) => matchesShortcutCombo(event, combo));
+            if (isFocusSearch) {
+                event.preventDefault();
+                focusSearchInput();
+                return;
+            }
+
+            const isFocusFilter = LIST_FILTERS_COMBOS.some((combo) => matchesShortcutCombo(event, combo));
+            if (isFocusFilter) {
+                event.preventDefault();
+                focusFilters();
+                return;
+            }
+
+            // From the filter panel one only moves about: what follows acts on the list.
+            if (isInFilters) return;
+
             const isOpenItem = LIST_OPEN_COMBOS.some((combo) => matchesShortcutCombo(event, combo));
             if (isOpenItem) {
                 // Enter on a focused link or button is its own: cancelling it left every button on the page dead.
@@ -319,20 +359,6 @@ export function usePageListShortcuts({ rootRef, disabled = false, resetKey }: Us
                 // Only a focused item claims Escape: with none, it stays free for whatever else is open.
                 if (focusedItemRef.current) event.preventDefault();
                 clearFocusedItem(true);
-                return;
-            }
-
-            const isFocusSearch = LIST_SEARCH_COMBOS.some((combo) => matchesShortcutCombo(event, combo));
-            if (isFocusSearch) {
-                event.preventDefault();
-                focusSearchInput();
-                return;
-            }
-
-            const isFocusFilter = LIST_FILTERS_COMBOS.some((combo) => matchesShortcutCombo(event, combo));
-            if (isFocusFilter) {
-                event.preventDefault();
-                focusFilters();
                 return;
             }
 

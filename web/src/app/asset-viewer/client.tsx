@@ -6,6 +6,7 @@ import MainLayout from "@/components/MainLayout";
 import BaseFilters, { FilterSection, FilterButton } from "@/components/common/BaseFilters";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { usePageServer } from "@/hooks/usePageServer";
 import { useAutoLoadMore } from "@/hooks/useAutoLoadMore";
@@ -236,6 +237,7 @@ function compareNames(a: string, b: string, sortOrder: "asc" | "desc"): number {
 
 function AssetViewerContent() {
     const { t, formatNumber, locale } = useI18n();
+    const { notify, notice } = useNotice();
 
     // Query states
     const { servers, server, pinned, ready, chooseServer, unpin } = usePageServer();
@@ -554,12 +556,12 @@ function AssetViewerContent() {
 
     // Clipboard copy
     const handleCopyToClipboard = (text: string) => {
+        const failed = () => notify(/^https?:/.test(text) ? t("common.action.copyLinkFailed", { link: text }) : t("common.action.copyUnavailable"));
+        if (!navigator.clipboard) return failed();
         navigator.clipboard.writeText(text).then(() => {
             setCopyFeedback(true);
             setTimeout(() => setCopyFeedback(false), 2000);
-        }).catch(err => {
-            console.error("Clipboard copy failed:", err);
-        });
+        }, failed);
     };
 
     const toggleSortColumn = (col: "name" | "size") => {
@@ -1442,6 +1444,7 @@ function AssetViewerContent() {
 
             {/* Terms of Service Overlay Modal */}
             <AssetTosModal open={showTos} onOpenChange={setShowTos} />
+            {notice}
         </PageContainer>
     );
 }

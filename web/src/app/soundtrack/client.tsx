@@ -8,6 +8,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchBgmDurationsData, fetchMasterData } from "@/lib/fetch";
 import { getMysekaiRawAssetUrl } from "@/lib/assets";
+import { useCanSetVolume } from "@/lib/audio-volume";
 import { getMysekaiSoundTrackAudioUrl } from "@/lib/mysekai-preview/assets";
 import { Banner, Button, Chip, CircularProgress, EmptyState, Icon, IconButton, LoadingState, PageContainer, PageHeader, Surface, TextField } from "@/components/md3";
 import {
@@ -410,6 +411,7 @@ function SoundtrackContent() {
     const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
     const [visibleTrackLimit, setVisibleTrackLimit] = useState(SOUNDTRACK_INITIAL_LIST_LIMIT);
 
+    const canSetVolume = useCanSetVolume();
     const setVolumeAndPersist = useCallback((nextVolume: number) => {
         const clampedVolume = clampVolume(nextVolume);
         setVolume(clampedVolume);
@@ -551,6 +553,7 @@ function SoundtrackContent() {
     useEffect(() => {
         if (audioRef.current) {
             audioRef.current.volume = clampVolume(volume);
+            audioRef.current.muted = volume === 0;
         }
     }, [volume]);
 
@@ -1516,7 +1519,7 @@ function SoundtrackContent() {
                                 {/* Volume (Popover Dropup Trigger) */}
                                 <div
                                     className="volume-container group relative flex items-center justify-center"
-                                    onMouseEnter={() => setShowVolumePopup(true)}
+                                    onMouseEnter={() => setShowVolumePopup(canSetVolume)}
                                     onMouseLeave={() => setShowVolumePopup(false)}
                                 >
                                     {/* Vertical Volume Popover Wrapper (Bridges the Gap) */}
@@ -1586,11 +1589,12 @@ function SoundtrackContent() {
 
                                     <IconButton
                                         icon={volumeIcon}
-                                        label={t("page.soundtrack.controls.volumeAdjust")}
-                                        selected={showVolumePopup}
+                                        label={t(canSetVolume ? "page.soundtrack.controls.volumeAdjust" : volume === 0 ? "page.story.live2d.unmute" : "page.story.live2d.mute")}
+                                        selected={canSetVolume ? showVolumePopup : volume === 0}
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            setShowVolumePopup(!showVolumePopup);
+                                            if (canSetVolume) setShowVolumePopup(!showVolumePopup);
+                                            else setVolumeAndPersist(volume === 0 ? 1 : 0);
                                         }}
                                     />
                                 </div>

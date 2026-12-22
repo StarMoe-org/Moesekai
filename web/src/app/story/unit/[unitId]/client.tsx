@@ -11,6 +11,7 @@ import { getUnitStoryEpisodeImageUrl } from "@/lib/assets";
 import { useTheme } from "@/contexts/ThemeContext";
 import { IUnitProfile } from "@/types/types";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 
 function getUnitOutlineLogoUrl(unitCode: string, server: string): string {
     const s = server === "cn" ? "cn" : "jp";
@@ -51,6 +52,7 @@ interface IUnitStory {
 
 export default function StoryUnitDetailClient() {
     const params = useParams();
+    const { setDetailName } = useBreadcrumb();
     const { serverSource, assetSource } = useTheme();
     const { t } = useI18n();
     const unitId = Number(params.unitId);
@@ -120,6 +122,8 @@ export default function StoryUnitDetailClient() {
 
     useEffect(() => {
         if (!unitId) return;
+        // Left before the data came: neither the title nor the top bar is this page's any more.
+        let cancelled = false;
         async function load() {
             try {
                 const [profiles, stories, groups] = await Promise.all([
@@ -127,6 +131,7 @@ export default function StoryUnitDetailClient() {
                     fetchMasterData<IUnitStory[]>("unitStories.json"),
                     fetchMasterData<IUnitStoryEpisodeGroup[]>("unitStoryEpisodeGroups.json"),
                 ]);
+                if (cancelled) return;
                 const p = profiles.find(x => x.seq === unitId);
                 if (!p) throw new Error(t("page.story.unit.unitNotFound"));
                 const s = stories.find(x => x.seq === unitId);
@@ -135,14 +140,16 @@ export default function StoryUnitDetailClient() {
                 setStory(s);
                 setEpisodeGroups(groups.filter(g => g.unit === p.unit));
                 document.title = t("page.story.unit.documentTitle", { name: p.unitName });
+                setDetailName(p.unitName);
             } catch (err) {
-                setError(err instanceof Error ? err.message : t("common.state.loadingFailed"));
+                if (!cancelled) setError(err instanceof Error ? err.message : t("common.state.loadingFailed"));
             } finally {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
             }
         }
         load();
-    }, [unitId, serverSource, t]);
+        return () => { cancelled = true; };
+    }, [unitId, serverSource, t, setDetailName]);
 
     if (isLoading) {
         return (

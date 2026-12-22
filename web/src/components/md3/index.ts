@@ -13,6 +13,7 @@ export type { IconProps } from "./Icon";
 export { Button, IconButton, Fab, buttonClassName } from "./Button";
 export type { ButtonProps, ButtonVariant, ButtonSize, ButtonShape, ButtonColor, IconButtonProps, IconButtonVariant, FabProps } from "./Button";
 export { Card, Surface, cardClassName } from "./Card";
+export { Collapse } from "./Collapse";
 export type { CardProps, CardVariant, SurfaceProps, SurfaceTone } from "./Card";
 export { Chip, chipClassName } from "./Chip";
 export type { ChipProps, ChipVariant } from "./Chip";

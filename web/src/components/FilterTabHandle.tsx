@@ -1,10 +1,9 @@
 "use client";
 import React, { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { useFilterSummary } from "@/lib/filter-summary";
+import { FILTER_DRAWER_ID, useFilterSummary } from "@/lib/filter-summary";
 import { useQuickFilterContext } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
-import { FILTER_DRAWER_ID } from "@/components/FilterDrawer";
 import { md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
 import { Icon, cn } from "@/components/md3";
 import { mdFilterList } from "@/components/md3/icons";
@@ -45,6 +44,14 @@ export default function FilterTabHandle(_props: FilterTabHandleProps) {
     // Docked layouts reopen from the collapsed rail in FilterDrawer instead.
     const isVisible = Boolean(hasFilters && !isOpen && !isDocked);
     const label = filterTitle || t("common.filter.title");
+
+    // A message at the foot of a narrow page goes above this button (Snackbar).
+    useEffect(() => {
+        if (!isVisible) return;
+        const { style } = document.documentElement;
+        style.setProperty("--filter-fab-height", "72px");
+        return () => { style.removeProperty("--filter-fab-height"); };
+    }, [isVisible]);
 
     const handleClick = useCallback(
         (e: React.MouseEvent<HTMLButtonElement>) => {

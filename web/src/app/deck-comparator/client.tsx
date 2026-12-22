@@ -303,7 +303,7 @@ export default function DeckComparatorClient() {
                                 value={userPower}
                                 onChange={(e) => setUserPower(Number(e.target.value))}
                                 placeholder="280000"
-                                className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
+                                className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
                             />
                         </div>
                         <div>
@@ -316,7 +316,7 @@ export default function DeckComparatorClient() {
                                 value={userEffectiveness}
                                 onChange={(e) => setUserEffectiveness(Number(e.target.value))}
                                 placeholder="250"
-                                className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
+                                className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
                             />
                         </div>
                         <div>
@@ -329,7 +329,7 @@ export default function DeckComparatorClient() {
                                 value={deckBonus}
                                 onChange={(e) => setDeckBonus(Number(e.target.value))}
                                 placeholder="150"
-                                className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
+                                className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
                             />
                             <p className="mt-1 text-xs text-on-surface-variant">{t("page.deckComparator.deckBonusHint")}</p>
                         </div>
@@ -360,7 +360,7 @@ export default function DeckComparatorClient() {
                                         inputMode="numeric"
                                         value={teammatePower}
                                         onChange={(e) => setTeammatePower(Number(e.target.value))}
-                                        className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
+                                        className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
                                     />
                                 </div>
                                 <div>
@@ -370,7 +370,7 @@ export default function DeckComparatorClient() {
                                         inputMode="decimal"
                                         value={teammateEffectiveness}
                                         onChange={(e) => setTeammateEffectiveness(Number(e.target.value))}
-                                        className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
+                                        className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
                                     />
                                 </div>
                             </div>
@@ -387,7 +387,7 @@ export default function DeckComparatorClient() {
                                             value={tm.power}
                                             onChange={(e) => updateTeammate(i, 'power', Number(e.target.value))}
                                             placeholder={t("page.deckComparator.powerPlaceholder")}
-                                            className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
+                                            className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
                                         />
                                         <input
                                             type="number"
@@ -395,7 +395,7 @@ export default function DeckComparatorClient() {
                                             value={tm.effectiveness}
                                             onChange={(e) => updateTeammate(i, 'effectiveness', Number(e.target.value))}
                                             placeholder={t("page.deckComparator.effectivenessPlaceholder")}
-                                            className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
+                                            className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
                                         />
                                     </div>
                                 ))}
@@ -465,7 +465,7 @@ export default function DeckComparatorClient() {
                                     min={0}
                                     max={10}
                                     onChange={(e) => setFires(Math.min(10, Math.max(0, Number(e.target.value) || 0)))}
-                                    className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-24"
+                                    className="h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-24"
                                 />
                                 <span className="text-sm text-on-surface-variant">
                                     {t("page.deckComparator.currentMultiplier", { rate: getBoostRate(fires) })}

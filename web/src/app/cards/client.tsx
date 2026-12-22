@@ -482,6 +482,7 @@ function CardsContent() {
                 title={t("page.cards.title")}
                 highlight={t("page.cards.titleHighlight")}
                 description={t("page.cards.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} includeLarge />}
             />
 
             {error && (
@@ -496,7 +497,6 @@ function CardsContent() {
             {/* Card grid. Filters live in the global FilterDrawer (registered
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
-                <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={handleViewChange} includeLarge /></div>
                 <CardGrid cards={displayedCards} isLoading={isLoading} view={filtersInitialized ? view : "auto"} skillsMap={skillsMap} />
 
                 {isScreenshotMode && (

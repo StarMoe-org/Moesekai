@@ -7,6 +7,7 @@ import MainLayout from "@/components/MainLayout";
 import CostumeFilters from "@/components/costumes/CostumeFilters";
 import DatabaseTable from "@/components/cards/DatabaseTable";
 import ViewToggle, { type ListViewMode } from "@/components/cards/ViewToggle";
+import { resolveListView, saveListView } from "@/lib/list-view";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { useI18n } from "@/contexts/I18nContext";
@@ -50,6 +51,10 @@ function CostumesContent() {
     // Filter states
     const [searchQuery, setSearchQuery] = useState("");
     const [view, setView] = useState<ListViewMode>("grid");
+    const handleViewChange = (next: ListViewMode) => {
+        setView(next);
+        saveListView("costumes", next);
+    };
     const [selectedPartTypes, setSelectedPartTypes] = useState<string[]>([]);
     const [selectedSources, setSelectedSources] = useState<string[]>([]);
     const [selectedRarities, setSelectedRarities] = useState<string[]>([]);
@@ -87,6 +92,7 @@ function CostumesContent() {
         const related = searchParams.get("related"); // New param
         const viewParam = searchParams.get("view");
 
+        setView(resolveListView("costumes", viewParam));
         const hasUrlParams = partTypes || sources || rarities || genders || chars || units || search || sort || order || related || viewParam;
 
         if (hasUrlParams) {
@@ -100,7 +106,6 @@ function CostumesContent() {
             if (sort) setSortBy(sort);
             if (order) setSortOrder(order as "asc" | "desc");
             if (related) setOnlyRelatedCardCostumes(related === "true");
-            if (viewParam) setView(viewParam === "table" || viewParam === "list" ? "table" : "grid");
         } else {
             try {
                 const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -341,6 +346,7 @@ function CostumesContent() {
                 title={tI18n("page.costumes.title")}
                 highlight={tI18n("page.costumes.titleHighlight")}
                 description={tI18n("page.costumes.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} />}
             />
 
             {/* Error State */}
@@ -355,7 +361,6 @@ function CostumesContent() {
                     <LoadingState reserveViewport />
                 ) : (
                     <>
-                        <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={setView} /></div>
                         {view === "table" ? <DatabaseTable rows={displayedGroups.map(costume => {
                             const part = costume.parts.body?.[0] ?? costume.parts.hair?.[0] ?? costume.parts.head?.[0] ?? Object.values(costume.parts).flat()[0];
                             return {

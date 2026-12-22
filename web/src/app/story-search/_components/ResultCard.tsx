@@ -21,6 +21,7 @@ interface ResultCardProps {
     isRegex: boolean;
     caseSensitive: boolean;
     lookup?: StoryLinkLookup | null;
+    onCopyFailed: () => void;
 }
 
 function renderHighlightedText(
@@ -86,6 +87,7 @@ export default function ResultCard({
     isRegex,
     caseSensitive,
     lookup,
+    onCopyFailed,
 }: ResultCardProps) {
     const { t } = useI18n();
     const [copied, setCopied] = useState(false);
@@ -122,7 +124,7 @@ export default function ResultCard({
             setCopied(true);
             setTimeout(() => setCopied(false), 1600);
         } catch {
-            // Clipboard unavailable
+            onCopyFailed();
         }
     };
 

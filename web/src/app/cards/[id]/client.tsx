@@ -31,10 +31,11 @@ import { getCharacterName } from "@/lib/i18n";
 import { fetchMasterData } from "@/lib/fetch";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import CrossfadeImage from "@/components/common/CrossfadeImage";
 import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
 import { ICostumeInfo, IMoeCostumeData, PART_TYPE_LABEL_KEYS } from "@/types/costume";
-import { Button, Icon, LoadingIndicator, LoadingState, PageContainer, EmptyState, SegmentedButton } from "@/components/md3";
+import { Button, EmptyState, Icon, LoadingState, PageContainer, SegmentedButton, Slider } from "@/components/md3";
 import { mdApparel, mdArrowBack, mdBarChart, mdBolt, mdCalendarMonth, mdChevronRight, mdInfo, mdMenuBook, mdPaid, mdSchedule, mdStopCircle, mdVolumeUp } from "@/components/md3/icons";
 
 // Max levels by rarity
@@ -242,6 +243,10 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
     // Current main image URL - always use trained for trained-only cards
     const effectiveShowTrained = cardDefaultTrained || (showTrained && trainable && !isBirthday);
     const mainImageUrl = card ? getCardFullUrl(card.characterId, card.assetbundleName, effectiveShowTrained, assetSource) : "";
+    // On the way to the switch: the other picture is usually there by the time it is pressed.
+    const preloadOtherArt = () => {
+        if (card && trainable) new window.Image().src = getCardFullUrl(card.characterId, card.assetbundleName, !effectiveShowTrained, assetSource);
+    };
 
     // Get max level info
     const maxLevelInfo = card ? MAX_LEVELS[card.cardRarityType] : { normal: 50 };
@@ -522,7 +527,7 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
                                 <div className="rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                     {/* Image Toggle (only for trainable non-birthday cards that have both images) */}
                                     {trainable && !isBirthday && !cardDefaultTrained && (
-                                        <div className="p-3 border-b border-outline-variant">
+                                        <div className="p-3 border-b border-outline-variant" onPointerEnter={preloadOtherArt} onFocus={preloadOtherArt}>
                                             <SegmentedButton
                                                 className="w-full"
                                                 value={showTrained ? "trained" : "normal"}
@@ -541,25 +546,12 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
                                         label={t("page.cards.clickExpand")}
                                         className="aspect-[7/4] bg-surface-container"
                                     >
-                                        {/* Loading Spinner (behind image) */}
-                                        <div className="absolute inset-0 flex items-center justify-center">
-                                            <LoadingIndicator size={32} />
-                                        </div>
-
-                                        <Image
-                                            key={mainImageUrl} // Force remount on URL change for immediate switch
-                                            src={mainImageUrl}
-                                            alt={card.prefix}
-                                            fill
-                                            className="object-contain relative z-10"
-                                            unoptimized
-                                            priority
-                                        />
+                                        <CrossfadeImage src={mainImageUrl} alt={card.prefix} className="object-contain" />
                                     </ImagePreviewTrigger>
 
                                     {/* Thumbnails: only when there are two states to pick between. */}
                                     {trainable && !isBirthday && !cardDefaultTrained && (
-                                    <div className="p-4 flex gap-3 justify-center">
+                                    <div className="p-4 flex gap-3 justify-center" onPointerEnter={preloadOtherArt} onFocus={preloadOtherArt}>
                                         {[false, true].map((trained) => (
                                             <button
                                                 key={String(trained)}
@@ -836,13 +828,13 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
                                 <span className="type-label-l text-on-surface-variant whitespace-nowrap w-12 text-right">
                                     Lv.{cardLevel}
                                 </span>
-                                <input
-                                    type="range"
+                                <Slider
                                     min={1}
                                     max={maxLevel}
                                     value={cardLevel}
-                                    onChange={(e) => setCardLevel(Number(e.target.value))}
-                                    className="flex-1 h-1.5 bg-surface-container-highest rounded-full appearance-none cursor-pointer accent-primary"
+                                    onValueChange={setCardLevel}
+                                    aria-label="Lv."
+                                    className="-my-2.5 flex-1"
                                 />
                                 <span className="type-label-m text-on-surface-variant w-8">
                                     /{maxLevel}
@@ -869,13 +861,13 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
                                         <span className="type-label-l text-on-surface-variant whitespace-nowrap">
                                             {t("page.cards.skillTitle")} Lv.{skillLevel}
                                         </span>
-                                        <input
-                                            type="range"
+                                        <Slider
                                             min={1}
                                             max={skillData.skillEffects[0]?.skillEffectDetails.length || 4}
                                             value={skillLevel}
-                                            onChange={(e) => setSkillLevel(Number(e.target.value))}
-                                            className="flex-1 h-1.5 bg-surface-container-highest rounded-full appearance-none cursor-pointer accent-primary"
+                                            onValueChange={setSkillLevel}
+                                            aria-label={`${t("page.cards.skillTitle")} Lv.`}
+                                            className="-my-2.5 flex-1"
                                         />
                                         <span className="type-label-m text-on-surface-variant">
                                             /{skillData.skillEffects[0]?.skillEffectDetails.length || 4}
