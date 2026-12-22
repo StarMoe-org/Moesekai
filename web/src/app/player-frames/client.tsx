@@ -837,6 +837,20 @@ function PlayerFramesContent() {
         };
     }, []);
 
+    /** Whether the preview has been scrolled past. */
+    const [isStageAbove, setIsStageAbove] = useState(false);
+    const stageRef = useRef<HTMLDivElement | null>(null);
+    const watchStage = useCallback((stage: HTMLDivElement | null) => {
+        stageRef.current = stage;
+        if (!stage) return;
+        const observer = new IntersectionObserver(([entry]) => setIsStageAbove(!entry.isIntersecting && entry.boundingClientRect.top < 0));
+        observer.observe(stage);
+        return () => {
+            observer.disconnect();
+            stageRef.current = null;
+        };
+    }, []);
+
     const characterName = useCallback(
         (characterId: number) => serverCharacterNames.get(characterId) ?? getCharacterName(t, characterId),
         [serverCharacterNames, t],
@@ -2422,6 +2436,25 @@ function PlayerFramesContent() {
                 />
             )}
 
+            {/* On a narrow page the choices are far below the preview: a small one goes along. */}
+            {preview && isStageAbove && (
+                <button
+                    type="button"
+                    aria-label={t("page.playerFrames.preview.title")}
+                    title={t("page.playerFrames.preview.title")}
+                    onClick={() => stageRef.current?.scrollIntoView({
+                        block: "center",
+                        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+                    })}
+                    className={cn(
+                        "glass state-layer focus-ring fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-40 rounded-md3-lg p-1.5 transition-opacity duration-200 starting:opacity-0 xl:hidden",
+                        orientation === "vertical" ? "w-24" : "w-[min(62vw,20rem)]",
+                    )}
+                >
+                    <FrameCanvas preview={preview} showFrame={showFrame} label="" />
+                </button>
+            )}
+
             {!preview && status !== "error" && <LoadingState label={t("page.playerFrames.loading")} />}
 
             {preview && (
@@ -2456,7 +2489,7 @@ function PlayerFramesContent() {
                     >
                         {/* The stage sizes itself to the content: the portrait card keeps a card-like
                             width, the very wide friend row uses every pixel the column gives it. */}
-                        <div className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
+                        <div ref={watchStage} className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
                             <FrameCanvas
                                 preview={preview}
                                 showFrame={showFrame}
@@ -2640,7 +2673,7 @@ function PlayerFramesContent() {
                 >
                     {/* The stage sizes itself to the content: the portrait card keeps a card-like
                         width, the very wide friend row uses every pixel the column gives it. */}
-                    <div className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
+                    <div ref={watchStage} className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
                         <FrameCanvas
                             preview={preview}
                             showFrame={showFrame}
