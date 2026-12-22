@@ -501,6 +501,21 @@ export const zhTWPagePrimary = {
             },
         },
         patreon: {
+            heading: "支持 moesekai!",
+            donate: {
+                title: "贊助",
+                noteLabel: "提示：",
+                note: "透過愛發電 / Ko-fi 贊助後，你的平台暱稱會自動出現在下方贊助者名單中，無需再附言個人 ID。",
+                upgraded: "目前 moesekai 的伺服器已進行過增加/升級，哪怕你不進行贊助，只要你一直支持我們，我們都會持續營運的！",
+                afdian: "中國大陸的贊助管道，支援微信 / 支付寶等方式。",
+                afdianAction: "在愛發電支持我們",
+                kofi: "海外贊助管道，支援國際支付方式。",
+                otherTitle: "你也可以用其他形式支持我們",
+                serverLabel: "伺服器贊助：",
+                server: "如果你有伺服器，願意以低於市價租給我們或免費贊助我們，也可以聯絡我們！",
+                serverNeeds: "moesekai 目前的需求：儲存空間≈頻寬＞記憶體/核心",
+                group: "你可以加入我們的官方使用者群（QQ）{id}，回報網站問題，與開發者交流，獲取 moesekai 的最新動態！",
+            },
             sponsors: {
                 title: "贊助者名單",
                 afdianHint: "透過愛發電 / Ko-fi 贊助後，你的暱稱會自動出現在這裡（愛發電每小時更新，Ko-fi 即時更新）。",
@@ -518,6 +533,8 @@ export const zhTWPagePrimary = {
             subtitle: "Moesekai 的版本更新記錄",
             latest: "最新",
             empty: "暫無更新記錄",
+            commits: "近期提交",
+            more: "展開更多",
         },
         privacy: {
             title: "隱私政策",

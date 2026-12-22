@@ -34,6 +34,7 @@ import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import CrossfadeImage from "@/components/common/CrossfadeImage";
 import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
 import { ICostumeInfo, IMoeCostumeData, PART_TYPE_LABEL_KEYS } from "@/types/costume";
 import { Button, EmptyState, Icon, LoadingState, PageContainer, SegmentedButton, Slider } from "@/components/md3";
 import { mdApparel, mdArrowBack, mdBarChart, mdBolt, mdCalendarMonth, mdChevronRight, mdInfo, mdMenuBook, mdPaid, mdSchedule, mdStopCircle, mdVolumeUp } from "@/components/md3/icons";
@@ -935,6 +936,8 @@ export default function CardDetailPage({ id }: { initialData?: unknown; id?: num
                         </div>
                     </div>
                 </div>
+
+                {!isScreenshotMode && <DetailPager kind="cards" id={cardId} />}
 
                 {/* Community Comments & Related Posts (hidden in screenshot mode) */}
                 {!isScreenshotMode && Number.isFinite(cardId) && (

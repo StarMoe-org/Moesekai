@@ -48,13 +48,14 @@ test("parseChangelog returns an empty list without release headings", () => {
     assert.deepEqual(parseChangelog("# Title\n\nJust an intro.\n"), []);
 });
 
-test("build snapshot embeds commits alongside curated release notes", async () => {
-    const { getChangelogEntries } = await import("../src/lib/changelog.ts");
+test("the page gets the release notes and the commits of the build apart", async () => {
+    const { getChangelog } = await import("../src/lib/changelog.ts");
     const snapshot = JSON.parse((await import("node:fs")).readFileSync(new URL("../src/data/changelog-build.json", import.meta.url), "utf8"));
-    const entries = getChangelogEntries();
-    assert.ok(snapshot.commits.length > 0);
-    assert.ok(entries[0].title.includes(snapshot.commits[0].sha.slice(0, 7)));
-    assert.ok(entries.some((entry) => entry.version === "v2.0.0"));
+    const { releases, commits } = getChangelog();
+    assert.ok(commits.length > 0);
+    assert.deepEqual(commits, snapshot.commits);
+    assert.ok(releases.some((entry) => entry.version === "v2.0.0"));
+    assert.ok(releases.every((entry) => !entry.title.includes(commits[0].sha.slice(0, 7))));
 });
 
 test("sync embeds git history and preserves it when git is unavailable", async () => {
@@ -72,11 +73,12 @@ test("sync embeds git history and preserves it when git is unavailable", async (
         git(["config", "user.email", "test@example.com"]);
         git(["config", "user.name", "Test"]);
         git(["commit", "-q", "--allow-empty", "-m", "A recent change"]);
+        git(["commit", "-q", "--allow-empty", "-m", "chore: update master data version"]);
         const run = () => execFileSync(process.execPath, [path.join(dir, "web/scripts/sync-changelog.mjs")], { cwd: dir, stdio: "ignore" });
         run();
         const target = path.join(dir, "web/src/data/changelog-build.json");
         const first = JSON.parse(readFileSync(target, "utf8"));
-        assert.equal(first.commits[0].subject, "A recent change");
+        assert.deepEqual(first.commits.map((commit) => commit.subject), ["A recent change"], "the data updates are left out");
         assert.match(first.markdown, /v2\.0\.0/);
         rmSync(path.join(dir, ".git"), { recursive: true });
         run();

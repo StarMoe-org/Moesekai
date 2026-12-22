@@ -37,7 +37,7 @@ const ALLOWLIST = new Map([
     ["src/lib/structured-data.ts", "Localized structured-data aliases for Project SEKAI"],
     ["src/app/privacy/page.tsx", "Legal/content page pending product localization decision"],
     ["src/app/terms/page.tsx", "Legal/content page pending product localization decision"],
-    ["src/app/patreon/page.tsx", "Sponsor/content page pending product localization decision"],
+    ["src/app/patreon/client.tsx", "The developer's personal letter, shown in Chinese or English by locale"],
     ["src/app/design-system/client.tsx", "Development-only design-system demo route"],
     ["src/lib/oldComicTips.ts", "Official comic titles and source tips"],
     ["src/lib/mysekai-i18n.ts", "Masterdata-derived MySekai translation map"],

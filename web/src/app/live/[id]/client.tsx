@@ -7,6 +7,7 @@ import Link from "@/components/LocalizedLink";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
 import {
     ICompactResourceBoxDetails,
     IResourceBoxDetail,
@@ -974,6 +975,8 @@ export default function VirtualLiveDetailClient() {
                         <DetailPageAdCard />
                     </div>
                 </div>
+
+                <DetailPager kind="live" id={Number(String(virtualLive.id))} />
 
                 {/* Community Discussion */}
                 <EntityCommunitySection

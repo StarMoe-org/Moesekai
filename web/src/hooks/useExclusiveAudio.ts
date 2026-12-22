@@ -7,11 +7,10 @@ let sounding: HTMLAudioElement | null = null;
 interface Options {
     /** Seconds of silence at the start of the file, skipped the first time. */
     startAt?: number;
-    volume?: number;
 }
 
 /** One of a page's recordings (a song's versions, an event's theme), loaded when it is first played. */
-export function useExclusiveAudio(url: string, { startAt = 0, volume = 1 }: Options = {}) {
+export function useExclusiveAudio(url: string, { startAt = 0 }: Options = {}) {
     const [state, setState] = useState({ url, isPlaying: false, progress: 0, duration: 0 });
     // Another server's file: from the start again.
     if (state.url !== url) setState({ url, isPlaying: false, progress: 0, duration: 0 });
@@ -32,7 +31,6 @@ export function useExclusiveAudio(url: string, { startAt = 0, volume = 1 }: Opti
             const report = (patch: Partial<typeof state>) => {
                 if (audioRef.current === created) setState((current) => ({ ...current, ...patch }));
             };
-            created.volume = volume;
             created.onplay = () => report({ isPlaying: true });
             created.onpause = () => report({ isPlaying: false });
             created.onended = () => report({ isPlaying: false });
@@ -48,7 +46,7 @@ export function useExclusiveAudio(url: string, { startAt = 0, volume = 1 }: Opti
         if (sounding && sounding !== audio) sounding.pause();
         sounding = audio;
         audio.play().catch(console.error);
-    }, [startAt, url, volume]);
+    }, [startAt, url]);
 
     const seek = useCallback((progress: number) => {
         if (!audioRef.current) return;
