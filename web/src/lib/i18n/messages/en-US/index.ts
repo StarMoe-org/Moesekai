@@ -2439,6 +2439,8 @@ export const enUSMessages = {
             },
             area: {
                 searchPlaceholder: "Search category name...",
+                previousTalk: "Previous talk",
+                nextTalk: "Next talk",
                 eventCategoryFallback: "Event {id}",
                 eventCategory: "Event {id}: {name}",
                 eventCategoryWithTranslation: "Event {id}: {name} ({translation})",
@@ -2502,6 +2504,7 @@ export const enUSMessages = {
                     ai: "AI translation",
                 },
                 autoplay: "Autoplay",
+                resumeAutoplay: "Resume",
                 pause: "Pause",
                 play: "Play",
                 speed: "Speed",
@@ -2529,6 +2532,7 @@ export const enUSMessages = {
             live2d: {
                 title: "Live2D playback",
                 hint: "Renders this episode's Live2D performance in your browser, paced as in the game. The whole episode is downloaded first (over 200 MB for a long one), so Wi-Fi is recommended.",
+                shortHint: "Downloads the whole episode first (over 200 MB for a long one). Wi-Fi is recommended.",
                 start: "Load and play",
                 openInStoryPlayer: "Open in Story Player",
                 preparing: "Preparing…",
@@ -2598,6 +2602,7 @@ export const enUSMessages = {
                 errors: {
                     unsupportedTitle: "This browser cannot play Live2D stories",
                     unsupportedDescription: "It lacks: {missing}. Try a recent Chrome, Edge or Safari; reading the text still works.",
+                    needsNewerSystem: "This needs iOS 26 or iPadOS 26 or later. Please update in the system settings. Reading the text is not affected.",
                     notFoundTitle: "This episode has no Live2D data yet",
                     notFoundDescription: "The story library does not have this episode yet; reading the text still works.",
                     networkTitle: "A file could not be loaded",

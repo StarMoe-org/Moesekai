@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, PageContainer, Surface } from "@/components/md3";
 import { mdAcUnit, mdArrowBack, mdLock } from "@/components/md3/icons";
@@ -77,21 +77,35 @@ export default function StoryUnitDetailClient() {
         }
     }, []);
 
-    const triggerUnlockEffect = (scenarioId: string, e: React.MouseEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
+    // The episode's card turns from a button into a link: the keyboard goes along.
+    const listRef = useRef<HTMLDivElement>(null);
+    const focusAfterUnlockRef = useRef<string | null>(null);
+    useEffect(() => {
+        const scenarioId = focusAfterUnlockRef.current;
+        if (!scenarioId || !unlockedStories[scenarioId]) return;
+        focusAfterUnlockRef.current = null;
+        listRef.current?.querySelector<HTMLElement>(`[data-episode="${CSS.escape(scenarioId)}"]`)?.focus({ preventScroll: true });
+    }, [unlockedStories]);
+
+    const triggerUnlockEffect = (scenarioId: string) => {
+        if (unlockingId) return;
         setUnlockingId(scenarioId);
-        
+
         // Haptic feedback if supported
         if (typeof navigator !== "undefined" && navigator.vibrate) {
             navigator.vibrate([80, 50, 100]);
         }
         
         setTimeout(() => {
+            focusAfterUnlockRef.current = scenarioId;
             const newUnlocked = { ...unlockedStories, [scenarioId]: true };
             setUnlockedStories(newUnlocked);
-            localStorage.setItem("moesekai_unlocked_stories", JSON.stringify(newUnlocked));
             setUnlockingId(null);
+            try {
+                localStorage.setItem("moesekai_unlocked_stories", JSON.stringify(newUnlocked));
+            } catch {
+                // no room, or not allowed: unlocked for this visit
+            }
         }, 850);
     };
 
@@ -185,7 +199,7 @@ export default function StoryUnitDetailClient() {
                     </div>
                 </Surface>
 
-                <div className="relative space-y-10">
+                <div ref={listRef} className="relative space-y-10">
                     {/* Vertical story tree backbone connector */}
                     <div className="pointer-events-none absolute bottom-4 left-6 top-4 hidden w-0.5 rounded-full bg-outline-variant md:block" />
 
@@ -196,12 +210,14 @@ export default function StoryUnitDetailClient() {
 
                             {group && (
                                 <div className="mb-5">
-                                    <h2 className="flex items-center gap-2 type-title-l text-on-surface">
-                                        <span className="inline-block h-2 w-2 rounded-full bg-primary md:hidden" />
-                                        {group.name}
-                                    </h2>
+                                    {group.name?.trim() && (
+                                        <h2 className="mb-2.5 flex items-center gap-2 type-title-l text-on-surface">
+                                            <span className="inline-block h-2 w-2 rounded-full bg-primary md:hidden" />
+                                            {group.name}
+                                        </h2>
+                                    )}
                                     {group.outline && (
-                                        <div className="mt-2.5 rounded-md3-lg bg-surface-card border border-outline-variant/70 p-4 type-body-m text-on-surface-variant">
+                                        <div className="rounded-md3-lg bg-surface-card border border-outline-variant/70 p-4 type-body-m text-on-surface-variant">
                                             {group.outline}
                                         </div>
                                     )}
@@ -215,30 +231,6 @@ export default function StoryUnitDetailClient() {
 
                                     const CardContent = (
                                         <div className="relative flex h-full flex-col">
-                                            {/* Locked Shield Overlay */}
-                                            {isLocked && (
-                                                <div
-                                                    onClick={(e) => triggerUnlockEffect(ep.scenarioId, e)}
-                                                    className="state-layer group/lock absolute inset-0 z-20 flex cursor-pointer flex-col items-center justify-center overflow-hidden bg-surface-container-highest/90 p-3 text-center text-on-surface"
-                                                >
-                                                    {/* Unlock animation layer */}
-                                                    {isUnlocking && (
-                                                        <div className="absolute inset-0 z-30 flex animate-pulse flex-col items-center justify-center bg-primary-container text-on-primary-container">
-                                                            <Icon path={mdAcUnit} size={48} className="animate-spin motion-reduce:animate-none" />
-                                                            <span className="mt-2 type-label-m">{t("page.story.reader.unlocking")}</span>
-                                                        </div>
-                                                    )}
-
-                                                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-tertiary-container text-on-tertiary-container">
-                                                        <Icon path={mdLock} size={22} />
-                                                    </div>
-                                                    <span className="mt-2 type-label-m text-on-surface-variant">{t("page.story.reader.lockedEpisode")}</span>
-                                                    <span className="mt-1 type-label-s text-tertiary opacity-0 transition-opacity duration-300 group-hover/lock:opacity-100">
-                                                        {t("page.story.reader.clickToUnlock")}
-                                                    </span>
-                                                </div>
-                                            )}
-
                                             <div className="p-2.5 pb-0">
                                                 <div className="relative aspect-video overflow-hidden rounded-md3-sm bg-surface-container-high">
                                                     <img
@@ -250,6 +242,25 @@ export default function StoryUnitDetailClient() {
                                                     <div className="absolute left-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-container-highest/90 px-1 type-label-s text-on-surface">
                                                         {ep.episodeNo}
                                                     </div>
+                                                    {/* The lock lies over the picture alone: which episode it is stays readable */}
+                                                    {isLocked && (
+                                                        <div className="absolute inset-0 flex flex-col items-center justify-center overflow-hidden bg-surface-container-highest/90 p-1 text-center text-on-surface">
+                                                            {isUnlocking ? (
+                                                                <span className="absolute inset-0 flex animate-pulse flex-col items-center justify-center bg-primary-container text-on-primary-container">
+                                                                    <Icon path={mdAcUnit} size={40} className="animate-spin motion-reduce:animate-none" />
+                                                                    <span className="mt-1 type-label-m">{t("page.story.reader.unlocking")}</span>
+                                                                </span>
+                                                            ) : (
+                                                                <>
+                                                                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-tertiary-container text-on-tertiary-container">
+                                                                        <Icon path={mdLock} size={18} />
+                                                                    </span>
+                                                                    <span className="mt-1 type-label-m text-on-surface-variant">{t("page.story.reader.lockedEpisode")}</span>
+                                                                    <span className="type-label-s text-tertiary">{t("page.story.reader.clickToUnlock")}</span>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                             <div className="flex flex-1 flex-col justify-between p-2.5 pt-2">
@@ -264,13 +275,14 @@ export default function StoryUnitDetailClient() {
                                     );
 
                                     return isLocked ? (
-                                        <Card key={ep.scenarioId} variant="filled" className="h-full">
+                                        <Card key={ep.scenarioId} variant="filled" className="h-full" onClick={() => triggerUnlockEffect(ep.scenarioId)}>
                                             {CardContent}
                                         </Card>
                                     ) : (
                                         <Card
                                             key={ep.scenarioId}
                                             href={`/story/unit/${unitId}/${encodeURIComponent(ep.scenarioId)}`}
+                                            data-episode={ep.scenarioId}
                                             variant="filled"
                                             className="group h-full"
                                         >

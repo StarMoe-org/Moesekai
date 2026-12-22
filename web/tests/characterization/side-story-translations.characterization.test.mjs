@@ -129,10 +129,16 @@ function deferred() {
 async function readerStubs(pendingTranslation, translationRequests) {
   const stories = await importStoryTranslation();
   const parts = await importWebTypeScript("src/app/story/card/cardStoryParts.ts");
+  const areas = await importWebTypeScript("src/app/story/area/areaCategory.ts");
   const t = (key) => key;
   const passthrough = ({ children }) => React.createElement("div", null, children);
   return {
     useParams: null,
+    dynamic: () => () => null,
+    sanitizeCommunityTargetId: (id) => id,
+    getAreaCategory: areas.getAreaCategory,
+    urlParamToCategory: areas.urlParamToCategory,
+    StoryEpisodeNav: ({ prev, next }) => React.createElement("nav", null, [prev?.href, next?.href].filter(Boolean).join("|")),
     Link: passthrough,
     MainLayout: passthrough,
     PageContainer: passthrough,

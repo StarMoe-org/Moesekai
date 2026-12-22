@@ -862,7 +862,15 @@ export default function StorySearchClient() {
 
                 {/* Error Banners */}
                 {corpusProgress?.phase === "error" && corpusProgress.server === server && corpusProgress.error && (
-                    <Banner tone="error" className="mb-4">
+                    <Banner
+                        tone="error"
+                        className="mb-4"
+                        action={(
+                            <Button variant="tonal" size="s" icon={mdRefresh} onClick={() => void loadCorpusForServer(server, false)}>
+                                {t("common.action.retry")}
+                            </Button>
+                        )}
+                    >
                         {t("page.storySearch.corpus.errorPrefix", { message: corpusProgress.error })}
                     </Banner>
                 )}
@@ -905,7 +913,9 @@ export default function StorySearchClient() {
                         label={
                             mode === "semantic"
                                 ? t("page.storySearch.search.searching")
-                                : t("common.state.loading")
+                                : downloadProgressRatio !== undefined
+                                    ? `${t("common.state.loading")} ${Math.floor(downloadProgressRatio * 100)}%`
+                                    : t("common.state.loading")
                         }
                     />
                 )}
@@ -970,8 +980,8 @@ export default function StorySearchClient() {
                     </div>
                 )}
 
-                {/* Empty / Prompt States */}
-                {!isSearching && !isCorpusBusy && activeHits.length === 0 && (
+                {/* Empty / Prompt States; without its corpus a local search has not been made, and finds nothing to report */}
+                {!isSearching && !isCorpusBusy && activeHits.length === 0 && (mode === "semantic" || activeCorpus) && (
                     mode === "local" && activeCorpus && !query.trim() && storyType === "all" && selectedCharacters.length === 0 ? (
                         <EmptyState title={t("page.storySearch.search.emptyPrompt")} />
                     ) : mode === "semantic" && !submittedSemanticQuery ? (

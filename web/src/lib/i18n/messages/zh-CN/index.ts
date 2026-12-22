@@ -2438,6 +2438,8 @@ export const zhCNMessages = {
             },
             area: {
                 searchPlaceholder: "搜索分类名称...",
+                previousTalk: "上一段对话",
+                nextTalk: "下一段对话",
                 eventCategoryFallback: "活动 {id}",
                 eventCategory: "活动 {id}：{name}",
                 eventCategoryWithTranslation: "活动 {id}：{name}（{translation}）",
@@ -2501,6 +2503,7 @@ export const zhCNMessages = {
                     ai: "AI翻译",
                 },
                 autoplay: "自动播放",
+                resumeAutoplay: "继续播放",
                 pause: "暂停",
                 play: "播放",
                 speed: "速度",
@@ -2528,6 +2531,7 @@ export const zhCNMessages = {
             live2d: {
                 title: "Live2D 播放",
                 hint: "在浏览器里实时渲染这一话的 Live2D 演出，节奏与游戏内一致。需要先下载这一话的全部资源（长的一话有两百多 MB），建议在 Wi-Fi 下使用。",
+                shortHint: "需要先下载这一话的全部资源（长的一话有两百多 MB），建议在 Wi-Fi 下使用。",
                 start: "加载并播放",
                 openInStoryPlayer: "在剧情浏览器中打开",
                 preparing: "正在准备…",
@@ -2597,6 +2601,7 @@ export const zhCNMessages = {
                 errors: {
                     unsupportedTitle: "这个浏览器无法播放 Live2D 剧情",
                     unsupportedDescription: "缺少：{missing}。可以换用新版的 Chrome、Edge 或 Safari，文本阅读不受影响。",
+                    needsNewerSystem: "需要 iOS 26 或 iPadOS 26 以上版本，请在系统设置中更新。文本阅读不受影响。",
                     notFoundTitle: "这一话还没有 Live2D 数据",
                     notFoundDescription: "剧情库里暂时没有这一话，文本阅读不受影响。",
                     networkTitle: "有文件没能加载",

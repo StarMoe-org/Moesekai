@@ -31,6 +31,8 @@ const STORAGE_KEY = "moesekai_route_scroll";
 const MAX_SAVED_ROUTES = 60;
 /** How long a return waits for the page's data before giving up at the top. */
 const RESTORE_TIMEOUT_MS = 12_000;
+/** What stands where content is on its way (md3 LoadingState, and the pages' own skeletons). */
+const LOADING_SELECTOR = "[data-loading], [data-page-loading]";
 /** After landing, late content above the visitor is still corrected for this long. */
 const SETTLE_MS = 600;
 
@@ -155,9 +157,15 @@ function restorePosition(position: SavedPosition): void {
         return true;
     };
 
+    // A position near the top can be reached before the page has its content. What then takes the
+    // place of the loader pushes the rest away, and the browser follows the footer it saw below it.
+    const isLoadingInView = () => [...document.querySelectorAll(LOADING_SELECTOR)]
+        .some((element) => element.getBoundingClientRect().top < window.innerHeight);
+
     const tick = () => {
         const now = performance.now();
-        if (apply()) landedAt ??= now;
+        if (!apply() || isLoadingInView()) landedAt = null;
+        else landedAt ??= now;
         if (landedAt !== null ? now - landedAt > SETTLE_MS : now - startedAt > RESTORE_TIMEOUT_MS) {
             finishRestore?.();
             return;
@@ -167,7 +175,7 @@ function restorePosition(position: SavedPosition): void {
 
     // Resize observers run after layout and before paint: the content's first frame is already in place.
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
-        if (apply()) landedAt ??= performance.now();
+        apply();
     });
     const stop = () => finishRestore?.();
     const userInput = ["wheel", "touchmove", "keydown", "mousedown"] as const;

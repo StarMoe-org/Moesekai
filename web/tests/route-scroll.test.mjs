@@ -97,6 +97,28 @@ test("a return waits until the page is tall enough, and the visitor scrolling ca
     t.done();
 });
 
+test("a position reached while the page still loads is held until its content is there", async () => {
+    const t = await load("https://pjsk.moe/zh-cn/story/event/1/1/");
+    t.scrollTo(300);
+    t.go("/zh-cn/music/");
+    const loader = t.window.document.body.appendChild(t.window.document.createElement("div"));
+    loader.setAttribute("data-loading", "");
+    t.state.pageHeight = 2000;
+    t.go("/zh-cn/story/event/1/1/", "pop");
+    assert.equal(t.state.y, 300);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.equal(t.module.isRouteScrollRestoring(), true);
+    // the content comes in, and the browser keeps the footer in view
+    loader.remove();
+    t.state.pageHeight = 18000;
+    t.state.y = 17000;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(t.state.y, 300);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.equal(t.module.isRouteScrollRestoring(), false);
+    t.done();
+});
+
 test("Back that only closes an overlay is not a navigation", async () => {
     const t = await load("https://pjsk.moe/zh-cn/cards/");
     t.scrollTo(1200);

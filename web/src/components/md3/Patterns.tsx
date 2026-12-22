@@ -239,6 +239,7 @@ export function EmptyState({
 export function LoadingState({ label, className, reserveViewport = false }: { label?: React.ReactNode; className?: string; reserveViewport?: boolean }) {
     return (
         <div
+            data-loading=""
             data-page-loading={reserveViewport ? "" : undefined}
             className={withOverrides("flex min-h-[40vh] w-full flex-col items-center justify-center gap-4 text-on-surface-variant", className)}
         >

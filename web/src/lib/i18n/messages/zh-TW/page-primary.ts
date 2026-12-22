@@ -1084,6 +1084,8 @@ export const zhTWPagePrimary = {
             },
             area: {
                 searchPlaceholder: "搜尋分類名稱...",
+                previousTalk: "上一段對話",
+                nextTalk: "下一段對話",
                 eventCategoryFallback: "活動 {id}",
                 eventCategory: "活動 {id}：{name}",
                 eventCategoryWithTranslation: "活動 {id}：{name}（{translation}）",
@@ -1147,6 +1149,7 @@ export const zhTWPagePrimary = {
                     ai: "AI翻譯",
                 },
                 autoplay: "自動播放",
+                resumeAutoplay: "繼續播放",
                 pause: "暫停",
                 play: "播放",
                 speed: "速度",
@@ -1175,6 +1178,7 @@ export const zhTWPagePrimary = {
             live2d: {
                 title: "Live2D 播放",
                 hint: "在瀏覽器裡即時渲染這一話的 Live2D 演出，節奏與遊戲內一致。需要先下載這一話的全部資源（長的一話有兩百多 MB），建議在 Wi-Fi 下使用。",
+                shortHint: "需要先下載這一話的全部資源（長的一話有兩百多 MB），建議在 Wi-Fi 下使用。",
                 start: "載入並播放",
                 openInStoryPlayer: "在劇情瀏覽器中開啟",
                 preparing: "正在準備…",
@@ -1244,6 +1248,7 @@ export const zhTWPagePrimary = {
                 errors: {
                     unsupportedTitle: "這個瀏覽器無法播放 Live2D 劇情",
                     unsupportedDescription: "缺少：{missing}。可以改用新版的 Chrome、Edge 或 Safari，文字閱讀不受影響。",
+                    needsNewerSystem: "需要 iOS 26 或 iPadOS 26 以上版本，請在系統設定中更新。文字閱讀不受影響。",
                     notFoundTitle: "這一話還沒有 Live2D 資料",
                     notFoundDescription: "劇情庫裡暫時沒有這一話，文字閱讀不受影響。",
                     networkTitle: "有檔案沒能載入",

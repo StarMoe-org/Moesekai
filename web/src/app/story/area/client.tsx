@@ -1,17 +1,21 @@
 "use client";
-import { Card, ErrorState, Icon, LoadingState, PageContainer, TextField } from "@/components/md3";
+import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, PageContainer, TextField } from "@/components/md3";
 import { mdChevronRight, mdKeyboardArrowDown, mdSearch } from "@/components/md3/icons";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import MainLayout from "@/components/MainLayout";
 import { fetchMasterData } from "@/lib/fetch";
 import { IEventInfo } from "@/types/events";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
+import { isReturningToRoute } from "@/lib/route-scroll";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
 import { getAreaCategory, categoryToUrlParam, type IActionSet, type AreaCategory } from "./areaCategory";
 
 type TranslationFn = ReturnType<typeof useI18n>["t"];
+
+const SEARCH_KEY = "story_area_search";
 
 interface IArea { id: number; name: string; subName?: string; }
 
@@ -50,6 +54,28 @@ export default function StoryAreaListClient() {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
+
+    const changeSearch = useCallback((query: string) => {
+        setSearchQuery(query);
+        const params = new URLSearchParams(window.location.search);
+        if (query.trim()) params.set("search", query);
+        else params.delete("search");
+        replaceCurrentUrlSearchParams(params);
+        try { sessionStorage.setItem(SEARCH_KEY, query); } catch { /* the address has it */ }
+    }, []);
+    // The address keeps the search: a reload, and Back from a category, find the same list. The
+    // category page's own way back has an address without it.
+    useEffect(() => {
+        const inAddress = new URLSearchParams(window.location.search).get("search");
+        if (inAddress !== null) {
+            setSearchQuery(inAddress);
+            return;
+        }
+        if (!isReturningToRoute(window.location.pathname)) return;
+        let kept: string | null = null;
+        try { kept = sessionStorage.getItem(SEARCH_KEY); } catch { /* nothing kept */ }
+        if (kept) changeSearch(kept);
+    }, [changeSearch]);
 
     useEffect(() => {
         async function load() {
@@ -130,7 +156,7 @@ export default function StoryAreaListClient() {
                     placeholder={t("page.story.area.searchPlaceholder")}
                     aria-label={t("page.story.area.searchPlaceholder")}
                     value={searchQuery}
-                    onValueChange={setSearchQuery}
+                    onValueChange={changeSearch}
                     clearable
                     clearLabel={t("common.md3.clear")}
                     containerClassName="mb-6"
@@ -138,6 +164,14 @@ export default function StoryAreaListClient() {
 
                 {isLoading && <LoadingState label={t("common.state.loading")} />}
                 {error && <ErrorState title={t("common.state.loadingFailed")} message={error} retryLabel={t("common.action.retry")} />}
+
+                {!isLoading && !error && filteredCategories.length === 0 && (
+                    <EmptyState
+                        icon={mdSearch}
+                        title={t("common.state.noResult")}
+                        action={searchQuery && <Button variant="tonal" onClick={() => changeSearch("")}>{t("common.md3.clear")}</Button>}
+                    />
+                )}
 
                 {!isLoading && !error && (
                     <div className="space-y-6">
