@@ -111,8 +111,8 @@ function Costume3dContent() {
 
     // What failed to load is asked for again on each try; what is there comes from the caches at once.
     const [listingAttempt, setListingAttempt] = useState(0);
-    const [attempt, setAttempt] = useState(0);
-    const retry = <Button size="xs" variant="tonal" onClick={() => setAttempt(count => count + 1)}>{t("common.action.retry")}</Button>;
+    const [catalogAttempt, setCatalogAttempt] = useState(0);
+    const [costumeAttempt, setCostumeAttempt] = useState(0);
     const listingKey = region ? `${region} ${listingAttempt}` : null;
     const output = useLoaded<{ publication: Costume3dPublication; roles: Costume3dCatalog["role"][] }>(listingKey, () => openOutputRoles(region as string));
     const costumeData = useLoaded<Map<number, ICostumeInfo>>(listingKey, () =>
@@ -137,7 +137,7 @@ function Costume3dContent() {
     }, [output.value, want.characterId, want.unit, initial.characterId, themeCharId, hydrated]);
 
     const catalogState = useLoaded<Costume3dCatalog>(
-        output.value && role ? `${region}|${role.characterId}-${role.unit}|${attempt}` : null,
+        output.value && role ? `${region}|${role.characterId}-${role.unit}|${catalogAttempt}` : null,
         () => loadCatalog(output.value!.publication, role as { characterId: number; unit: string }),
     );
     const catalog = catalogState.value;
@@ -224,7 +224,7 @@ function Costume3dContent() {
         : null;
 
     const costumeState = useLoaded<Costume3dCostume>(
-        output.value && costume ? `${region}|${costume.costumeNumber}|${attempt}` : null,
+        output.value && costume ? `${region}|${costume.costumeNumber}|${costumeAttempt}` : null,
         () => output.value!.publication.costume((costume as RoleCostume).costumeNumber),
     );
     // The role's own look of the costume; cross-role, one with a borrowed body when it has none.
@@ -445,6 +445,19 @@ function Costume3dContent() {
         </div>
     );
 
+    // Only what failed: the wardrobe keeps its search and filters while a costume is asked for again.
+    const retry = (
+        <Button
+            size="xs"
+            variant="tonal"
+            onClick={() => {
+                if (catalogState.error) setCatalogAttempt(count => count + 1);
+                if (costumeState.error) setCostumeAttempt(count => count + 1);
+            }}
+        >
+            {t("common.action.retry")}
+        </Button>
+    );
     const stageMessage = catalogState.error || costumeState.error
         ? t("page.costume3d.loadFailed")
         : costumeState.value && !variant

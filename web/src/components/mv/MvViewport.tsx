@@ -89,7 +89,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
     const [playback, setPlayback] = useState<Playback>(IDLE);
     const [loadState, setLoadState] = useState<LoadState | null>(null);
     const [attempt, setAttempt] = useState(0);
-    const { fullscreen, inPage, toggleFullscreen } = useStageFullscreen(rootRef);
+    const { fullscreen, inPage, canFullscreen, toggleFullscreen, leavePage } = useStageFullscreen(rootRef);
     const notesRef = useRef(onNotes);
     useEffect(() => {
         notesRef.current = onNotes;
@@ -118,6 +118,8 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
             // No WebGL 2 context (hardware acceleration off, an old browser, too many contexts):
             // only the stage gives way, not the page around it.
             console.warn("[mv] WebGL 2 unavailable", error);
+            // There is nothing left that could fill the page.
+            leavePage();
             // what the browser offers is only known here, after mounting
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setWebglUnavailable(!(error instanceof MvStageError) || error.reason === "webgl2");
@@ -131,7 +133,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
             setStage(null);
             made.dispose();
         };
-    }, [generation]);
+    }, [generation, leavePage]);
 
     useEffect(() => {
         if (!stage) return;
@@ -241,7 +243,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
                 tabIndex={0}
                 onKeyDown={onKeyDown}
                 onClick={usable ? togglePlay : undefined}
-                onDoubleClick={toggleFullscreen}
+                onDoubleClick={canFullscreen ? toggleFullscreen : undefined}
                 // Under a notice the dark picture would show through at the rounded corners.
                 className={cn("focus-ring absolute inset-0", notice && "invisible")}
             />
@@ -269,6 +271,17 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
                     {notice.detail && <div className="max-w-md break-all type-body-s text-on-surface-variant">{notice.detail}</div>}
                     {notice.retry && <Button variant="tonal" className="shrink-0" onClick={notice.retry}>{t("page.mv.status.retry")}</Button>}
                 </div>
+            )}
+
+            {/* Without the controls, a phone filling the page has no other way out. */}
+            {inPage && !usable && (
+                <IconButton
+                    icon={mdFullscreenExit}
+                    label={t("page.mv.controls.exitFullscreen")}
+                    variant="tonal"
+                    onClick={toggleFullscreen}
+                    className="absolute right-3 top-3 z-10"
+                />
             )}
 
             {/* Over the first picture only: one that was paused on is there to be looked at. It keeps clear of the controls, which a phone's stage leaves little room above. */}
@@ -306,11 +319,13 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
                             onClick={togglePost}
                         />
                     )}
-                    <IconButton
-                        icon={fullscreen ? mdFullscreenExit : mdFullscreen}
-                        label={fullscreen ? t("page.mv.controls.exitFullscreen") : t("page.mv.controls.fullscreen")}
-                        onClick={toggleFullscreen}
-                    />
+                    {canFullscreen && (
+                        <IconButton
+                            icon={fullscreen ? mdFullscreenExit : mdFullscreen}
+                            label={fullscreen ? t("page.mv.controls.exitFullscreen") : t("page.mv.controls.fullscreen")}
+                            onClick={toggleFullscreen}
+                        />
+                    )}
                 </div>
             )}
         </div>

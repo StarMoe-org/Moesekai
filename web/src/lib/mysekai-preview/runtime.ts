@@ -3007,7 +3007,11 @@ export class MysekaiScenePreviewRuntime {
         const showsMobileControls = this.viewMode === "free" && touchDevice;
         this.mobileControlsElement?.classList.toggle("hidden", !showsMobileControls);
         // The page's own parts of the stage make room for the thumbs.
-        (this.container.parentElement ?? this.container).dataset.mobileControls = showsMobileControls ? "on" : "off";
+        const { dataset } = this.container.parentElement ?? this.container;
+        const before = dataset.mobileControls;
+        dataset.mobileControls = showsMobileControls ? "on" : "off";
+        // The axes have been hidden, without a size to draw at.
+        if (before === "on" && !showsMobileControls) this.handleResize();
     }
 
     private isTouchDevice(): boolean {

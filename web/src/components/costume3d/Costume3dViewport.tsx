@@ -76,7 +76,7 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
         }
         let stage: Costume3dStage;
         try {
-            stage = new Costume3dStage(host, { still: prefersReducedMotion(), onContextLost: () => setIsLost(true) });
+            stage = new Costume3dStage(host, { still: prefersReducedMotion(), onContextLost: () => setIsLost(true), onContextRestored: () => setIsLost(false) });
         } catch (error) {
             // No WebGL context (hardware acceleration off, GPU blocklisted, context limit):
             // only the stage gives way, not the page around it.
@@ -226,6 +226,7 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
                                 onClick={() => {
                                     setIsLost(false);
                                     setShown(false);
+                                    setRotating(false);
                                     setGeneration(n => n + 1);
                                 }}
                             >

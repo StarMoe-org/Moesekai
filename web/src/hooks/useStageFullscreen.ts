@@ -1,6 +1,9 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { holdPageBehindStage, lowerFromTopLayer, raiseToTopLayer } from "@/lib/page-stage";
+
+const never = () => () => {};
+const canFill = () => document.fullscreenEnabled === true || typeof HTMLElement.prototype.showPopover === "function";
 
 /**
  * Full screen for a stage: the browser's own, or all of the page where there is none (iPhone).
@@ -55,5 +58,8 @@ export function useStageFullscreen(stageRef: RefObject<HTMLElement | null>) {
         else enterPage();
     }, [enterPage, leavePage, stageRef]);
 
-    return { fullscreen: mode !== "off", inPage: mode === "page", toggleFullscreen: toggle };
+    /** False where there is no way at all (before iOS 17): then there should be no button. */
+    const canFullscreen = useSyncExternalStore(never, canFill, () => false);
+
+    return { fullscreen: mode !== "off", inPage: mode === "page", canFullscreen, toggleFullscreen: toggle, leavePage };
 }

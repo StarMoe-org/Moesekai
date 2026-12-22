@@ -38,8 +38,6 @@ export function chipClassName({
     disabled?: boolean;
 }) {
     return cn(
-        // a finger has 40px of it
-        "after:absolute after:-inset-y-1 after:inset-x-0",
         "state-layer focus-ring relative isolate inline-flex h-8 shrink-0 select-none items-center gap-2 rounded-md3-sm px-4 type-label-l",
         "cursor-pointer transition-[background-color,border-color,border-radius] duration-150 ease-md3-standard",
         selected

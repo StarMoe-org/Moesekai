@@ -215,6 +215,8 @@ export interface Costume3dStageOptions {
     still?: boolean;
     /** The browser took the graphics away and has not given them back: only a new stage helps. */
     onContextLost?: () => void;
+    /** They are back after all. */
+    onContextRestored?: () => void;
 }
 
 /** Usually the graphics are back within a second. */
@@ -340,6 +342,7 @@ export class Costume3dStage {
         clearTimeout(this.contextTimer);
         this.renderer.setAnimationLoop(null);
         this.updateLoop();
+        this.options.onContextRestored?.();
     };
 
     private readonly updateLoop = () => {

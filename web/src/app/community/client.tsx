@@ -257,7 +257,8 @@ export default function CommunityFeedClient() {
 
     const handleLoadMore = () => {
         expandDisplayCount();
-        if (nextCursor && !loadingMore) {
+        // While another list is on its way, the cursor is still the old one's.
+        if (nextCursor && !loadingMore && !loading) {
             void fetchFeed(nextCursor);
         }
     };
@@ -435,7 +436,7 @@ export default function CommunityFeedClient() {
                 {/* Quick inline category + sort bar */}
                 <div className="mb-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overscroll-x-contain max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none]">
+                        <div className="flex flex-wrap items-center gap-1.5 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overscroll-x-contain max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] max-sm:[&>button]:after:absolute max-sm:[&>button]:after:inset-x-0 max-sm:[&>button]:after:-inset-y-1">
                             <Chip
                                 variant="filter"
                                 selected={category === ""}
@@ -549,7 +550,7 @@ export default function CommunityFeedClient() {
                             <div className="pt-4 text-center">
                                 <Button
                                     variant="tonal"
-                                    disabled={loadingMore}
+                                    disabled={loadingMore || loading}
                                     onClick={handleLoadMore}
                                 >
                                     {loadingMore ? t("common.state.loading") : t("common.comments.loadMore")}

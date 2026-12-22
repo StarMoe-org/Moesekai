@@ -52,7 +52,7 @@ export function Live2DModelStage({
 }: Live2DModelStageProps) {
     const { t } = useI18n();
     const frameRef = useRef<HTMLDivElement | null>(null);
-    const { fullscreen, inPage, toggleFullscreen } = useStageFullscreen(frameRef);
+    const { fullscreen, inPage, canFullscreen, toggleFullscreen } = useStageFullscreen(frameRef);
     const ready = phase.kind === "ready";
 
     useLive2DGestures(hostRef, ready, setView);
@@ -116,17 +116,30 @@ export function Live2DModelStage({
                             disabled={view.zoom >= MAX_ZOOM}
                             onClick={() => setView(current => zoomAbout(current, 1.25, 0, 0))}
                         />
-                        <>
-                            <span aria-hidden className="mx-1 h-5 w-px bg-outline-variant" />
-                            <IconButton
-                                icon={fullscreen ? mdFullscreenExit : mdFullscreen}
-                                size="s"
-                                label={t(fullscreen ? "page.live2d.exitFullscreen" : "page.live2d.fullscreen")}
-                                onClick={toggleFullscreen}
-                            />
-                        </>
+                        {canFullscreen && (
+                            <>
+                                <span aria-hidden className="mx-1 h-5 w-px bg-outline-variant" />
+                                <IconButton
+                                    icon={fullscreen ? mdFullscreenExit : mdFullscreen}
+                                    size="s"
+                                    label={t(fullscreen ? "page.live2d.exitFullscreen" : "page.live2d.fullscreen")}
+                                    onClick={toggleFullscreen}
+                                />
+                            </>
+                        )}
                     </div>
                 </div>
+            )}
+
+            {/* Without the toolbar, a phone filling the page has no other way out. */}
+            {inPage && !ready && (
+                <IconButton
+                    icon={mdFullscreenExit}
+                    label={t("page.live2d.exitFullscreen")}
+                    variant="tonal"
+                    onClick={toggleFullscreen}
+                    className="absolute right-3 top-3 z-20"
+                />
             )}
 
             {phase.kind === "idle" && empty && <StageMessage>{empty}</StageMessage>}
