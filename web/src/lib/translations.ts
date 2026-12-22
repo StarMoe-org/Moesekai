@@ -11,7 +11,7 @@ import { getTranslationCache, setTranslationCache, isIndexedDBAvailable } from "
 import { MASTERDATA_VERSION_KEY } from "./fetch";
 
 // NEXT_PUBLIC_TRANSLATION_ORIGIN points local development at a local translation backend.
-const TRANSLATION_ORIGIN = (process.env.NEXT_PUBLIC_TRANSLATION_ORIGIN || "https://translation.exmeaning.com").replace(/\/+$/, "");
+export const TRANSLATION_ORIGIN = (process.env.NEXT_PUBLIC_TRANSLATION_ORIGIN || "https://translation.exmeaning.com").replace(/\/+$/, "");
 export const TRANSLATION_BASE_URL = `${TRANSLATION_ORIGIN}/files/translation`;
 
 export function getTranslationAssetBaseUrl(locale: TranslationTargetLocale): string {

@@ -11,6 +11,7 @@
 import fs from 'fs';
 import path from 'path';
 import { getServerDataDir } from '@/lib/server-data-dir';
+import type { StoryEventPreview } from '@/lib/story-event-detail';
 
 import type {
     CardMeta,
@@ -272,6 +273,20 @@ export function getStoryEventGroupMeta(id: string | number, region?: MetadataReg
 
 export function getStoryEventEpisodeMeta(eventId: string | number, episodeNo: string | number, region?: MetadataRegion): StoryEventEpisodeMeta | null {
     return getMap(region)?.storyEventEpisodes?.[`${eventId}/${episodeNo}`] ?? null;
+}
+
+export function getStoryEventPreview(eventId: string | number, region?: MetadataRegion): StoryEventPreview | null {
+    const group = getStoryEventGroupMeta(eventId, region);
+    if (!group) return null;
+    const episodes = Array.from({ length: group.episodeCount }, (_, index) => getStoryEventEpisodeMeta(eventId, index + 1, region));
+    // Numbered otherwise than from one: the page then waits for the data itself.
+    if (episodes.some((episode) => !episode)) return null;
+    return {
+        name: group.name,
+        originalName: getStoryEventGroupMeta(eventId, 'jp')?.name ?? '',
+        asset: group.asset,
+        episodes: episodes.map((episode) => ({ no: episode!.episodeNo, title: episode!.episodeTitle })),
+    };
 }
 
 export function getStoryUnitGroupMeta(unitId: string | number, region?: MetadataRegion): StoryUnitGroupMeta | null {

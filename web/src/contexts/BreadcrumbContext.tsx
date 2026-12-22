@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useState, useCallback, useEffect, ReactNode } from "react";
+import React, { createContext, useContext, useState, useCallback, ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 interface BreadcrumbContextType {
@@ -25,12 +25,14 @@ export function BreadcrumbProvider({ children }: { children: ReactNode }) {
     const [detailName, setDetailName] = useState<string | null>(null);
     const [detailNode, setDetailNode] = useState<ReactNode | null>(null);
 
-    // Clear detail names when the route changes.
-    useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
+    // Clear detail names when the route changes: while rendering, since an effect here would
+    // come after those of the new page and take away a name that it already knew.
+    const [namedPathname, setNamedPathname] = useState(pathname);
+    if (namedPathname !== pathname) {
+        setNamedPathname(pathname);
         setDetailName(null);
         setDetailNode(null);
-    }, [pathname]);
+    }
 
     const handleSetDetailName = useCallback((name: string | null) => {
         setDetailName(name);

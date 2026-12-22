@@ -2,7 +2,7 @@
 import { Button, Card, EmptyState, Icon, LoadingState, PageContainer, SectionCard, cardClassName } from "@/components/md3";
 import { mdArrowBack, mdChevronRight, mdEventBusy, mdInfo, mdOpenInNew, mdSummarize, mdViewList } from "@/components/md3/icons";
 import { StoryBadge } from "@/components/story/StoryReaderChrome";
-import React, { useState, useEffect } from "react";
+import React, { useEffect } from "react";
 import { useParams } from "next/navigation";
 import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
@@ -14,13 +14,15 @@ import {
   IBilibiliEvent,
 } from "@/types/events";
 import { IEventStory } from "@/types/story";
+import { useLoaded } from "@/hooks/useLoaded";
+import { getStoryEventDetailUrl, type StoryEventPreview } from "@/lib/story-event-detail";
 import {
   getEventLogoUrl,
   getEventBannerUrl,
   getStoryEpisodeImageUrl,
 } from "@/lib/assets";
+import type { AssetSourceType } from "@/contexts/ThemeContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { IStoryAdminResponse, IStoryAdminChapter } from "@/types/storyAdmin";
 import ExternalLink from "@/components/ExternalLink";
 import { useI18n } from "@/contexts/I18nContext";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
@@ -29,19 +31,13 @@ import {
   getStoryTranslation,
   loadEventStoryTranslation,
   selectEventStoryLocalizedText,
-  type IEventStoryTranslation,
 } from "@/lib/eventStoryTranslation";
-import type { UiLocale } from "@/lib/i18n";
-
-const STORY_DETAIL_MIRROR_BASE_URL = "https://moe.exmeaning.com/story/detail";
 
 interface IHubStoryDetailChapter {
   chapter_no: number;
   title_jp: string;
   title_cn: string;
   summary_cn: string;
-  character_ids?: number[];
-  image_url?: string;
 }
 
 interface IHubStoryDetailResponse {
@@ -54,167 +50,103 @@ interface IHubStoryDetailResponse {
   chapters?: IHubStoryDetailChapter[];
 }
 
-function getStoryDetailMirrorUrl(eventId: number): string {
-  return `${STORY_DETAIL_MIRROR_BASE_URL}/event_${String(eventId).padStart(3, "0")}.json`;
+interface StoryMaster {
+  /** Null when the chosen server does not have the event. */
+  event: IEventInfo | null;
+  story: IEventStory | null;
+  /** The events that have a story, for the ones before and after this. */
+  storyEventIds: ReadonlySet<number>;
 }
 
-function normalizeMirrorStoryDetail(
-  data: IHubStoryDetailResponse,
-  eventId: number,
-  assetbundleName: string,
-  story?: IEventStory,
-): IStoryAdminResponse {
-  const episodeMap = new Map(
-    (story?.eventStoryEpisodes ?? []).map((episode) => [
-      episode.episodeNo,
-      episode,
-    ]),
-  );
-  const chapters = (data.chapters ?? []).map((chapter, index) => {
-    const episode = episodeMap.get(chapter.chapter_no);
-    return {
-      id: index + 1,
-      event_id: eventId,
-      chapter_no: chapter.chapter_no,
-      scenario_id: episode?.scenarioId ?? "",
-      title_jp: chapter.title_jp || episode?.title || "",
-      title_cn: chapter.title_cn || "",
-      summary_cn: chapter.summary_cn || "",
-      asset_bundle_name: assetbundleName,
-      character_ids: JSON.stringify(chapter.character_ids ?? []),
-      created_at: "",
-      updated_at: "",
-    } satisfies IStoryAdminChapter;
-  });
-
+async function fetchStoryMaster(eventId: number): Promise<StoryMaster> {
+  const [events, stories] = await Promise.all([
+    fetchMasterData<IEventInfo[]>("events.json"),
+    fetchMasterData<IEventStory[]>("eventStories.json"),
+  ]);
   return {
-    id: eventId,
-    event_id: eventId,
-    asset_bundle_name: assetbundleName,
-    title_jp: data.title_jp || "",
-    title_cn: data.title_cn || "",
-    outline_jp: data.outline_jp || story?.outline || "",
-    outline_cn: data.outline_cn || "",
-    chapter_count: chapters.length,
-    summary_status: chapters.length > 0 ? "completed" : "missing",
-    summary_cn: data.summary_cn || "",
-    cover_image_url: data.chapters?.[0]?.image_url,
-    created_at: "",
-    updated_at: "",
-    chapters,
+    event: events.find((event) => event.id === eventId) ?? null,
+    story: stories.find((story) => story.eventId === eventId) ?? null,
+    storyEventIds: new Set(stories.map((story) => story.eventId)),
   };
 }
 
-async function fetchStorySummaryFromMirror(
-  eventId: number,
-  assetbundleName: string,
-  story?: IEventStory,
-): Promise<IStoryAdminResponse | null> {
-  try {
-    const response = await fetch(getStoryDetailMirrorUrl(eventId));
-    if (!response.ok) {
-      console.warn(
-        `[StorySummaryMirror] Failed to fetch event ${eventId}: HTTP ${response.status}`,
-      );
-      return null;
-    }
-    const data = (await response.json()) as IHubStoryDetailResponse;
-    return normalizeMirrorStoryDetail(data, eventId, assetbundleName, story);
-  } catch (error) {
-    console.warn(
-      `[StorySummaryMirror] Failed to fetch event ${eventId}:`,
-      error,
-    );
-    return null;
-  }
+async function fetchStorySummary(eventId: number): Promise<IHubStoryDetailResponse> {
+  const response = await fetch(getStoryEventDetailUrl(eventId));
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
 }
 
-async function fetchOptionalBilibiliEvent(
-  eventId: number,
-): Promise<IBilibiliEvent | null> {
-  try {
-    const bilibiliData =
-      await fetchBilibiliEventsData<IBilibiliEventsResponse>();
-    return (
-      bilibiliData.events.find(
-        (event) => event.event_id === eventId && event.bilibili_url,
-      ) ?? null
-    );
-  } catch (error) {
-    console.warn(`[BilibiliEvents] Failed to fetch event ${eventId}:`, error);
-    return null;
-  }
+async function fetchBilibiliEvent(eventId: number): Promise<IBilibiliEvent | null> {
+  const { events } = await fetchBilibiliEventsData<IBilibiliEventsResponse>();
+  return events.find((event) => event.event_id === eventId && event.bilibili_url) ?? null;
+}
+
+/** About as long as these usually are, in characters. */
+const CHAPTER_SUMMARY_LENGTH = 175;
+const EVENT_SUMMARY_LENGTH = 200;
+const OUTLINE_LENGTH = 70;
+const NAME_LENGTH = 8;
+
+/**
+ * Stands in for a text on its way, as long as such a text usually is and wrapped like it, so that
+ * little moves when it comes. The letters are generated content: not part of the page's text.
+ */
+function PendingText({ length }: { length: number }) {
+  return (
+    <span
+      aria-hidden
+      data-fill={"\uff4d".repeat(length)}
+      className="animate-pulse select-none rounded-md3-xs bg-surface-container-highest box-decoration-clone text-transparent before:content-[attr(data-fill)]"
+    />
+  );
 }
 
 function ChapterItem({
-  chapter,
   eventId,
-  assetBundleName,
-  showImage,
-  locale,
-  serverTitle,
-  translatedTitle,
+  chapterNo,
+  title,
+  summary,
+  isSummaryPending,
+  imageUrl,
 }: {
-  chapter: IStoryAdminChapter;
   eventId: number;
-  assetBundleName: string;
-  showImage: boolean;
-  locale: UiLocale;
-  /** The title on the server being read, where that is in the reader's language already. */
-  serverTitle?: string;
-  translatedTitle?: string;
+  chapterNo: number;
+  title: string;
+  summary: string;
+  isSummaryPending: boolean;
+  imageUrl: string;
 }) {
-  const { assetSource } = useTheme();
   const { t } = useI18n();
-  const imageUrl = getStoryEpisodeImageUrl(
-    assetBundleName,
-    chapter.chapter_no,
-    assetSource,
-  );
-  // The same order as the chapter's own page has; the summary's title is for what has neither.
-  const displayTitle = serverTitle || selectEventStoryLocalizedText(
-    locale,
-    chapter.title_jp,
-    translatedTitle || chapter.title_cn,
-    translatedTitle,
-  );
-  const displaySummary = selectEventStoryLocalizedText(
-    locale,
-    undefined,
-    chapter.summary_cn,
-  );
 
   return (
     <Card
-      href={`/story/event/${eventId}/${chapter.chapter_no}`}
+      href={`/story/event/${eventId}/${chapterNo}`}
       variant="filled"
       radius="lg"
       className="group mb-4 p-4 last:mb-0"
     >
       <div className="flex flex-col gap-4 sm:flex-row">
-        {showImage && (
-          <div className="relative aspect-video w-full shrink-0 self-center overflow-hidden rounded-md3-md bg-surface-container-high sm:aspect-[16/9] sm:w-64 sm:self-start">
-            <Image
-              src={imageUrl}
-              alt={`Episode ${chapter.chapter_no}`}
-              fill
-              className="object-contain"
-              unoptimized
-            />
-            <div className="absolute left-1.5 top-1.5 rounded-md3-xs bg-surface-container-highest/90 px-1.5 py-0.5 type-label-s text-on-surface">
-              #{chapter.chapter_no}
-            </div>
+        <div className="relative aspect-video w-full shrink-0 self-center overflow-hidden rounded-md3-md bg-surface-container-high sm:aspect-[16/9] sm:w-64 sm:self-start">
+          <Image
+            src={imageUrl}
+            alt={`Episode ${chapterNo}`}
+            fill
+            className="object-contain"
+            unoptimized
+          />
+          <div className="absolute left-1.5 top-1.5 rounded-md3-xs bg-surface-container-highest/90 px-1.5 py-0.5 type-label-s text-on-surface">
+            #{chapterNo}
           </div>
-        )}
+        </div>
         <div className="min-w-0 flex-1 py-1">
           <div className="flex items-center justify-between gap-2">
             <h3 className="line-clamp-1 type-title-m text-on-surface transition-colors group-hover:text-primary">
-              {displayTitle}
+              {title || <PendingText length={NAME_LENGTH} />}
             </h3>
             <Icon path={mdChevronRight} size={20} className="text-on-surface-variant sm:hidden" />
           </div>
-          {displaySummary ? (
-            <p className="mt-2 type-body-m text-on-surface-variant">{displaySummary}</p>
+          {summary || isSummaryPending ? (
+            <p className="mt-2 type-body-m text-on-surface-variant">{summary || <PendingText length={CHAPTER_SUMMARY_LENGTH} />}</p>
           ) : (
             <p className="mt-1 type-body-m italic text-on-surface-variant">{t("page.story.event.noChapterSummary")}</p>
           )}
@@ -225,127 +157,85 @@ function ChapterItem({
   );
 }
 
-export default function StoryEventDetailClient() {
+export default function StoryEventDetailClient({
+  preview,
+  previewAssetSource,
+}: {
+  /** From the server the page's language starts with; null for what it did not know yet. */
+  preview: StoryEventPreview | null;
+  previewAssetSource: AssetSourceType;
+}) {
   const params = useParams();
-  const { assetSource, serverSource, useLLMTranslation } = useTheme();
+  const { assetSource: chosenAssetSource, serverSource, useLLMTranslation, hasHydratedThemeSettings } = useTheme();
   const { locale, t } = useI18n();
-  const { t: translateMasterText } = useTranslation();
+  const { t: translateMasterText, pending: isMasterTextPending } = useTranslation();
   const eventId = Number(params.eventId);
+  // Until the reader's own choice is known, what most have: the pictures are then asked for only once.
+  const assetSource = hasHydratedThemeSettings ? chosenAssetSource : previewAssetSource;
 
-  const [adminData, setAdminData] = useState<IStoryAdminResponse | null>(null);
-  const [eventInfo, setEventInfo] = useState<IEventInfo | null>(null);
-  const [eventStory, setEventStory] = useState<IEventStory | null>(null);
-  /** The events that have a story, for the ones before and after this. */
-  const [storyEventIds, setStoryEventIds] = useState<ReadonlySet<number>>(new Set());
-  const [translationState, setTranslationState] = useState<{
-    locale: UiLocale;
-    translation: IEventStoryTranslation | null;
-  } | null>(null);
-  const [bilibiliEvent, setBilibiliEvent] = useState<IBilibiliEvent | null>(
-    null,
+  // Each is shown when it is there: none waits for another, least of all for one it can do without.
+  const master = useLoaded(eventId && hasHydratedThemeSettings ? `${serverSource}|${eventId}` : null, () => fetchStoryMaster(eventId));
+  const summaryState = useLoaded(eventId ? String(eventId) : null, () => fetchStorySummary(eventId));
+  const bilibiliEvent = useLoaded(eventId ? String(eventId) : null, () => fetchBilibiliEvent(eventId)).value;
+  const isSummaryPending = Boolean(eventId) && !summaryState.value && !summaryState.error;
+  const summary = summaryState.value;
+
+  // The names as the lists and the reader show them: the CN server's own, else the site's translation.
+  const readsServerText = serverSource === "cn" && locale === "zh-CN";
+  const isTranslated = locale === "zh-CN" || locale === "en-US";
+  const wantsStoryTranslation = Boolean(eventId) && hasHydratedThemeSettings && !readsServerText && isTranslated && useLLMTranslation;
+  const translationState = useLoaded(
+    wantsStoryTranslation ? `${locale}|${eventId}` : null,
+    async () => ({ translation: await loadEventStoryTranslation(eventId, locale) }),
   );
-  const [fallbackChapters, setFallbackChapters] = useState<
-    { chapter_no: number; title: string; scenarioId: string }[]
-  >([]);
-  const [showEpImages, _setShowEpImages] = useState(true);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const isTranslationPending = wantsStoryTranslation && !translationState.value && !translationState.error;
 
-
-  useEffect(() => {
-    if (!eventId) return;
-
-    let cancelled = false;
-
-    async function fetchData() {
-      try {
-        setIsLoading(true);
-        setError(null);
-        setAdminData(null);
-        setEventInfo(null);
-        setEventStory(null);
-        setTranslationState(null);
-        setBilibiliEvent(null);
-        setFallbackChapters([]);
-
-        const bilibiliPromise = fetchOptionalBilibiliEvent(eventId);
-
-        const [eventsData, storiesData, bEvent, storyTranslation] = await Promise.all([
-          fetchMasterData<IEventInfo[]>("events.json"),
-          fetchMasterData<IEventStory[]>("eventStories.json"),
-          bilibiliPromise,
-          loadEventStoryTranslation(eventId, locale),
-        ]);
-
-        if (cancelled) return;
-
-        const event = eventsData.find((e) => e.id === eventId);
-        if (!event) throw new Error(t("page.story.event.eventNotFound"));
-
-        const story = storiesData.find((s) => s.eventId === eventId);
-        const nextFallbackChapters = story
-          ? story.eventStoryEpisodes.map((ep) => ({
-              chapter_no: ep.episodeNo,
-              title: ep.title,
-              scenarioId: ep.scenarioId,
-            }))
-          : [];
-
-        // Fetch story summary from mirror
-        const summaryData = await fetchStorySummaryFromMirror(
-          eventId,
-          event.assetbundleName,
-          story,
-        );
-
-        if (cancelled) return;
-
-        setEventInfo(event);
-        setStoryEventIds(new Set(storiesData.map((s) => s.eventId)));
-        setEventStory(story ?? null);
-        setTranslationState({ locale, translation: storyTranslation });
-        setFallbackChapters(nextFallbackChapters);
-        if (summaryData) setAdminData(summaryData);
-        if (bEvent) setBilibiliEvent(bEvent);
-        document.title = t("page.story.event.documentTitle", { name: event.name });
-        setIsLoading(false);
-      } catch (err) {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : t("common.state.loadingFailed"));
-        setIsLoading(false);
+  const event = master.value?.event ?? null;
+  const story = master.value?.story ?? null;
+  const source = event
+    ? {
+        name: event.name,
+        asset: event.assetbundleName,
+        episodes: story?.eventStoryEpisodes.map((episode) => ({ no: episode.episodeNo, title: episode.title })) ?? [],
       }
-    }
+    : master.value ? null : preview;
 
-    void fetchData();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [eventId, locale, serverSource, t]);
+  // A name that may still change is left as the preview has it, or out, until the last word is in.
+  // Where the site has no translation, that is the summary's.
+  const isSummaryNamePending = locale === "zh-CN" && isSummaryPending;
+  const translatedName = event ? translateMasterText("events", "name", event.name) ?? undefined : undefined;
+  const finalName = !event ? "" : readsServerText
+    ? event.name
+    : selectEventStoryLocalizedText(locale, event.name, translatedName || summary?.title_cn, translatedName);
+  const isNameFinal = Boolean(event) && (readsServerText || (!isMasterTextPending && Boolean(translatedName || !isSummaryNamePending)));
+  const displayName = isNameFinal ? finalName : preview?.name ?? "";
 
   const { setDetailName } = useBreadcrumb();
   useEffect(() => {
-    if (!eventInfo) return;
-    const isServerText = serverSource === "cn" && locale === "zh-CN";
-    setDetailName((!isServerText && translateMasterText("events", "name", eventInfo.name)) || eventInfo.name);
-  }, [eventInfo, locale, serverSource, setDetailName, translateMasterText]);
+    if (displayName) setDetailName(displayName);
+  }, [displayName, setDetailName]);
 
-  if (isLoading) {
+  const eventName = event?.name;
+  useEffect(() => {
+    if (eventName) document.title = t("page.story.event.documentTitle", { name: eventName });
+  }, [eventName, t]);
+
+  if (!source && eventId && !master.value && !master.error) {
     return (
       <MainLayout>
-        <LoadingState label={t("common.state.loading")} />
+        <LoadingState label={t("common.state.loading")} reserveViewport />
       </MainLayout>
     );
   }
 
-  if (error || !eventInfo) {
+  if (!source) {
     return (
       <MainLayout>
         <PageContainer>
           <EmptyState
             icon={mdEventBusy}
             title={t("page.events.notFoundTitle", { id: eventId })}
-            description={error || t("page.events.notFoundDesc")}
+            description={master.error ? t("common.state.loadingFailed") : t("page.story.event.eventNotFound")}
             action={
               <Button variant="filled" icon={mdArrowBack} href="/story/event">
                 {t("page.events.backToList")}
@@ -357,36 +247,39 @@ export default function StoryEventDetailClient() {
     );
   }
 
-  const chapters = adminData?.chapters ?? [];
-  const totalChapters = chapters.length || fallbackChapters.length;
-  const storyTranslation = translationState?.locale === locale
-    ? translationState.translation
-    : null;
-  const sourceTitle = adminData?.title_jp || eventInfo.name;
-  const translatedEventTitle = translateMasterText("events", "name", eventInfo.name) ?? undefined;
-  // The names as the lists and the reader show them: the CN server's own, else the site's translation.
-  const readsServerText = serverSource === "cn" && locale === "zh-CN";
-  const displayTitle = readsServerText ? eventInfo.name : selectEventStoryLocalizedText(
+  const originalName = summary?.title_jp || preview?.originalName || event?.name;
+  const translatedChapterTitle = (chapterNo: number) => getStoryTranslation(translationState.value?.translation ?? null, chapterNo)?.title;
+  // The summary lists the chapters too, in case the server does not.
+  const chapterNos = summary?.chapters?.length ? summary.chapters.map((chapter) => chapter.chapter_no) : source.episodes.map((episode) => episode.no);
+  const chapters = chapterNos.map((no) => {
+    const own = source.episodes.find((episode) => episode.no === no)?.title;
+    const summarized = summary?.chapters?.find((chapter) => chapter.chapter_no === no);
+    const translated = translatedChapterTitle(no);
+    // The same order as the chapter's own page has; the summary's title is for what has neither.
+    const finalTitle = (readsServerText && own) || selectEventStoryLocalizedText(
+      locale,
+      own || summarized?.title_jp,
+      translated || summarized?.title_cn,
+      translated,
+    );
+    const isTitleFinal = Boolean(event) && (readsServerText || (!isTranslationPending && Boolean(translated || !isSummaryNamePending)));
+    return {
+      no,
+      title: isTitleFinal ? finalTitle : preview?.episodes.find((episode) => episode.no === no)?.title ?? "",
+      summary: selectEventStoryLocalizedText(locale, undefined, summarized?.summary_cn),
+    };
+  });
+  // Summaries are in Chinese only.
+  const isSummaryTextPending = locale === "zh-CN" && isSummaryPending;
+  const displaySummary = selectEventStoryLocalizedText(locale, undefined, summary?.summary_cn);
+  const isOutlinePending = isSummaryTextPending || (!event && !master.error);
+  const displayOutline = isOutlinePending ? "" : selectEventStoryLocalizedText(
     locale,
-    sourceTitle,
-    translatedEventTitle || adminData?.title_cn,
-    translatedEventTitle,
-  );
-  const serverChapterTitle = (chapterNo: number) => readsServerText
-    ? eventStory?.eventStoryEpisodes.find((episode) => episode.episodeNo === chapterNo)?.title
-    : undefined;
-  const displaySummary = selectEventStoryLocalizedText(
-    locale,
-    undefined,
-    adminData?.summary_cn,
-  );
-  const displayOutline = selectEventStoryLocalizedText(
-    locale,
-    adminData?.outline_jp || eventStory?.outline,
-    adminData?.outline_cn,
+    story?.outline || summary?.outline_jp,
+    summary?.outline_cn,
   );
   const showSummaryCredit = locale === "zh-CN"
-    && Boolean(adminData?.summary_cn || adminData?.outline_cn);
+    && Boolean(summary?.summary_cn || summary?.outline_cn);
 
   return (
     <MainLayout>
@@ -395,8 +288,8 @@ export default function StoryEventDetailClient() {
         <div className="relative mb-8 flex min-h-[200px] items-center overflow-hidden rounded-md3-xl bg-surface-card border border-outline-variant/70 sm:min-h-[250px]">
           <div className="absolute inset-0 z-0">
             <Image
-              src={getEventBannerUrl(eventInfo.assetbundleName, assetSource)}
-              alt={eventInfo.name}
+              src={getEventBannerUrl(source.asset, assetSource)}
+              alt={displayName}
               fill
               className="scale-105 object-cover opacity-40 blur-sm"
               unoptimized
@@ -406,17 +299,17 @@ export default function StoryEventDetailClient() {
           <div className="relative z-10 flex w-full flex-col items-center gap-6 p-6 sm:flex-row sm:gap-10 sm:p-10">
             <div className="relative aspect-[2/1] w-48 shrink-0 sm:w-64">
               <Image
-                src={getEventLogoUrl(eventInfo.assetbundleName, assetSource)}
-                alt={eventInfo.name}
+                src={getEventLogoUrl(source.asset, assetSource)}
+                alt={displayName}
                 fill
                 className="object-contain"
                 unoptimized
               />
             </div>
             <div className="min-w-0 flex-1 text-center sm:text-left">
-              <h1 className="mb-2 type-headline-m text-on-surface sm:type-headline-l">{displayTitle}</h1>
-              {sourceTitle && sourceTitle !== displayTitle && (
-                <p className="max-w-2xl type-body-m text-on-surface-variant">{sourceTitle}</p>
+              <h1 className="mb-2 type-headline-m text-on-surface sm:type-headline-l">{displayName || <PendingText length={NAME_LENGTH} />}</h1>
+              {originalName && displayName && originalName !== displayName && (
+                <p className="max-w-2xl type-body-m text-on-surface-variant">{originalName}</p>
               )}
             </div>
           </div>
@@ -473,15 +366,15 @@ export default function StoryEventDetailClient() {
             )}
 
             <SectionCard title={t("page.story.event.summaryTitle")} icon={mdSummarize}>
-              {displaySummary ? (
-                <p className="type-body-m text-on-surface-variant">{displaySummary}</p>
+              {displaySummary || isSummaryTextPending ? (
+                <p className="type-body-m text-on-surface-variant">{displaySummary || <PendingText length={EVENT_SUMMARY_LENGTH} />}</p>
               ) : (
                 <p className="type-body-m italic text-on-surface-variant">{t("page.story.event.noEventSummary")}</p>
               )}
-              {displayOutline && (
+              {(displayOutline || isOutlinePending) && (
                 <div className="mt-6 border-t border-outline-variant pt-6">
                   <h3 className="mb-2 type-title-s text-on-surface">{t("page.story.event.outlineTitle")}</h3>
-                  <p className="type-body-m text-on-surface-variant">{displayOutline}</p>
+                  <p className="type-body-m text-on-surface-variant">{displayOutline || <PendingText length={OUTLINE_LENGTH} />}</p>
                 </div>
               )}
               {showSummaryCredit && (
@@ -499,50 +392,20 @@ export default function StoryEventDetailClient() {
                 <Icon path={mdViewList} className="text-primary" />
                 {t("page.story.event.chapterListTitle")}
               </h2>
-              <StoryBadge tone="neutral">{t("page.story.event.chapterCount", { count: totalChapters })}</StoryBadge>
+              <StoryBadge tone="neutral">{t("page.story.event.chapterCount", { count: chapters.length })}</StoryBadge>
             </div>
 
             <div className="space-y-4">
               {chapters.length > 0 ? (
                 chapters.map((chapter) => (
                   <ChapterItem
-                    key={`admin-${chapter.chapter_no}`}
-                    chapter={chapter}
+                    key={chapter.no}
                     eventId={eventId}
-                    assetBundleName={eventInfo.assetbundleName}
-                    showImage={showEpImages}
-                    locale={locale}
-                    serverTitle={serverChapterTitle(chapter.chapter_no)}
-                    translatedTitle={useLLMTranslation
-                      ? getStoryTranslation(storyTranslation, chapter.chapter_no)?.title
-                      : undefined}
-                  />
-                ))
-              ) : fallbackChapters.length > 0 ? (
-                fallbackChapters.map((chapter) => (
-                  <ChapterItem
-                    key={`fallback-${chapter.chapter_no}`}
-                    chapter={{
-                      id: 0,
-                      event_id: eventId,
-                      chapter_no: chapter.chapter_no,
-                      scenario_id: chapter.scenarioId,
-                      title_jp: chapter.title,
-                      title_cn: "",
-                      summary_cn: "",
-                      asset_bundle_name: eventInfo.assetbundleName,
-                      character_ids: "[]",
-                      created_at: "",
-                      updated_at: "",
-                    }}
-                    eventId={eventId}
-                    assetBundleName={eventInfo.assetbundleName}
-                    showImage={showEpImages}
-                    locale={locale}
-                    serverTitle={serverChapterTitle(chapter.chapter_no)}
-                    translatedTitle={useLLMTranslation
-                      ? getStoryTranslation(storyTranslation, chapter.chapter_no)?.title
-                      : undefined}
+                    chapterNo={chapter.no}
+                    title={chapter.title}
+                    summary={chapter.summary}
+                    isSummaryPending={isSummaryTextPending}
+                    imageUrl={getStoryEpisodeImageUrl(source.asset, chapter.no, assetSource)}
                   />
                 ))
               ) : (
@@ -554,7 +417,8 @@ export default function StoryEventDetailClient() {
           </div>
         </div>
 
-        <DetailPager kind="story/event" id={eventId} among={storyEventIds} />
+        {/* It reads a list that this page has asked for as well: not at the same time. */}
+        {master.value && <DetailPager kind="story/event" id={eventId} among={master.value.storyEventIds} />}
         <div className="mt-12 text-center">
           <Button variant="tonal" icon={mdArrowBack} href="/story/event">
             {t("page.story.unit.backToList")}

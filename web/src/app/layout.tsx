@@ -28,6 +28,7 @@ import {
 import { generateRootMetadata, getSiteBaseUrl } from "@/lib/seo-metadata";
 import { generateRootJsonLd, generateSiteNavigationItemListJsonLd } from "@/lib/structured-data";
 import GoogleTagBootstrap from "@/components/GoogleTagBootstrap";
+import { TRANSLATION_ORIGIN } from "@/lib/translations";
 import RootHeadScripts from "@/components/RootHeadScripts";
 import {
   SUPPORTED_UI_LOCALES,
@@ -235,6 +236,9 @@ export default async function RootLayout({
     >
       <head>
         <meta name="color-scheme" content="light dark" />
+        {/* Nearly every page asks these two for its data as soon as it runs. */}
+        <link rel="preconnect" href="https://metadata.pjsk.moe" crossOrigin="anonymous" />
+        <link rel="preconnect" href={new URL(TRANSLATION_ORIGIN).origin} crossOrigin="anonymous" />
         <RootHeadScripts
           themeScript={themeScript}
           websiteJsonLd={serializeJsonLd(jsonLd.website)}

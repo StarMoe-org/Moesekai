@@ -237,7 +237,22 @@ test("event story group text never selects CN mirror fields outside zh-CN", asyn
   const group = readWeb("src/app/story/event/[eventId]/client.tsx");
   assert.match(group, /loadEventStoryTranslation\(eventId, locale\)/);
   assert.match(group, /selectEventStoryLocalizedText\(/);
-  assert.match(group, /adminData\?\.outline_jp \|\| eventStory\?\.outline/);
+  // The chosen server's own words come before the Japanese ones of the summary.
+  assert.match(group, /story\?\.outline \|\| summary\?\.outline_jp/);
+  assert.match(group, /own \|\| summarized\?\.title_jp/);
+  assert.match(group, /selectEventStoryLocalizedText\(locale, event\.name, translatedName \|\| summary\?\.title_cn, translatedName\)/);
+});
+
+test("an event story shows what the server knows, and waits for nothing it can do without", () => {
+  const page = readWeb("src/app/story/event/[eventId]/page.tsx");
+  assert.match(page, /preview=\{getStoryEventPreview\(eventId, defaultServer\)\}/);
+  assert.match(page, /rel="preload" as="fetch" crossOrigin="anonymous" href=\{getStoryEventDetailUrl\(eventId\)\}/);
+  const group = readWeb("src/app/story/event/[eventId]/client.tsx");
+  // One promise for the list alone: the summary, the video link and the translation come on their own.
+  assert.equal(group.match(/Promise\.all/g)?.length, 1);
+  assert.doesNotMatch(group, /await (fetchStorySummary|fetchBilibiliEvent)\(/);
+  // Placeholders are not text of the page.
+  assert.match(group, /before:content-\[attr\(data-fill\)\]/);
 });
 
 test("event story cache evicts the least recently used entry at its fixed bound", async () => {
