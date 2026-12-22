@@ -143,22 +143,35 @@ export function TalkSnippet({
                 <div className="min-w-0 flex-1">
                     {/* Character name */}
                     <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex h-7 items-center rounded-md3-sm bg-secondary-container px-2.5 type-label-l text-on-secondary-container">
+                        <span
+                            className={cn(
+                                "inline-flex h-7 items-center rounded-md3-sm px-2.5 type-label-l",
+                                showTranslatedDisplayName ? "bg-surface-container-high text-on-surface-variant" : "bg-secondary-container text-on-secondary-container",
+                            )}
+                        >
                             {characterName}
                         </span>
                         {showTranslatedDisplayName && (
-                            <span className="inline-flex h-7 items-center rounded-md3-sm bg-surface-container-high px-2.5 type-label-l text-on-surface-variant">
+                            <span className="inline-flex h-7 items-center rounded-md3-sm bg-secondary-container px-2.5 type-label-l text-on-secondary-container">
                                 {displayNameTranslation}
                             </span>
                         )}
                     </div>
 
                     {/* Dialogue text */}
-                    <p className="whitespace-pre-wrap type-body-l leading-7! text-on-surface">{text}</p>
+                    <p
+                        className={cn(
+                            "whitespace-pre-wrap",
+                            // a reader who has the translation on reads that: the original steps back, still easy to read
+                            showTranslatedText ? "type-body-m leading-6! text-on-surface-variant" : "type-body-l leading-7! text-on-surface",
+                        )}
+                    >
+                        {text}
+                    </p>
 
                     {/* Translation */}
                     {showTranslatedText && (
-                        <p className="mt-2 whitespace-pre-wrap border-t border-outline-variant pt-2 type-body-m leading-6! text-on-surface-variant">
+                        <p className="mt-2 whitespace-pre-wrap border-t border-outline-variant pt-2 type-body-l leading-7! text-on-surface">
                             {displayTranslation}
                         </p>
                     )}
