@@ -342,7 +342,9 @@ function MyMaterialsContent() {
         </BaseFilters>
     );
 
-    useQuickFilter(t("page.myMaterials.filterTitle"), quickFilterContent, [
+    // Nothing to filter until there is an account.
+    useQuickFilter(t("page.myMaterials.filterTitle"), accounts.length > 0 ? quickFilterContent : null, [
+        accounts.length,
         searchQuery,
         sortBy,
         sortOrder,
@@ -478,17 +480,18 @@ function MaterialCard({ item }: { item: DisplayMaterial }) {
 
     return (
         <div className="relative overflow-hidden rounded-md3-md bg-surface-container-low">
-            <div className="flex aspect-square items-center justify-center bg-surface-container p-3">
+            <div className="relative aspect-square bg-surface-container">
                 {item.thumbnailUrl && !imgError ? (
                     <img
                         src={item.thumbnailUrl}
                         alt={item.name}
-                        className="w-full h-full object-contain"
+                        // out of the flow: Safari adds the padding to an aspect-ratio box twice
+                        className="absolute inset-3 h-[calc(100%-1.5rem)] w-[calc(100%-1.5rem)] object-contain"
                         loading="lazy"
                         onError={() => setImgError(true)}
                     />
                 ) : (
-                    <Icon path={mdInventory2} size={40} className="text-on-surface-variant opacity-60" />
+                    <Icon path={mdInventory2} size={40} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-on-surface-variant opacity-60" />
                 )}
             </div>
             <div className="border-t border-outline-variant px-2 py-1.5">

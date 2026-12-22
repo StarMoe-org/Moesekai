@@ -38,13 +38,15 @@ export function chipClassName({
     disabled?: boolean;
 }) {
     return cn(
+        // a finger has 40px of it
+        "after:absolute after:-inset-y-1 after:inset-x-0",
         "state-layer focus-ring relative isolate inline-flex h-8 shrink-0 select-none items-center gap-2 rounded-md3-sm px-4 type-label-l",
         "cursor-pointer transition-[background-color,border-color,border-radius] duration-150 ease-md3-standard",
         selected
             ? "bg-primary-container text-on-primary-container border border-transparent"
             : elevated
               ? "bg-surface-container-low text-on-surface-variant shadow-elev-1 border border-transparent"
-              : "border border-outline-variant bg-transparent text-on-surface-variant",
+              : "border border-outline-variant bg-surface-card text-on-surface-variant",
         disabled && "md3-disabled",
     );
 }

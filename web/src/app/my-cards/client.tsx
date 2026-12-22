@@ -515,7 +515,9 @@ function MyCardsContent() {
         />
     );
 
-    useQuickFilter(t("page.myCards.filterTitle"), quickFilterContent, [
+    // Nothing to filter until there is an account.
+    useQuickFilter(t("page.myCards.filterTitle"), accounts.length > 0 ? quickFilterContent : null, [
+        accounts.length,
         selectedCharacters,
         selectedUnitIds,
         selectedAttrs,
@@ -563,8 +565,8 @@ function MyCardsContent() {
             {/* Progress Bar */}
             {!isLoading && !isFetchingUser && userCards.size > 0 && (
                 <Surface tone="card" radius="lg" className="mb-6 p-4">
-                    <div className="mb-2 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 whitespace-nowrap">
+                        <div className="flex flex-wrap items-baseline gap-x-3">
                             <span className="type-title-s text-on-surface">{t("common.progress.collectionProgress")}</span>
                             {uploadTime && (
                                 <span className="type-label-s text-on-surface-variant" title={t("common.data.uploadTimeTitle")}>
@@ -572,7 +574,7 @@ function MyCardsContent() {
                                 </span>
                             )}
                         </div>
-                        <span className="font-mono type-label-l text-primary">
+                        <span className="tabular-nums type-label-l text-primary">
                             {progressStats.owned} / {progressStats.total}
                             <span className="ml-2 type-label-s text-on-surface-variant">({progressStats.pct}%)</span>
                         </span>

@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useCallback, useMemo } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { listDrafts } from "@moesekai/story-core";
 import { StoryStudioHub, type StoryHubSortKey, type StoryStudioHubSlots } from "@moesekai/story-editor";
 import MainLayout from "@/components/MainLayout";
-import { Button, LoadingState } from "@/components/md3";
+import { Banner, Button, LoadingState } from "@/components/md3";
 import { mdWandStars } from "@/components/md3/icons";
 import {
     StoryDesktopGuideDialog,
@@ -13,6 +14,7 @@ import {
 import { StoryStudioWebProvider } from "@/components/story-maker/StoryStudioWebProvider";
 import { useI18n } from "@/contexts/I18nContext";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
+import { useForgetsAfterAWeek } from "@/lib/platform";
 
 function isSortKey(value: string | null): value is StoryHubSortKey {
     return value === "updated" || value === "created" || value === "title";
@@ -50,6 +52,12 @@ function StoryMakerContent() {
         [],
     );
 
+    const forgetsAfterAWeek = useForgetsAfterAWeek();
+    const [hasDrafts, setHasDrafts] = useState(false);
+    const handleLoadingChange = useCallback((loading: boolean) => {
+        if (!loading) listDrafts().then((drafts) => setHasDrafts(drafts.length > 0), () => {});
+    }, []);
+
     const slots = useMemo<StoryStudioHubSlots>(
         () => ({
             headerActions: (
@@ -62,8 +70,11 @@ function StoryMakerContent() {
                     {t("page.storyMaker.desktopGuide.triggerAction")}
                 </Button>
             ),
+            beforeDrafts: forgetsAfterAWeek && hasDrafts
+                ? <Banner tone="info" className="mb-4">{t("page.storyMaker.safariNote")}</Banner>
+                : undefined,
         }),
-        [openDesktopGuide, t],
+        [forgetsAfterAWeek, hasDrafts, openDesktopGuide, t],
     );
 
     return (
@@ -72,6 +83,7 @@ function StoryMakerContent() {
                 initialSearch={initialSearch}
                 initialSortBy={initialSortBy}
                 onFilterChange={handleFilterChange}
+                onLoadingChange={handleLoadingChange}
                 scrollRestore={{ displayCount, loadMore, resetDisplayCount }}
                 showMobileNotice
                 slots={slots}

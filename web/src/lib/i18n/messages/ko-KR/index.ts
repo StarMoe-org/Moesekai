@@ -1414,6 +1414,7 @@ export const koKRMessages = {
                     draftsUnavailable: "이 브라우저에서는 로컬 초안 저장소를 사용할 수 없습니다(시크릿 모드 등). .msk 스크립트 다운로드를 이용해 주세요.",
                 },
             },
+            safariNote: "Safari는 7일 동안 방문하지 않은 사이트의 데이터를 이곳의 초안까지 포함해 삭제합니다. .msk 파일로 내보내거나 커뮤니티에 게시해 주세요.",
             communityPlayer: {
                 viewOriginalPost: "원본 글",
                 copied: "복사됨",
@@ -4717,7 +4718,7 @@ export const koKRMessages = {
             description: "게임 계정을 관리하세요. 모든 데이터는 이 브라우저에만 저장됩니다",
             toolQuickLinks: "도구 바로가기",
             toolQuickLinksHint: "연동된 계정은 아래 도구에서 바로 골라 쓸 수 있습니다",
-            goTo: "바로 가기 →",
+            goTo: "바로 가기",
             tools: {
                 deckRecommend: {
                     title: "덱 추천",
@@ -5444,6 +5445,7 @@ export const koKRMessages = {
                 popular: "인기",
                 trend: "트렌드",
                 recommend: "추천",
+                new_arrival: "최신",
                 top: "TOP"
             },
             top: {

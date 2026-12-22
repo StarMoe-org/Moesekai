@@ -10,7 +10,7 @@ export const zhTWPageSecondaryA = {
         description: "管理你的遊戲帳號，所有資料都只會儲存在瀏覽器本機",
         toolQuickLinks: "工具快速入口",
         toolQuickLinksHint: "可在下列工具中快速選用已綁定的帳號",
-        goTo: "前往 →",
+        goTo: "前往",
         tools: {
             deckRecommend: {
                 title: "組隊推薦器",
@@ -733,6 +733,8 @@ export const zhTWStoryMakerFork = {
         draftsUnavailable: "目前瀏覽器無法存取本機草稿儲存空間（可能處於無痕模式），請改用下載 .msk 劇本。",
     },
 } as const satisfies MessageTree;
+
+export const zhTWStoryMakerSafariNote = "Safari 會清除七天未造訪的網站資料，包括這裡的草稿。請及時匯出 .msk 檔案，或發佈到社群。";
 
 export const zhTWStoryMakerCommunityPlayer = {
     viewOriginalPost: "查看原貼文",

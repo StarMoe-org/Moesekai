@@ -103,6 +103,7 @@ export const accountMessages = {
         confirm: "清除",
         noticeSignedIn: "遊戲帳號清單儲存在通行證裡；Haruki 授權由 StarMoe Connect 保管，遊戲資料經 Moesekai 伺服器讀取。",
         noticeGuest: "訪客模式下，所有資料只儲存在這台裝置的瀏覽器裡，Moesekai 不會上傳。",
+        noticeSafari: "Safari 會清除七天未造訪的網站資料；登入 StarMoe 後，遊戲帳號會得到保留。",
     },
     center: {
         menu: "帳號選單",

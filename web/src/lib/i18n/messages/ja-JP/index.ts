@@ -1416,6 +1416,7 @@ export const jaJPMessages = {
             draftsUnavailable: "このブラウザではローカル下書き保存を利用できません（プライベートモード等）。.msk のダウンロードをお試しください。",
           },
         },
+        safariNote: 'Safari は、7日間アクセスのないサイトのデータを、ここの下書きも含めて削除します。.msk ファイルとして書き出すか、コミュニティに公開してください。',
         communityPlayer: {
           viewOriginalPost: "元の投稿",
           copied: "コピーしました",
@@ -4719,7 +4720,7 @@ export const jaJPMessages = {
       description: 'ゲームアカウントを管理します。データはすべてこのブラウザ内にのみ保存されます。',
       toolQuickLinks: 'ツールへのショートカット',
       toolQuickLinksHint: '下のツールでは、連携済みのアカウントをすぐに選択できます',
-      goTo: '開く →',
+      goTo: '開く',
       tools: {
         deckRecommend: {
           title: '編成おすすめ',
@@ -5422,7 +5423,7 @@ export const jaJPMessages = {
         baijingTop: 'Top Entry',
         server: 'サーバー',
         notProvided: 'Not provided',
-        noImage: 'No Image',
+        noImage: '画像なし',
         uid: 'UID',
         jsonUrl: 'JSON URL',
         jsonFile: 'JSON File',
@@ -5446,6 +5447,7 @@ export const jaJPMessages = {
         popular: 'Popular',
         trend: 'Trending',
         recommend: 'Recommended',
+        new_arrival: '新着',
         top: 'TOP'
       },
       top: {

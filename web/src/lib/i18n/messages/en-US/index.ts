@@ -1417,6 +1417,7 @@ export const enUSMessages = {
                     draftsUnavailable: "Local draft storage is unavailable in this browser (e.g. private mode). Try downloading the .msk script instead.",
                 },
             },
+            safariNote: "Safari deletes a site's data after seven days without a visit, including the drafts here. Export them as .msk files or publish them to the community.",
             communityPlayer: {
                 viewOriginalPost: "Original post",
                 copied: "Copied",
@@ -4696,7 +4697,7 @@ export const enUSMessages = {
             description: "Manage your game accounts. All data is stored locally in your browser.",
             toolQuickLinks: "Tool Shortcuts",
             toolQuickLinksHint: "Connected accounts can be selected quickly in the tools below",
-            goTo: "Open →",
+            goTo: "Open",
             tools: {
                 deckRecommend: {
                     title: "Deck Recommender",
@@ -5423,6 +5424,7 @@ export const enUSMessages = {
                 popular: "Popular",
                 trend: "Trending",
                 recommend: "Recommended",
+                new_arrival: "New",
                 top: "TOP",
             },
             top: {

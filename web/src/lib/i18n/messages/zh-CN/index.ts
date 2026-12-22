@@ -1416,6 +1416,7 @@ export const zhCNMessages = {
                     draftsUnavailable: "当前浏览器无法访问本地草稿存储（可能处于无痕模式），请改用下载 .msk 剧本。",
                 },
             },
+            safariNote: "Safari 会清除七天未访问的网站数据，包括这里的草稿。请及时导出 .msk 文件，或发布到社区。",
             communityPlayer: {
                 viewOriginalPost: "查看原帖",
                 copied: "已复制",
@@ -4695,7 +4696,7 @@ export const zhCNMessages = {
             description: "管理你的游戏账号，所有数据仅保存在浏览器本地",
             toolQuickLinks: "工具快捷入口",
             toolQuickLinksHint: "已绑定的账号可在以下工具中快速选择使用",
-            goTo: "前往 →",
+            goTo: "前往",
             tools: {
                 deckRecommend: {
                     title: "组卡推荐器",
@@ -5398,7 +5399,7 @@ export const zhCNMessages = {
                 baijingTop: "百景 TOP",
                 server: "Server",
                 notProvided: "未提供",
-                noImage: "No Image",
+                noImage: "暂无图片",
                 uid: "UID",
                 jsonUrl: "JSON URL",
                 jsonFile: "JSON 文件",
@@ -5422,6 +5423,7 @@ export const zhCNMessages = {
                 popular: "人气",
                 trend: "趋势",
                 recommend: "推荐",
+                new_arrival: "最新",
                 top: "TOP",
             },
             top: {

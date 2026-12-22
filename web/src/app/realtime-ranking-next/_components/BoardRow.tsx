@@ -27,6 +27,7 @@ import {
     getTierRanks,
 } from "../_lib/board-utils";
 import ChangeTime from "./ChangeTime";
+import ScoreDigits from "./ScoreDigits";
 
 interface BoardRowProps {
     entry: BoardEntryWithDiffV2;
@@ -332,16 +333,10 @@ export default function BoardRow({
 
                 {/* Score */}
                 <div className="col-span-2 col-start-2 min-w-0 text-right sm:w-44 sm:shrink-0">
-                    <motion.div
-                        key={hasCurrentChange ? entry.score : "stable"}
-                        initial={hasCurrentChange ? { scale: 1.12 } : false}
-                        animate={{ scale: 1 }}
-                        transition={{ type: "spring", stiffness: 400, damping: 15 }}
-                        className={`text-base font-black leading-tight sm:text-lg ${scoreColorClass}`}
-                    >
-                        {formatNumber(entry.score)}
+                    <div className={`text-base font-black leading-tight tabular-nums sm:text-lg ${scoreColorClass}`}>
+                        <ScoreDigits score={entry.score} delta={entry.scoreDelta} format={formatNumber} />
                         <span className="ml-0.5 type-label-s text-on-surface-variant">P</span>
-                    </motion.div>
+                    </div>
                     {/* 20 px, the height of a change chip: the line goes NEW → «—» → chip as churn data lands. */}
                     <div className="mt-0.5 flex min-h-5 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
                         {/* On phones the honor tiles fill their line and used to push this chip out of it. */}

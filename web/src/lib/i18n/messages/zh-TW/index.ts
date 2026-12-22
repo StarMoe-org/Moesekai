@@ -10,7 +10,7 @@ import { zhTWPagePrimary } from "./page-primary";
 import {
     zhTWPageSecondaryA,
     zhTWStoryMakerAudioUpload,
-    zhTWStoryMakerCommunityPlayer,
+    zhTWStoryMakerSafariNote, zhTWStoryMakerCommunityPlayer,
     zhTWStoryMakerDesktopGuide,
     zhTWStoryMakerFork,
 } from "./page-secondary-a";
@@ -39,6 +39,7 @@ export const zhTWMessages = {
                 ...zhTWStoryMakerAudioUpload,
             },
             fork: zhTWStoryMakerFork,
+            safariNote: zhTWStoryMakerSafariNote,
             communityPlayer: zhTWStoryMakerCommunityPlayer,
             desktopGuide: zhTWStoryMakerDesktopGuide,
         },

@@ -233,7 +233,7 @@ export function useQuickFilterContext() {
  * pages rendered their own inline filter panel.)
  *
  * @param title  Drawer title
- * @param content  The filter JSX to show inside the filter drawer
+ * @param content  The filter JSX to show inside the filter drawer; null while there is nothing to filter
  * @param deps  Dependency array — content is re-registered when deps change
  */
 export function useQuickFilter(title: string, content: React.ReactNode, deps: React.DependencyList = []) {

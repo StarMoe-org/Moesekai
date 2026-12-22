@@ -27,6 +27,7 @@ import {
     PageContainer,
     PageHeader,
     SegmentedButton,
+    cn,
 } from "@/components/md3";
 import {
     mdAccountCircle,
@@ -434,7 +435,7 @@ export default function CommunityFeedClient() {
                 {/* Quick inline category + sort bar */}
                 <div className="mb-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overscroll-x-contain max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none]">
                             <Chip
                                 variant="filter"
                                 selected={category === ""}
@@ -495,7 +496,7 @@ export default function CommunityFeedClient() {
                 </div>
 
                 {/* Feed */}
-                {loading ? (
+                {loading && visiblePosts.length === 0 ? (
                     <LoadingState label={t("common.state.loading")} />
                 ) : error ? (
                     <ErrorState
@@ -527,7 +528,11 @@ export default function CommunityFeedClient() {
                         }
                     />
                 ) : (
-                    <div className="space-y-3">
+                    // Another order or category: the posts at hand stay until the others are here, and only a wait dims them.
+                    <div
+                        aria-busy={loading}
+                        className={cn("space-y-3 transition-opacity duration-150", loading && "pointer-events-none opacity-50 delay-150")}
+                    >
                         {visiblePosts.map((post) => (
                             <PostCard
                                 key={post.id}
