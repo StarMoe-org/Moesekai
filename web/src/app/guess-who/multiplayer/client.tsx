@@ -18,6 +18,9 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import Modal from "@/components/common/Modal";
 import { Select } from "@/components/md3";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
+import { useNumberDraft } from "@/hooks/useNumberDraft";
+import { DISTORTION_LABEL_KEYS, SeededRandom, drawDeck, drawDistortions, drawRoundPicture, drawTrainedArt, type ActiveDistortion } from "@/lib/guess-game";
 import "./multiplayer.css";
 
 // ==================== CONSTANTS ====================
@@ -41,33 +44,6 @@ const DEFAULT_RARITIES = ["rarity_3", "rarity_4"];
 const PLAYABLE_CHARACTER_IDS = UNIT_DATA.flatMap((unit) => unit.charIds);
 
 type Difficulty = "easy" | "normal" | "hard" | "extreme";
-
-// Distortion Effects (for extreme mode)
-type DistortionType = "none" | "hue-rotate" | "flip-v" | "flip-h" | "grayscale" | "invert" | "rgb-shuffle";
-
-interface ActiveDistortion {
-    type: DistortionType;
-}
-
-const DISTORTION_POOL: { type: DistortionType }[] = [
-    { type: "none" },
-    { type: "hue-rotate" },
-    { type: "flip-v" },
-    { type: "flip-h" },
-    { type: "grayscale" },
-    { type: "invert" },
-    { type: "rgb-shuffle" },
-];
-
-const DISTORTION_LABEL_KEYS: Record<DistortionType, string> = {
-    none: "none",
-    "hue-rotate": "hueRotate",
-    "flip-v": "flipV",
-    "flip-h": "flipH",
-    grayscale: "grayscale",
-    invert: "invert",
-    "rgb-shuffle": "rgbShuffle",
-};
 
 interface MultiplayerSettings {
     difficulty: Difficulty;
@@ -140,42 +116,6 @@ interface FloatingHpChange {
     type: "wrong" | "kill" | "timeout" | "block";
 }
 
-// ==================== SEEDED RANDOM (copied from single player) ====================
-
-class SeededRandom {
-    private seed: number;
-    constructor(seed: string) {
-        this.seed = this.hashString(seed || Date.now().toString());
-    }
-    private hashString(str: string): number {
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-            const char = str.charCodeAt(i);
-            hash = ((hash << 5) - hash) + char;
-            hash = hash & hash;
-        }
-        return hash;
-    }
-    next(): number {
-        const x = Math.sin(this.seed++) * 10000;
-        return x - Math.floor(x);
-    }
-    pick<T>(array: T[]): T {
-        return array[Math.floor(this.next() * array.length)];
-    }
-    pickMultiple<T>(array: T[], n: number): T[] {
-        const result: T[] = [];
-        const pool = [...array];
-        for (let i = 0; i < n; i++) {
-            if (pool.length === 0) break;
-            const idx = Math.floor(this.next() * pool.length);
-            result.push(pool[idx]);
-            pool.splice(idx, 1);
-        }
-        return result;
-    }
-}
-
 interface ActiveSticker {
     id: string;
     stickerNum: number;
@@ -190,6 +130,7 @@ function MultiplayerContent() {
     const searchParams = useSearchParams();
     const { themeColor } = useTheme();
     const { t } = useI18n();
+    const { copyLink, notice } = useNotice();
     const getRelayServerName = useCallback((serverId: string) => {
         const server = SERVERS.find(s => s.id === serverId);
         return server ? t(server.nameKey) : serverId;
@@ -448,9 +389,7 @@ function MultiplayerContent() {
             });
 
             // Generate deck from seed (deterministic)
-            const random = new SeededRandom(seed);
-            const shuffled = [...filtered].sort(() => random.next() - 0.5);
-            const deck = shuffled.slice(0, MAX_ROUNDS);
+            const deck = drawDeck(filtered, new SeededRandom(seed), MAX_ROUNDS);
 
             setGameDeck(deck);
             gameDeckRef.current = deck;
@@ -880,6 +819,12 @@ function MultiplayerContent() {
             return next;
         });
     }, [phase]);
+    const timeDraft = useNumberDraft({
+        value: gameSettings.timeLimit,
+        min: 3,
+        max: 120,
+        onCommit: (timeLimit) => updateGameSettings(prev => ({ ...prev, timeLimit })),
+    });
 
     // ==================== CLEANUP ON UNMOUNT ====================
     useEffect(() => {
@@ -917,7 +862,7 @@ function MultiplayerContent() {
             // Start real image preloading
             const card = gameDeckRef.current[0];
             const random = new SeededRandom(card.assetbundleName + 0);
-            const isTrained = card.cardRarityType !== "rarity_1" && card.cardRarityType !== "rarity_2" && random.next() > 0.5;
+            const isTrained = drawTrainedArt(card, random);
             const url = getCardFullUrl(card.characterId, card.assetbundleName, isTrained);
 
             const onComplete = (img?: HTMLImageElement) => {
@@ -1021,7 +966,7 @@ function MultiplayerContent() {
         const nextCard = gameDeckRef.current[nextIndex];
         if (nextCard) {
             const nextRandom = new SeededRandom(nextCard.assetbundleName + nextIndex);
-            const nextIsTrained = nextCard.cardRarityType !== "rarity_1" && nextCard.cardRarityType !== "rarity_2" && nextRandom.next() > 0.5;
+            const nextIsTrained = drawTrainedArt(nextCard, nextRandom);
             const nextUrl = getCardFullUrl(nextCard.characterId, nextCard.assetbundleName, nextIsTrained);
             if (!preloadedImagesRef.current.has(nextUrl)) {
                 const prefetchImg = new window.Image();
@@ -1036,62 +981,8 @@ function MultiplayerContent() {
     }, []);
 
     const drawCanvas = useCallback((img: HTMLImageElement, rd: RoundData) => {
-        const cvs = canvasRef.current;
-        if (!cvs) return;
-        const ctx = cvs.getContext("2d", { willReadFrequently: true });
-        if (!ctx) return;
-
-        cvs.width = 300;
-        cvs.height = 300;
-        ctx.clearRect(0, 0, cvs.width, cvs.height);
-
-        const distortions = rd.distortions || [];
-
-        ctx.save();
-
-        // Apply CSS-like filters
-        let filterString = "";
-        const hasFlipH = distortions.some(d => d.type === "flip-h");
-        const hasFlipV = distortions.some(d => d.type === "flip-v");
-        const hasGrayscale = distortions.some(d => d.type === "grayscale");
-        const hasInvert = distortions.some(d => d.type === "invert");
-        const hasHueRotate = distortions.some(d => d.type === "hue-rotate");
-        const hasRgbShuffle = distortions.some(d => d.type === "rgb-shuffle");
-
-        if (hasGrayscale) filterString += "grayscale(100%) ";
-        if (hasInvert) filterString += "invert(100%) ";
-        if (hasHueRotate) filterString += "hue-rotate(180deg) ";
-        if (filterString) ctx.filter = filterString.trim();
-
-        // Apply flip transforms
-        if (hasFlipH || hasFlipV) {
-            ctx.translate(cvs.width / 2, cvs.height / 2);
-            ctx.scale(hasFlipH ? -1 : 1, hasFlipV ? -1 : 1);
-            ctx.translate(-cvs.width / 2, -cvs.height / 2);
-        }
-
-        ctx.drawImage(
-            img,
-            rd.cropX, rd.cropY, rd.cropSize, rd.cropSize,
-            0, 0, cvs.width, cvs.height
-        );
-
-        ctx.restore();
-
-        // Apply pixel manipulation (RGB Shuffle) after standard filters
-        if (hasRgbShuffle) {
-            const imageData = ctx.getImageData(0, 0, cvs.width, cvs.height);
-            const data = imageData.data;
-            for (let i = 0; i < data.length; i += 4) {
-                const r = data[i];
-                const g = data[i + 1];
-                const b = data[i + 2];
-                data[i] = g;     // R gets G
-                data[i + 1] = b; // G gets B
-                data[i + 2] = r; // B gets R
-            }
-            ctx.putImageData(imageData, 0, 0);
-        }
+        if (!canvasRef.current) return;
+        drawRoundPicture(canvasRef.current, img, { x: rd.cropX, y: rd.cropY, size: rd.cropSize }, 300, { distortions: rd.distortions });
     }, []);
 
     // ==================== TIMER (all clients run locally) ====================
@@ -1208,7 +1099,7 @@ function MultiplayerContent() {
         if (!card) return;
 
         const random = new SeededRandom(card.assetbundleName + roundIndex);
-        const isTrained = card.cardRarityType !== "rarity_1" && card.cardRarityType !== "rarity_2" && random.next() > 0.5;
+        const isTrained = drawTrainedArt(card, random);
         const url = getCardFullUrl(card.characterId, card.assetbundleName, isTrained);
         const cachedImg = preloadedImagesRef.current.get(url);
 
@@ -1233,12 +1124,8 @@ function MultiplayerContent() {
             // Extreme Mode: generate random distortions
             let distortions: ActiveDistortion[] | undefined;
             if (diff === "extreme") {
-                const numDistortions = Math.floor(random.next() * 3) + 1; // 1 to 3
-                const effects = random.pickMultiple(DISTORTION_POOL, numDistortions);
-                const activeEffects = effects.filter(e => e.type !== "none");
-                if (activeEffects.length > 0) {
-                    distortions = activeEffects;
-                }
+                const effects = drawDistortions(random);
+                if (effects.length > 0) distortions = effects;
             }
 
             const rd: RoundData = {
@@ -1817,9 +1704,8 @@ function MultiplayerContent() {
                                     <div className="mp-settings-label">{t("page.guessWho.multiplayer.guessTime")}</div>
                                     <input
                                         className="mp-input"
-                                        type="number"
-                                        value={gameSettings.timeLimit}
-                                        onChange={(e) => updateGameSettings(prev => ({ ...prev, timeLimit: Math.max(3, Math.min(120, Number(e.target.value))) }))}
+                                        aria-label={t("page.guessWho.multiplayer.guessTime")}
+                                        {...timeDraft}
                                         style={{ textAlign: "center", fontFamily: "monospace" }}
                                     />
                                 </div>
@@ -2039,8 +1925,7 @@ function MultiplayerContent() {
                                 const serverName = getRelayServerName(currentServerId);
                                 const shareUrl = `${window.location.origin}/guess-who/multiplayer?room=${roomCode}&server=${currentServerId}`;
                                 const shareText = t("page.guessWho.multiplayer.shareText", { difficulty: diffText, roomCode, serverName, shareUrl });
-                                navigator.clipboard.writeText(shareText);
-                                alert(t("page.guessWho.multiplayer.shareCopied"));
+                                copyLink(shareUrl, t("page.guessWho.multiplayer.shareCopied"), shareText);
                             }}
                         >
                             {t("page.guessWho.multiplayer.shareLink")}
@@ -2129,6 +2014,7 @@ function MultiplayerContent() {
 
                     {error && <div className="mp-error">{error}</div>}
                 </div>
+                {notice}
             </div>
         );
     }

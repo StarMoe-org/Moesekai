@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "@/components/LocalizedLink";
@@ -34,6 +34,7 @@ import {
     getCardDefaultTrainedStatus,
     isWishGacha,
 } from "@/types/types";
+import { useNumberDraft } from "@/hooks/useNumberDraft";
 import { getCardSupplyMeta, ICardSupply, useCardSupplyTypeMapping } from "@/hooks/useCardSupplyType";
 import { fetchMasterData } from "@/lib/fetch";
 import { getAttrIconUrl, getGachaLogoUrl, getGachaScreenUrl } from "@/lib/assets";
@@ -178,6 +179,11 @@ function GachaSimulatorContent() {
         rarity2Count: 0,
     });
     const [recentPullCardIds, setRecentPullCardIds] = useState<number[]>([]);
+    /** Counts the pulls, so that each one is seen to bring new cards. */
+    const [pullNumber, setPullNumber] = useState(0);
+    /** The last pull whose cards have been there for a moment. */
+    const [settledPull, setSettledPull] = useState(0);
+    const resultsRef = useRef<HTMLDivElement>(null);
     const [historyHighRarity, setHistoryHighRarity] = useState<HistoryItem[]>([]);
 
     // 3D Stage States
@@ -253,6 +259,7 @@ function GachaSimulatorContent() {
     }, []);
 
     // Load Master Data
+    const [loadAttempt, setLoadAttempt] = useState(0);
     useEffect(() => {
         let active = true;
         async function loadData() {
@@ -281,7 +288,7 @@ function GachaSimulatorContent() {
         return () => {
             active = false;
         };
-    }, []);
+    }, [loadAttempt]);
 
     // Enrich cards with resolved cardSupplyType
     const enrichedCards = useMemo(() => {
@@ -793,6 +800,7 @@ function GachaSimulatorContent() {
             });
 
             setRecentPullCardIds(pulledCards.slice(-10).map((c) => c.id));
+            setPullNumber((number) => number + 1);
 
             setHistoryHighRarity((prev) => {
                 const newItems: HistoryItem[] = [];
@@ -855,6 +863,7 @@ function GachaSimulatorContent() {
             if (cards.length === 0) return;
 
             setRecentPullCardIds(cards.map((c) => c.id));
+            setPullNumber((number) => number + 1);
             setLastCustomDrawCards(cards);
             setLastSpinCount(cards.length);
             if (!stage3dEnabled) {
@@ -889,6 +898,19 @@ function GachaSimulatorContent() {
         [customDrawSlots, cardMap]
     );
 
+    // The cards of a pull belong on the screen, however low the buttons were.
+    useEffect(() => {
+        if (pullNumber === 0) return;
+        resultsRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        const timer = window.setTimeout(() => setSettledPull(pullNumber), 800);
+        return () => window.clearTimeout(timer);
+    }, [pullNumber]);
+
+    const pullCustomCount = () => {
+        const count = parseInt(customSpinCount, 10);
+        if (count > 0 && count <= 1000) spin(count);
+    };
+
     const fallbackVisualGacha = selectedGacha || allGachas[0];
     const stageLogoUrl = fallbackVisualGacha
         ? getGachaLogoUrl(fallbackVisualGacha.assetbundleName, assetSource)
@@ -921,12 +943,13 @@ function GachaSimulatorContent() {
                     title={t("common.state.loadingFailed")}
                     message={error}
                     retryLabel={t("common.action.retry")}
+                    onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
                 />
             )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                {/* LEFT COLUMN: Gacha Selector, Summary & Pickup Cards */}
-                <div className="space-y-6 min-w-0">
+            <div className="grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-[auto_1fr] gap-6 items-start">
+                {/* On a phone: pool, simulator, details. On a wide screen the simulator is the right column. */}
+                <div className="min-w-0">
                     {/* 1. Base Gacha Selector */}
                     <SectionCard
                         icon={mdCasino}
@@ -983,7 +1006,382 @@ function GachaSimulatorContent() {
                             )}
                         </div>
                     </SectionCard>
+                </div>
 
+                {/* Simulator & Results */}
+                <div className="space-y-6 min-w-0 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+                    <SectionCard
+                        icon={mdCasino}
+                        title={t("page.gacha.simulatorTitle")}
+                        bodyClassName="flex flex-col gap-5"
+                        actions={
+                            <Button
+                                variant="tonal"
+                                size="xs"
+                                icon={mdTune}
+                                onClick={() => setIsAdvancedModalOpen(true)}
+                            >
+                                {t("page.gachaSimulator.advancedSettings")}
+                            </Button>
+                        }
+                    >
+                        {/* 3D Presentation Toggle */}
+                        <div className="flex w-full items-center gap-3 rounded-md3-lg bg-surface-container px-4 py-3">
+                            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary-container text-on-secondary-container">
+                                <Icon path={mdViewInAr} size={22} />
+                            </span>
+                            <Switch
+                                checked={stage3dEnabled}
+                                onCheckedChange={changeStage3d}
+                                label={<span className="type-title-s">{t("page.gacha.stage3d.toggle")}</span>}
+                                description={<span className="type-body-s">{t("page.gacha.stage3d.toggleHint")}</span>}
+                                className="min-w-0 flex-1"
+                            />
+                        </div>
+
+                        {/* 3D Dress-up (Custom Character / Outfit / Hair Swap) */}
+                        {stage3dEnabled && (
+                            <GachaCostumeBar
+                                selection={costumeSelection}
+                                onChange={updateCostumeSelection}
+                                onOpenPicker={() => setIsCostumePickerOpen(true)}
+                            />
+                        )}
+
+                        {/* Pull Buttons */}
+                        <div className="flex flex-wrap gap-2.5 justify-center w-full">
+                            <Button
+                                variant="filled"
+                                size="m"
+                                icon={stage3dEnabled ? mdViewInAr : undefined}
+                                onClick={() => spin(1)}
+                                disabled={activePoolCards.length === 0}
+                                className="flex-1"
+                            >
+                                {t("page.gacha.spinSingle")}
+                            </Button>
+                            <Button
+                                variant="filled"
+                                size="m"
+                                icon={stage3dEnabled ? mdViewInAr : undefined}
+                                onClick={() => spin(10)}
+                                disabled={activePoolCards.length === 0}
+                                className="flex-1"
+                            >
+                                {t("page.gacha.spinMulti", { count: 10 })}
+                            </Button>
+                            <Button
+                                variant="tonal"
+                                size="m"
+                                onClick={() => spin(100)}
+                                disabled={activePoolCards.length === 0}
+                                className="flex-1"
+                            >
+                                {t("page.gacha.spinMulti", { count: 100 })}
+                            </Button>
+
+                            {/* Custom Spin Count Input */}
+                            <div className="flex items-center gap-2 bg-surface-container-high rounded-full p-1 pl-4 w-full justify-between">
+                                <span className="type-label-l text-on-surface-variant whitespace-nowrap">
+                                    {t("page.gacha.customSpinCountLabel")}
+                                </span>
+                                <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    aria-label={t("page.gacha.customSpinCountLabel")}
+                                    min="1"
+                                    max="1000"
+                                    value={customSpinCount}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (val === "" || (parseInt(val, 10) >= 1 && parseInt(val, 10) <= 1000)) {
+                                            setCustomSpinCount(val);
+                                        }
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter") pullCustomCount();
+                                    }}
+                                    className="w-20 bg-transparent type-title-s text-on-surface outline-none text-center font-mono"
+                                    placeholder="1~1000"
+                                />
+                                <IconButton
+                                    variant="filled"
+                                    icon={mdPlayArrowFill}
+                                    label={t("page.gacha.customSpinCountLabel")}
+                                    onClick={pullCustomCount}
+                                    disabled={!customSpinCount || activePoolCards.length === 0}
+                                />
+                            </div>
+
+                            {/* The cards just pulled, right below the buttons that pull them */}
+                            {recentPullCardIds.length > 0 && (
+                                <div ref={resultsRef} className="w-full scroll-mb-6 scroll-mt-32 space-y-2 lg:scroll-mt-24" aria-live="polite">
+                                    <h3 className="flex items-center gap-2 type-title-s text-on-surface">
+                                        <Icon path={mdWandStars} size={18} className="text-primary" />
+                                        {t("page.gacha.recentResultsTitle")}
+                                    </h3>
+                                    {/* The cards may come up where the button was: a quick second tap must not open one and lose the pulls. */}
+                                    <div key={pullNumber} className={`grid grid-cols-5 gap-2 transition-opacity duration-300 ease-md3-standard starting:opacity-0 ${settledPull === pullNumber ? "" : "pointer-events-none"}`}>
+                                        {recentPullCardIds.map((cardId, idx) => {
+                                            const card = cardMap.get(cardId);
+                                            if (!card) return null;
+                                            const showTrained =
+                                                getCardDefaultTrainedStatus(card) ||
+                                                (useTrainedThumbnail &&
+                                                    isTrainableCard(card) &&
+                                                    card.cardRarityType !== "rarity_birthday");
+                                            const isPickup = pickupCardIds.includes(card.id);
+                                            const is4Star =
+                                                card.cardRarityType === "rarity_4" ||
+                                                card.cardRarityType === "rarity_birthday";
+
+                                            return (
+                                                <Link
+                                                    key={`${cardId}-${idx}`}
+                                                    href={`/cards/${card.id}`}
+                                                    className="group block rounded-md3-sm focus-ring"
+                                                >
+                                                    <div
+                                                        className={`${CARD_TILE_BASE} ${
+                                                            isPickup
+                                                                ? "ring-2 ring-tertiary"
+                                                                : is4Star
+                                                                  ? "ring-2 ring-yellow-400"
+                                                                  : CARD_TILE_IDLE
+                                                        }`}
+                                                    >
+                                                        <SekaiCardThumbnail
+                                                            card={card}
+                                                            trained={showTrained}
+                                                            className="w-full"
+                                                        />
+                                                        {(isPickup || is4Star) && (
+                                                            <div
+                                                                className={`text-center type-label-s py-0.5 leading-none ${
+                                                                    isPickup
+                                                                        ? "bg-tertiary text-on-tertiary"
+                                                                        : "bg-yellow-400 text-black/80"
+                                                                }`}
+                                                            >
+                                                                {isPickup
+                                                                    ? t("page.gacha.upLabel")
+                                                                    : t("page.gacha.star4Label")}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </Link>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Custom 1–10 Slot Draw Editor & 3D Playback */}
+                            <div className="flex w-full flex-col gap-2 rounded-md3-lg border border-outline-variant bg-surface-container-low p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className="type-title-s text-on-surface">
+                                            {t("page.gachaSimulator.customDraw.title")}
+                                        </p>
+                                        <p className="type-body-s text-on-surface-variant">
+                                            {customDrawFilledCards.length > 0
+                                                ? t("page.gachaSimulator.customDraw.filledSummary", { count: customDrawFilledCards.length })
+                                                : t("page.gachaSimulator.customDraw.emptyHint")}
+                                        </p>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                        <Button
+                                            variant="tonal"
+                                            size="xs"
+                                            icon={mdEdit}
+                                            onClick={() => setIsCustomDrawOpen(true)}
+                                        >
+                                            {t("page.gachaSimulator.customDraw.editButton")}
+                                        </Button>
+                                        {customDrawFilledCards.length > 0 && (
+                                            <Button
+                                                variant="filled"
+                                                size="xs"
+                                                icon={mdViewInAr}
+                                                onClick={() => playCustomDraw(customDrawSlots)}
+                                            >
+                                                {t("page.gachaSimulator.customDraw.playButton")}
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                                {customDrawFilledCards.length > 0 && (
+                                    <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+                                        {customDrawFilledCards.map((card, idx) => (
+                                            <div
+                                                key={`${card.id}-${idx}`}
+                                                className="overflow-hidden rounded-md3-xs bg-surface-container-lowest ring-1 ring-outline-variant"
+                                            >
+                                                <SekaiCardThumbnail
+                                                    card={card}
+                                                    trained={
+                                                        getCardDefaultTrainedStatus(card) ||
+                                                        (useTrainedThumbnail &&
+                                                            isTrainableCard(card) &&
+                                                            card.cardRarityType !== "rarity_birthday")
+                                                    }
+                                                    className="w-full"
+                                                />
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Total Pulls & Reset */}
+                        <div className="flex items-center justify-between w-full px-1">
+                            <div className="type-label-l text-on-surface-variant">
+                                {t("page.gacha.totalSpinCount")}{" "}
+                                <span className="type-title-l text-on-surface ml-1 font-mono">{stats.spinCount}</span>
+                            </div>
+                            <Button variant="text" size="xs" onClick={resetStats}>
+                                {t("page.gacha.resetData")}
+                            </Button>
+                        </div>
+
+                        <div className="h-px bg-outline-variant w-full" />
+
+                        {/* Statistics Table */}
+                        <div className="overflow-hidden rounded-md3-md border border-outline-variant">
+                            <table className="w-full type-body-m">
+                                <thead>
+                                    <tr className="bg-surface-container border-b border-outline-variant">
+                                        <th className="text-left py-2 px-3 type-title-s text-on-surface-variant">
+                                            {t("page.gacha.thRarity")}
+                                        </th>
+                                        <th className="text-center py-2 px-3 type-title-s text-on-surface-variant">
+                                            {t("page.gacha.thCount")}
+                                        </th>
+                                        <th className="text-center py-2 px-3 type-title-s text-on-surface-variant">
+                                            {t("page.gacha.thProbability")}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {/* UP Row */}
+                                    <tr className="border-b border-outline-variant bg-tertiary-container/40">
+                                        <td className="py-2 px-3 font-medium text-tertiary flex items-center gap-1">
+                                            <span className="bg-tertiary text-on-tertiary type-label-s px-1 rounded-md3-xs">
+                                                {t("page.gacha.upLabel")}
+                                            </span>
+                                            {t("page.gacha.memberLabel")}
+                                        </td>
+                                        <td className="text-center py-2 px-3 text-on-surface-variant font-mono">
+                                            {stats.pickupCount}
+                                        </td>
+                                        <td className="text-center py-2 px-3 text-tertiary font-medium font-mono">
+                                            {stats.spinCount > 0
+                                                ? ((stats.pickupCount / stats.spinCount) * 100).toFixed(2)
+                                                : "0.00"}
+                                            %
+                                        </td>
+                                    </tr>
+                                    <StatRow
+                                        label="4★"
+                                        count={stats.rarity4Count}
+                                        spinCount={stats.spinCount}
+                                    />
+                                    {(rateBirthday > 0 || stats.birthdayCount > 0) && (
+                                        <StatRow
+                                            label={t("page.gacha.birthdayLabel")}
+                                            count={stats.birthdayCount}
+                                            spinCount={stats.spinCount}
+                                        />
+                                    )}
+                                    <StatRow
+                                        label="3★"
+                                        count={stats.rarity3Count}
+                                        spinCount={stats.spinCount}
+                                    />
+                                    <StatRow
+                                        label="2★"
+                                        count={stats.rarity2Count}
+                                        spinCount={stats.spinCount}
+                                    />
+                                </tbody>
+                            </table>
+                        </div>
+                    </SectionCard>
+
+                    {/* History 4★ / Birthday Results */}
+                    {historyHighRarity.length > 0 && (
+                        <SectionCard
+                            icon={mdStarFill}
+                            title={t("page.gacha.history4StarsTitle")}
+                            bodyClassName="p-4 pt-3"
+                        >
+                            <div className="grid grid-cols-5 gap-2 max-h-96 overflow-y-auto pr-1">
+                                {historyHighRarity.map((item, idx) => {
+                                    const card = cardMap.get(item.cardId);
+                                    if (!card) return null;
+                                    const showTrained =
+                                        getCardDefaultTrainedStatus(card) ||
+                                        (useTrainedThumbnail &&
+                                            isTrainableCard(card) &&
+                                            card.cardRarityType !== "rarity_birthday");
+                                    const isPickup = pickupCardIds.includes(card.id);
+                                    const olderItem = historyHighRarity[idx + 1];
+                                    const prevPullIndex = olderItem ? olderItem.pullIndex : 0;
+                                    const pityCount = item.pullIndex - prevPullIndex;
+                                    const pityColorClass =
+                                        pityCount <= 50
+                                            ? "bg-green-600 text-white"
+                                            : pityCount >= 100
+                                              ? "bg-error text-on-error"
+                                              : "bg-primary text-on-primary";
+
+                                    return (
+                                        <Link
+                                            key={`${item.cardId}-${item.pullIndex}-${idx}`}
+                                            href={`/cards/${card.id}`}
+                                            className="group block rounded-md3-sm focus-ring"
+                                        >
+                                            <div
+                                                className={`${CARD_TILE_BASE} ${
+                                                    isPickup ? "ring-2 ring-tertiary" : "ring-2 ring-yellow-400"
+                                                }`}
+                                            >
+                                                <SekaiCardThumbnail
+                                                    card={card}
+                                                    trained={showTrained}
+                                                    className="w-full"
+                                                />
+                                                <div
+                                                    className={`flex items-center justify-between type-label-s py-0.5 px-1 leading-none ${
+                                                        isPickup
+                                                            ? "bg-tertiary text-on-tertiary"
+                                                            : "bg-yellow-400 text-black/80"
+                                                    }`}
+                                                >
+                                                    <span>
+                                                        {isPickup
+                                                            ? t("page.gacha.upLabel")
+                                                            : t("page.gacha.star4Label")}
+                                                    </span>
+                                                    {pityCount > 0 && (
+                                                        <span
+                                                            className={`px-1 py-0.5 rounded-md3-xs text-[9px] font-bold ${pityColorClass}`}
+                                                        >
+                                                            {t("page.gacha.pityPull", { count: pityCount })}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </Link>
+                                    );
+                                })}
+                            </div>
+                        </SectionCard>
+                    )}
+                </div>
+
+                <div className="space-y-6 min-w-0">
                     {/* 2. Current Rates & Rules Summary (Read-only summary, click Advanced Settings to edit) */}
                     <SectionCard
                         icon={mdBarChart}
@@ -1132,378 +1530,6 @@ function GachaSimulatorContent() {
                             </>
                         )}
                     </SectionCard>
-                </div>
-
-                {/* RIGHT COLUMN: Simulator & Results */}
-                <div className="space-y-6 min-w-0 lg:sticky lg:top-24">
-                    <SectionCard
-                        icon={mdCasino}
-                        title={t("page.gacha.simulatorTitle")}
-                        bodyClassName="flex flex-col gap-5"
-                        actions={
-                            <Button
-                                variant="tonal"
-                                size="xs"
-                                icon={mdTune}
-                                onClick={() => setIsAdvancedModalOpen(true)}
-                            >
-                                {t("page.gachaSimulator.advancedSettings")}
-                            </Button>
-                        }
-                    >
-                        {/* 3D Presentation Toggle */}
-                        <div className="flex w-full items-center gap-3 rounded-md3-lg bg-surface-container px-4 py-3">
-                            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary-container text-on-secondary-container">
-                                <Icon path={mdViewInAr} size={22} />
-                            </span>
-                            <Switch
-                                checked={stage3dEnabled}
-                                onCheckedChange={changeStage3d}
-                                label={<span className="type-title-s">{t("page.gacha.stage3d.toggle")}</span>}
-                                description={<span className="type-body-s">{t("page.gacha.stage3d.toggleHint")}</span>}
-                                className="min-w-0 flex-1"
-                            />
-                        </div>
-
-                        {/* 3D Dress-up (Custom Character / Outfit / Hair Swap) */}
-                        {stage3dEnabled && (
-                            <GachaCostumeBar
-                                selection={costumeSelection}
-                                onChange={updateCostumeSelection}
-                                onOpenPicker={() => setIsCostumePickerOpen(true)}
-                            />
-                        )}
-
-                        {/* Pull Buttons */}
-                        <div className="flex flex-wrap gap-2.5 justify-center w-full">
-                            <Button
-                                variant="filled"
-                                size="m"
-                                icon={stage3dEnabled ? mdViewInAr : undefined}
-                                onClick={() => spin(1)}
-                                disabled={activePoolCards.length === 0}
-                                className="flex-1"
-                            >
-                                {t("page.gacha.spinSingle")}
-                            </Button>
-                            <Button
-                                variant="filled"
-                                size="m"
-                                icon={stage3dEnabled ? mdViewInAr : undefined}
-                                onClick={() => spin(10)}
-                                disabled={activePoolCards.length === 0}
-                                className="flex-1"
-                            >
-                                {t("page.gacha.spinMulti", { count: 10 })}
-                            </Button>
-                            <Button
-                                variant="tonal"
-                                size="m"
-                                onClick={() => spin(100)}
-                                disabled={activePoolCards.length === 0}
-                                className="flex-1"
-                            >
-                                {t("page.gacha.spinMulti", { count: 100 })}
-                            </Button>
-
-                            {/* Custom Spin Count Input */}
-                            <div className="flex items-center gap-2 bg-surface-container-high rounded-full p-1 pl-4 w-full justify-between">
-                                <span className="type-label-l text-on-surface-variant whitespace-nowrap">
-                                    {t("page.gacha.customSpinCountLabel")}
-                                </span>
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="1000"
-                                    value={customSpinCount}
-                                    onChange={(e) => {
-                                        const val = e.target.value;
-                                        if (val === "" || (parseInt(val, 10) >= 1 && parseInt(val, 10) <= 1000)) {
-                                            setCustomSpinCount(val);
-                                        }
-                                    }}
-                                    className="w-20 bg-transparent type-title-s text-on-surface outline-none text-center font-mono"
-                                    placeholder="1~1000"
-                                />
-                                <IconButton
-                                    variant="filled"
-                                    icon={mdPlayArrowFill}
-                                    label={t("page.gacha.customSpinCountLabel")}
-                                    onClick={() => {
-                                        const count = parseInt(customSpinCount, 10);
-                                        if (count && count > 0 && count <= 1000) {
-                                            spin(count);
-                                        }
-                                    }}
-                                    disabled={!customSpinCount || activePoolCards.length === 0}
-                                />
-                            </div>
-
-                            {/* Custom 1–10 Slot Draw Editor & 3D Playback */}
-                            <div className="flex w-full flex-col gap-2 rounded-md3-lg border border-outline-variant bg-surface-container-low p-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="min-w-0">
-                                        <p className="type-title-s text-on-surface">
-                                            {t("page.gachaSimulator.customDraw.title")}
-                                        </p>
-                                        <p className="type-body-s text-on-surface-variant">
-                                            {customDrawFilledCards.length > 0
-                                                ? t("page.gachaSimulator.customDraw.filledSummary", { count: customDrawFilledCards.length })
-                                                : t("page.gachaSimulator.customDraw.emptyHint")}
-                                        </p>
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-1.5">
-                                        <Button
-                                            variant="tonal"
-                                            size="xs"
-                                            icon={mdEdit}
-                                            onClick={() => setIsCustomDrawOpen(true)}
-                                        >
-                                            {t("page.gachaSimulator.customDraw.editButton")}
-                                        </Button>
-                                        {customDrawFilledCards.length > 0 && (
-                                            <Button
-                                                variant="filled"
-                                                size="xs"
-                                                icon={mdViewInAr}
-                                                onClick={() => playCustomDraw(customDrawSlots)}
-                                            >
-                                                {t("page.gachaSimulator.customDraw.playButton")}
-                                            </Button>
-                                        )}
-                                    </div>
-                                </div>
-                                {customDrawFilledCards.length > 0 && (
-                                    <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
-                                        {customDrawFilledCards.map((card, idx) => (
-                                            <div
-                                                key={`${card.id}-${idx}`}
-                                                className="overflow-hidden rounded-md3-xs bg-surface-container-lowest ring-1 ring-outline-variant"
-                                            >
-                                                <SekaiCardThumbnail
-                                                    card={card}
-                                                    trained={
-                                                        getCardDefaultTrainedStatus(card) ||
-                                                        (useTrainedThumbnail &&
-                                                            isTrainableCard(card) &&
-                                                            card.cardRarityType !== "rarity_birthday")
-                                                    }
-                                                    className="w-full"
-                                                />
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Total Pulls & Reset */}
-                        <div className="flex items-center justify-between w-full px-1">
-                            <div className="type-label-l text-on-surface-variant">
-                                {t("page.gacha.totalSpinCount")}{" "}
-                                <span className="type-title-l text-on-surface ml-1 font-mono">{stats.spinCount}</span>
-                            </div>
-                            <Button variant="text" size="xs" onClick={resetStats}>
-                                {t("page.gacha.resetData")}
-                            </Button>
-                        </div>
-
-                        <div className="h-px bg-outline-variant w-full" />
-
-                        {/* Statistics Table */}
-                        <div className="overflow-hidden rounded-md3-md border border-outline-variant">
-                            <table className="w-full type-body-m">
-                                <thead>
-                                    <tr className="bg-surface-container border-b border-outline-variant">
-                                        <th className="text-left py-2 px-3 type-title-s text-on-surface-variant">
-                                            {t("page.gacha.thRarity")}
-                                        </th>
-                                        <th className="text-center py-2 px-3 type-title-s text-on-surface-variant">
-                                            {t("page.gacha.thCount")}
-                                        </th>
-                                        <th className="text-center py-2 px-3 type-title-s text-on-surface-variant">
-                                            {t("page.gacha.thProbability")}
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {/* UP Row */}
-                                    <tr className="border-b border-outline-variant bg-tertiary-container/40">
-                                        <td className="py-2 px-3 font-medium text-tertiary flex items-center gap-1">
-                                            <span className="bg-tertiary text-on-tertiary type-label-s px-1 rounded-md3-xs">
-                                                {t("page.gacha.upLabel")}
-                                            </span>
-                                            {t("page.gacha.memberLabel")}
-                                        </td>
-                                        <td className="text-center py-2 px-3 text-on-surface-variant font-mono">
-                                            {stats.pickupCount}
-                                        </td>
-                                        <td className="text-center py-2 px-3 text-tertiary font-medium font-mono">
-                                            {stats.spinCount > 0
-                                                ? ((stats.pickupCount / stats.spinCount) * 100).toFixed(2)
-                                                : "0.00"}
-                                            %
-                                        </td>
-                                    </tr>
-                                    <StatRow
-                                        label="4★"
-                                        count={stats.rarity4Count}
-                                        spinCount={stats.spinCount}
-                                    />
-                                    {(rateBirthday > 0 || stats.birthdayCount > 0) && (
-                                        <StatRow
-                                            label={t("page.gacha.birthdayLabel")}
-                                            count={stats.birthdayCount}
-                                            spinCount={stats.spinCount}
-                                        />
-                                    )}
-                                    <StatRow
-                                        label="3★"
-                                        count={stats.rarity3Count}
-                                        spinCount={stats.spinCount}
-                                    />
-                                    <StatRow
-                                        label="2★"
-                                        count={stats.rarity2Count}
-                                        spinCount={stats.spinCount}
-                                    />
-                                </tbody>
-                            </table>
-                        </div>
-                    </SectionCard>
-
-                    {/* Recent Results */}
-                    {recentPullCardIds.length > 0 && (
-                        <SectionCard
-                            icon={mdWandStars}
-                            title={t("page.gacha.recentResultsTitle")}
-                            bodyClassName="p-4 pt-3"
-                        >
-                            <div className="grid grid-cols-5 gap-2">
-                                {recentPullCardIds.map((cardId, idx) => {
-                                    const card = cardMap.get(cardId);
-                                    if (!card) return null;
-                                    const showTrained =
-                                        getCardDefaultTrainedStatus(card) ||
-                                        (useTrainedThumbnail &&
-                                            isTrainableCard(card) &&
-                                            card.cardRarityType !== "rarity_birthday");
-                                    const isPickup = pickupCardIds.includes(card.id);
-                                    const is4Star =
-                                        card.cardRarityType === "rarity_4" ||
-                                        card.cardRarityType === "rarity_birthday";
-
-                                    return (
-                                        <Link
-                                            key={`${cardId}-${idx}`}
-                                            href={`/cards/${card.id}`}
-                                            className="group block rounded-md3-sm focus-ring"
-                                        >
-                                            <div
-                                                className={`${CARD_TILE_BASE} ${
-                                                    isPickup
-                                                        ? "ring-2 ring-tertiary"
-                                                        : is4Star
-                                                          ? "ring-2 ring-yellow-400"
-                                                          : CARD_TILE_IDLE
-                                                }`}
-                                            >
-                                                <SekaiCardThumbnail
-                                                    card={card}
-                                                    trained={showTrained}
-                                                    className="w-full"
-                                                />
-                                                {(isPickup || is4Star) && (
-                                                    <div
-                                                        className={`text-center type-label-s py-0.5 leading-none ${
-                                                            isPickup
-                                                                ? "bg-tertiary text-on-tertiary"
-                                                                : "bg-yellow-400 text-black/80"
-                                                        }`}
-                                                    >
-                                                        {isPickup
-                                                            ? t("page.gacha.upLabel")
-                                                            : t("page.gacha.star4Label")}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </Link>
-                                    );
-                                })}
-                            </div>
-                        </SectionCard>
-                    )}
-
-                    {/* History 4★ / Birthday Results */}
-                    {historyHighRarity.length > 0 && (
-                        <SectionCard
-                            icon={mdStarFill}
-                            title={t("page.gacha.history4StarsTitle")}
-                            bodyClassName="p-4 pt-3"
-                        >
-                            <div className="grid grid-cols-5 gap-2 max-h-96 overflow-y-auto pr-1">
-                                {historyHighRarity.map((item, idx) => {
-                                    const card = cardMap.get(item.cardId);
-                                    if (!card) return null;
-                                    const showTrained =
-                                        getCardDefaultTrainedStatus(card) ||
-                                        (useTrainedThumbnail &&
-                                            isTrainableCard(card) &&
-                                            card.cardRarityType !== "rarity_birthday");
-                                    const isPickup = pickupCardIds.includes(card.id);
-                                    const olderItem = historyHighRarity[idx + 1];
-                                    const prevPullIndex = olderItem ? olderItem.pullIndex : 0;
-                                    const pityCount = item.pullIndex - prevPullIndex;
-                                    const pityColorClass =
-                                        pityCount <= 50
-                                            ? "bg-green-600 text-white"
-                                            : pityCount >= 100
-                                              ? "bg-error text-on-error"
-                                              : "bg-primary text-on-primary";
-
-                                    return (
-                                        <Link
-                                            key={`${item.cardId}-${item.pullIndex}-${idx}`}
-                                            href={`/cards/${card.id}`}
-                                            className="group block rounded-md3-sm focus-ring"
-                                        >
-                                            <div
-                                                className={`${CARD_TILE_BASE} ${
-                                                    isPickup ? "ring-2 ring-tertiary" : "ring-2 ring-yellow-400"
-                                                }`}
-                                            >
-                                                <SekaiCardThumbnail
-                                                    card={card}
-                                                    trained={showTrained}
-                                                    className="w-full"
-                                                />
-                                                <div
-                                                    className={`flex items-center justify-between type-label-s py-0.5 px-1 leading-none ${
-                                                        isPickup
-                                                            ? "bg-tertiary text-on-tertiary"
-                                                            : "bg-yellow-400 text-black/80"
-                                                    }`}
-                                                >
-                                                    <span>
-                                                        {isPickup
-                                                            ? t("page.gacha.upLabel")
-                                                            : t("page.gacha.star4Label")}
-                                                    </span>
-                                                    {pityCount > 0 && (
-                                                        <span
-                                                            className={`px-1 py-0.5 rounded-md3-xs text-[9px] font-bold ${pityColorClass}`}
-                                                        >
-                                                            {t("page.gacha.pityPull", { count: pityCount })}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </Link>
-                                    );
-                                })}
-                            </div>
-                        </SectionCard>
-                    )}
                 </div>
             </div>
 
@@ -2047,6 +2073,7 @@ function RateInputBox({
     onChange: (val: number) => void;
     highlight?: boolean;
 }) {
+    const input = useNumberDraft({ value, min: 0, max: 100, step: 0.1, live: true, onCommit: onChange });
     return (
         <label
             className={`flex flex-col gap-1 rounded-md3-md border p-2.5 ${
@@ -2057,15 +2084,7 @@ function RateInputBox({
         >
             <span className="type-label-m text-on-surface-variant">{label}</span>
             <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                value={value}
-                onChange={(e) => {
-                    const num = parseFloat(e.target.value);
-                    onChange(Number.isNaN(num) ? 0 : Math.min(100, Math.max(0, num)));
-                }}
+                {...input}
                 className="w-full bg-transparent type-title-m font-mono text-on-surface outline-none"
             />
         </label>

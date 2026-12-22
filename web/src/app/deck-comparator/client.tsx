@@ -299,6 +299,7 @@ export default function DeckComparatorClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="numeric"
                                 value={userPower}
                                 onChange={(e) => setUserPower(Number(e.target.value))}
                                 placeholder="280000"
@@ -311,6 +312,7 @@ export default function DeckComparatorClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="decimal"
                                 value={userEffectiveness}
                                 onChange={(e) => setUserEffectiveness(Number(e.target.value))}
                                 placeholder="250"
@@ -323,6 +325,7 @@ export default function DeckComparatorClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="decimal"
                                 value={deckBonus}
                                 onChange={(e) => setDeckBonus(Number(e.target.value))}
                                 placeholder="150"
@@ -354,6 +357,7 @@ export default function DeckComparatorClient() {
                                     <label className="mb-1 block type-label-m text-on-surface-variant">{t("page.deckComparator.power")}</label>
                                     <input
                                         type="number"
+                                        inputMode="numeric"
                                         value={teammatePower}
                                         onChange={(e) => setTeammatePower(Number(e.target.value))}
                                         className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
@@ -363,6 +367,7 @@ export default function DeckComparatorClient() {
                                     <label className="mb-1 block type-label-m text-on-surface-variant">{t("page.deckComparator.effectiveness")}</label>
                                     <input
                                         type="number"
+                                        inputMode="decimal"
                                         value={teammateEffectiveness}
                                         onChange={(e) => setTeammateEffectiveness(Number(e.target.value))}
                                         className="dc-number-input h-10 px-3 type-body-m rounded-md3-md border border-outline bg-transparent text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant w-full"
@@ -378,6 +383,7 @@ export default function DeckComparatorClient() {
                                         </span>
                                         <input
                                             type="number"
+                                            inputMode="numeric"
                                             value={tm.power}
                                             onChange={(e) => updateTeammate(i, 'power', Number(e.target.value))}
                                             placeholder={t("page.deckComparator.powerPlaceholder")}
@@ -385,6 +391,7 @@ export default function DeckComparatorClient() {
                                         />
                                         <input
                                             type="number"
+                                            inputMode="decimal"
                                             value={tm.effectiveness}
                                             onChange={(e) => updateTeammate(i, 'effectiveness', Number(e.target.value))}
                                             placeholder={t("page.deckComparator.effectivenessPlaceholder")}
@@ -453,6 +460,7 @@ export default function DeckComparatorClient() {
                             <div className="flex items-center gap-3">
                                 <input
                                     type="number"
+                                    inputMode="numeric"
                                     value={fires}
                                     min={0}
                                     max={10}

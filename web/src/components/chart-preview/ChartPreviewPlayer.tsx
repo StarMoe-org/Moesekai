@@ -15,7 +15,7 @@ import { HudTimeline } from "@/lib/chart-preview/hudTimeline";
 import { generateOverlayV3BackgroundObjectUrl } from "@/lib/chart-preview/overlayBackgroundGen";
 import { MOE_LOGO_URL } from "@/lib/assets";
 import { isAppleMobile } from "@/lib/platform";
-import { Button, Chip, Icon, IconButton, LoadingIndicator } from "@/components/md3";
+import { Button, Chip, Icon, IconButton, LoadingIndicator, Slider } from "@/components/md3";
 import {
     mdBookmark,
     mdErrorFill,
@@ -26,6 +26,7 @@ import {
     mdLockOpen,
     mdPauseFill,
     mdPlayArrowFill,
+    mdRefresh,
     mdReplay,
     mdStopFill,
 } from "@/components/md3/icons";
@@ -48,6 +49,7 @@ type PreviewState = "init" | "loading" | "ready" | "error";
 
 type WebkitFullscreenDocument = Document & {
     webkitFullscreenElement?: Element | null;
+    webkitFullscreenEnabled?: boolean;
     webkitExitFullscreen?: () => Promise<void> | void;
 };
 
@@ -207,6 +209,8 @@ interface ChartPreviewPlayerProps {
     /** If true, skip the leading silence in BGM (default: true when bgmUrl is provided). */
     skipBgmSilence?: boolean;
     onFullscreenChange?: (isFullscreen: boolean) => void;
+    /** Goes back to the choice of a song; offered when a chart cannot be shown. */
+    onChooseAnother?: () => void;
     /** Cover/jacket image URL for intro card and background generation */
     coverUrl?: string | null;
     /** Song title for intro card */
@@ -237,6 +241,20 @@ function formatTime(value: number) {
     return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(milliseconds).padStart(3, "0")}`;
 }
 
+/** Minutes and seconds: all that fits beside the buttons of a phone in full screen. */
+function formatShortTime(value: number) {
+    return formatTime(value).slice(0, -4);
+}
+
+/** A third pixel per point cannot be seen in moving notes, and costs more than twice the work. */
+const MAX_PIXEL_RATIO = 2;
+function pixelRatio(scale: number) {
+    return Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO) * scale;
+}
+
+/** What went wrong, in words for the visitor. */
+class PreviewLoadError extends Error {}
+
 export default function ChartPreviewPlayer({
     susUrl,
     bgmUrl,
@@ -244,6 +262,7 @@ export default function ChartPreviewPlayer({
     fillerSec = 0,
     skipBgmSilence = true,
     onFullscreenChange,
+    onChooseAnother,
     coverUrl,
     title: propTitle,
     lyricist: propLyricist,
@@ -334,6 +353,12 @@ export default function ChartPreviewPlayer({
     const [previewState, setPreviewState] = useState<PreviewState>("init");
     const [statusTitle, setStatusTitle] = useState(() => t("page.chartPreview.player.initializingTitle"));
     const [statusText, setStatusText] = useState(() => t("page.chartPreview.player.initializingText"));
+    /** Counts the loads: another one starts the whole player again, on a new canvas. */
+    const [generation, setGeneration] = useState(0);
+    /** Where a new load goes on, after the browser took the picture away. */
+    const resumeAtRef = useRef(0);
+    const contextLostRef = useRef(false);
+    const [bgmFailed, setBgmFailed] = useState(false);
     const [requiresGesture, setRequiresGesture] = useState(false);
     const [bgmLoading, setBgmLoading] = useState(false);
     const [warningMessage, setWarningMessage] = useState("");
@@ -362,6 +387,7 @@ export default function ChartPreviewPlayer({
     const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [viewport, setViewport] = useState({ width: 0, height: 0 });
     const [isIOS, setIsIOS] = useState(false);
+    const [canFullscreen, setCanFullscreen] = useState(true);
 
     useEffect(() => {
         if (previewState === "init") {
@@ -372,6 +398,8 @@ export default function ChartPreviewPlayer({
 
     useEffect(() => {
         setIsIOS(isAppleMobile());
+        const fullscreenDocument = document as WebkitFullscreenDocument;
+        setCanFullscreen(document.fullscreenEnabled || fullscreenDocument.webkitFullscreenEnabled === true);
     }, []);
 
     useEffect(() => {
@@ -615,9 +643,33 @@ export default function ChartPreviewPlayer({
     useEffect(() => {
         if (!canvasRef.current || !effectsCanvasRef.current || !panelRef.current) return;
 
+        const canvas = canvasRef.current;
+        let disposed = false;
+        const bgmRequest = new AbortController();
+        previewReadyRef.current = false;
+        rendererReadyRef.current = false;
+        contextLostRef.current = false;
+        setBgmFailed(false);
+        setBgmLoading(false);
+        setWarningMessage("");
+
+        // The canvas is new on every load, what lies over it is not: the score of the last one goes first.
+        if (hudLayerRef.current) hudLayerRef.current.hidden = true;
+        panelRef.current.classList.remove("intro-active");
+
+        // A browser that has just lost the picture may refuse another one: only the player gives way, not the page.
+        let renderer: GlPreviewRenderer;
+        try {
+            renderer = new GlPreviewRenderer(canvas);
+        } catch (error) {
+            console.error("[ChartPreview]", error);
+            setStatusTitle(t("page.chartPreview.player.loadFailedTitle"));
+            setStatusText(t("page.chartPreview.player.loadFailedText"));
+            setPreviewState("error");
+            return;
+        }
         const transport = new AudioTransport();
         const wasm = new MmwWasmPreview();
-        const renderer = new GlPreviewRenderer(canvasRef.current);
         const effects = new MmwEffectSystem(effectsCanvasRef.current);
         const judgementEffectsInstance = new JudgementEffects(effectsCanvasRef.current);
         const judgementSoundsInstance = new JudgementSounds();
@@ -1064,7 +1116,43 @@ export default function ChartPreviewPlayer({
             }
         }
 
+        const showError = (error: unknown) => {
+            console.error("[ChartPreview]", error);
+            setStatusTitle(t("page.chartPreview.player.loadFailedTitle"));
+            setStatusText(error instanceof PreviewLoadError ? error.message : t("page.chartPreview.player.loadFailedText"));
+            setPreviewState("error");
+            transport.setError();
+            previewReadyRef.current = false;
+        };
+
+        // A phone takes the graphics of a page away when it is locked or short of memory, and does not give them back.
+        const handleContextLost = () => {
+            contextLostRef.current = true;
+            // Whatever is still loading was for this canvas, and must not take the message away again.
+            disposed = true;
+            bgmRequest.abort();
+            setBgmLoading(false);
+            cancelAnimationFrame(rafRef.current);
+            transport.pause();
+            judgementSoundsInstance.stopAll();
+            setStatusTitle(t("page.chartPreview.player.contextLostTitle"));
+            setStatusText(t("page.chartPreview.player.contextLostText"));
+            setPreviewState("error");
+        };
+        canvas.addEventListener("webglcontextlost", handleContextLost);
+        const handleVisible = () => {
+            if (document.visibilityState === "visible") {
+                if (contextLostRef.current) setGeneration((count) => count + 1);
+            } else if (isAppleMobile()) {
+                // As playback the song would go on behind the home screen, without its picture.
+                transport.pause();
+                judgementSoundsInstance.stopAll();
+            }
+        };
+        document.addEventListener("visibilitychange", handleVisible);
+
         function frameLoop() {
+            if (contextLostRef.current) return;
             if (!rendererReadyRef.current) {
                 try { renderer.renderEmpty(configRef.current); } catch { /* not ready */ }
                 rafRef.current = requestAnimationFrame(frameLoop);
@@ -1109,12 +1197,7 @@ export default function ChartPreviewPlayer({
                 previousTransportStateRef.current = snapshot.state;
                 updateUi();
             } catch (error) {
-                const message = error instanceof Error ? error.message : "Unknown render error";
-                setStatusTitle(t("page.chartPreview.player.loadFailedTitle"));
-                setStatusText(message);
-                setPreviewState("error");
-                transport.setError();
-                previewReadyRef.current = false;
+                showError(error);
             }
             rafRef.current = requestAnimationFrame(frameLoop);
         }
@@ -1123,7 +1206,7 @@ export default function ChartPreviewPlayer({
         const panel = panelRef.current;
         const resizeObserver = new ResizeObserver(() => {
             const bounds = panel.getBoundingClientRect();
-            const dpr = (window.devicePixelRatio || 1) * renderScaleRef.current;
+            const dpr = pixelRatio(renderScaleRef.current);
             renderer.resize(bounds.width, bounds.height, dpr);
             wasm.resize(bounds.width, bounds.height, dpr);
             effects.resize(bounds.width, bounds.height, dpr);
@@ -1145,6 +1228,7 @@ export default function ChartPreviewPlayer({
                         setWarningMessage(t("page.chartPreview.player.judgementSoundLoadFailed"));
                     }),
                 ]);
+                if (disposed) return;
                 rendererReadyRef.current = true;
                 resizeObserver.observe(panel);
 
@@ -1155,9 +1239,17 @@ export default function ChartPreviewPlayer({
                 bgmExpectedRef.current = bgmExpected;
                 bgmLoadedRef.current = !bgmUrl;
 
-                const susResponse = await fetch(susUrl);
-                if (!susResponse.ok) throw new Error(`Failed to load SUS: ${susResponse.status}`);
+                const susResponse = await fetch(susUrl).catch(() => {
+                    throw new PreviewLoadError(t("page.chartPreview.player.chartUnreachable"));
+                });
+                if (disposed) return;
+                if (!susResponse.ok) {
+                    throw new PreviewLoadError(t(susResponse.status === 404 || susResponse.status === 403
+                        ? "page.chartPreview.player.chartMissing"
+                        : "page.chartPreview.player.chartUnreachable"));
+                }
                 const susText = await susResponse.text();
+                if (disposed) return;
 
                 const normalizedMs = normalizeOffsetMs(rawOffsetMs ?? null, susText);
                 normalizedOffsetMsRef.current = normalizedMs;
@@ -1183,7 +1275,12 @@ export default function ChartPreviewPlayer({
                 chartLeadInSecRef.current = chartLeadInSec;
 
                 // Pass negative lead-in as the offset so WASM places notes correctly
-                wasm.loadSusText(susText, -chartLeadInSec * 1000);
+                try {
+                    wasm.loadSusText(susText, -chartLeadInSec * 1000);
+                } catch (error) {
+                    // The parser says what is wrong with the file, for those who test their own.
+                    throw new PreviewLoadError(error instanceof Error ? error.message : String(error));
+                }
                 wasm.setPreviewConfig(configRef.current);
 
                 // Set audio start delay so BGM plays at the right moment
@@ -1269,10 +1366,14 @@ export default function ChartPreviewPlayer({
                 // Generate V3 background if cover is available
                 if (coverUrl) {
                     generateOverlayV3BackgroundObjectUrl(coverUrl).then((url) => {
+                        if (disposed) {
+                            URL.revokeObjectURL(url);
+                            return;
+                        }
                         backgroundObjectUrlRef.current = url;
                         renderer.setBackgroundUrl(url);
                     }).catch(() => {
-                        renderer.setBackgroundUrl(FIXED_BACKGROUND_URL);
+                        if (!disposed) renderer.setBackgroundUrl(FIXED_BACKGROUND_URL);
                     });
                 } else {
                     renderer.setBackgroundUrl(FIXED_BACKGROUND_URL);
@@ -1287,6 +1388,11 @@ export default function ChartPreviewPlayer({
                 // Start at time 0 — the lead-in handles the gap before chart notes arrive
                 initialStartSecRef.current = 0;
 
+                if (resumeAtRef.current > 0) {
+                    transport.seek(resumeAtRef.current);
+                    resumeAtRef.current = 0;
+                }
+
                 previewReadyRef.current = true;
                 setPreviewState("ready");
                 updateUi();
@@ -1296,42 +1402,47 @@ export default function ChartPreviewPlayer({
                     setBgmLoading(true);
                     setWarningMessage(t("page.chartPreview.player.loadingBgm"));
                     try {
-                        const controller = new AbortController();
-                        const timer = window.setTimeout(() => controller.abort(), 30000);
-                        const bgmFetchUrl = bgmUrl;
-                        const bgmResponse = await fetch(bgmFetchUrl, { signal: controller.signal });
-                        window.clearTimeout(timer);
-                        if (!bgmResponse.ok) throw new Error(`BGM: ${bgmResponse.status}`);
-                        const bgmData = await bgmResponse.arrayBuffer();
+                        const loadBgm = async () => {
+                            const timer = window.setTimeout(() => bgmRequest.abort(), 30000);
+                            const bgmResponse = await fetch(bgmUrl, { signal: bgmRequest.signal }).finally(() => window.clearTimeout(timer));
+                            if (!bgmResponse.ok) throw new Error(`BGM: ${bgmResponse.status}`);
+                            return bgmResponse.arrayBuffer();
+                        };
+                        // Several megabytes over a phone's connection: one break of it is not the end of the song.
+                        const bgmData = await loadBgm().catch(async (error: unknown) => {
+                            if (bgmRequest.signal.aborted) throw error;
+                            console.warn("[ChartPreview] BGM, trying again", error);
+                            await new Promise((resolve) => window.setTimeout(resolve, 1000));
+                            if (disposed) throw error;
+                            return loadBgm();
+                        });
+                        if (disposed) return;
                         await Promise.race([
                             transport.setAudioData(bgmData),
                             new Promise<never>((_, reject) => {
                                 window.setTimeout(() => reject(new Error("BGM decode timeout.")), 30000);
                             }),
                         ]);
+                        if (disposed) return;
                         // bgmOffsetSec was already set before audio start offset calculation
                         transport.setDuration(Math.max(transport.getSnapshot().durationSec, minimumDurationSec));
                         bgmLoadedRef.current = true;
                         setBgmLoading(false);
                         setWarningMessage("");
                     } catch (error) {
+                        if (disposed) return;
+                        console.error("[ChartPreview] BGM", error);
                         bgmExpectedRef.current = false;
                         bgmLoadedRef.current = false;
                         setBgmLoading(false);
-                        setWarningMessage(
-                            error instanceof Error
-                                ? t("page.chartPreview.player.bgmLoadFailedWithMessage", { message: error.message })
-                                : t("page.chartPreview.player.bgmLoadFailed")
-                        );
+                        setBgmFailed(true);
+                        setWarningMessage(t("page.chartPreview.player.bgmLoadFailed"));
                     }
                     updateUi();
                 }
             } catch (error) {
-                const message = error instanceof Error ? error.message : "Unknown error";
-                setStatusTitle(t("page.chartPreview.player.loadFailedTitle"));
-                setStatusText(message);
-                setPreviewState("error");
-                transport.setError();
+                if (disposed) return;
+                showError(error);
                 updateUi();
             }
         }
@@ -1340,11 +1451,16 @@ export default function ChartPreviewPlayer({
         void bootstrap();
 
         return () => {
+            disposed = true;
+            // A load that never got to its place leaves the one that was kept.
+            if (contextLostRef.current && resumeAtRef.current === 0) resumeAtRef.current = transport.getCurrentTimeSec();
+            bgmRequest.abort();
+            canvas.removeEventListener("webglcontextlost", handleContextLost);
+            document.removeEventListener("visibilitychange", handleVisible);
             cancelAnimationFrame(rafRef.current);
             resizeObserver.disconnect();
             unsubscribe();
-            transport.stop();
-            try { transport.getAudioContext().close(); } catch { /* ignore */ }
+            transport.dispose();
             wasm.dispose();
             judgementSoundsInstance.stopAll();
             if (backgroundObjectUrlRef.current) {
@@ -1352,7 +1468,9 @@ export default function ChartPreviewPlayer({
                 backgroundObjectUrlRef.current = null;
             }
         };
-    }, [susUrl, bgmUrl, rawOffsetMs, fillerSec, skipBgmSilence, updateUi, coverUrl, propTitle, propLyricist, propComposer, propArranger, propVocal, propDifficulty, propDescription1, propDescription2, propExtra, t]);
+    }, [susUrl, bgmUrl, rawOffsetMs, fillerSec, skipBgmSilence, updateUi, coverUrl, propTitle, propLyricist, propComposer, propArranger, propVocal, propDifficulty, propDescription1, propDescription2, propExtra, t, generation]);
+
+    const retryLoad = useCallback(() => setGeneration((count) => count + 1), []);
 
     const handlePlayToggle = useCallback(async () => {
         const transport = transportRef.current;
@@ -1428,10 +1546,10 @@ export default function ChartPreviewPlayer({
         updateUi();
     }, [markedTime, updateUi]);
 
-    const handleSeek = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleSeek = useCallback((time: number) => {
         const transport = transportRef.current;
         if (!transport) return;
-        const nextTime = Number(e.target.value);
+        const nextTime = Math.max(0, Math.min(time, transport.getSnapshot().durationSec));
         transport.seek(nextTime);
         const chartTime = nextTime - chartLeadInSecRef.current;
         const events = hitEventsRef.current;
@@ -1500,15 +1618,24 @@ export default function ChartPreviewPlayer({
         try { localStorage.setItem(LS_NOTE_SPEED, String(clamped)); } catch { /* quota */ }
     }, []);
 
-    const handleSeVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const val = Number(e.target.value) / 100;
+    // One step of the slider is a thousandth of a second: the arrow keys go by five.
+    const handleSeekKey = useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
+        const step = event.key === "ArrowRight" || event.key === "ArrowUp" ? 5 : event.key === "ArrowLeft" || event.key === "ArrowDown" ? -5 : 0;
+        const transport = transportRef.current;
+        if (step === 0 || !transport) return;
+        event.preventDefault();
+        handleSeek(transport.getCurrentTimeSec() + step);
+    }, [handleSeek]);
+
+    const handleSeVolumeChange = useCallback((percent: number) => {
+        const val = percent / 100;
         setSeVolume(val);
         judgementSoundsRef.current?.setVolume(val);
         try { localStorage.setItem(LS_SE_VOLUME, String(val)); } catch { /* quota */ }
     }, []);
 
-    const handleBgmVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const val = Number(e.target.value) / 100;
+    const handleBgmVolumeChange = useCallback((percent: number) => {
+        const val = percent / 100;
         setBgmVolume(val);
         transportRef.current?.setVolume(val);
         try { localStorage.setItem(LS_BGM_VOLUME, String(val)); } catch { /* quota */ }
@@ -1530,7 +1657,7 @@ export default function ChartPreviewPlayer({
         const panel = panelRef.current;
         if (!panel) return;
         const bounds = panel.getBoundingClientRect();
-        const dpr = (window.devicePixelRatio || 1) * scale;
+        const dpr = pixelRatio(scale);
         rendererRef.current?.resize(bounds.width, bounds.height, dpr);
         wasmRef.current?.resize(bounds.width, bounds.height, dpr);
         effectsRef.current?.resize(bounds.width, bounds.height, dpr);
@@ -1556,7 +1683,7 @@ export default function ChartPreviewPlayer({
     const contentClassName = isFullscreen ? "relative h-full w-full bg-scrim" : "flex flex-col gap-3";
     const panelClassName = `relative overflow-hidden bg-scrim ${isFullscreen ? "rounded-none" : "rounded-md3-lg"}`;
     const controlsClassName = isFullscreen
-        ? "absolute bottom-0 left-0 right-0 z-30 flex flex-col gap-2.5 border-t border-outline-variant bg-surface-container/95 px-4 pt-3 text-on-surface transition-opacity duration-300 ease-md3-standard"
+        ? "absolute bottom-0 left-0 right-0 z-30 flex flex-col gap-2.5 border-t border-outline-variant bg-surface-container-low/95 px-4 pt-3 text-on-surface transition-opacity duration-300 ease-md3-standard"
         : "flex flex-col gap-3 rounded-md3-xl bg-surface-card border border-outline-variant/70 p-4 text-on-surface";
     const timeClassName = `${isCompactControls ? "type-label-s" : "type-label-m"} ml-auto font-mono shrink min-w-0 truncate text-right text-on-surface-variant`;
     const chipClassName = "border-outline-variant bg-surface-container-lowest";
@@ -1584,7 +1711,7 @@ export default function ChartPreviewPlayer({
                             ? { width: "100%", aspectRatio: "16 / 9", maxWidth: isPseudoFullscreen ? "100%" : "min(100%, 1800px)", maxHeight: "100%", flexShrink: 0 }
                             : { width: "100%", aspectRatio: "16 / 9" }}
                     >
-                        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+                        <canvas key={generation} ref={canvasRef} className="absolute inset-0 h-full w-full" />
                         <canvas ref={effectsCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
 
                         {/* HUD Layer */}
@@ -1650,7 +1777,8 @@ export default function ChartPreviewPlayer({
                         </div>
 
                         {showStatus && (
-                            <div className="absolute inset-0 z-10 flex items-center justify-center bg-scrim/32">
+                            // A message has to be read over the score and the combo that are still there; a load starts on an empty field.
+                            <div className={`absolute inset-0 z-10 flex items-center justify-center ${previewState === "error" ? "bg-scrim/80" : "bg-scrim/32"}`}>
                                 <div className={`flex flex-col items-center ${isCompactControls ? "gap-3 p-4" : "gap-4 p-6"}`}>
                                     {previewState !== "error" ? (
                                         <div
@@ -1669,7 +1797,7 @@ export default function ChartPreviewPlayer({
                                                 WebkitMaskRepeat: "no-repeat",
                                             }}
                                             role="img"
-                                            aria-label="Loading"
+                                            aria-label={t("common.state.loading")}
                                         />
                                     ) : (
                                         <Icon path={mdErrorFill} size={isCompactControls ? 32 : 40} className="text-error-container" />
@@ -1679,6 +1807,18 @@ export default function ChartPreviewPlayer({
                                         <div className={`text-white ${isCompactControls ? "mb-0.5 type-label-l" : "mb-1 type-title-s"}`}>{statusTitle}</div>
                                         <div className={`text-white/70 ${isCompactControls ? "type-label-s" : "type-body-s"}`}>{statusText}</div>
                                     </div>
+                                    {previewState === "error" && (
+                                        <div className="flex flex-wrap justify-center gap-2">
+                                            <Button variant="filled" size="s" icon={mdRefresh} onClick={retryLoad}>
+                                                {t("common.action.retry")}
+                                            </Button>
+                                            {onChooseAnother && (
+                                                <Button variant="tonal" size="s" onClick={onChooseAnother}>
+                                                    {t("page.chartPreview.player.chooseAnother")}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -1736,9 +1876,9 @@ export default function ChartPreviewPlayer({
                         }
                         : undefined}
                 >
-                    <div className={isFullscreen ? "flex items-center justify-between" : "flex min-w-0 flex-wrap items-center gap-2"}>
+                    <div className={isFullscreen ? "flex items-center justify-between gap-2" : "flex min-w-0 flex-wrap items-center gap-2"}>
                         {/* Left buttons */}
-                        <div className={isFullscreen ? "flex items-center gap-2" : "contents"}>
+                        <div className={isFullscreen ? "flex shrink-0 items-center gap-2" : "contents"}>
                             {isFullscreen ? (
                                 <>
                                     <IconButton
@@ -1798,27 +1938,32 @@ export default function ChartPreviewPlayer({
                             </span>
                         )}
                         {/* Right: time + exit fullscreen (fullscreen only) */}
-                        <div className={isFullscreen ? "flex items-center gap-3" : "hidden"}>
+                        <div className={isFullscreen ? "flex min-w-0 items-center gap-3" : "hidden"}>
                             <span className={timeClassName}>
-                                {formatTime(currentTime)} / {formatTime(duration)}
+                                <span className="sm:hidden">{formatShortTime(currentTime)} / {formatShortTime(duration)}</span>
+                                <span className="max-sm:hidden">{formatTime(currentTime)} / {formatTime(duration)}</span>
                             </span>
                             <IconButton
                                 icon={mdFullscreenExit}
                                 variant="tonal"
+                                className="shrink-0"
                                 onClick={handleFullscreenToggle}
                                 label={t("page.chartPreview.player.exitFullscreen")}
                             />
                         </div>
                     </div>
 
-                    <input
-                        type="range"
+                    <Slider
+                        value={Math.min(currentTime, duration || currentTime)}
+                        onValueChange={handleSeek}
+                        onKeyDown={handleSeekKey}
                         min={0}
                         max={duration || 0}
                         step={0.001}
-                        value={Math.min(currentTime, duration || currentTime)}
-                        onChange={handleSeek}
-                        className={`w-full cursor-pointer accent-primary ${isCompactControls ? "h-1.5" : "h-2"}`}
+                        disabled={previewState !== "ready"}
+                        formatValue={formatShortTime}
+                        aria-label={t("page.chartPreview.player.progress")}
+                        className={isFullscreen ? "-my-2" : "-my-1.5"}
                     />
 
                     {!isFullscreen && (
@@ -1828,6 +1973,7 @@ export default function ChartPreviewPlayer({
                                 <input
                                     ref={speedInputRef}
                                     type="number"
+                                    inputMode="decimal"
                                     max={4}
                                     step={0.05}
                                     value={speedText}
@@ -1837,9 +1983,10 @@ export default function ChartPreviewPlayer({
                             </label>
 
                             <label className={`flex h-10 items-center gap-1.5 rounded-md3-sm border px-3 ${chipClassName}`}>
-                                <span className={fieldTextClassName}>noteSpeed</span>
+                                <span className={fieldTextClassName}>{t("page.chartPreview.player.noteSpeed")}</span>
                                 <input
                                     type="number"
+                                    inputMode="decimal"
                                     min={1}
                                     max={12}
                                     step={0.1}
@@ -1851,28 +1998,20 @@ export default function ChartPreviewPlayer({
 
                             <label className={`flex h-10 items-center gap-1.5 rounded-md3-sm border px-3 ${chipClassName}`}>
                                 <span className={fieldTextClassName}>{t("page.chartPreview.player.seVolume")}</span>
-                                <input
-                                    type="range"
-                                    min={0}
-                                    max={100}
-                                    step={1}
+                                <Slider
                                     value={Math.round(seVolume * 100)}
-                                    onChange={handleSeVolumeChange}
-                                    className={`${isCompactControls ? "w-14" : "w-16"} cursor-pointer accent-primary`}
+                                    onValueChange={handleSeVolumeChange}
+                                    className="h-10 w-24"
                                 />
                                 <span className="type-label-s tabular-nums text-on-surface-variant">{Math.round(seVolume * 100)}%</span>
                             </label>
 
                             <label className={`flex h-10 items-center gap-1.5 rounded-md3-sm border px-3 ${chipClassName}`}>
                                 <span className={fieldTextClassName}>{t("page.chartPreview.player.bgmVolume")}</span>
-                                <input
-                                    type="range"
-                                    min={0}
-                                    max={100}
-                                    step={1}
+                                <Slider
                                     value={Math.round(bgmVolume * 100)}
-                                    onChange={handleBgmVolumeChange}
-                                    className={`${isCompactControls ? "w-14" : "w-16"} cursor-pointer accent-primary`}
+                                    onValueChange={handleBgmVolumeChange}
+                                    className="h-10 w-24"
                                 />
                                 <span className="type-label-s tabular-nums text-on-surface-variant">{Math.round(bgmVolume * 100)}%</span>
                             </label>
@@ -1902,20 +2041,23 @@ export default function ChartPreviewPlayer({
                             </div>
 
                             <div className="ml-auto flex items-center gap-1.5">
-                                <Button
-                                    variant="outlined"
-                                    size={buttonSize}
-                                    icon={mdFitScreen}
-                                    onClick={handleWebFullscreenToggle}
-                                    title={t("page.chartPreview.player.webFullscreenTitle")}
-                                >
-                                    {t("page.chartPreview.player.webFullscreen")}
-                                </Button>
+                                {/* Without native full screen both buttons would do the same */}
+                                {canFullscreen && (
+                                    <Button
+                                        variant="outlined"
+                                        size={buttonSize}
+                                        icon={mdFitScreen}
+                                        onClick={handleWebFullscreenToggle}
+                                        title={t("page.chartPreview.player.webFullscreenTitle")}
+                                    >
+                                        {t("page.chartPreview.player.webFullscreen")}
+                                    </Button>
+                                )}
                                 <Button
                                     variant="outlined"
                                     size={buttonSize}
                                     icon={mdFullscreen}
-                                    onClick={handleFullscreenToggle}
+                                    onClick={canFullscreen ? handleFullscreenToggle : handleWebFullscreenToggle}
                                     title={t("page.chartPreview.player.enterFullscreen")}
                                 >
                                     {t("page.chartPreview.player.fullscreen")}
@@ -1924,11 +2066,20 @@ export default function ChartPreviewPlayer({
                         </div>
                     )}
 
-                    {warningMessage && <div className={`text-tertiary ${isCompactControls ? "type-label-s" : "type-body-s"}`}>{warningMessage}</div>}
+                    {warningMessage && (
+                        <div role="status" className={`flex flex-wrap items-center gap-x-2 text-tertiary ${isCompactControls ? "type-label-s" : "type-body-s"}`}>
+                            {warningMessage}
+                            {bgmFailed && previewState !== "error" && (
+                                <Button variant="text" size="xs" icon={mdRefresh} onClick={retryLoad}>
+                                    {t("common.action.retry")}
+                                </Button>
+                            )}
+                        </div>
+                    )}
 
                     {!isFullscreen && isIOS && (
                         <div className="space-y-0.5 text-right type-body-s italic text-on-surface-variant">
-                            <div>{t("page.chartPreview.player.iosWebFullscreenTip")}</div>
+                            {canFullscreen && <div>{t("page.chartPreview.player.iosWebFullscreenTip")}</div>}
                             <div>{t("page.chartPreview.player.iosQualityTip")}</div>
                         </div>
                     )}

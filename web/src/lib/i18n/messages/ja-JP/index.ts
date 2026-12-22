@@ -43,6 +43,7 @@ export const jaJPMessages = {
       open: '開く',
       reset: 'リセット',
       copy: 'コピー',
+      copyLinkFailed: 'コピーできませんでした。リンクを手動でコピーしてください：{link}',
       download: 'ダウンロード',
       share: '共有',
       play: "再生",
@@ -4450,7 +4451,6 @@ export const jaJPMessages = {
         selectEventTitle: 'Select Event',
         simulation: 'Simulation',
         wl3SimulationTitle: 'WL3 Simulation · {title}',
-        first50Only: 'Only the first 50 results are shown. Use search to narrow it down.',
         music: 'Song',
         selectMusicPlaceholder: 'Click to select a song...',
         selectMusicTitle: 'Select Song',
@@ -5221,7 +5221,8 @@ export const jaJPMessages = {
         correct: 'Correct',
         wrong: 'Wrong',
         timeout: 'Timeout',
-        selectedGuess: 'Picked: {name}',
+        selectedGuess: '選択：{name}',
+        answer: 'あなたの答え：{name}',
         difficultyLabels: {
           easy: 'Easy',
           normal: '通常',
@@ -5244,6 +5245,7 @@ export const jaJPMessages = {
         },
         errors: {
           cardLoadFailed: 'Failed to load card data. Please check your network and retry.',
+          cardImageLoadFailed: 'カードイラストを読み込めませんでした。このラウンドは時間切れになります。',
           deckInsufficient: 'Not enough cards in the pool ({count}). Please expand the filters.'
         }
       },
@@ -5263,7 +5265,7 @@ export const jaJPMessages = {
         selectedAllCharacters: 'Selected: all 26 characters',
         startChallenge: 'Start Challenge',
         goGuessJacket: 'Want to guess jackets? Go to Guess Jacket',
-        wrongTimePenalty: 'Wrong answer! Time -50%',
+        wrongTimePenalty: '不正解！残り時間 -50%',
         gameOverBadge: 'GAME OVER',
         challengeComplete: 'Challenge Complete!',
         finalScore: 'Final Score',
@@ -5272,10 +5274,10 @@ export const jaJPMessages = {
         playAgainNewSeed: 'Play Again (new seed)',
         feedbackCorrect: 'Correct!',
         feedbackWrong: 'Wrong!',
-        clickContinue: 'Click to continue (auto-advances in {seconds}s)',
+        clickContinue: 'タップして次へ（{seconds}秒後に自動で進みます）',
         roundLabel: 'Round {round}',
         comboLabel: 'COMBO x{multiplier}',
-        streakLabel: '(Streak: {combo})',
+        streakLabel: '（{combo}問連続正解）',
         loadingImage: '読み込み中...'
       },
       multiplayer: {
@@ -5914,6 +5916,12 @@ export const jaJPMessages = {
         initializingTitle: 'Initializing preview',
         initializingText: 'Loading MMW resources and WASM core…',
         loadFailedTitle: 'Failed to load preview',
+        loadFailedText: 'プレイヤーを起動できませんでした。もう一度お試しください。',
+        chartMissing: 'この譜面のファイルが見つかりません。まだ収録されていない可能性があります。',
+        chartUnreachable: '譜面ファイルを読み込めませんでした。通信環境を確認してもう一度お試しください。',
+        contextLostTitle: '画面が中断されました',
+        contextLostText: 'ブラウザがグラフィックリソースを解放しました。再読み込みすると、この位置から再開します。',
+        chooseAnother: '楽曲選択に戻る',
         loadingResourcesTitle: 'Loading MMW resources',
         loadingResourcesText: 'Textures, shaders, and WASM modules are initializing.',
         judgementSoundLoadFailed: 'Failed to load judgement sounds. Continuing silently.',
@@ -5921,7 +5929,6 @@ export const jaJPMessages = {
         loadingChartText: 'Fetching SUS file.',
         introCredits: 'Lyrics: {lyricist}   Music: {composer}   Arrangement: {arranger}',
         loadingBgm: 'Loading BGM…',
-        bgmLoadFailedWithMessage: '{message}. Switched to silent preview.',
         bgmLoadFailed: 'Failed to load BGM. Switched to silent preview.',
         songStillLoading: 'The song is still loading. Please wait.',
         audioGestureTitle: 'The browser needs one click to start audio',
@@ -5939,8 +5946,10 @@ export const jaJPMessages = {
         jumpToTime: 'Jump to {time}',
         noMarkedTime: 'No marked time',
         jump: 'Jump',
+        progress: '再生位置',
         exitFullscreen: 'Exit fullscreen',
         speed: 'Speed',
+        noteSpeed: 'ノーツ速度',
         seVolume: 'Hit Volume',
         bgmVolume: 'Music Volume',
         lowEffects: 'Low Effects',
@@ -6157,8 +6166,8 @@ export const jaJPMessages = {
         correct: 'Correct',
         wrong: 'Wrong',
         timeout: 'Timeout',
-        selectedGuess: 'You picked: {name}',
-        answer: 'Your answer: {name}',
+        selectedGuess: '選択：{name}',
+        answer: 'あなたの答え：{name}',
         usedTime: 'Time used {time}',
         optionCountLabel: '1 of {count}',
         optionCountSentence: '{count} options per round',
@@ -6186,7 +6195,7 @@ export const jaJPMessages = {
         errors: {
           musicLoadFailed: 'Failed to load music data. Please check your network and retry.',
           deckInsufficient: 'Not enough songs in the pool ({count}). Please retry later.',
-          jacketLoadFailed: 'Failed to load jacket art. This round is counted as timed out.'
+          jacketLoadFailed: 'ジャケットを読み込めませんでした。このラウンドは時間切れになります。'
         }
       },
       single: {
@@ -6201,7 +6210,7 @@ export const jaJPMessages = {
         optionsCount: 'Options',
         startChallenge: 'Start Guess Jacket',
         goGuessWho: 'Want to guess characters? Go to Guess Who',
-        wrongTimePenalty: 'Wrong answer! Time -50%',
+        wrongTimePenalty: '不正解！残り時間 -50%',
         challengeComplete: 'Challenge Complete!',
         finalScore: 'Final Score',
         scanToChallenge: 'Scan to challenge',
@@ -6209,7 +6218,7 @@ export const jaJPMessages = {
         playAgainNewSeed: 'Play Again (new seed)',
         feedbackCorrect: 'Correct!',
         feedbackWrong: 'Wrong!',
-        clickContinue: 'Click to continue (auto-advances in {seconds}s)',
+        clickContinue: 'タップして次へ（{seconds}秒後に自動で進みます）',
         loadingImage: '読み込み中...',
         chooseHint: 'Choose the correct jacket from {count} songs (wrong answers cost 1 HP and halve the remaining time)',
         rules: {

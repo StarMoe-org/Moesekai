@@ -1,25 +1,48 @@
 "use client";
-import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from "react";
-import { createPortal } from "react-dom";
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense } from "react";
 import Image from "next/image";
 import Link from "@/components/LocalizedLink";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import MainLayout from "@/components/MainLayout";
-import { Button, Icon, IconButton, SegmentedButton, TextField, LinearProgress, LoadingIndicator, LoadingState, ErrorState } from "@/components/md3";
+import { Button, Icon, IconButton, SegmentedButton, TextField, LoadingIndicator, LoadingState, ErrorState } from "@/components/md3";
 import { FilterButton } from "@/components/common/BaseFilters";
-import { fetchMasterData } from "@/lib/fetch";
+import ShareQrCode from "@/components/common/ShareQrCode";
+import NumberField from "@/components/common/NumberField";
+import AnswerReveal from "@/components/games/AnswerReveal";
+import RoundScoreboard from "@/components/games/RoundScoreboard";
+import { fetchMasterDataForServer } from "@/lib/fetch";
 import { ICardInfo, UNIT_DATA, CHAR_COLORS, UNIT_ICON_FILES, UNIT_ID_LABEL_KEYS } from "@/types/types";
-import { getCardFullUrl, getCharacterIconUrl } from "@/lib/assets";
+import { getAssetSourceFallbackOrder, getCardFullUrl, getCharacterIconUrl } from "@/lib/assets";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { mdShare, mdRefresh, mdArrowForward } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { replaceAssetSourceRegion, useTheme } from "@/contexts/ThemeContext";
+import { useNotice } from "@/hooks/useNotice";
+import { useOpenAtTop } from "@/hooks/useOpenAtTop";
+import { finishedGameStore } from "@/lib/finished-game";
+import {
+    DISTORTION_LABEL_KEYS,
+    SeededRandom,
+    drawDeck,
+    drawDistortions,
+    drawRoundPicture,
+    drawTrainedArt,
+    loadFirstPicture,
+    type ActiveDistortion,
+    type PictureCrop,
+} from "@/lib/guess-game";
 import { getCharacterName } from "@/lib/i18n";
 
 // Game Constants
 const ROUNDS_PER_GAME = 10;
 const BASE_SCORE_PER_ROUND = 1000;
 const FEEDBACK_DURATION = 3000; // Reduced to 3s for snappier feel
+const NOTICE_DURATION = 1500;
 const MAX_STRIKES_PER_ROUND = 3;
+const MIN_TIME = 3;
+const MAX_TIME = 120;
+const PICTURE_SIZE = 300;
+
 
 // Rarity Definitions
 const RARITY_OPTIONS = [
@@ -37,32 +60,9 @@ type GameState = "setup" | "playing" | "result";
 type ServerScope = "jp" | "cn";
 type Difficulty = "easy" | "normal" | "hard" | "extreme";
 
-// Distortion Effects
-type DistortionType = "none" | "hue-rotate" | "flip-v" | "flip-h" | "grayscale" | "invert" | "rgb-shuffle";
-
-interface ActiveDistortion {
-    type: DistortionType;
-}
-
-const DISTORTION_POOL: { type: DistortionType }[] = [
-    { type: "none" },
-    { type: "hue-rotate" },
-    { type: "flip-v" },
-    { type: "flip-h" },
-    { type: "grayscale" },
-    { type: "invert" },
-    { type: "rgb-shuffle" },
-];
-
-const DISTORTION_LABEL_KEYS: Record<DistortionType, string> = {
-    none: "none",
-    "hue-rotate": "hueRotate",
-    "flip-v": "flipV",
-    "flip-h": "flipH",
-    grayscale: "grayscale",
-    invert: "invert",
-    "rgb-shuffle": "rgbShuffle",
-};
+const DIFFICULTIES: Difficulty[] = ["easy", "normal", "hard", "extreme"];
+const SCORE_MULTIPLIER: Record<Difficulty, number> = { easy: 0.8, normal: 1, hard: 1.5, extreme: 2.5 };
+const CROP_SIZE: Record<Difficulty, number> = { easy: 400, normal: 250, hard: 150, extreme: 150 };
 
 interface GameSettings {
     server: ServerScope;
@@ -76,88 +76,26 @@ interface GameSettings {
 interface RoundResult {
     round: number;
     card: ICardInfo;
+    /** The picture that was shown; null when none could be loaded. */
+    imageUrl: string | null;
     userGuess: number | null;
     isCorrect: boolean;
     score: number;
     timeTaken: number;
-    isTrained: boolean;
     distortions?: ActiveDistortion[]; // For extreme mode
     multiplier: number;
 }
 
-// Seeded Random
-class SeededRandom {
-    private seed: number;
-    constructor(seed: string) {
-        this.seed = this.hashString(seed || Date.now().toString());
-    }
-
-    private hashString(str: string): number {
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-            const char = str.charCodeAt(i);
-            hash = ((hash << 5) - hash) + char;
-            hash = hash & hash;
-        }
-        return hash;
-    }
-
-    next(): number {
-        const x = Math.sin(this.seed++) * 10000;
-        return x - Math.floor(x);
-    }
-
-    // Helper to pick random item from array
-    pick<T>(array: T[]): T {
-        return array[Math.floor(this.next() * array.length)];
-    }
-
-    // Helper to pick N distinct items
-    pickMultiple<T>(array: T[], n: number): T[] {
-        const result: T[] = [];
-        const pool = [...array];
-        for (let i = 0; i < n; i++) {
-            if (pool.length === 0) break;
-            const idx = Math.floor(this.next() * pool.length);
-            result.push(pool[idx]);
-            pool.splice(idx, 1);
-        }
-        return result;
-    }
-}
-
-// Canvas Image Helper
-const CanvasImage = ({ image, objectFit = "contain" }: { image: HTMLImageElement | null, objectFit?: "contain" | "cover" }) => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-
-    useEffect(() => {
-        const cvs = canvasRef.current;
-        if (!cvs || !image) return;
-        const ctx = cvs.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return;
-
-        cvs.width = image.width;
-        cvs.height = image.height;
-        ctx.clearRect(0, 0, cvs.width, cvs.height);
-        ctx.drawImage(image, 0, 0);
-    }, [image]);
-
-    if (!image) return null;
-
-    return (
-        <canvas
-            ref={canvasRef}
-            className="w-full h-full block"
-            style={{ objectFit }}
-        />
-    );
-};
+const finishedGame = finishedGameStore<{ settings: GameSettings; results: RoundResult[] }>("guess_who");
+const newSeed = () => Math.random().toString(36).substring(7);
 
 function GuessWhoContent() {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const router = useRouter();
     const searchParams = useSearchParams();
+    const pathname = usePathname();
     const { t } = useI18n();
+    const { assetSource } = useTheme();
+    const { notify, copyLink, notice: snackbar } = useNotice();
+    const { headingRef, openAtTop } = useOpenAtTop<HTMLHeadingElement>();
 
     // Game State
     const [gameState, setGameState] = useState<GameState>("setup");
@@ -169,7 +107,7 @@ function GuessWhoContent() {
     const [settings, setSettings] = useState<GameSettings>({
         server: "jp",
         timeLimit: 60,
-        seed: Math.random().toString(36).substring(7),
+        seed: newSeed(),
         difficulty: "normal",
         selectedUnitIds: [],
         selectedRarities: DEFAULT_RARITIES,
@@ -181,32 +119,40 @@ function GuessWhoContent() {
     const [currentResults, setCurrentResults] = useState<RoundResult[]>([]);
     const [timeLeft, setTimeLeft] = useState(0);
     const [isRoundActive, setIsRoundActive] = useState(false);
-    const [_, setRedraw] = useState(0);
 
-    const activeImagesRef = useRef<Record<number, HTMLImageElement>>({});
-
-    const [cropRect, setCropRect] = useState<{ x: number, y: number, size: number } | null>(null);
-    const [currentIsTrained, setCurrentIsTrained] = useState(false);
-    const [currentDistortions, setCurrentDistortions] = useState<ActiveDistortion[]>([]);
+    /** The picture of the round on show; without one it is still loading, or could not be loaded. */
+    const [picture, setPicture] = useState<{ image: HTMLImageElement; url: string; crop: PictureCrop; distortions: ActiveDistortion[] } | null>(null);
 
     // New Logic State
     const [strikes, setStrikes] = useState(0);
     const [combo, setCombo] = useState(0);
+    const [wrongCharacterIds, setWrongCharacterIds] = useState<number[]>([]);
+    const [roundNotice, setRoundNotice] = useState("");
 
     // Feedback State
-    const [showFeedback, setShowFeedback] = useState(false);
     const [feedbackResult, setFeedbackResult] = useState<RoundResult | null>(null);
 
     // Refs
     const randomRef = useRef<SeededRandom | null>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const feedbackTimerRef = useRef<NodeJS.Timeout | null>(null);
+    const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** Set as a round begins and cleared as it ends: a late picture or a second click counts for nothing. */
+    const openRoundRef = useRef<number | null>(null);
     const initializedRef = useRef(false);
 
     // Initialize
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (initializedRef.current) return;
         initializedRef.current = true;
+
+        const finished = finishedGame.restore(pathname);
+        if (finished) {
+            setSettings(finished.settings);
+            setCurrentResults(finished.results);
+            setGameState("result");
+            return;
+        }
 
         const seedParam = searchParams.get("seed");
         const difficultyParam = searchParams.get("difficulty");
@@ -214,37 +160,57 @@ function GuessWhoContent() {
         const serverParam = searchParams.get("server");
         const unitsParam = searchParams.get("units");
         const raritiesParam = searchParams.get("rarities");
+        const time = timeParam ? Math.round(Number(timeParam)) : NaN;
 
         setSettings(prev => ({
             ...prev,
-            seed: seedParam || Math.random().toString(36).substring(7),
-            difficulty: (difficultyParam as Difficulty) || "normal",
-            timeLimit: Math.min(120, timeParam ? Number(timeParam) : 60),
-            server: (serverParam as ServerScope) || "jp",
+            seed: seedParam || newSeed(),
+            difficulty: DIFFICULTIES.find(d => d === difficultyParam) ?? "normal",
+            timeLimit: Number.isFinite(time) ? Math.max(MIN_TIME, Math.min(MAX_TIME, time)) : 60,
+            server: serverParam === "cn" ? "cn" : "jp",
             selectedUnitIds: unitsParam ? unitsParam.split(",") : [],
             selectedRarities: raritiesParam ? raritiesParam.split(",") : DEFAULT_RARITIES,
         }));
-    }, [searchParams]);
+    }, [pathname, searchParams]);
+
+    // The faces are the answers: have them ready before the clock runs.
+    useEffect(() => {
+        if (isLoading) return;
+        for (const id of UNIT_DATA.flatMap((unit) => unit.charIds)) new window.Image().src = getCharacterIconUrl(id);
+    }, [isLoading]);
+
+    useEffect(() => {
+        if (gameState === "result") finishedGame.save({ settings, results: currentResults });
+    }, [gameState, settings, currentResults]);
+
+    useEffect(() => () => {
+        openRoundRef.current = null;
+        if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+        if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    }, []);
 
     // Load Data
+    const loadRequestRef = useRef(0);
     const loadCards = useCallback(async () => {
+        const request = ++loadRequestRef.current;
         setIsLoading(true);
         setLoadError("");
         try {
-            const data = await fetchMasterData<ICardInfo[]>("cards.json");
-            const validCards = data.filter(c => c.characterId > 0 && c.characterId <= 26);
-            setCards(validCards);
+            const data = await fetchMasterDataForServer<ICardInfo[]>(settings.server, "cards.json");
+            if (request !== loadRequestRef.current) return;
+            setCards(data.filter(c => c.characterId > 0 && c.characterId <= 26));
         } catch (e) {
+            if (request !== loadRequestRef.current) return;
             console.error("Failed to load cards", e);
             setLoadError(t("page.guessWho.common.errors.cardLoadFailed"));
-        } finally {
-            setIsLoading(false);
         }
-    }, [t]);
+        setIsLoading(false);
+    }, [settings.server, t]);
 
     useEffect(() => {
         loadCards();
     }, [loadCards]);
+
 
     // Share URL
     const getShareUrl = () => {
@@ -263,12 +229,7 @@ function GuessWhoContent() {
         return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
     };
 
-    const copyShareLink = () => {
-        const url = getShareUrl();
-        navigator.clipboard.writeText(url).then(() => {
-            alert(t("page.guessWho.single.shareCopied"));
-        });
-    };
+    const copyShareLink = () => copyLink(getShareUrl(), t("page.guessWho.single.shareCopied"));
 
     // Filter Handlers
     const handleUnitToggle = (unitId: string) => {
@@ -302,157 +263,85 @@ function GuessWhoContent() {
     }, [settings.selectedUnitIds]);
 
     // Start Game logic
+
+    // Start Game logic
     const startGame = () => {
         if (isLoading) return;
 
-        randomRef.current = new SeededRandom(settings.seed);
-
-        const deck = cards.filter(card => {
-            if (settings.server === "cn") { /* placeholder */ }
+        const pool = cards.filter(card => {
             if (settings.selectedUnitIds.length > 0 && !availableCharacters.includes(card.characterId)) return false;
-            if (settings.selectedRarities.length > 0) {
-                if (!settings.selectedRarities.includes(card.cardRarityType)) return false;
-            } else { return false; }
-            if (!card.assetbundleName) return false;
-            return true;
+            return settings.selectedRarities.includes(card.cardRarityType) && Boolean(card.assetbundleName);
         });
 
-        if (deck.length < ROUNDS_PER_GAME) {
-            alert(t("page.guessWho.common.errors.deckInsufficient", { count: deck.length }));
+        if (pool.length < ROUNDS_PER_GAME) {
+            notify(t("page.guessWho.common.errors.deckInsufficient", { count: pool.length }));
             return;
         }
 
-        const shuffled = [...deck].sort(() => randomRef.current!.next() - 0.5);
-        setGameDeck(shuffled.slice(0, ROUNDS_PER_GAME));
-
+        const random = new SeededRandom(settings.seed);
+        randomRef.current = random;
+        const deck = drawDeck(pool, random, ROUNDS_PER_GAME);
+        setGameDeck(deck);
         setCurrentRound(0);
         setCurrentResults([]);
         setCombo(0);
-        activeImagesRef.current = {};
+        finishedGame.clear();
 
         setGameState("playing");
-        startRound(shuffled[0], 0);
+        openAtTop();
+        startRound(deck[0], 0);
     };
 
-    const startRound = (card: ICardInfo, roundIndex: number) => {
-        setIsRoundActive(false);
-        setShowFeedback(false);
-        setFeedbackResult(null);
-        setTimeLeft(settings.timeLimit);
-        setCropRect(null);
-        setStrikes(0);
-        setCurrentDistortions([]);
+    const showRoundNotice = (message: string) => {
+        setRoundNotice(message);
+        if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = setTimeout(() => setRoundNotice(""), NOTICE_DURATION);
+    };
+
+    const startRound = async (card: ICardInfo, roundIndex: number) => {
         if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+        openRoundRef.current = roundIndex;
+        setIsRoundActive(false);
+        setFeedbackResult(null);
+        setPicture(null);
+        setTimeLeft(settings.timeLimit);
+        setStrikes(0);
+        setWrongCharacterIds([]);
+        setRoundNotice("");
 
-        const img = new window.Image();
-        img.crossOrigin = "anonymous";
-        const isTrained = card.cardRarityType !== "rarity_1" && card.cardRarityType !== "rarity_2" && randomRef.current!.next() > 0.5;
+        // The seed decides everything about the round before the picture arrives.
+        const random = randomRef.current!;
+        const trained = drawTrainedArt(card, random);
+        const [across, down] = [random.next(), random.next()];
+        const distortions = settings.difficulty === "extreme" ? drawDistortions(random) : [];
 
-        setCurrentIsTrained(isTrained);
+        // A card that the chosen server has no picture for is shown with the Japanese one.
+        const regions: ServerScope[] = settings.server === "cn" ? ["cn", "jp"] : ["jp"];
+        const loaded = await loadFirstPicture(regions
+            .flatMap(region => getAssetSourceFallbackOrder(replaceAssetSourceRegion(assetSource, region)))
+            .map(source => getCardFullUrl(card.characterId, card.assetbundleName, trained, source)));
+        if (openRoundRef.current !== roundIndex) return;
 
-        img.src = getCardFullUrl(card.characterId, card.assetbundleName, isTrained);
-
-        img.onload = () => {
-            activeImagesRef.current[roundIndex] = img;
-            setRedraw(prev => prev + 1);
-
-            let cropSize = 250;
-            if (settings.difficulty === "easy") cropSize = 400;
-            if (settings.difficulty === "hard") cropSize = 150;
-            if (settings.difficulty === "extreme") cropSize = 150;
-
-            const maxX = img.width - cropSize;
-            const maxY = img.height - cropSize;
-            const validMaxX = Math.max(0, maxX);
-            const validMaxY = Math.max(0, maxY);
-
-            const x = Math.floor(randomRef.current!.next() * validMaxX);
-            const y = Math.floor(randomRef.current!.next() * validMaxY);
-
-            // Extreme Mode: Distortions
-            if (settings.difficulty === "extreme") {
-                const numDistortions = Math.floor(randomRef.current!.next() * 3) + 1; // 1 to 3
-                const effects = randomRef.current!.pickMultiple(DISTORTION_POOL, numDistortions);
-                const activeEffects = effects.filter(e => e.type !== "none");
-                setCurrentDistortions(activeEffects);
-            } else {
-                setCurrentDistortions([]);
-            }
-
-            setCropRect({ x, y, size: cropSize });
-            setIsRoundActive(true);
-        };
-
-        img.onerror = () => {
-            console.error("Failed to load image", card.id);
-            handleGuess(null);
-        };
+        if (loaded) {
+            const { image, url } = loaded;
+            const size = CROP_SIZE[settings.difficulty];
+            const crop = {
+                x: Math.floor(across * Math.max(0, image.width - size)),
+                y: Math.floor(down * Math.max(0, image.height - size)),
+                size,
+            };
+            setPicture({ image, url, crop, distortions });
+        } else {
+            setTimeLeft(0); // The timer ends the round.
+        }
+        setIsRoundActive(true);
     };
 
-    // Draw Canvas (Drawing Logic Updated for Distortions)
+    // Draw Canvas
     useEffect(() => {
-        const currentImg = activeImagesRef.current[currentRound];
-        if (!canvasRef.current || !currentImg || !cropRect) return;
-        const ctx = canvasRef.current.getContext("2d", { willReadFrequently: true });
-        if (!ctx) return;
-
-        const cvs = canvasRef.current;
-        cvs.width = 300; // Fixed display size
-        cvs.height = 300;
-
-        ctx.clearRect(0, 0, cvs.width, cvs.height);
-
-        ctx.save();
-
-        // Apply filters
-        let filterString = "";
-
-        // Active effects
-        const hasFlipH = currentDistortions.some(d => d.type === "flip-h");
-        const hasFlipV = currentDistortions.some(d => d.type === "flip-v");
-        const hasGrayscale = currentDistortions.some(d => d.type === "grayscale");
-        const hasInvert = currentDistortions.some(d => d.type === "invert");
-        const hasHueRotate = currentDistortions.some(d => d.type === "hue-rotate");
-        const hasRgbShuffle = currentDistortions.some(d => d.type === "rgb-shuffle");
-
-        if (hasGrayscale) filterString += "grayscale(100%) ";
-        if (hasInvert) filterString += "invert(100%) ";
-        if (hasHueRotate) filterString += "hue-rotate(180deg) ";
-
-        if (filterString) ctx.filter = filterString.trim();
-
-        // Apply transforms (translate to center to rotate/flip)
-        if (hasFlipH || hasFlipV) {
-            ctx.translate(cvs.width / 2, cvs.height / 2);
-            ctx.scale(hasFlipH ? -1 : 1, hasFlipV ? -1 : 1);
-            ctx.translate(-cvs.width / 2, -cvs.height / 2);
-        }
-
-        ctx.drawImage(
-            currentImg,
-            cropRect.x, cropRect.y, cropRect.size, cropRect.size,
-            0, 0, cvs.width, cvs.height
-        );
-
-        ctx.restore();
-
-        // Apply Pixel Manipulations (RGB Shuffle) after standard filters
-        if (hasRgbShuffle) {
-            const imageData = ctx.getImageData(0, 0, cvs.width, cvs.height);
-            const data = imageData.data;
-            for (let i = 0; i < data.length; i += 4) {
-                const r = data[i];
-                const g = data[i + 1];
-                const b = data[i + 2];
-                // Cycle
-                data[i] = g;     // R gets G
-                data[i + 1] = b; // G gets B
-                data[i + 2] = r; // B gets R
-            }
-            ctx.putImageData(imageData, 0, 0);
-        }
-
-    }, [currentRound, cropRect, currentDistortions, _]);
+        if (!canvasRef.current || !picture) return;
+        drawRoundPicture(canvasRef.current, picture.image, picture.crop, PICTURE_SIZE, { distortions: picture.distortions });
+    }, [picture]);
 
     // Timer
     useEffect(() => {
@@ -468,99 +357,46 @@ function GuessWhoContent() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isRoundActive, timeLeft]);
 
-    const getCurrentPotentialScore = () => {
-        if (!isRoundActive) return 0;
-        const timeFactor = Math.max(0.1, timeLeft / settings.timeLimit);
-        let diffMult = 1.0;
-        if (settings.difficulty === "easy") diffMult = 0.8;
-        if (settings.difficulty === "hard") diffMult = 1.5;
-        if (settings.difficulty === "extreme") diffMult = 2.5;
-
-        let comboMult = 1.0;
-        if (combo > 0) comboMult = 1.0 + (combo * 0.5); // Preview next combo
-
-        return Math.floor(BASE_SCORE_PER_ROUND * timeFactor * diffMult * comboMult);
-    };
+    const roundScore = (multiplier: number) =>
+        Math.floor(BASE_SCORE_PER_ROUND * Math.max(0.1, timeLeft / settings.timeLimit) * SCORE_MULTIPLIER[settings.difficulty] * multiplier);
 
     const handleGuess = (charId: number | null) => {
-        const isCorrect = charId === gameDeck[currentRound].characterId;
+        const card = gameDeck[currentRound];
+        if (openRoundRef.current !== currentRound || !card) return;
+        const isCorrect = charId === card.characterId;
 
-        // Wrong Guess Logic (Retry)
-        if (!isCorrect && charId !== null) {
-            // Check if max strikes reached
-            if (strikes < MAX_STRIKES_PER_ROUND - 1) {
-                setStrikes(prev => prev + 1);
-                setTimeLeft(prev => prev * 0.5); // 50% penalty
-                setCombo(0); // Break combo
-                // Transient feedback
-                const feedbackEl = document.createElement("div");
-                feedbackEl.textContent = t("page.guessWho.single.wrongTimePenalty");
-                feedbackEl.className = "fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-error text-on-error font-bold px-6 py-3 rounded-full motion-safe:animate-bounce z-[100] shadow-elev-2 type-title-l";
-                document.body.appendChild(feedbackEl);
-                setTimeout(() => feedbackEl.remove(), 1000);
-                return; // Do NOT end round
-            }
-            // If strikes reached max, proceed to fail round below
-        }
-
-        setIsRoundActive(false);
-        const timeTaken = settings.timeLimit - timeLeft;
-
-        let roundScore = 0;
-        let finalMultiplier = 1.0;
-
-        if (isCorrect) {
-            const timeFactor = Math.max(0.1, timeLeft / settings.timeLimit);
-            let diffMult = 1.0;
-            if (settings.difficulty === "easy") diffMult = 0.8;
-            if (settings.difficulty === "hard") diffMult = 1.5;
-            if (settings.difficulty === "extreme") diffMult = 2.5;
-
-            // Combo Logic
-            let newCombo = combo;
-            if (strikes === 0) {
-                newCombo = combo + 1;
-            } else {
-                newCombo = 0;
-            }
-            setCombo(newCombo);
-
-            // Calculate Multiplier: 1 + (streak-1)*0.5. e.g. 1->1x, 2->1.5x, 3->2.0x
-            // Wait, usually combo starts at 0.
-            // If newCombo is 1 (first correct), mult is 1.0
-            // If newCombo is 2 (2nd correct), mult is 1.5
-            // If newCombo is 3 (3rd correct), mult is 2.0
-            // Formula: 1.0 + Math.max(0, newCombo - 1) * 0.5
-
-            const comboBonus = Math.max(0, newCombo - 1) * 0.5;
-            finalMultiplier = 1.0 + comboBonus;
-
-            roundScore = Math.floor(BASE_SCORE_PER_ROUND * timeFactor * diffMult * finalMultiplier);
-        } else {
+        // A wrong answer costs a life and half of the time left; the last life ends the round below.
+        if (!isCorrect && charId !== null && strikes < MAX_STRIKES_PER_ROUND - 1) {
+            setStrikes(prev => prev + 1);
+            setTimeLeft(prev => prev * 0.5);
             setCombo(0);
+            setWrongCharacterIds(prev => [...prev, charId]);
+            showRoundNotice(t("page.guessWho.single.wrongTimePenalty"));
+            return;
         }
+
+        openRoundRef.current = null;
+        setIsRoundActive(false);
+
+        // Right at the first try carries the combo on: 1 → x1.0, 2 → x1.5, 3 → x2.0 …
+        const newCombo = isCorrect && strikes === 0 ? combo + 1 : 0;
+        setCombo(newCombo);
+        const multiplier = 1 + Math.max(0, newCombo - 1) * 0.5;
 
         const result: RoundResult = {
             round: currentRound,
-            card: gameDeck[currentRound],
+            card,
+            imageUrl: picture?.url ?? null,
             userGuess: charId,
             isCorrect,
-            score: roundScore,
-            timeTaken,
-            isTrained: currentIsTrained,
-            distortions: currentDistortions,
-            multiplier: finalMultiplier,
+            score: isCorrect ? roundScore(multiplier) : 0,
+            timeTaken: settings.timeLimit - timeLeft,
+            distortions: picture?.distortions,
+            multiplier,
         };
-
-        const newResults = [...currentResults, result];
-        setCurrentResults(newResults);
-
+        setCurrentResults(prev => [...prev, result]);
         setFeedbackResult(result);
-        setShowFeedback(true);
-
-        feedbackTimerRef.current = setTimeout(() => {
-            handleNextRound();
-        }, FEEDBACK_DURATION);
+        feedbackTimerRef.current = setTimeout(handleNextRound, FEEDBACK_DURATION);
     };
 
     const handleNextRound = () => {
@@ -570,30 +406,24 @@ function GuessWhoContent() {
             setCurrentRound(nextRound);
             startRound(gameDeck[nextRound], nextRound);
         } else {
+            setFeedbackResult(null);
             setGameState("result");
+            openAtTop();
         }
     };
 
-    const formatTime = (seconds: number) => Math.max(0, seconds).toFixed(1) + "s";
-
-    if (isLoading) {
-        return (
-            <MainLayout>
-                <div className="flex h-screen items-center justify-center">
-                    <h1 className="sr-only">{t("page.guessWho.title")}</h1>
-                    <LoadingState label={t("page.guessWho.common.loading")} />
-                </div>
-            </MainLayout>
-        );
-    }
+    const playAgain = () => {
+        finishedGame.clear();
+        setSettings(prev => ({ ...prev, seed: newSeed() }));
+        setGameState("setup");
+        openAtTop();
+    };
 
     const currentTotalScore = currentResults.reduce((acc, r) => acc + r.score, 0);
-    const currentCanvasImage = activeImagesRef.current[currentRound];
 
     // ==================== RESULT SCREEN ====================
     if (gameState === "result") {
         const shareUrl = getShareUrl();
-        const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(shareUrl)}`;
 
         // Helper for displaying server
         const getServerLabel = (s: ServerScope) => t(`page.guessWho.common.serverLabels.${s}`);
@@ -607,11 +437,11 @@ function GuessWhoContent() {
                             <div className="p-8 text-center border-b border-outline-variant">
                                 {/* Header */}
                                 <div className="inline-flex items-center gap-2 px-4 py-2 border border-outline-variant bg-primary-container rounded-full mb-4">
-                                    <span className="text-on-primary-container type-label-m type-emphasized">GAME OVER</span>
+                                    <span className="text-on-primary-container type-label-m type-emphasized">{t("page.guessWho.single.gameOverBadge")}</span>
                                 </div>
-                                <h1 className="type-headline-l type-emphasized text-on-surface mb-2">{t("page.guessWho.single.challengeComplete")}</h1>
+                                <h1 ref={headingRef} tabIndex={-1} className="type-headline-l type-emphasized text-on-surface mb-2 outline-none">{t("page.guessWho.single.challengeComplete")}</h1>
                                 <p className="type-title-l text-on-surface-variant mb-6">{t("page.guessWho.single.finalScore")}</p>
-                                <div className="type-display-l type-emphasized text-primary mb-8 motion-safe:animate-bounce">{currentTotalScore}</div>
+                                <div className="type-display-l type-emphasized text-primary mb-8 tabular-nums">{currentTotalScore}</div>
 
                                 <div className="flex flex-col md:flex-row items-center justify-center gap-8 bg-surface-container-high rounded-md3-lg p-6 mb-8">
                                     <div className="text-left space-y-2 type-body-m text-on-surface-variant">
@@ -649,9 +479,7 @@ function GuessWhoContent() {
                                         )}
                                     </div>
                                     <div className="flex flex-col items-center gap-2">
-                                        <div data-theme="light" data-seed="21" className="w-[120px] h-[120px] bg-surface-container-lowest p-2 rounded-md3-md shadow-elev-1 border border-outline-variant">
-                                            <img src={qrCodeUrl} alt="Share QR Code" className="w-full h-full object-contain" />
-                                        </div>
+                                        <ShareQrCode url={shareUrl} alt={t("page.guessMusic.results.qrAlt")} className="h-[120px] w-[120px] shadow-elev-1 border border-outline-variant" />
                                         <span className="type-label-m text-on-surface-variant type-emphasized">{t("page.guessWho.single.scanToChallenge")}</span>
                                     </div>
                                 </div>
@@ -661,43 +489,45 @@ function GuessWhoContent() {
                                         <Icon path={mdShare} size={20} />
                                         {t("page.guessWho.single.copyLink")}
                                     </Button>
-                                    <Button onClick={() => { setSettings(prev => ({ ...prev, seed: Math.random().toString(36).substring(7) })); setGameState("setup"); }} variant="filled" size="m" className="">
+                                    <Button onClick={playAgain} variant="filled" size="m">
                                         {t("page.guessWho.single.playAgainNewSeed")}
                                     </Button>
                                 </div>
                             </div>
 
                             {/* Results Grid */}
-                            <div className="p-8 bg-surface-container">
+                            <div className="p-4 sm:p-8 bg-surface-container">
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left">
-                                    {currentResults.map((res, idx) => (
-                                        <Link href={`/cards/${res.card.id}`} key={idx} className={`state-layer focus-ring relative block p-4 rounded-md3-md border flex gap-4 overflow-hidden transition-transform  hover:shadow-elev-2 ${res.isCorrect ? "bg-primary-container  border-primary/30" : "bg-error-container  border-error/30"}`}>
-                                            <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
-                                                <CanvasImage image={activeImagesRef.current[res.round]} objectFit="cover" />
-                                            </div>
+                                    {currentResults.map((res) => (
+                                        <Link href={`/cards/${res.card.id}`} key={res.round} className={`state-layer focus-ring relative block p-4 rounded-md3-md border flex gap-4 overflow-hidden transition-shadow hover:shadow-elev-2 ${res.isCorrect ? "bg-primary-container text-on-primary-container border-primary/30" : "bg-error-container text-on-error-container border-error/30"}`}>
+                                            {res.imageUrl && (
+                                                <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
+                                                    <img src={res.imageUrl} crossOrigin="anonymous" alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                                                </div>
+                                            )}
                                             <div className="relative z-10 flex flex-col gap-2 w-full">
                                                 <div className="flex gap-4 w-full">
                                                     <div className="w-16 h-16 relative shrink-0">
                                                         <div className="absolute inset-0 rounded-md3-sm overflow-hidden shadow-elev-1 ring-1 ring-outline-variant">
-                                                            <Image src={getCharacterIconUrl(res.card.characterId)} alt="char" fill className="object-cover" />
+                                                            <Image src={getCharacterIconUrl(res.card.characterId)} alt="" fill className="object-cover" />
                                                         </div>
                                                     </div>
                                                     <div className="flex-1 min-w-0">
-                                                        <div className="type-label-m text-on-surface-variant type-emphasized mb-0.5">Round {res.round + 1}</div>
-                                                        <div className={`type-emphasized type-title-m leading-tight mb-1 ${res.isCorrect ? "text-on-primary-container" : "text-on-error-container"}`}>
+                                                        <div className="type-label-m type-emphasized mb-0.5">{t("page.guessWho.single.roundLabel", { round: res.round + 1 })}</div>
+                                                        <div className="type-emphasized type-title-m leading-tight mb-1">
                                                             {res.isCorrect ? t("page.guessWho.common.correct") : t("page.guessWho.common.wrong")}
                                                         </div>
-                                                        {!res.isCorrect && <div className="type-label-m text-error font-bold bg-surface-container-lowest inline-block px-1 rounded-md3-xs block w-fit mb-1">{t("page.guessWho.common.selectedGuess", { name: res.userGuess ? getCharacterName(t, res.userGuess) : t("page.guessWho.common.timeout") })}</div>}
-                                                        <div className="type-label-m text-on-surface-variant truncate flex items-center gap-1">
+                                                        {!res.isCorrect && <div className="type-label-m text-error font-bold bg-surface-container-lowest px-1 rounded-md3-xs w-fit mb-1">{t("page.guessWho.common.selectedGuess", { name: res.userGuess ? getCharacterName(t, res.userGuess) : t("page.guessWho.common.timeout") })}</div>}
+                                                        <div className="type-label-m truncate flex items-center gap-1">
                                                             <span className="font-bold shrink-0">{getCharacterName(t, res.card.characterId)}</span>
-                                                            <span className="w-1 h-1 rounded-full bg-outline shrink-0"></span>
-                                                            <span className="opacity-80 truncate">{res.card.prefix}</span>
+                                                            <span className="w-1 h-1 rounded-full bg-current opacity-60 shrink-0"></span>
+                                                            <span className="truncate">{res.card.prefix}</span>
                                                         </div>
                                                     </div>
                                                     <div className="flex flex-col items-end shrink-0">
-                                                        <div className="type-title-m font-bold text-on-surface">+{res.score}</div>
+                                                        <div className="type-title-m font-bold tabular-nums">+{res.score}</div>
                                                         {res.multiplier > 1 && (
-                                                            <div className="type-label-m font-bold text-primary bg-primary-container px-1.5 rounded-md3-xs">
+                                                            <div className="type-label-m font-bold bg-primary text-on-primary px-1.5 rounded-md3-xs">
                                                                 x{res.multiplier.toFixed(1)} Combo
                                                             </div>
                                                         )}
@@ -720,165 +550,80 @@ function GuessWhoContent() {
                         </div>
                     </div>
                 </div>
+                {snackbar}
             </MainLayout>
         );
     }
-
-    // Split for brevity / manual re-insertion of large render blocks
-    return GuessWhoClientPlayingAndSetup({
-        t,
-        gameState, settings, setSettings,
-        currentTotalScore, timeLeft, isRoundActive,
-        currentRound, showFeedback, feedbackResult, currentCanvasImage,
-        canvasRef, currentDistortions, handleGuess, handleNextRound,
-        availableCharacters, getCharacterLabel: (characterId) => getCharacterName(t, characterId), startGame, handleRarityToggle, handleUnitToggle, copyShareLink, formatTime,
-        potentialScore: getCurrentPotentialScore(),
-        combo, strikes,
-        loadError, loadCards, isLoading
-    });
-}
-
-export default function GuessWhoClient() {
-    return (
-        <Suspense fallback={<LoadingState />}>
-            <GuessWhoContent />
-        </Suspense>
-    );
-}
-
-// Helper to keep code clean since we are repeating the layout in "Playing" mode
-interface GuessWhoPlayingAndSetupProps {
-    t: ReturnType<typeof useI18n>["t"];
-    gameState: GameState;
-    settings: GameSettings;
-    setSettings: React.Dispatch<React.SetStateAction<GameSettings>>;
-    currentTotalScore: number;
-    timeLeft: number;
-    isRoundActive: boolean;
-    currentRound: number;
-    showFeedback: boolean;
-    feedbackResult: RoundResult | null;
-    currentCanvasImage?: HTMLImageElement;
-    canvasRef: React.RefObject<HTMLCanvasElement | null>;
-    currentDistortions: ActiveDistortion[];
-    handleGuess: (charId: number | null) => void;
-    handleNextRound: () => void;
-    availableCharacters: number[];
-    getCharacterLabel: (characterId: number) => string;
-    startGame: () => void;
-    handleRarityToggle: (rarityId: string) => void;
-    handleUnitToggle: (unitId: string) => void;
-    copyShareLink: () => void;
-    formatTime: (seconds: number) => string;
-    potentialScore: number;
-    combo: number;
-    strikes: number;
-    loadError: string;
-    loadCards: () => Promise<void>;
-    isLoading: boolean;
-}
-
-function GuessWhoClientPlayingAndSetup({
-    t,
-    gameState, settings, setSettings,
-    currentTotalScore, timeLeft, isRoundActive,
-    currentRound, showFeedback, feedbackResult, currentCanvasImage,
-    canvasRef, currentDistortions, handleGuess, handleNextRound,
-    availableCharacters, getCharacterLabel, startGame, handleRarityToggle, handleUnitToggle, copyShareLink, formatTime, potentialScore,
-
-    combo, strikes,
-    loadError, loadCards, isLoading
-}: GuessWhoPlayingAndSetupProps) {
-    const multiplier = combo > 0 ? 1.0 + (combo * 0.5) : 1.0;
 
     if (gameState === "playing") {
         return (
             <MainLayout>
                 <div className="min-h-screen">
-                    <div className="container mx-auto px-4 py-4 flex flex-col min-h-screen relative">
-                        {/* Feedback Overlay */}
-                        {showFeedback && feedbackResult && currentCanvasImage && typeof document !== "undefined" && createPortal(
-                            <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-inverse-surface text-inverse-on-surface cursor-pointer animate-in fade-in duration-200" onClick={handleNextRound}>
-                                <div className="relative w-full max-w-lg aspect-[4/3] sm:aspect-auto sm:h-[70vh]">
-                                    <CanvasImage image={currentCanvasImage} objectFit="contain" />
-                                </div>
-                                <div className={`mt-8 px-8 py-4 rounded-full type-emphasized type-headline-m motion-safe:animate-bounce ${feedbackResult.isCorrect ? "bg-primary text-on-primary" : "bg-error text-on-error"}`}>
-                                    {feedbackResult.isCorrect ? t("page.guessWho.single.feedbackCorrect") : t("page.guessWho.single.feedbackWrong")}
-                                </div>
-                                <div className="mt-4 text-center text-inverse-on-surface">
-                                    <div className="type-headline-s font-bold mb-1">{getCharacterLabel(feedbackResult.card.characterId)}</div>
-                                    <div className="text-inverse-on-surface">{feedbackResult.card.prefix}</div>
-                                </div>
-                                <div className="mt-8 text-inverse-on-surface type-body-m motion-safe:animate-pulse">{t("page.guessWho.single.clickContinue", { seconds: FEEDBACK_DURATION / 1000 })}</div>
-                            </div>,
-                            document.body
+                    <div className="container mx-auto px-3 py-2 sm:px-4 sm:py-4 flex flex-col min-h-screen relative">
+                        {feedbackResult && (
+                            <AnswerReveal
+                                correct={feedbackResult.isCorrect}
+                                verdict={feedbackResult.isCorrect ? t("page.guessWho.single.feedbackCorrect") : t("page.guessWho.single.feedbackWrong")}
+                                imageUrl={feedbackResult.imageUrl}
+                                imageClassName="aspect-[8/5]"
+                                hint={t("page.guessWho.single.clickContinue", { seconds: FEEDBACK_DURATION / 1000 })}
+                                onContinue={handleNextRound}
+                                returnFocusRef={headingRef}
+                            >
+                                <span className="block type-headline-s font-bold mb-1">{getCharacterName(t, feedbackResult.card.characterId)}</span>
+                                <span className="block type-body-l">{feedbackResult.card.prefix}</span>
+                                {!feedbackResult.isCorrect && (
+                                    <span className="mt-1 block type-body-m">
+                                        {feedbackResult.imageUrl === null
+                                            ? t("page.guessWho.common.errors.cardImageLoadFailed")
+                                            : t("page.guessWho.common.answer", { name: feedbackResult.userGuess ? getCharacterName(t, feedbackResult.userGuess) : t("page.guessWho.common.timeout") })}
+                                    </span>
+                                )}
+                            </AnswerReveal>
                         )}
 
-                        <div className="bg-surface-container rounded-md3-lg p-4 shadow-elev-1 mb-6">
-                            <div className="flex justify-between items-start mb-4">
-                                <div>
-                                    <div className="type-title-l font-bold text-on-surface">Round {currentRound + 1} / {ROUNDS_PER_GAME}</div>
-                                    <div className="type-label-m text-on-surface-variant font-mono mt-1">Seed: {settings.seed}</div>
-                                </div>
-                                <div className="text-right">
-                                    <div className="type-headline-s type-emphasized text-on-surface">{currentTotalScore} <span className="type-body-m text-on-surface-variant font-normal">pts</span></div>
-                                    {isRoundActive && <div className="type-body-m font-bold text-primary motion-safe:animate-pulse">+{potentialScore}</div>}
-                                </div>
+                        <RoundScoreboard
+                            headingRef={headingRef}
+                            round={currentRound + 1}
+                            rounds={ROUNDS_PER_GAME}
+                            seed={settings.seed}
+                            score={currentTotalScore}
+                            potentialScore={isRoundActive ? roundScore(1 + combo * 0.5) : null}
+                            combo={combo}
+                            notice={roundNotice}
+                            strikes={strikes}
+                            maxStrikes={MAX_STRIKES_PER_ROUND}
+                            timeLeft={timeLeft}
+                            timeLimit={settings.timeLimit}
+                        />
+
+                        <div className="flex-1 flex flex-col items-center justify-start gap-4 sm:gap-8">
+                            <div className="relative size-[min(56vw,220px,30dvh)] sm:size-[300px] rounded-md3-lg overflow-hidden shadow-elev-3 ring-4 ring-outline-variant bg-surface-container-high shrink-0">
+                                {picture && <canvas ref={canvasRef} width={PICTURE_SIZE} height={PICTURE_SIZE} className="w-full h-full" />}
+                                {isRoundActive && picture && picture.distortions.length > 0 && (
+                                    <div className="absolute top-2 right-2 flex flex-col gap-1 items-end pointer-events-none">
+                                        {picture.distortions.map((d) => (
+                                            <span key={d.type} className="px-2 py-1 bg-error text-on-error type-label-m font-bold rounded-md3-xs shadow-elev-1 opacity-90">
+                                                {t(`page.guessWho.common.distortions.${DISTORTION_LABEL_KEYS[d.type]}`)}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                                {!isRoundActive && !feedbackResult && (
+                                    <div className="absolute inset-0 flex items-center justify-center bg-scrim/60">
+                                        <LoadingIndicator contained aria-label={t("page.guessWho.single.loadingImage")} />
+                                    </div>
+                                )}
                             </div>
 
-                            {/* Combo & Lives Bar */}
-                            <div className="flex justify-between items-center mb-2 px-1">
-                                <div className="flex items-center gap-1 h-6">
-                                    {multiplier > 1 && (
-                                        <div className="flex items-center gap-1 bg-tertiary-container text-on-tertiary-container px-2 py-0.5 rounded-full type-label-m font-bold shadow-elev-1 motion-safe:animate-pulse">
-                                            <span>COMBO x{multiplier.toFixed(1)}</span>
-                                            <span className="type-label-s opacity-80">{t("page.guessWho.single.streakLabel", { combo })}</span>
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="flex items-center gap-1">
-                                    {[...Array(MAX_STRIKES_PER_ROUND)].map((_, i) => (
-                                        <div key={i} className={`w-3 h-3 rounded-full transition-colors ${i < (MAX_STRIKES_PER_ROUND - strikes) ? "bg-error" : "bg-surface-container-highest"}`} />
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="space-y-2">
-                                <div className="text-center type-label-l text-on-surface tabular-nums">{formatTime(timeLeft)}</div>
-                                <LinearProgress value={timeLeft / settings.timeLimit} tickMs={100} aria-label={t("page.guessWho.common.timeLimit")} />
-                            </div>
-                        </div>
-
-                        <div className="flex-1 flex flex-col items-center justify-start gap-8">
-                            <div className="relative">
-                                <div className="relative rounded-md3-lg overflow-hidden shadow-elev-3 ring-4 ring-outline-variant bg-surface-container-high shrink-0" style={{ width: 300, height: 300 }}>
-                                    <canvas ref={canvasRef} width={300} height={300} className="w-full h-full" />
-                                    {isRoundActive && currentDistortions.length > 0 && (
-                                        <div className="absolute top-2 right-2 flex flex-col gap-1 items-end pointer-events-none">
-                                            {currentDistortions.map((d: ActiveDistortion, i: number) => (
-                                                <span key={i} className="px-2 py-1 bg-error text-on-error type-label-m font-bold rounded-md3-xs shadow-elev-1 opacity-90">
-                                                    {t(`page.guessWho.common.distortions.${DISTORTION_LABEL_KEYS[d.type]}`)}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                    {!isRoundActive && !showFeedback && (
-                                        <div className="absolute inset-0 flex items-center justify-center bg-scrim/60 text-inverse-on-surface font-bold ">
-                                            <LoadingIndicator contained aria-label={t("page.guessWho.single.loadingImage")} />
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="w-full max-w-5xl flex flex-wrap justify-center gap-2 sm:gap-3 p-4 bg-surface-container rounded-md3-xl shadow-elev-1 transition-opacity">
+                            <div className="w-full max-w-5xl grid grid-cols-7 justify-items-center gap-1.5 p-2 sm:flex sm:flex-wrap sm:justify-center sm:gap-3 sm:p-4 bg-surface-container rounded-md3-xl shadow-elev-1">
                                 {availableCharacters.map((id) => {
-                                    const name = getCharacterLabel(id);
-                                    const idStr = String(id);
-                                    const color = CHAR_COLORS[idStr];
+                                    const name = getCharacterName(t, id);
+                                    const wrong = wrongCharacterIds.includes(id);
                                     return (
-                                        <button key={id} onClick={() => isRoundActive && handleGuess(id)} disabled={!isRoundActive} className="state-layer focus-ring w-10 h-10 sm:w-16 sm:h-16 rounded-md3-md overflow-hidden relative group transition-transform disabled:opacity-50 ring-2 ring-transparent hover:ring-primary shadow-elev-1" title={name}>
+                                        <button key={id} type="button" onClick={() => handleGuess(id)} disabled={!isRoundActive || wrong} className={`state-layer focus-ring w-full max-w-12 aspect-square sm:w-16 sm:max-w-none rounded-md3-md overflow-hidden relative group transition-[opacity,filter] ring-2 ring-transparent hover:ring-primary disabled:ring-transparent shadow-elev-1 ${wrong ? "opacity-35 grayscale" : "disabled:opacity-50"}`} title={name}>
                                             <Image src={getCharacterIconUrl(id)} alt={name} fill className="object-cover" unoptimized />
-                                            <div className="absolute inset-0 opacity-0 group-hover:opacity-20 transition-opacity" style={{ backgroundColor: color }} />
+                                            <div className="absolute inset-0 opacity-0 group-enabled:group-hover:opacity-20 transition-opacity" style={{ backgroundColor: CHAR_COLORS[String(id)] }} />
                                         </button>
                                     );
                                 })}
@@ -899,15 +644,15 @@ function GuessWhoClientPlayingAndSetup({
                         <div className="inline-flex items-center gap-2 px-4 py-2 border border-outline-variant bg-primary-container rounded-full mb-4 shadow-elev-1">
                             <span className="text-on-primary-container type-label-m type-emphasized">{t("page.guessWho.badge")}</span>
                         </div>
-                        <h1 className="type-headline-l type-emphasized text-on-surface mb-2 ">{t("page.guessWho.title")} <span className="text-primary">?</span></h1>
+                        <h1 ref={headingRef} tabIndex={-1} className="outline-none type-headline-l type-emphasized text-on-surface mb-2 ">{t("page.guessWho.title")} <span className="text-primary">?</span></h1>
                         <p className="text-on-surface-variant font-medium">{t("page.guessWho.description")}</p>
-                        <a
+                        <Link
                             href="/guess-who/multiplayer/"
-                            className="state-layer focus-ring inline-flex items-center gap-2 mt-4 px-6 py-2.5 bg-primary text-on-primary text-on-primary rounded-full font-bold type-body-m shadow-elev-2 hover:shadow-elev-3 transition-all "
+                            className="state-layer focus-ring inline-flex items-center gap-2 mt-4 px-6 py-2.5 bg-primary text-on-primary rounded-full font-bold type-body-m shadow-elev-2 hover:shadow-elev-3 transition-all "
                         >
                             <span>{t("page.guessWho.single.multiplayerMode")}</span>
                             <Icon path={mdArrowForward} size={20} />
-                        </a>
+                        </Link>
                     </div>
 
                     {/* Every setting is a title-s label over its control: segmented buttons for single choices, filter chips for multiple. */}
@@ -923,7 +668,7 @@ function GuessWhoClientPlayingAndSetup({
                                     containerClassName="min-w-0 flex-1" className="font-mono"
                                     trailing={
                                         <IconButton
-                                            onClick={() => setSettings({ ...settings, seed: Math.random().toString(36).substring(7) })}
+                                            onClick={() => setSettings({ ...settings, seed: newSeed() })}
                                             icon={mdRefresh}
                                             size="xs"
                                             className="mr-1"
@@ -943,7 +688,7 @@ function GuessWhoClientPlayingAndSetup({
                                 aria-label={t("page.guessWho.single.difficultySetting")}
                                 value={settings.difficulty}
                                 onValueChange={(difficulty) => setSettings({ ...settings, difficulty })}
-                                options={(["easy", "normal", "hard", "extreme"] as Difficulty[]).map((d) => ({ value: d, label: t(`page.guessWho.common.difficultyLabels.${d}`) }))}
+                                options={DIFFICULTIES.map((d) => ({ value: d, label: t(`page.guessWho.common.difficultyLabels.${d}`) }))}
                             />
                         </div>
 
@@ -970,7 +715,7 @@ function GuessWhoClientPlayingAndSetup({
                             </div>
                             <div>
                                 <label htmlFor="guess-who-time" className="mb-2 block type-title-s text-on-surface">{t("page.guessWho.single.guessTime")}</label>
-                                <TextField id="guess-who-time" type="number" value={settings.timeLimit} onChange={(e) => setSettings({ ...settings, timeLimit: Math.max(3, Math.min(120, Number(e.target.value))) })} containerClassName="w-full" className="font-mono" />
+                                <NumberField id="guess-who-time" value={settings.timeLimit} min={MIN_TIME} max={MAX_TIME} onCommit={(timeLimit) => setSettings(prev => ({ ...prev, timeLimit }))} containerClassName="w-full" className="font-mono" />
                             </div>
                         </div>
 
@@ -1009,6 +754,15 @@ function GuessWhoClientPlayingAndSetup({
                     </Link>
                 </div>
             </div>
-        </MainLayout >
+            {snackbar}
+        </MainLayout>
+    );
+}
+
+export default function GuessWhoClient() {
+    return (
+        <Suspense fallback={<LoadingState />}>
+            <GuessWhoContent />
+        </Suspense>
     );
 }

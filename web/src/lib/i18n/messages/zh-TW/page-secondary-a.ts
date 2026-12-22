@@ -530,6 +530,7 @@ export const zhTWPageSecondaryA = {
             wrong: "錯誤",
             timeout: "逾時",
             selectedGuess: "你的答案：{name}",
+            answer: "你的答案：{name}",
             difficultyLabels: {
                 easy: "簡單",
                 normal: "普通",
@@ -552,6 +553,7 @@ export const zhTWPageSecondaryA = {
             },
             errors: {
                 cardLoadFailed: "卡面資料載入失敗，請檢查網路後再試一次",
+                cardImageLoadFailed: "卡面載入失敗，本回合將視為逾時",
                 deckInsufficient: "卡池數量不足 ({count})，請放寬篩選條件",
             },
         },
