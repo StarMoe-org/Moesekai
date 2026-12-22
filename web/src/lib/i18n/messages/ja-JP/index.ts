@@ -67,7 +67,10 @@ export const jaJPMessages = {
       downloadSuccess: 'ダウンロードしました',
       downloadHintPrefix: 'ダウンロードが開始しない場合は、',
       downloadHintAction: '画像を右クリック（モバイルでは長押し）→ 画像を保存',
-      downloadHintSuffix: '. Or install the latest browser:'
+      downloadHintSuffix: '。または最新のブラウザをご利用ください：',
+      zoomIn: '画像を拡大',
+      zoomOut: '元のサイズに戻す',
+      zoomHint: 'ピンチで拡大・縮小、ダブルタップで拡大または元のサイズに戻します'
     },
     errorBoundary: {
       title: 'ページの読み込み中にエラーが発生しました',

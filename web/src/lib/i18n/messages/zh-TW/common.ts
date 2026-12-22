@@ -61,6 +61,9 @@ export const zhTWCommon = {
         downloadHintPrefix: "若無法正常開始下載，請嘗試",
         downloadHintAction: "在圖片上按一下滑鼠右鍵（行動裝置請長按）→ 儲存圖片",
         downloadHintSuffix: "。或下載最新版瀏覽器：",
+        zoomIn: "放大圖片",
+        zoomOut: "還原大小",
+        zoomHint: "雙指縮放，點兩下放大或還原",
     },
     errorBoundary: {
         title: "頁面載入時發生錯誤",

@@ -99,7 +99,7 @@ export function useSvgPreviewActions({
 
         try {
             const blob = await createSvgPreviewBlob(previewSvg);
-            await saveImageBlob(blob, fileName);
+            if (!(await saveImageBlob(blob, fileName))) return;
             setSaveSuccess(true);
             if (saveResetTimerRef.current) {
                 window.clearTimeout(saveResetTimerRef.current);

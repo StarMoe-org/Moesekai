@@ -18,6 +18,8 @@ interface UsePageListShortcutsOptions {
 }
 
 const LIST_ITEM_FALLBACK_SELECTOR = "a.group.block[href], a.block.group[href]";
+/** What the browser itself opens or presses on Enter. */
+const NATIVE_ENTER_SELECTOR = "a[href], button, summary";
 const INTERACTIVE_SELECTOR = "input, select, textarea, button, a[href], [tabindex]";
 
 function getParsedShortcutCombosById(shortcutId: string): ParsedShortcutCombo[] {
@@ -305,6 +307,8 @@ export function usePageListShortcuts({ rootRef, disabled = false, resetKey }: Us
 
             const isOpenItem = LIST_OPEN_COMBOS.some((combo) => matchesShortcutCombo(event, combo));
             if (isOpenItem) {
+                // Enter on a focused link or button is its own: cancelling it left every button on the page dead.
+                if (event.target instanceof HTMLElement && event.target.closest(NATIVE_ENTER_SELECTOR)) return;
                 event.preventDefault();
                 openFocusedItem();
                 return;

@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useRef, useMemo, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { useOverlay } from "@/components/md3/useOverlay";
+import { isModalOpen, useOverlay } from "@/components/md3/useOverlay";
 import { useCloseWatcher } from "@/hooks/useCloseWatcher";
 import { usePendingPath } from "@/lib/nav-pending";
 import { localizePathForBrowser, stripRouteLocale } from "@/lib/localized-path";
@@ -258,7 +258,7 @@ export default function Sidebar({
         if (!isOpen || disableKeyboardNavigation || window.innerWidth < 768) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.defaultPrevented || isKeyboardEventComposing(e)) return;
+            if (e.defaultPrevented || isModalOpen() || isKeyboardEventComposing(e)) return;
 
             // Ignore editable targets.
             if (isEditableEventTarget(e.target)) return;

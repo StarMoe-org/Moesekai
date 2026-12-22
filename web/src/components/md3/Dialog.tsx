@@ -13,7 +13,8 @@ import { OverlayParentContext, useOverlay } from "./useOverlay";
 /* ==========================================================================
    M3 Dialog
    - basic: 280–560px wide, 28px radius, surface-container-high, headline-s
-   - fullscreen on compact windows when `fullscreenOnMobile` is set
+   - fullscreen on compact windows when `fullscreenOnMobile` is set: narrow ones (a phone held
+     upright) and `short:` ones (a phone on its side)
    ========================================================================== */
 
 export type DialogSize = "sm" | "md" | "lg" | "xl";
@@ -38,7 +39,7 @@ export interface DialogProps {
     /** Extra header actions next to the close button (non-hero dialogs). */
     headerActions?: React.ReactNode;
     size?: DialogSize;
-    /** Use the full-screen dialog layout below 600px. */
+    /** Use the full-screen dialog layout on phones, upright or on their side. */
     fullscreenOnMobile?: boolean;
     /** Show a close icon button in the header. Default true when no actions are given. */
     showClose?: boolean;
@@ -46,6 +47,7 @@ export interface DialogProps {
     /** Close when the scrim is clicked. Default true. */
     dismissible?: boolean;
     className?: string;
+    style?: React.CSSProperties;
     bodyClassName?: string;
 }
 
@@ -64,6 +66,7 @@ export function Dialog({
     syncHistory = true,
     dismissible = true,
     className,
+    style,
     bodyClassName,
 }: DialogProps) {
     const { t } = useI18n();
@@ -79,7 +82,7 @@ export function Dialog({
         <OverlayParentContext.Provider value={overlayContext}>
         <AnimatePresence>
             {isOpen && (
-                <div className={cn("fixed inset-0 z-[200] isolate flex items-center justify-center", fullscreenOnMobile ? "p-0 sm:p-6" : "p-4 sm:p-6")}>
+                <div className={cn("fixed inset-0 z-[200] isolate flex items-center justify-center", fullscreenOnMobile ? "p-0 sm:p-6 short:p-0" : "p-4 sm:p-6")}>
                     <motion.div
                         className="absolute inset-0 touch-none bg-scrim/32"
                         initial={{ opacity: 0 }}
@@ -99,19 +102,19 @@ export function Dialog({
                             "relative flex w-full flex-col overflow-hidden bg-surface-container-high text-on-surface shadow-elev-3",
                             SIZE[size],
                             fullscreenOnMobile
-                                ? "h-full max-h-none rounded-none sm:h-auto sm:max-h-[85vh] sm:rounded-md3-xl"
+                                ? "h-full max-h-none rounded-none sm:h-auto sm:max-h-[85vh] sm:rounded-md3-xl short:h-full short:max-h-none short:max-w-none short:rounded-none"
                                 : "max-h-[calc(100dvh-2rem)] rounded-md3-xl sm:max-h-[85vh]",
                             "min-w-[280px]",
                             className,
                         )}
-                        style={{ transformOrigin: "top center" }}
+                        style={{ transformOrigin: "top center", ...style }}
                         initial={reduced ? { opacity: 0 } : { opacity: 0, scaleY: 0.8, y: -16 }}
                         animate={reduced ? { opacity: 1 } : { opacity: 1, scaleY: 1, y: 0, transition: md3SpatialDefault }}
                         exit={reduced ? { opacity: 0 } : { opacity: 0, scaleY: 0.9, y: -8, transition: { duration: 0.15, ease: md3EasingEmphasizedAccelerate } }}
                         transition={reduced ? reducedMotionFade : md3SpatialDefault}
                     >
                         {fullscreenOnMobile && (
-                            <div className="flex h-14 shrink-0 items-center gap-1 px-1 sm:hidden">
+                            <div className="flex h-14 shrink-0 items-center gap-1 px-1 sm:hidden short:flex">
                                 {/* a full-screen dialog's top app bar leads with its close button (M3 Dialogs) */}
                                 <IconButton icon={mdClose} label={t("common.md3.close")} onClick={close} />
                                 {title && (
@@ -128,7 +131,7 @@ export function Dialog({
                                     "shrink-0 px-6 pt-6",
                                     centered ? "flex flex-col items-center text-center" : "flex items-start gap-2",
                                     // Mobile full-screen layout has its own top bar; hide this header there.
-                                    fullscreenOnMobile && "max-sm:hidden",
+                                    fullscreenOnMobile && "max-sm:hidden short:hidden",
                                 )}
                             >
                                 {icon && <Icon path={icon} size={24} className="mb-4 text-secondary" />}

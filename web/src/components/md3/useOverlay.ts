@@ -47,6 +47,11 @@ function topEntry() {
     return overlayStack[overlayStack.length - 1];
 }
 
+/** Whether a dialog or another modal layer is open; keys then belong to it, not to the page behind. */
+export function isModalOpen() {
+    return overlayStack.some((entry) => entry.modal);
+}
+
 function isDescendant(entry: OverlayEntry, ancestor: OverlayEntry) {
     for (let parent = entry.parent; parent; parent = parent.parent) {
         if (parent === ancestor) return true;

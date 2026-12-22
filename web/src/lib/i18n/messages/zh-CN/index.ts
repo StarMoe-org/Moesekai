@@ -68,6 +68,9 @@ export const zhCNMessages = {
             downloadHintPrefix: "若未能正常开启下载，请尝试",
             downloadHintAction: "右键点击图片（移动端长按）→ 保存图像",
             downloadHintSuffix: "。或下载最新版浏览器：",
+            zoomIn: "放大图片",
+            zoomOut: "还原大小",
+            zoomHint: "双指缩放，双击放大或还原",
         },
         errorBoundary: {
             title: "页面加载出错了",
