@@ -46,6 +46,7 @@ globalThis.requestAnimationFrame = window.requestAnimationFrame = (callback) => 
 globalThis.cancelAnimationFrame = window.cancelAnimationFrame = (id) => frames.delete(id);
 globalThis.CSS = { escape: String };
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+window.Element.prototype.scrollIntoView = () => {}; // jsdom lays nothing out
 const React = require("react");
 const { act } = React;
 const { createRoot } = require("react-dom/client");
@@ -54,7 +55,7 @@ let wide = true;
 let selected = "21";
 const noop = () => {};
 const motionDiv = React.forwardRef(function MotionDiv({ children, ...props }, ref) {
-    for (const key of ["initial", "animate", "exit", "transition", "drag", "dragConstraints", "dragElastic", "onDragEnd"]) delete props[key];
+    for (const key of ["initial", "animate", "exit", "transition", "layout", "drag", "dragConstraints", "dragElastic", "onDragEnd"]) delete props[key];
     return h("div", { ...props, ref }, children);
 });
 const mocks = {
@@ -265,6 +266,7 @@ test("home shortcuts lead with the deck and score tools and keep hide/order choi
     const saved = JSON.parse(window.localStorage.getItem("home_shortcuts"));
     assert.deepEqual(saved.hidden, ["deckComparator"]);
     assert.deepEqual(saved.order.slice(0, 3), ["deckComparator", "deckRecommend", "scoreControl"]);
+    assert.equal(document.activeElement?.getAttribute("aria-label"), "common.action.moveDown: page.home.shortcuts.deckRecommend", "the keyboard goes along with the row");
     assert.deepEqual(homeShortcuts().slice(0, 3), ["deckRecommend", "scoreControl", "cards"]);
     await act(async () => root.unmount());
     root = undefined;
