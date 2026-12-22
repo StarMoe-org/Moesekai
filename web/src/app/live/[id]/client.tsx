@@ -1200,7 +1200,8 @@ function SchedulesCard({ schedules, formatShortDate }: { schedules: ISchedule[],
                     </Button>
                     {/* Its gap is inside it: a closed panel takes none. */}
                     <Collapse open={isExpanded} id={middleId} className="mb-0!">
-                        <div className="mb-3 grid grid-cols-2 gap-2">
+                        {/* A few lives are given hundreds of times. */}
+                        <div className={cn("mb-3 grid grid-cols-2 gap-2", others.length > 80 && "max-h-[60dvh] overflow-y-auto")}>
                             {others.map((schedule) => (
                                 <div key={schedule.id} className={cn("rounded-md3-sm bg-surface-container p-2", schedule.endAt <= now && "text-on-surface-variant")}>
                                     <div className="mb-0.5 type-label-s text-on-surface-variant">{t("page.live.scheduleSeq", { seq: schedule.seq })}</div>

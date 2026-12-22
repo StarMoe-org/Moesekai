@@ -361,16 +361,17 @@ function MusicMetaContent() {
         return result;
     }, [musicMetas, searchQuery, sortField, sortOrder, musicMap, difficultyMap]);
 
-    const paginatedMetas = useMemo(() => {
-        const start = (currentPage - 1) * pageSize;
-        return filteredMetas.slice(start, start + pageSize);
-    }, [filteredMetas, currentPage, pageSize]);
-
     const totalPages = Math.ceil(filteredMetas.length / pageSize);
+    // Another server, or fewer spoilers, may have fewer pages than the one in the address.
+    const page = Math.min(currentPage, Math.max(1, totalPages));
+    const paginatedMetas = useMemo(() => {
+        const start = (page - 1) * pageSize;
+        return filteredMetas.slice(start, start + pageSize);
+    }, [filteredMetas, page, pageSize]);
 
     // Another page of the table starts at its first row.
     const tableRef = useRef<HTMLDivElement>(null);
-    useEffect(() => { tableRef.current?.scrollTo({ top: 0 }); }, [currentPage, pageSize, sortField, sortOrder, searchQuery]);
+    useEffect(() => { tableRef.current?.scrollTo({ top: 0 }); }, [page, pageSize, sortField, sortOrder, searchQuery]);
 
     const handleSort = (field: keyof IMusicMeta) => {
         if (sortField === field) {
@@ -574,11 +575,11 @@ function MusicMetaContent() {
                 <span className="ml-2">{t("page.musicMeta.pagination.total", { count: formatNumber(filteredMetas.length) })}</span>
             </div>
             <div className="flex items-center gap-1">
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(1)} disabled={currentPage === 1}>{t("page.musicMeta.pagination.first")}</Button>
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1}>{t("page.musicMeta.pagination.previous")}</Button>
-                <span className="px-3 py-1 type-body-m text-on-surface-variant font-mono">{currentPage}/{totalPages || 1}</span>
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage >= totalPages}>{t("page.musicMeta.pagination.next")}</Button>
-                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(totalPages)} disabled={currentPage >= totalPages}>{t("page.musicMeta.pagination.last")}</Button>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(1)} disabled={page === 1}>{t("page.musicMeta.pagination.first")}</Button>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(page - 1)} disabled={page === 1}>{t("page.musicMeta.pagination.previous")}</Button>
+                <span className="px-3 py-1 type-body-m text-on-surface-variant font-mono">{page}/{totalPages || 1}</span>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(page + 1)} disabled={page >= totalPages}>{t("page.musicMeta.pagination.next")}</Button>
+                <Button variant="outlined" size="xs" onClick={() => setCurrentPage(totalPages)} disabled={page >= totalPages}>{t("page.musicMeta.pagination.last")}</Button>
             </div>
         </div>
     );
@@ -636,7 +637,14 @@ function MusicMetaContent() {
                 <SegmentedButton
                     className="w-auto"
                     value={liveMode}
-                    onValueChange={(v) => setLiveMode(v)}
+                    onValueChange={(mode) => {
+                        // The same figure of the other mode, where the table was sorted by one.
+                        const from = getModeFields(liveMode);
+                        const to = getModeFields(mode);
+                        const sorted = (Object.keys(from) as Array<keyof typeof from>).find((name) => from[name] === sortField);
+                        if (sorted) setSortField(to[sorted] ?? to.score);
+                        setLiveMode(mode);
+                    }}
                     options={LIVE_MODE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
                 />
                 <SegmentedButton
@@ -683,7 +691,7 @@ function MusicMetaContent() {
                         <div className="flex w-full items-center gap-2 sm:hidden">
                             <Select
                                 aria-label={t("common.filter.sort")}
-                                value={String(sortField)}
+                                value={columns.some((column) => column.field === sortField) ? String(sortField) : null}
                                 onValueChange={(field) => { if (field !== sortField) handleSort(field as keyof IMusicMeta); }}
                                 options={columns.map((column) => ({ value: String(column.field), label: column.main }))}
                             />

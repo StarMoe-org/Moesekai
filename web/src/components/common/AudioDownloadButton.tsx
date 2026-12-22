@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CircularProgress, Icon } from "@/components/md3";
 import { mdDownload } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
 import { saveBlob } from "@/lib/imageActions";
 
 /**
@@ -11,10 +12,13 @@ import { saveBlob } from "@/lib/imageActions";
  */
 export default function AudioDownloadButton({ url, fileName, label }: { url: string; fileName: string; label: string }) {
     const { t } = useI18n();
+    const { notify, notice } = useNotice();
     const [isBusy, setIsBusy] = useState(false);
+    /** The last try failed: the next press follows the link, into a tab of its own. */
+    const [hasFailed, setHasFailed] = useState(false);
     const save = async (event: React.MouseEvent) => {
         event.stopPropagation();
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (hasFailed || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         if (isBusy) return;
         setIsBusy(true);
@@ -24,13 +28,15 @@ export default function AudioDownloadButton({ url, fileName, label }: { url: str
             await saveBlob(await response.blob(), fileName);
         } catch (error) {
             console.error("Could not save the audio:", error);
-            window.location.assign(url);
+            setHasFailed(true);
+            notify(t("common.imageActions.downloadFailed"));
         } finally {
             setIsBusy(false);
         }
     };
     const name = isBusy ? t("common.imageActions.downloading") : label;
     return (
+        <>
         <a
             href={url}
             target="_blank"
@@ -43,5 +49,7 @@ export default function AudioDownloadButton({ url, fileName, label }: { url: str
         >
             {isBusy ? <CircularProgress size={20} strokeWidth={2} /> : <Icon path={mdDownload} size={20} />}
         </a>
+        {notice}
+        </>
     );
 }

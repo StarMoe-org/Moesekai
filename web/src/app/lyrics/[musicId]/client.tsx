@@ -716,7 +716,7 @@ export default function LyricsDetailClient() {
                                 </div>
                             ) : (
                                 <div>
-                                    <div className={`hidden gap-6 border-b border-outline-variant bg-surface-container px-5 py-3 type-title-s text-on-surface-variant md:grid ${showTargetColumn ? "md:grid-cols-2" : "md:grid-cols-1"}`}>
+                                    <div className={`flex gap-4 border-b border-outline-variant bg-surface-container px-5 py-3 type-title-s text-on-surface-variant md:grid md:gap-6 ${showTargetColumn ? "md:grid-cols-2" : "md:grid-cols-1"}`}>
                                         <span>{t("page.lyrics.japanese")}</span>
                                         {showTargetColumn && (
                                             <span>{displayTargetLocale === "zh-CN" ? t("page.lyrics.chinese") : t("page.lyrics.english")}</span>

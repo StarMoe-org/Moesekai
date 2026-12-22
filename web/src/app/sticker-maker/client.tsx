@@ -659,7 +659,8 @@ export default function StickerMakerContent() {
                                                     }
                                                     onPointerDown={leaveTextField}
                                                     aria-label="Y"
-                                                    className="focus-ring h-full w-1.5 cursor-pointer appearance-none rounded-full bg-surface-container-highest [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-elev-1 [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary"
+                                                    // Browsers too old to turn a slider by its writing mode get their own upright one.
+                                                    className="focus-ring not-supports-[writing-mode:sideways-lr]:[-webkit-appearance:slider-vertical]! h-full w-1.5 cursor-pointer appearance-none rounded-full bg-surface-container-highest [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-elev-1 [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary"
                                                     style={{ writingMode: "vertical-lr", direction: "rtl" }}
                                                 />
                                             </div>

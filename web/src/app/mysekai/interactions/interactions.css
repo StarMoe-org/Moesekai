@@ -10,6 +10,7 @@
 .mysekai-interactions h2{font-weight:750;font-size:1.15rem;line-height:1.45;color:var(--md-sys-color-on-surface)}
 .mysekai-interactions h3{font-size:.88rem;font-weight:700;color:var(--md-sys-color-on-surface)}
 }
+.interaction-page-heading h1{font-size:clamp(1.8rem,3.1vw,2.7rem);line-height:1.18;font-weight:850;letter-spacing:-.035em}
 .interaction-page-heading{display:flex;justify-content:space-between;gap:24px;align-items:flex-end;margin-bottom:28px}
 .interaction-page-heading>div>p:last-child{margin-top:12px;max-width:640px;font-size:.96rem;line-height:1.7;color:var(--md-sys-color-on-surface-variant)}
 .interaction-page-heading nav{display:flex;gap:18px;flex-wrap:wrap;flex-shrink:0;font-size:.85rem;font-weight:650}

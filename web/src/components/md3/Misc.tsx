@@ -183,6 +183,7 @@ export function Snackbar({ open, message, onClose, actionLabel, onAction, durati
     }, []);
     // Time stops while someone is on it, so an action can still be reached.
     const [isHeld, setIsHeld] = useState(false);
+    if (!open && isHeld) setIsHeld(false); // it leaves without a word when its action was pressed
     useEffect(() => {
         if (!open || duration <= 0 || isHeld) return;
         const timer = window.setTimeout(onClose, duration);

@@ -297,6 +297,7 @@ export default function BaseFilters({
                 {searchHelp && (
                     <button
                         type="button"
+                        data-shortcut-search="true"
                         onClick={() => setShowSearchHelp(v => !v)}
                         aria-label={t("search.syntax.title")}
                         aria-expanded={showSearchHelp}

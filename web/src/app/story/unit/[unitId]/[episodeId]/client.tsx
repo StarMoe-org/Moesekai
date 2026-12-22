@@ -49,6 +49,8 @@ export default function StoryUnitReaderClient() {
 
     useEffect(() => {
         if (!unitId || !episodeId) return;
+        // Left before the data came: neither the title nor the top bar is this page's any more.
+        let cancelled = false;
         async function load() {
             setMasterLoading(true);
             try {
@@ -56,6 +58,7 @@ export default function StoryUnitReaderClient() {
                     fetchMasterData<IUnitProfile[]>("unitProfiles.json"),
                     fetchMasterData<IUnitStory[]>("unitStories.json"),
                 ]);
+                if (cancelled) return;
                 const p = profiles.find(x => x.seq === unitId);
                 if (!p) return;
                 setProfile(p);
@@ -67,10 +70,11 @@ export default function StoryUnitReaderClient() {
                 if (ep) document.title = `${ep.title} - ${p.unitName} - Moesekai`;
                 if (ep) setDetailName(ep.title);
             } finally {
-                setMasterLoading(false);
+                if (!cancelled) setMasterLoading(false);
             }
         }
         load();
+        return () => { cancelled = true; };
     }, [unitId, episodeId, serverSource, setDetailName]);
 
     const currentEp = allEpisodes.find(e => e.scenarioId === episodeId);

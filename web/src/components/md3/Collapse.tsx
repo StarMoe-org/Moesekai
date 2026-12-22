@@ -24,7 +24,8 @@ export function Collapse({ open, id, className, children }: CollapseProps) {
                 className,
             )}
         >
-            <div className="min-h-0 min-w-0 overflow-hidden" inert={!open}>
+            {/* The margin and padding cancel out: room for the rings and focus outlines of what lies at the edge. */}
+            <div className="-m-1.5 min-h-0 min-w-0 overflow-hidden p-1.5" inert={!open}>
                 {(open || wasOpened) && (typeof children === "function" ? children() : children)}
             </div>
         </div>

@@ -12,7 +12,7 @@ type Props = Omit<ImageProps, "src" | "onError" | "fill" | "unoptimized"> & {
     iconSize?: number;
 };
 
-/** Pictures that are not there, so scrolling back does not ask for them again. */
+/** Pictures that the chosen server does not have, so scrolling back does not ask it again. */
 const missing = new Set<string>();
 
 /**
@@ -21,9 +21,10 @@ const missing = new Set<string>();
  */
 export default function MusicJacket({ assetbundleName, iconSize = 40, alt, ...props }: Props) {
     const { assetSource } = useTheme();
-    const urls = [assetSource, replaceAssetSourceRegion(assetSource, "jp")].map((source) => getMusicJacketUrl(assetbundleName, source));
-    const [, countFailure] = useState(0);
-    const url = urls.find((candidate) => !missing.has(candidate));
+    const urls = [...new Set([assetSource, replaceAssetSourceRegion(assetSource, "jp")].map((source) => getMusicJacketUrl(assetbundleName, source)))];
+    // The last address has no other to fall back on, and may only have failed for the moment: tried again next time.
+    const [failed, setFailed] = useState<string | null>(null);
+    const url = urls.find((candidate) => candidate !== failed && !missing.has(candidate));
     if (!url) {
         return (
             <div className="absolute inset-0 flex items-center justify-center bg-surface-container-high text-on-surface-variant">
@@ -31,5 +32,5 @@ export default function MusicJacket({ assetbundleName, iconSize = 40, alt, ...pr
             </div>
         );
     }
-    return <Image {...props} src={url} alt={alt} fill unoptimized onError={() => { missing.add(url); countFailure((count) => count + 1); }} />;
+    return <Image {...props} src={url} alt={alt} fill unoptimized onError={() => { if (url !== urls[urls.length - 1]) missing.add(url); setFailed(url); }} />;
 }
