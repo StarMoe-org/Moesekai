@@ -653,9 +653,23 @@ export default function ChartPreviewPlayer({
         setBgmLoading(false);
         setWarningMessage("");
 
+        // The canvas is new on every load, what lies over it is not: the score of the last one goes first.
+        if (hudLayerRef.current) hudLayerRef.current.hidden = true;
+        panelRef.current.classList.remove("intro-active");
+
+        // A browser that has just lost the picture may refuse another one: only the player gives way, not the page.
+        let renderer: GlPreviewRenderer;
+        try {
+            renderer = new GlPreviewRenderer(canvas);
+        } catch (error) {
+            console.error("[ChartPreview]", error);
+            setStatusTitle(t("page.chartPreview.player.loadFailedTitle"));
+            setStatusText(t("page.chartPreview.player.loadFailedText"));
+            setPreviewState("error");
+            return;
+        }
         const transport = new AudioTransport();
         const wasm = new MmwWasmPreview();
-        const renderer = new GlPreviewRenderer(canvas);
         const effects = new MmwEffectSystem(effectsCanvasRef.current);
         const judgementEffectsInstance = new JudgementEffects(effectsCanvasRef.current);
         const judgementSoundsInstance = new JudgementSounds();
@@ -1114,6 +1128,10 @@ export default function ChartPreviewPlayer({
         // A phone takes the graphics of a page away when it is locked or short of memory, and does not give them back.
         const handleContextLost = () => {
             contextLostRef.current = true;
+            // Whatever is still loading was for this canvas, and must not take the message away again.
+            disposed = true;
+            bgmRequest.abort();
+            setBgmLoading(false);
             cancelAnimationFrame(rafRef.current);
             transport.pause();
             judgementSoundsInstance.stopAll();
@@ -1123,7 +1141,13 @@ export default function ChartPreviewPlayer({
         };
         canvas.addEventListener("webglcontextlost", handleContextLost);
         const handleVisible = () => {
-            if (contextLostRef.current && document.visibilityState === "visible") setGeneration((count) => count + 1);
+            if (document.visibilityState === "visible") {
+                if (contextLostRef.current) setGeneration((count) => count + 1);
+            } else if (isAppleMobile()) {
+                // As playback the song would go on behind the home screen, without its picture.
+                transport.pause();
+                judgementSoundsInstance.stopAll();
+            }
         };
         document.addEventListener("visibilitychange", handleVisible);
 
@@ -1251,7 +1275,12 @@ export default function ChartPreviewPlayer({
                 chartLeadInSecRef.current = chartLeadInSec;
 
                 // Pass negative lead-in as the offset so WASM places notes correctly
-                wasm.loadSusText(susText, -chartLeadInSec * 1000);
+                try {
+                    wasm.loadSusText(susText, -chartLeadInSec * 1000);
+                } catch (error) {
+                    // The parser says what is wrong with the file, for those who test their own.
+                    throw new PreviewLoadError(error instanceof Error ? error.message : String(error));
+                }
                 wasm.setPreviewConfig(configRef.current);
 
                 // Set audio start delay so BGM plays at the right moment
@@ -1423,7 +1452,8 @@ export default function ChartPreviewPlayer({
 
         return () => {
             disposed = true;
-            if (contextLostRef.current) resumeAtRef.current = transport.getCurrentTimeSec();
+            // A load that never got to its place leaves the one that was kept.
+            if (contextLostRef.current && resumeAtRef.current === 0) resumeAtRef.current = transport.getCurrentTimeSec();
             bgmRequest.abort();
             canvas.removeEventListener("webglcontextlost", handleContextLost);
             document.removeEventListener("visibilitychange", handleVisible);

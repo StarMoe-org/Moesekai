@@ -6,7 +6,7 @@ import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
-import { fetchMasterDataForServer } from "@/lib/fetch";
+import { fetchMasterData } from "@/lib/fetch";
 import { getMusicScoreUrl, getMusicVocalAudioUrl, getMusicJacketUrl } from "@/lib/assets";
 import { replaceAssetSourceRegion, useTheme, type ServerSourceType } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
@@ -38,9 +38,9 @@ interface SongData {
 
 async function loadSongData(server: ServerSourceType): Promise<SongData> {
     const [vocals, musics, difficulties] = await Promise.all([
-        fetchMasterDataForServer<IMusicVocalInfo[]>(server, "musicVocals.json"),
-        fetchMasterDataForServer<IMusicInfo[]>(server, "musics.json"),
-        fetchMasterDataForServer<IMusicDifficultyInfo[]>(server, "musicDifficulties.json"),
+        fetchMasterData<IMusicVocalInfo[]>("musicVocals.json", false, server),
+        fetchMasterData<IMusicInfo[]>("musics.json", false, server),
+        fetchMasterData<IMusicDifficultyInfo[]>("musicDifficulties.json", false, server),
     ]);
     return { vocals, musics, difficulties };
 }
@@ -74,9 +74,9 @@ function ChartPreviewInner() {
     const urlFrom = searchParams.get("from");
     const urlVocalId = searchParams.get("vocalId");
 
-    // The songs of the site's server, and the Japanese ones, which the picker lists.
-    const [siteSongs, setSiteSongs] = useState<SongData>(NO_SONGS);
-    const [jpSongs, setJpSongs] = useState<SongData>(NO_SONGS);
+    // The songs of the site's server, and the Japanese ones for a song it does not have; null until they are there.
+    const [siteSongs, setSiteSongs] = useState<SongData | null>(null);
+    const [jpSongs, setJpSongs] = useState<SongData | null>(null);
 
     // UI states
     const [selectedMusicId, setSelectedMusicId] = useState<string>(urlMusicId || "");
@@ -113,22 +113,13 @@ function ChartPreviewInner() {
         }
         if (!hasHydratedThemeSettings) return;
         let cancelled = false;
-        // Both are waited for, whatever becomes of either: which of them has the song decides what is loaded.
-        Promise.allSettled([
-            loadSongData(serverSource).then((data) => { if (!cancelled) setSiteSongs(data); }),
-            serverSource === "jp" ? undefined : loadSongData("jp").then((data) => { if (!cancelled) setJpSongs(data); }),
-        ])
-            .then(() => {
-                if (cancelled) return;
-                // Auto-enter preview if URL has musicId + preview=true
-                if (urlMusicId && urlPreview === "true") {
-                    setPreviewActive(true);
-                }
-                setParamsInitialized(true);
-            });
+        setSiteSongs(null);
+        loadSongData(serverSource).catch(() => NO_SONGS).then((data) => {
+            if (cancelled) return;
+            setSiteSongs(data);
+            setParamsInitialized(true);
+        });
         return () => { cancelled = true; };
-    // The URL is read once: what is chosen afterwards is written to it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [urlSus, serverSource, hasHydratedThemeSettings]);
 
     // Sync state to URL (skip for legacy sus mode)
@@ -160,10 +151,20 @@ function ChartPreviewInner() {
     // Get first vocal for BGM
     const musicIdNum = selectedMusicId ? Number(selectedMusicId) : null;
 
-    // A song that the site's server does not have yet is played from the Japanese one.
-    const isSiteSong = serverSource === "jp" || siteSongs.musics.some((music) => music.id === musicIdNum) || !jpSongs.musics.some((music) => music.id === musicIdNum);
-    const { vocals, musics, difficulties: musicDifficulties } = isSiteSong ? siteSongs : jpSongs;
+    // A song that the site's server does not have yet is played from the Japanese one. Where the site's
+    // own list could not be had, its server is asked for the chart all the same.
+    const isSiteSong = serverSource === "jp" || !siteSongs?.musics.length || !musicIdNum || siteSongs.musics.some((music) => music.id === musicIdNum);
+    const isSongKnown = siteSongs !== null && (isSiteSong || jpSongs !== null);
+    const { vocals, musics, difficulties: musicDifficulties } = (isSiteSong ? siteSongs : jpSongs) ?? NO_SONGS;
     const assetSource = isSiteSong ? siteAssetSource : replaceAssetSourceRegion(siteAssetSource, "jp");
+
+    const needsJpSongs = !isSiteSong && jpSongs === null;
+    useEffect(() => {
+        if (!needsJpSongs) return;
+        let cancelled = false;
+        loadSongData("jp").catch(() => NO_SONGS).then((data) => { if (!cancelled) setJpSongs(data); });
+        return () => { cancelled = true; };
+    }, [needsJpSongs]);
 
     // Available difficulties for the selected song
     const availableDifficulties = useMemo(() => {
@@ -318,76 +319,69 @@ function ChartPreviewInner() {
         );
     }
 
-    // A link into the preview: the chart, its song and its server are known once the data is there.
-    if (previewActive && mode === "song" && selectedMusicId && !paramsInitialized) {
-        return (
-            <MainLayout>
-                <PageContainer>
-                    {renderHeader()}
-                    <LoadingState label={t("page.chartPreview.loading")} />
-                </PageContainer>
-            </MainLayout>
-        );
-    }
+    const backButtons = urlFrom ? (
+        <>
+            <Button variant="tonal" icon={mdArrowBack} className="shrink-0" onClick={() => router.back()}>
+                {t("page.chartPreview.backPrevious")}
+            </Button>
+            <Button variant="outlined" icon={mdHome} className="shrink-0" onClick={handleBack}>
+                {t("page.chartPreview.previewHome")}
+            </Button>
+        </>
+    ) : (
+        <Button variant="tonal" icon={mdArrowBack} className="shrink-0" onClick={handleBack}>
+            {t("page.chartPreview.back")}
+        </Button>
+    );
 
     // Preview active (song or custom URL mode)
     if (previewActive && activeSusUrl) {
         const diffInfo = DIFFICULTIES.find((d) => d.value === selectedDifficulty);
+        // The song's own server and version have to be known, or the player would load twice.
+        const isWaiting = mode === "song" && !isSongKnown;
         return (
             <MainLayout immersiveMode={isPlayerFullscreen}>
                 <PageContainer>
                     <div className="mb-4 flex items-center gap-2">
-                        {urlFrom ? (
-                            <>
-                                <Button variant="tonal" icon={mdArrowBack} className="shrink-0" onClick={() => router.back()}>
-                                    {t("page.chartPreview.backPrevious")}
-                                </Button>
-                                <Button variant="outlined" icon={mdHome} className="shrink-0" onClick={handleBack}>
-                                    {t("page.chartPreview.previewHome")}
-                                </Button>
-                            </>
-                        ) : (
-                            <Button variant="tonal" icon={mdArrowBack} className="shrink-0" onClick={handleBack}>
-                                {t("page.chartPreview.back")}
-                            </Button>
+                        {backButtons}
+                        {selectedMusic && (
+                            <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md3-sm shadow-elev-1 sm:h-14 sm:w-14">
+                                <Image
+                                    src={getMusicJacketUrl(selectedMusic.assetbundleName, assetSource)}
+                                    alt={selectedMusic.title}
+                                    fill
+                                    className="object-cover"
+                                    unoptimized
+                                />
+                            </div>
                         )}
-                        {selectedMusic ? (
-                            <>
-                                <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md3-sm shadow-elev-1 sm:h-14 sm:w-14">
-                                    <Image
-                                        src={getMusicJacketUrl(selectedMusic.assetbundleName, assetSource)}
-                                        alt={selectedMusic.title}
-                                        fill
-                                        className="object-cover"
-                                        unoptimized
-                                    />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                    <h2 ref={headingRef} tabIndex={-1} className="truncate type-title-m text-on-surface outline-none sm:type-title-l">
-                                        {selectedMusic.title}
-                                    </h2>
-                                    <div className="mt-0.5 flex items-center gap-2">
-                                        {diffInfo && (
-                                            <span
-                                                className="shrink-0 rounded-md3-xs px-2 py-0.5 type-label-s text-white"
-                                                style={{ backgroundColor: diffInfo.color }}
-                                            >
-                                                {getDifficultyLabel(diffInfo.value)}
-                                            </span>
-                                        )}
-                                        {selectedDiffInfo && (
-                                            <span className="truncate type-body-s text-on-surface-variant">
-                                                {t("page.chartPreview.levelLabel", { level: formatPlayLevel(selectedDiffInfo.playLevel, selectedDiffInfo.isPlus) })} · {formatNoteCount(selectedDiffInfo.totalNoteCount)}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
-                            </>
-                        ) : (
-                            <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 truncate type-title-l text-on-surface outline-none sm:type-headline-s">
-                                {selectedMusicId ? t("page.chartPreview.previewTitleWithId", { id: selectedMusicId }) : t("page.chartPreview.metadataTitle")}
+                        <div className="min-w-0 flex-1">
+                            {/* One element from the first moment on: it has the focus when the preview opens */}
+                            <h2
+                                ref={headingRef}
+                                tabIndex={-1}
+                                className={`truncate text-on-surface outline-none ${selectedMusic ? "type-title-m sm:type-title-l" : "type-title-l sm:type-headline-s"}`}
+                            >
+                                {selectedMusic?.title ?? (selectedMusicId ? t("page.chartPreview.previewTitleWithId", { id: selectedMusicId }) : t("page.chartPreview.metadataTitle"))}
                             </h2>
-                        )}
+                            {selectedMusic && (
+                                <div className="mt-0.5 flex items-center gap-2">
+                                    {diffInfo && (
+                                        <span
+                                            className="shrink-0 rounded-md3-xs px-2 py-0.5 type-label-s text-white"
+                                            style={{ backgroundColor: diffInfo.color }}
+                                        >
+                                            {getDifficultyLabel(diffInfo.value)}
+                                        </span>
+                                    )}
+                                    {selectedDiffInfo && (
+                                        <span className="truncate type-body-s text-on-surface-variant">
+                                            {t("page.chartPreview.levelLabel", { level: formatPlayLevel(selectedDiffInfo.playLevel, selectedDiffInfo.isPlus) })} · {formatNoteCount(selectedDiffInfo.totalNoteCount)}
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     </div>
                     {/* Vocal switcher in preview mode */}
                     {availableVocals.length > 1 && (
@@ -405,22 +399,26 @@ function ChartPreviewInner() {
                             ))}
                         </div>
                     )}
-                    <ChartPreviewPlayer
-                        key={`${activeSusUrl}-${activeBgmUrl}`}
-                        susUrl={activeSusUrl}
-                        bgmUrl={activeBgmUrl}
-                        rawOffsetMs={activeOffset}
-                        fillerSec={selectedMusic?.fillerSec}
-                        onFullscreenChange={setIsPlayerFullscreen}
-                        onChooseAnother={handleBack}
-                        coverUrl={activeCoverUrl}
-                        title={activeTitle}
-                        difficulty={activeDifficulty}
-                        composer={activeComposer}
-                        lyricist={activeLyricist}
-                        arranger={activeArranger}
-                        vocal={activeVocal}
-                    />
+                    {isWaiting ? (
+                        <LoadingState label={t("page.chartPreview.loading")} />
+                    ) : (
+                        <ChartPreviewPlayer
+                            key={`${activeSusUrl}-${activeBgmUrl}`}
+                            susUrl={activeSusUrl}
+                            bgmUrl={activeBgmUrl}
+                            rawOffsetMs={activeOffset}
+                            fillerSec={selectedMusic?.fillerSec}
+                            onFullscreenChange={setIsPlayerFullscreen}
+                            onChooseAnother={handleBack}
+                            coverUrl={activeCoverUrl}
+                            title={activeTitle}
+                            difficulty={activeDifficulty}
+                            composer={activeComposer}
+                            lyricist={activeLyricist}
+                            arranger={activeArranger}
+                            vocal={activeVocal}
+                        />
+                    )}
                 </PageContainer>
             </MainLayout>
         );
