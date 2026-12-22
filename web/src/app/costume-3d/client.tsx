@@ -109,8 +109,13 @@ function Costume3dContent() {
         ?? (siteRegion && regions.includes(siteRegion as Costume3dRegion) ? siteRegion as Costume3dRegion : null);
     const regionMissing = !region && siteRegion !== null;
 
-    const output = useLoaded<{ publication: Costume3dPublication; roles: Costume3dCatalog["role"][] }>(region, () => openOutputRoles(region as string));
-    const costumeData = useLoaded<Map<number, ICostumeInfo>>(region, () =>
+    // What failed to load is asked for again on each try; what is there comes from the caches at once.
+    const [listingAttempt, setListingAttempt] = useState(0);
+    const [catalogAttempt, setCatalogAttempt] = useState(0);
+    const [costumeAttempt, setCostumeAttempt] = useState(0);
+    const listingKey = region ? `${region} ${listingAttempt}` : null;
+    const output = useLoaded<{ publication: Costume3dPublication; roles: Costume3dCatalog["role"][] }>(listingKey, () => openOutputRoles(region as string));
+    const costumeData = useLoaded<Map<number, ICostumeInfo>>(listingKey, () =>
         fetchMasterData<IMoeCostumeData>("moe_costume.json", false, region as ServerSourceType)
             .then(data => new Map((data.costumes ?? []).map(costume => [costume.costumeNumber, costume]))));
 
@@ -132,7 +137,7 @@ function Costume3dContent() {
     }, [output.value, want.characterId, want.unit, initial.characterId, themeCharId, hydrated]);
 
     const catalogState = useLoaded<Costume3dCatalog>(
-        output.value && role ? `${region}|${role.characterId}-${role.unit}` : null,
+        output.value && role ? `${region}|${role.characterId}-${role.unit}|${catalogAttempt}` : null,
         () => loadCatalog(output.value!.publication, role as { characterId: number; unit: string }),
     );
     const catalog = catalogState.value;
@@ -219,7 +224,7 @@ function Costume3dContent() {
         : null;
 
     const costumeState = useLoaded<Costume3dCostume>(
-        output.value && costume ? `${region}|${costume.costumeNumber}` : null,
+        output.value && costume ? `${region}|${costume.costumeNumber}|${costumeAttempt}` : null,
         () => output.value!.publication.costume((costume as RoleCostume).costumeNumber),
     );
     // The role's own look of the costume; cross-role, one with a borrowed body when it has none.
@@ -394,6 +399,8 @@ function Costume3dContent() {
                                 </Button>
                             ))}
                         </div>
+                    ) : reason === "network" ? (
+                        <Button variant="tonal" onClick={() => setListingAttempt(count => count + 1)}>{t("common.action.retry")}</Button>
                     ) : undefined}
                 />
             </PageContainer>
@@ -438,6 +445,19 @@ function Costume3dContent() {
         </div>
     );
 
+    // Only what failed: the wardrobe keeps its search and filters while a costume is asked for again.
+    const retry = (
+        <Button
+            size="xs"
+            variant="tonal"
+            onClick={() => {
+                if (catalogState.error) setCatalogAttempt(count => count + 1);
+                if (costumeState.error) setCostumeAttempt(count => count + 1);
+            }}
+        >
+            {t("common.action.retry")}
+        </Button>
+    );
     const stageMessage = catalogState.error || costumeState.error
         ? t("page.costume3d.loadFailed")
         : costumeState.value && !variant
@@ -465,9 +485,12 @@ function Costume3dContent() {
                 ) : undefined}
                 label={costume ? t("page.costume3d.stageLabel", { character: characterName, costume: costumeName }) : t("page.costume3d.title")}
                 className="h-full"
+                blocked={stageMessage !== null}
             />
             {stageMessage && (
-                <div className="absolute inset-x-3 top-3"><Banner tone="warning">{stageMessage}</Banner></div>
+                <div className="absolute inset-x-3 top-3 z-20">
+                    <Banner tone="warning" action={catalogState.error || costumeState.error ? retry : undefined}>{stageMessage}</Banner>
+                </div>
             )}
         </div>
     );
@@ -516,7 +539,10 @@ function Costume3dContent() {
             unrestricted={costume3dUnrestricted ? { pool, loading: !pool && !poolState.error, failed: Boolean(poolState.error), borrowedCostumes, ownerName, ownerOf, costumeInfo } : null}
         />
     ) : catalogState.error ? (
-        <p className="py-8 text-center type-body-m text-error">{t("page.costume3d.loadFailed")}</p>
+        <div className="flex flex-col items-center gap-3 py-8 text-center type-body-m text-error">
+            {t("page.costume3d.loadFailed")}
+            {retry}
+        </div>
     ) : <LoadingState className="min-h-[20vh]" />;
 
     // Stage and panel fill the window beside each other; the header above is the only page scroll,
@@ -530,7 +556,7 @@ function Costume3dContent() {
             <div className="@container">
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] @6xl:grid-cols-[minmax(0,1fr)_440px]">
                     {/* The stage: on narrow screens kept in view while the panel scrolls under it. */}
-                    <div className={cn("sticky top-[6.5rem] z-10 h-[46dvh] min-h-[320px] sm:top-16", column)}>
+                    <div className={cn("sticky top-[6.5rem] z-10 h-[46svh] min-h-[320px] sm:top-16", column)}>
                         {viewport}
                     </div>
                     {/* The panel: who, then what they wear. */}

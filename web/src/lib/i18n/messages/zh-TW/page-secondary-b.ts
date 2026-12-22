@@ -43,6 +43,7 @@ export const zhTWPageSecondaryB = {
             popular: "熱門",
             trend: "趨勢",
             recommend: "推薦",
+            new_arrival: "最新",
             top: "TOP",
         },
         top: {

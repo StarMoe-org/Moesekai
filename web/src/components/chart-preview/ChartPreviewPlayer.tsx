@@ -3,6 +3,7 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import ExternalLink from "@/components/ExternalLink";
 import { useI18n } from "@/contexts/I18nContext";
+import { holdPageBehindStage } from "@/lib/page-stage";
 import type { HitEvent, HudRuntimeState, PreviewRuntimeConfig, TransportState } from "@/lib/chart-preview/types";
 import { AudioTransport } from "@/lib/chart-preview/audioTransport";
 import { GlPreviewRenderer } from "@/lib/chart-preview/glRenderer";
@@ -550,17 +551,7 @@ export default function ChartPreviewPlayer({
     // Lock body scroll during pseudo fullscreen
     useEffect(() => {
         if (!isPseudoFullscreen) return;
-
-        const previousBodyOverflow = document.body.style.overflow;
-        const previousHtmlOverflow = document.documentElement.style.overflow;
-
-        document.body.style.overflow = "hidden";
-        document.documentElement.style.overflow = "hidden";
-
-        return () => {
-            document.body.style.overflow = previousBodyOverflow;
-            document.documentElement.style.overflow = previousHtmlOverflow;
-        };
+        return holdPageBehindStage();
     }, [isPseudoFullscreen]);
 
     // iOS: block all touch-driven scrolling / rubber-band / swipe-back in pseudo fullscreen

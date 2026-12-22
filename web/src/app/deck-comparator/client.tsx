@@ -29,6 +29,12 @@ const DIFFICULTY_OPTIONS = [
     { value: "append", labelKey: "page.deckComparator.difficulties.append" },
 ];
 
+interface Calculation {
+    result?: CalculationResult;
+    ptResult?: PTResult;
+    error?: string;
+}
+
 interface HistoryItem {
     id: string; // Timestamp as ID
     timestamp: number;
@@ -80,10 +86,8 @@ export default function DeckComparatorClient() {
     const [deckBonus, setDeckBonus] = useState(150);
     const [fires, setFires] = useState(5);
 
-    // Result state
-    const [result, setResult] = useState<CalculationResult | null>(null);
-    const [ptResult, setPtResult] = useState<PTResult | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    /** From the first calculation on, the result follows the inputs. */
+    const [isCalculating, setIsCalculating] = useState(false);
 
     // History state
     const [history, setHistory] = useState<HistoryItem[]>(() => {
@@ -114,33 +118,6 @@ export default function DeckComparatorClient() {
     useEffect(() => {
         localStorage.setItem("deck-comparator-history", JSON.stringify(history));
     }, [history]);
-
-    const handleSaveHistory = () => {
-        if (!ptResult || !result || !musicId) return;
-
-        const music = musics.find(m => m.id.toString() === musicId);
-        const title = music ? music.title : t("page.deckComparator.fallbackMusicTitle", { id: musicId });
-
-        const item: HistoryItem = {
-            id: Date.now().toString(),
-            timestamp: Date.now(),
-            musicId: parseInt(musicId),
-            musicTitle: title,
-            difficulty,
-            userPower,
-            deckBonus,
-            fires,
-            score: result.score,
-            pt: ptResult.pt,
-            eventRate: ptResult.eventRate,
-        };
-
-        setHistory(prev => [item, ...prev]);
-    };
-
-    const handleDeleteHistory = (id: string) => {
-        setHistory(prev => prev.filter(item => item.id !== id));
-    };
 
     // Get music meta for selected song + difficulty
     const selectedMeta = useMemo((): MusicMeta | null => {
@@ -174,19 +151,12 @@ export default function DeckComparatorClient() {
         });
     }, []);
 
-    // Handle calculation
-    const handleCalculate = useCallback(() => {
-        if (!selectedMeta) {
-            setError(t("page.deckComparator.errors.musicMetaRequired"));
-            return;
-        }
-        if (!userPower || userPower <= 0) {
-            setError(t("page.deckComparator.errors.invalidPower"));
-            return;
-        }
+    const calculation = useMemo((): Calculation | null => {
+        if (!isCalculating) return null;
+        if (!selectedMeta) return { error: t("page.deckComparator.errors.musicMetaRequired") };
+        if (!userPower || userPower <= 0) return { error: t("page.deckComparator.errors.invalidPower") };
 
         try {
-            setError(null);
             const calc = new MultiLivePTCalculator();
 
             // Set teammates
@@ -201,25 +171,54 @@ export default function DeckComparatorClient() {
             calc.setSkill6Mode(skill6Mode);
             calc.setSkill15Strategy(skill15Strategy);
 
-            const res = calc.calculate(userPower, userEffectiveness, selectedMeta);
-            setResult(res);
-
-            // PT calculation
-            const pt = calc.calculatePT(res, selectedMeta, deckBonus, fires);
-            setPtResult(pt);
+            const score = calc.calculate(userPower, userEffectiveness, selectedMeta);
+            return { result: score, ptResult: calc.calculatePT(score, selectedMeta, deckBonus, fires) };
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : t("page.deckComparator.errors.calculationFailedUnknown");
             const cause = err instanceof Error && typeof err.cause === "object" && err.cause !== null
                 ? err.cause as Record<string, string | number>
                 : undefined;
-            const translated = message.startsWith("page.deckComparator.")
-                ? t(message, cause)
-                : t("page.deckComparator.errors.calculationFailed", { message });
-            setError(translated);
-            setResult(null);
-            setPtResult(null);
+            return {
+                error: message.startsWith("page.deckComparator.")
+                    ? t(message, cause)
+                    : t("page.deckComparator.errors.calculationFailed", { message }),
+            };
         }
-    }, [selectedMeta, userPower, userEffectiveness, allSameTeammate, teammatePower, teammateEffectiveness, teammates, skill6Mode, skill15Strategy, deckBonus, fires, t]);
+    }, [isCalculating, selectedMeta, userPower, userEffectiveness, allSameTeammate, teammatePower, teammateEffectiveness, teammates, skill6Mode, skill15Strategy, deckBonus, fires, t]);
+
+    // While a number is being typed anew the last result stays, dimmed: it is not of these inputs.
+    const [lastResult, setLastResult] = useState<Calculation | null>(null);
+    if (calculation?.result && calculation !== lastResult) setLastResult(calculation);
+    const { result = null, ptResult = null } = (calculation?.result ? calculation : calculation && lastResult) ?? {};
+    const error = calculation?.error ?? null;
+    const isStale = result !== null && !calculation?.result;
+
+    const handleSaveHistory = () => {
+        if (!ptResult || !result || isStale || !musicId) return;
+
+        const music = musics.find(m => m.id.toString() === musicId);
+        const title = music ? music.title : t("page.deckComparator.fallbackMusicTitle", { id: musicId });
+
+        const item: HistoryItem = {
+            id: Date.now().toString(),
+            timestamp: Date.now(),
+            musicId: parseInt(musicId),
+            musicTitle: title,
+            difficulty,
+            userPower,
+            deckBonus,
+            fires,
+            score: result.score,
+            pt: ptResult.pt,
+            eventRate: ptResult.eventRate,
+        };
+
+        setHistory(prev => [item, ...prev]);
+    };
+
+    const handleDeleteHistory = (id: string) => {
+        setHistory(prev => prev.filter(item => item.id !== id));
+    };
 
     // Score breakdown colors
     const breakdownColors = {
@@ -481,7 +480,7 @@ export default function DeckComparatorClient() {
                         size="m"
                         fullWidth
                         icon={mdCalculate}
-                        onClick={handleCalculate}
+                        onClick={() => setIsCalculating(true)}
                         disabled={!selectedMeta}
                     >
                         {t("page.deckComparator.calculatePt")}
@@ -495,13 +494,13 @@ export default function DeckComparatorClient() {
 
                 {/* Results */}
                 {result && (
-                    <div className="dc-score-enter bg-surface-card border border-outline-variant/70 p-5 sm:p-6 rounded-md3-xl mb-6">
+                    <div aria-busy={isStale} className={`dc-score-enter bg-surface-card border border-outline-variant/70 p-5 sm:p-6 rounded-md3-xl mb-6 transition-opacity ${isStale ? "opacity-50" : ""}`}>
                         <div className="flex items-center justify-between mb-4">
                             <h2 className="type-title-l text-on-surface flex items-center gap-2">
                                 <Icon path={mdAnalytics} size={24} className="text-primary" />
                                 {t("page.deckComparator.resultsTitle")}
                             </h2>
-                            <Button type="button" variant="tonal" size="xs" icon={mdSave} onClick={handleSaveHistory}>
+                            <Button type="button" variant="tonal" size="xs" icon={mdSave} onClick={handleSaveHistory} disabled={isStale}>
                                 {t("page.deckComparator.saveResult")}
                             </Button>
                         </div>
@@ -688,7 +687,7 @@ export default function DeckComparatorClient() {
                                         variant="tonal"
                                         size="xs"
                                         onClick={() => handleDeleteHistory(item.id)}
-                                        className="absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                                        className="-mr-1 shrink-0 transition-opacity focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
                                         title={t("page.deckComparator.deleteHistory")}
                                     />
                                 </div>

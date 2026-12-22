@@ -1,8 +1,10 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { Button, IconButton, LinearProgress, LoadingIndicator, cn } from "@/components/md3";
 import { mdAdd, mdFullscreen, mdFullscreenExit, mdPause, mdPlayArrowFill, mdRemove, mdRestartAlt } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { useStageFullscreen } from "@/hooks/useStageFullscreen";
+import { TOP_LAYER_CLASS } from "@/lib/page-stage";
 import { IDENTITY_VIEW, MAX_ZOOM, isIdentityView, panBy, toNdc, zoomAbout, type Live2DView } from "@/lib/live2dViewer/view";
 import type { Live2DViewerPhase } from "./useLive2DViewer";
 
@@ -18,7 +20,6 @@ const STARMOE_MARK = {
     WebkitMaskRepeat: "no-repeat",
 } as const;
 
-const subscribeNever = () => () => {};
 
 interface Live2DModelStageProps {
     phase: Live2DViewerPhase;
@@ -51,24 +52,10 @@ export function Live2DModelStage({
 }: Live2DModelStageProps) {
     const { t } = useI18n();
     const frameRef = useRef<HTMLDivElement | null>(null);
-    const [fullscreen, setFullscreen] = useState(false);
-    const canFullscreen = useSyncExternalStore(subscribeNever, () => Boolean(document.fullscreenEnabled), () => false);
+    const { fullscreen, inPage, canFullscreen, toggleFullscreen } = useStageFullscreen(frameRef);
     const ready = phase.kind === "ready";
 
     useLive2DGestures(hostRef, ready, setView);
-
-    useEffect(() => {
-        const onChange = () => setFullscreen(document.fullscreenElement === frameRef.current);
-        document.addEventListener("fullscreenchange", onChange);
-        return () => document.removeEventListener("fullscreenchange", onChange);
-    }, []);
-
-    const toggleFullscreen = useCallback(() => {
-        const frame = frameRef.current;
-        if (!frame) return;
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-        else void frame.requestFullscreen().catch(() => {});
-    }, []);
 
     return (
         <div
@@ -76,8 +63,8 @@ export function Live2DModelStage({
             role="region"
             aria-label={t("page.live2d.stage")}
             className={cn(
-                "@container relative w-full overflow-hidden bg-linear-to-b from-surface-container-highest to-surface-container-low",
-                fullscreen ? "h-screen" : cn("rounded-md3-xl", className),
+                "@container overflow-hidden bg-linear-to-b from-surface-container-highest to-surface-container-low",
+                inPage ? TOP_LAYER_CLASS : cn("relative w-full", fullscreen ? "h-screen" : cn("rounded-md3-xl", className)),
             )}
         >
             {background && (
@@ -142,6 +129,17 @@ export function Live2DModelStage({
                         )}
                     </div>
                 </div>
+            )}
+
+            {/* Without the toolbar, a phone filling the page has no other way out. */}
+            {inPage && !ready && (
+                <IconButton
+                    icon={mdFullscreenExit}
+                    label={t("page.live2d.exitFullscreen")}
+                    variant="tonal"
+                    onClick={toggleFullscreen}
+                    className="absolute right-3 top-3 z-20"
+                />
             )}
 
             {phase.kind === "idle" && empty && <StageMessage>{empty}</StageMessage>}

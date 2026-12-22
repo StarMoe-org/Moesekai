@@ -44,6 +44,8 @@ export const koKRMessages = {
             reset: "초기화",
             copy: "복사",
             copyLinkFailed: "복사하지 못했습니다. 링크를 직접 복사해 주세요: {link}",
+            previousItem: "이전",
+            nextItem: "다음",
             copyUnavailable: "복사하지 못했습니다. 텍스트를 선택해 직접 복사해 주세요",
             copyTextFailed: "복사하지 못했습니다. 직접 복사해 주세요: {text}",
             copiedText: "복사했습니다: {text}",
@@ -1414,6 +1416,7 @@ export const koKRMessages = {
                     draftsUnavailable: "이 브라우저에서는 로컬 초안 저장소를 사용할 수 없습니다(시크릿 모드 등). .msk 스크립트 다운로드를 이용해 주세요.",
                 },
             },
+            safariNote: "Safari는 7일 동안 방문하지 않은 사이트의 데이터를 이곳의 초안까지 포함해 삭제합니다. .msk 파일로 내보내거나 커뮤니티에 게시해 주세요.",
             communityPlayer: {
                 viewOriginalPost: "원본 글",
                 copied: "복사됨",
@@ -1860,6 +1863,21 @@ export const koKRMessages = {
             }
         },
         patreon: {
+            heading: "moesekai 후원하기",
+            donate: {
+                title: "후원",
+                noteLabel: "안내: ",
+                note: "애발전(Afdian) / Ko-fi로 후원하시면 플랫폼 닉네임이 아래 후원자 목록에 자동으로 표시됩니다.",
+                upgraded: "moesekai의 서버는 이미 증설 및 업그레이드되었습니다. 후원하지 않으셔도 계속 응원해 주신다면 운영을 이어 가겠습니다!",
+                afdian: "중국 내 후원 창구입니다(WeChat Pay / Alipay 등).",
+                afdianAction: "애발전(Afdian)에서 후원하기",
+                kofi: "해외 후원 창구입니다. 국제 결제 수단을 지원합니다.",
+                otherTitle: "다른 방법으로 후원하기",
+                serverLabel: "서버 후원: ",
+                server: "시세보다 저렴하게 임대하거나 무료로 제공해 주실 수 있는 서버가 있다면 연락해 주세요!",
+                serverNeeds: "현재 moesekai에 필요한 것: 저장 공간 ≈ 대역폭 > 메모리 / 코어",
+                group: "공식 QQ 그룹 {id}에서 사이트 의견을 보내고, 개발자와 소통하고, moesekai의 최신 소식을 받아 보세요!",
+            },
             sponsors: {
                 title: "후원자 목록",
                 afdianHint: "애발전(Afdian) / Ko-fi로 후원하시면 닉네임이 자동으로 여기에 표시됩니다(애발전은 1시간마다, Ko-fi는 실시간 갱신).",
@@ -1877,6 +1895,8 @@ export const koKRMessages = {
             subtitle: "Moesekai 릴리스 노트",
             latest: "최신",
             empty: "아직 변경 기록이 없습니다",
+            commits: "최근 커밋",
+            more: "더 보기",
         },
         privacy: {
             title: "개인정보 처리방침",
@@ -4717,7 +4737,7 @@ export const koKRMessages = {
             description: "게임 계정을 관리하세요. 모든 데이터는 이 브라우저에만 저장됩니다",
             toolQuickLinks: "도구 바로가기",
             toolQuickLinksHint: "연동된 계정은 아래 도구에서 바로 골라 쓸 수 있습니다",
-            goTo: "바로 가기 →",
+            goTo: "바로 가기",
             tools: {
                 deckRecommend: {
                     title: "덱 추천",
@@ -5444,6 +5464,7 @@ export const koKRMessages = {
                 popular: "인기",
                 trend: "트렌드",
                 recommend: "추천",
+                new_arrival: "최신",
                 top: "TOP"
             },
             top: {

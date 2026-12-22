@@ -46,6 +46,8 @@ export const zhCNMessages = {
             reset: "重置",
             copy: "复制",
             copyLinkFailed: "复制失败，请手动复制链接：{link}",
+            previousItem: "上一个",
+            nextItem: "下一个",
             copyUnavailable: "复制失败，请选中文字后手动复制",
             copyTextFailed: "复制失败，请手动复制：{text}",
             copiedText: "已复制：{text}",
@@ -1416,6 +1418,7 @@ export const zhCNMessages = {
                     draftsUnavailable: "当前浏览器无法访问本地草稿存储（可能处于无痕模式），请改用下载 .msk 剧本。",
                 },
             },
+            safariNote: "Safari 会清除七天未访问的网站数据，包括这里的草稿。请及时导出 .msk 文件，或发布到社区。",
             communityPlayer: {
                 viewOriginalPost: "查看原帖",
                 copied: "已复制",
@@ -1862,6 +1865,21 @@ export const zhCNMessages = {
             },
         },
         patreon: {
+            heading: "支持 moesekai!",
+            donate: {
+                title: "赞助",
+                noteLabel: "提示：",
+                note: "通过爱发电 / Ko-fi 赞助后，你的平台昵称会自动出现在下方赞助者名单中，无需再附言个人ID。",
+                upgraded: "目前 moesekai 的服务器已进行过增加/升级，哪怕你不进行赞助，只要你一直支持我们，我们都会持续进行运营的！",
+                afdian: "国内赞助通道，支持微信 / 支付宝等方式。",
+                afdianAction: "在爱发电支持我们",
+                kofi: "海外赞助通道，支持国际支付方式。",
+                otherTitle: "你也可以以其它形式支持我们",
+                serverLabel: "服务器赞助：",
+                server: "如果你有服务器愿意低于市场价租赁/免费赞助我们 也可以联系我们！",
+                serverNeeds: "moesekai目前的需求：存储≈带宽＞内存/核心",
+                group: "你可以加入我们的官方用户群 {id} 进行网站反馈，与开发者交流，获取 moesekai 的最新动态！",
+            },
             sponsors: {
                 title: "赞助者名单",
                 afdianHint: "通过爱发电 / Ko-fi 赞助后，你的昵称会自动出现在这里（爱发电每小时更新，Ko-fi 实时更新）。",
@@ -1879,6 +1897,8 @@ export const zhCNMessages = {
             subtitle: "Moesekai 的版本更新记录",
             latest: "最新",
             empty: "暂无更新记录",
+            commits: "近期提交",
+            more: "展开更多",
         },
         privacy: {
             title: "隐私政策",
@@ -4695,7 +4715,7 @@ export const zhCNMessages = {
             description: "管理你的游戏账号，所有数据仅保存在浏览器本地",
             toolQuickLinks: "工具快捷入口",
             toolQuickLinksHint: "已绑定的账号可在以下工具中快速选择使用",
-            goTo: "前往 →",
+            goTo: "前往",
             tools: {
                 deckRecommend: {
                     title: "组卡推荐器",
@@ -5398,7 +5418,7 @@ export const zhCNMessages = {
                 baijingTop: "百景 TOP",
                 server: "Server",
                 notProvided: "未提供",
-                noImage: "No Image",
+                noImage: "暂无图片",
                 uid: "UID",
                 jsonUrl: "JSON URL",
                 jsonFile: "JSON 文件",
@@ -5422,6 +5442,7 @@ export const zhCNMessages = {
                 popular: "人气",
                 trend: "趋势",
                 recommend: "推荐",
+                new_arrival: "最新",
                 top: "TOP",
             },
             top: {

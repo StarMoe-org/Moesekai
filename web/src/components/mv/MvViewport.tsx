@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, EmptyState, Icon, IconButton, LinearProgress, Slider, cn } from "@/components/md3";
 import { mdFullscreen, mdFullscreenExit, mdPauseFill, mdPlayArrowFill, mdSmartDisplay, mdWandShine } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { useStageFullscreen } from "@/hooks/useStageFullscreen";
+import { TOP_LAYER_CLASS } from "@/lib/page-stage";
 import { isStalled } from "@/lib/costume3d/request";
 import { MvStage, MvStageError, mvFailureOf, type MvFailure, type MvStageLoad, type MvStageNotes, type MvStagePhase } from "@/lib/mv/stage";
 
@@ -87,8 +89,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
     const [playback, setPlayback] = useState<Playback>(IDLE);
     const [loadState, setLoadState] = useState<LoadState | null>(null);
     const [attempt, setAttempt] = useState(0);
-    const [fullscreen, setFullscreen] = useState(false);
-    const [canFullscreen, setCanFullscreen] = useState(false);
+    const { fullscreen, inPage, canFullscreen, toggleFullscreen, leavePage } = useStageFullscreen(rootRef);
     const notesRef = useRef(onNotes);
     useEffect(() => {
         notesRef.current = onNotes;
@@ -117,6 +118,8 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
             // No WebGL 2 context (hardware acceleration off, an old browser, too many contexts):
             // only the stage gives way, not the page around it.
             console.warn("[mv] WebGL 2 unavailable", error);
+            // There is nothing left that could fill the page.
+            leavePage();
             // what the browser offers is only known here, after mounting
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setWebglUnavailable(!(error instanceof MvStageError) || error.reason === "webgl2");
@@ -125,13 +128,12 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
         const unsubscribe = made.subscribe(() => setPlayback({ ready: made.ready, playing: made.playing, duration: made.duration, lost: made.contextIsLost, failed: made.failed, post: made.postProcessing }));
         setStage(made);
         setPlayback(IDLE);
-        setCanFullscreen(document.fullscreenEnabled === true);
         return () => {
             unsubscribe();
             setStage(null);
             made.dispose();
         };
-    }, [generation]);
+    }, [generation, leavePage]);
 
     useEffect(() => {
         if (!stage) return;
@@ -172,12 +174,6 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
         return () => controller.abort();
     }, [stage, load, attempt]);
 
-    useEffect(() => {
-        const changed = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === rootRef.current);
-        document.addEventListener("fullscreenchange", changed);
-        return () => document.removeEventListener("fullscreenchange", changed);
-    }, []);
-
     const position = usePosition(stage, playback.playing);
     // What is known of the video asked for now; of one asked for before, or of a stage that is gone, nothing counts.
     const current = load && loadState?.stage === stage && loadState.load === load && loadState.attempt === attempt ? loadState : null;
@@ -210,13 +206,6 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
         if (stage && stage.postProcessing !== null) stage.switchPostProcessing(!stage.postProcessing);
     }, [stage]);
 
-    const toggleFullscreen = useCallback(() => {
-        const root = rootRef.current;
-        if (!root) return;
-        if (document.fullscreenElement === root) void document.exitFullscreen();
-        else void root.requestFullscreen().catch(() => {});
-    }, []);
-
     const shortcutsId = useId();
     const onKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
         if (!stage || !usable || event.target !== event.currentTarget) return;
@@ -243,7 +232,7 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
     }
 
     return (
-        <div ref={rootRef} className={cn("relative aspect-video overflow-hidden rounded-md3-lg [&:fullscreen]:rounded-none", notice ? "bg-surface-container" : "bg-scrim", className)}>
+        <div ref={rootRef} className={cn(inPage ? TOP_LAYER_CLASS : "relative aspect-video rounded-md3-lg [&:fullscreen]:rounded-none", "overflow-hidden", notice ? "bg-surface-container" : "bg-scrim", className)}>
             {/* The stage is operated by clicks and keys, which its description names. */}
             <div
                 ref={hostRef}
@@ -282,6 +271,17 @@ export function MvViewport({ load, label, onNotes, onPostProcessing, onFrameTime
                     {notice.detail && <div className="max-w-md break-all type-body-s text-on-surface-variant">{notice.detail}</div>}
                     {notice.retry && <Button variant="tonal" className="shrink-0" onClick={notice.retry}>{t("page.mv.status.retry")}</Button>}
                 </div>
+            )}
+
+            {/* Without the controls, a phone filling the page has no other way out. */}
+            {inPage && !usable && (
+                <IconButton
+                    icon={mdFullscreenExit}
+                    label={t("page.mv.controls.exitFullscreen")}
+                    variant="tonal"
+                    onClick={toggleFullscreen}
+                    className="absolute right-3 top-3 z-10"
+                />
             )}
 
             {/* Over the first picture only: one that was paused on is there to be looked at. It keeps clear of the controls, which a phone's stage leaves little room above. */}

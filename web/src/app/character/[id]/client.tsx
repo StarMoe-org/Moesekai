@@ -30,6 +30,7 @@ import ColorPreview from "@/components/helpers/ColorPreview";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
 import { formatCharacterDisplayName } from "@/lib/character-name";
 import { Button, EmptyState, Icon, LoadingState, PageContainer, SectionCard, SegmentedButton, Surface } from "@/components/md3";
 import { mdArrowBack, mdBadge, mdFace, mdPerson, mdPlayingCards, mdZoomIn } from "@/components/md3/icons";
@@ -394,10 +395,19 @@ export default function CharacterDetailClient() {
                 </div>
             </div>
 
+            {Number.isFinite(id) && <DetailPager kind="character" id={id} />}
+
             {/* Community Comments & Related Posts */}
             {Number.isFinite(id) && (
                 <EntityCommunitySection targetType="character" targetId={id} />
             )}
+
+            {/* Back Button */}
+            <div className="mt-12 text-center">
+                <Button variant="tonal" icon={mdArrowBack} href="/character">
+                    {t("page.character.backToList")}
+                </Button>
+            </div>
         </PageContainer>
     );
 }

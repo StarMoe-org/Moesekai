@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { getServerDisplayCode } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import { holdPageBehindStage, lowerFromTopLayer, raiseToTopLayer } from "@/lib/page-stage";
 import type { ServerType } from "@/lib/account-servers";
 import { setAudioSession } from "@/lib/audio-session";
 import { isAppleMobile } from "@/lib/platform";
@@ -164,7 +165,7 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     /** The full screen is the page's own top layer, not the browser's. */
     const [inPage, setInPage] = useState(false);
     /** What the page's scrolling was before the top layer. */
-    const pageOverflowRef = useRef<string | null>(null);
+    const letPageGoRef = useRef<(() => void) | null>(null);
     /** Counts what was last asked for: a start the browser held back gives way to anything later. */
     const playRequestRef = useRef(0);
     const wantsPlayRef = useRef(false);
@@ -184,14 +185,10 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     const ratio = sseWebAspectRatio(settings);
 
     const leaveInPage = useCallback(() => {
-        const stage = stageRef.current;
-        if (stage?.hasAttribute("popover")) {
-            stage.hidePopover();
-            stage.removeAttribute("popover");
-        }
-        if (pageOverflowRef.current === null) return;
-        document.documentElement.style.overflow = pageOverflowRef.current;
-        pageOverflowRef.current = null;
+        lowerFromTopLayer(stageRef.current);
+        if (!letPageGoRef.current) return;
+        letPageGoRef.current();
+        letPageGoRef.current = null;
         setInPage(false);
         setFullscreen(false);
     }, []);
@@ -541,11 +538,8 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     /** The top layer: over the page and out of the window the stage may be in, whatever moves or scales that. */
     const enterInPage = () => {
         const stage = stageRef.current;
-        if (!stage || typeof stage.showPopover !== "function" || !playerRef.current) return;
-        stage.setAttribute("popover", "manual");
-        stage.showPopover();
-        pageOverflowRef.current = document.documentElement.style.overflow;
-        document.documentElement.style.overflow = "hidden";
+        if (!stage || !playerRef.current || !raiseToTopLayer(stage)) return;
+        letPageGoRef.current = holdPageBehindStage();
         setInPage(true);
         setFullscreen(true);
         // a touch has no hover: the way out is shown first

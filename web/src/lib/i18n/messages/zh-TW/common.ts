@@ -39,6 +39,8 @@ export const zhTWCommon = {
         reset: "重設",
         copy: "複製",
         copyLinkFailed: "複製失敗，請手動複製連結：{link}",
+        previousItem: "上一個",
+        nextItem: "下一個",
         copyUnavailable: "複製失敗，請選取文字後手動複製",
         copyTextFailed: "複製失敗，請手動複製：{text}",
         copiedText: "已複製：{text}",

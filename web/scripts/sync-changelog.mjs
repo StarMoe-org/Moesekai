@@ -15,8 +15,11 @@ const jsonTarget = path.join(webRoot, "src/data/changelog-build.json");
 const markdown = readFileSync(existsSync(source) ? source : markdownTarget, "utf8");
 let commits = existsSync(jsonTarget) ? JSON.parse(readFileSync(jsonTarget, "utf8")).commits : [];
 try {
-    // The record/field delimiters are stripped by git from commit subjects.
-    const raw = execFileSync("git", ["log", "-300", "--format=%H%x00%cs%x00%s%x00"], { cwd: repo, encoding: "utf8" });
+    // The record/field delimiters are stripped by git from commit subjects. Merges repeat what they
+    // merge, and the data updates are the same line several times a day.
+    const raw = execFileSync("git", [
+        "log", "-300", "--no-merges", "--invert-grep", "--grep=^chore: update master data", "--grep=^chore: update SweetSea song data", "--format=%H%x00%cs%x00%s%x00",
+    ], { cwd: repo, encoding: "utf8" });
     commits = raw.split("\n").filter(Boolean).map((line) => {
         const [sha, date, subject] = line.split("\0");
         return { sha, date, subject };

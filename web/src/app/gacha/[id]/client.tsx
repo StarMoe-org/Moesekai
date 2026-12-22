@@ -7,6 +7,7 @@ import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
 import { ICardInfo, IGachaInfo, IGachaDetail, GACHA_TYPE_LABEL_KEYS, isTrainableCard, getCardDefaultTrainedStatus, IGachaBehavior, IGachaCardRarityRate, isWishGacha } from "@/types/types";
 import { getCharacterIconUrl, getGachaLogoUrl, getGachaScreenUrl } from "@/lib/assets";
 import { getCharacterName } from "@/lib/i18n";
@@ -1489,6 +1490,8 @@ export default function GachaDetailClient() {
                         <DetailPageAdCard hidden={isScreenshotMode} />
                     </div>
                 </div>
+
+                {!isScreenshotMode && gacha && <DetailPager kind="gacha" id={gacha.id} />}
 
                 {/* Community Comments & Related Posts (hidden in screenshot mode) */}
                 {!isScreenshotMode && gacha && (

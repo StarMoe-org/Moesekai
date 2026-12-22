@@ -1,15 +1,16 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import MainLayout from "@/components/MainLayout";
 import ExternalLink from "@/components/ExternalLink";
 import { useI18n } from "@/contexts/I18nContext";
-import { PageContainer, PageHeader, Surface } from "@/components/md3";
-import type { ChangelogEntry } from "@/lib/changelog";
+import { Button, PageContainer, PageHeader, SectionCard, Surface } from "@/components/md3";
+import type { ChangelogCommit, ChangelogEntry } from "@/lib/changelog";
 
 const GITHUB_BLOB_BASE = "https://github.com/StarMoe-org/Moesekai/blob/main/";
+const GITHUB_COMMIT_BASE = "https://github.com/StarMoe-org/Moesekai/commit/";
 
 // Relative repo links (e.g. docs/VERSIONING.md) only resolve on GitHub.
 function resolveHref(href: string | undefined): string {
@@ -58,7 +59,49 @@ const markdownComponents = {
     ),
 };
 
-export default function ChangelogClient({ entries }: { entries: ChangelogEntry[] }) {
+/** Commits shown at first, and added with each press. */
+const COMMIT_PAGE = 20;
+
+function CommitList({ commits }: { commits: ChangelogCommit[] }) {
+    const { t } = useI18n();
+    const [count, setCount] = useState(COMMIT_PAGE);
+    const days = new Map<string, ChangelogCommit[]>();
+    for (const commit of commits.slice(0, count)) {
+        const day = days.get(commit.date);
+        if (day) day.push(commit);
+        else days.set(commit.date, [commit]);
+    }
+    return (
+        <SectionCard title={t("page.changelog.commits")} className="mt-4">
+            <div className="space-y-4">
+                {Array.from(days, ([date, entries]) => (
+                    <section key={date} aria-label={date}>
+                        <h3 className="mb-1 type-label-l tabular-nums text-on-surface-variant">{date}</h3>
+                        <ul className="space-y-1">
+                            {entries.map(({ sha, subject }) => (
+                                <li key={sha} className="flex items-baseline gap-3 type-body-m text-on-surface">
+                                    <ExternalLink href={`${GITHUB_COMMIT_BASE}${sha}`} className="focus-ring shrink-0 rounded-md3-xs font-mono type-label-m text-primary hover:underline">
+                                        {sha.slice(0, 7)}
+                                    </ExternalLink>
+                                    <span className="min-w-0 [overflow-wrap:anywhere]">{subject}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                ))}
+            </div>
+            {count < commits.length && (
+                <div className="mt-4 text-center">
+                    <Button variant="text" onClick={() => setCount((shown) => shown + COMMIT_PAGE)}>
+                        {t("page.changelog.more")}
+                    </Button>
+                </div>
+            )}
+        </SectionCard>
+    );
+}
+
+export default function ChangelogClient({ releases, commits }: { releases: ChangelogEntry[]; commits: ChangelogCommit[] }) {
     const { t } = useI18n();
 
     return (
@@ -66,13 +109,13 @@ export default function ChangelogClient({ entries }: { entries: ChangelogEntry[]
             <PageContainer className="z-10 max-w-3xl flex-grow">
                 <PageHeader title={t("page.changelog.title")} description={t("page.changelog.subtitle")} />
 
-                {entries.length === 0 ? (
+                {releases.length === 0 && commits.length === 0 ? (
                     <Surface tone="card" className="p-6 type-body-l text-on-surface-variant">
                         {t("page.changelog.empty")}
                     </Surface>
                 ) : (
                     <div className="space-y-4">
-                        {entries.map((entry, index) => (
+                        {releases.map((entry, index) => (
                             <Surface key={`${entry.title}-${index}`} tone="card" className="p-6 sm:p-8">
                                 <div className="mb-4 flex flex-wrap items-center gap-2">
                                     <h2 className="type-title-l text-on-surface">{entry.title}</h2>
@@ -89,6 +132,7 @@ export default function ChangelogClient({ entries }: { entries: ChangelogEntry[]
                         ))}
                     </div>
                 )}
+                {commits.length > 0 && <CommitList commits={commits} />}
             </PageContainer>
         </MainLayout>
     );

@@ -7,6 +7,7 @@ import Link from "@/components/LocalizedLink";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
 import AudioDownloadButton from "@/components/common/AudioDownloadButton";
 import { useExclusiveAudio } from "@/hooks/useExclusiveAudio";
 import {
@@ -555,8 +556,8 @@ export default function MusicDetailPage() {
 
                 {/* Two columns on desktop: the jacket and the wide chart analysis on the
                     left, the info cards on the right, so neither column runs on alone.
-                    On mobile the columns dissolve (display: contents) and order-* puts
-                    the chart analysis right after the difficulty card. */}
+                    On mobile the columns dissolve (display: contents) and order-* puts what
+                    one comes for first: difficulty, listening, the chart; then the data. */}
                 <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
                     {/* Left Column: Jacket Image, Chart Analysis */}
                     <div className="contents lg:flex lg:flex-col lg:gap-6">
@@ -580,7 +581,7 @@ export default function MusicDetailPage() {
 
                         {/* Chart Analysis Card */}
                         {selectedDifficultyInfo && (
-                            <div className="order-5">
+                            <div className="order-4 lg:order-5">
                                 <ChartAnalysisCard
                                     musicId={musicId}
                                     difficulty={selectedDifficulty}
@@ -595,7 +596,7 @@ export default function MusicDetailPage() {
                     {/* Right Column: Info Cards */}
                     <div className="contents lg:flex lg:flex-col lg:gap-6">
                         {/* Basic Info Card */}
-                        <div className="order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                        <div className="order-5 lg:order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                             <SectionTitle icon={mdInfo}>{t("page.music.basicInfo")}</SectionTitle>
                             <div className="divide-y divide-outline-variant">
                                 <InfoRow label="ID" value={`#${music.id}`} />
@@ -704,7 +705,7 @@ export default function MusicDetailPage() {
 
                         {/* Original MVs and database entries (SweetSea) */}
                         {extra && ((extra.mv?.length ?? 0) > 0 || (extra.db?.length ?? 0) > 0) && (
-                            <div className="order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                            <div className="order-7 lg:order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                 <SectionTitle icon={mdLink}>{t("page.music.extra.title")}</SectionTitle>
                                 <div className="divide-y divide-outline-variant">
                                     {(extra.mv?.length ?? 0) > 0 && (
@@ -762,7 +763,7 @@ export default function MusicDetailPage() {
 
                         {/* Ranking Card */}
                         {rankings && (
-                            <div className="order-3 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                            <div className="order-6 lg:order-3 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                 <SectionTitle icon={mdBarChart}>{t("page.music.metaRanking")}</SectionTitle>
 
                                 {/* Category Tabs */}
@@ -817,7 +818,7 @@ export default function MusicDetailPage() {
                         )}
 
                         {/* Difficulty Card */}
-                        <div className="order-4 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                        <div className="order-2 lg:order-4 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                             <SectionTitle icon={mdLibraryMusic}>{t("page.music.difficultyInfo")}</SectionTitle>
 
                             {/* Difficulty Grid */}
@@ -895,7 +896,7 @@ export default function MusicDetailPage() {
 
                         {/* Vocals Card */}
                         {vocals.length > 0 && (
-                            <div className="order-6 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                            <div className="order-3 lg:order-6 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                 <SectionTitle icon={mdMic}>{t("page.music.vocalVersions", { seconds: Math.round((music.fillerSec || 0) * 10) / 10 })}</SectionTitle>
                                 <div className="divide-y divide-outline-variant max-h-96 overflow-y-auto">
                                     {vocals.map((vocal) => (
@@ -916,7 +917,7 @@ export default function MusicDetailPage() {
 
                         {/* Related Events Card */}
                         {relatedEvents.length > 0 && (
-                            <div className="order-7 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                            <div className="order-8 lg:order-7 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                 <SectionTitle icon={mdCalendarMonth}>{t("page.music.relatedEvents")}</SectionTitle>
                                 <div className="p-4 pt-2 space-y-3">
                                     {relatedEvents.map((event) => (
@@ -953,11 +954,13 @@ export default function MusicDetailPage() {
                             </div>
                         )}
 
-                        <div className="order-8 empty:hidden">
+                        <div className="order-9 lg:order-8 empty:hidden">
                             <DetailPageAdCard hidden={isScreenshotMode} />
                         </div>
                     </div>
                 </div>
+
+                {!isScreenshotMode && <DetailPager kind="music" id={musicId} />}
 
                 {/* Community Comments & Related Posts (hidden in screenshot mode) */}
                 {!isScreenshotMode && Number.isFinite(musicId) && (

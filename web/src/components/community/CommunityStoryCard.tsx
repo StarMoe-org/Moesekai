@@ -72,8 +72,8 @@ export function CommunityStoryCard({
     return (
         <div
             className={cn(
-                "flex flex-col justify-between gap-3 rounded-md3-lg border border-primary/25 bg-surface-container-high/60 sm:flex-row sm:items-center",
-                compact ? "p-3" : "p-4",
+                "flex justify-between gap-3 rounded-md3-lg border border-primary/25 bg-surface-container-high/60",
+                compact ? "items-center p-3" : "flex-col p-4 sm:flex-row sm:items-center",
                 className,
             )}
         >
@@ -121,7 +121,7 @@ export function CommunityStoryCard({
                 </div>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
+            <div className={cn("flex shrink-0 flex-wrap items-center gap-2", !compact && "self-start sm:self-center")}>
                 <Button
                     variant="filled"
                     size={compact ? "s" : "m"}

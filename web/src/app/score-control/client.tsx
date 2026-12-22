@@ -1237,20 +1237,30 @@ export default function ScoreControlClient() {
                                                                     )}
                                                                 </div>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={!cfg.disable} onChange={(e) => updateDbCardConfig(rk.key, 'disable', !e.target.checked)} className="dr-checkbox" />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.disable")}`} checked={!cfg.disable} onChange={(e) => updateDbCardConfig(rk.key, 'disable', !e.target.checked)} className="dr-checkbox" />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.rankMax} onChange={(e) => updateDbCardConfig(rk.key, 'rankMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.maxLevel")}`} checked={cfg.rankMax} onChange={(e) => updateDbCardConfig(rk.key, 'rankMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.episodeRead} onChange={(e) => updateDbCardConfig(rk.key, 'episodeRead', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.episodes")}`} checked={cfg.episodeRead} onChange={(e) => updateDbCardConfig(rk.key, 'episodeRead', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.masterMax} onChange={(e) => updateDbCardConfig(rk.key, 'masterMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.maxMaster")}`} checked={cfg.masterMax} onChange={(e) => updateDbCardConfig(rk.key, 'masterMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.skillMax} onChange={(e) => updateDbCardConfig(rk.key, 'skillMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.maxSkill")}`} checked={cfg.skillMax} onChange={(e) => updateDbCardConfig(rk.key, 'skillMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
                                                         </tr>
                                                     );

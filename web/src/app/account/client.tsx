@@ -39,6 +39,7 @@ import {
     mdSync,
 } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { useForgetsAfterAWeek } from "@/lib/platform";
 import { useStarMoeAccountSync } from "@/hooks/useStarMoeAccountSync";
 import {
     clearAllAccounts,
@@ -67,6 +68,7 @@ export default function AccountClient() {
     const saved = useStarMoeAccountSync();
     const { accounts, active } = useGameAccounts();
     const signedIn = login.status === "signed-in";
+    const forgetsAfterAWeek = useForgetsAfterAWeek();
     const communitySession = useCommunitySession({ eager: signedIn });
     const savedReady = signedIn && saved.status === "ready";
 
@@ -347,6 +349,7 @@ export default function AccountClient() {
                         </Button>
                         <p className="mt-4 type-body-s text-on-surface-variant">
                             {signedIn ? t("page.account.device.noticeSignedIn") : t("page.account.device.noticeGuest")}
+                            {!signedIn && forgetsAfterAWeek && ` ${t("page.account.device.noticeSafari")}`}
                         </p>
                     </SectionCard>
                 </div>

@@ -7,6 +7,7 @@ import Link from "@/components/LocalizedLink";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
 import AudioDownloadButton from "@/components/common/AudioDownloadButton";
 import { useExclusiveAudio } from "@/hooks/useExclusiveAudio";
 import { useI18n } from "@/contexts/I18nContext";
@@ -743,6 +744,8 @@ export default function EventDetailPage() {
                     </div>
                 </div>
 
+                {!isScreenshotMode && <DetailPager kind="events" id={eventId} />}
+
                 {/* Community Comments & Related Posts (hidden in screenshot mode) */}
                 {!isScreenshotMode && Number.isFinite(eventId) && (
                     <EntityCommunitySection targetType="event" targetId={eventId} />
@@ -806,7 +809,7 @@ function EventLinkCard({
 function EventBgmPlayer({ event, assetSource }: { event: IEventInfo; assetSource: AssetSourceType }) {
     const { t } = useI18n();
     const audioUrl = getEventBgmUrl(event.assetbundleName, assetSource);
-    const { isPlaying, progress, duration, toggle: togglePlay, seek: handleSeek } = useExclusiveAudio(audioUrl, { volume: 0.5 });
+    const { isPlaying, progress, duration, toggle: togglePlay, seek: handleSeek } = useExclusiveAudio(audioUrl);
 
     const formatTime = (time: number) => {
         const mins = Math.floor(time / 60);

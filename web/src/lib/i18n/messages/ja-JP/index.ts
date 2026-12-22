@@ -46,6 +46,8 @@ export const jaJPMessages = {
       reset: 'リセット',
       copy: 'コピー',
       copyLinkFailed: 'コピーできませんでした。リンクを手動でコピーしてください：{link}',
+      previousItem: '前へ',
+      nextItem: '次へ',
       copyUnavailable: 'コピーできませんでした。テキストを選択して手動でコピーしてください',
       copyTextFailed: 'コピーできませんでした。手動でコピーしてください：{text}',
       copiedText: 'コピーしました：{text}',
@@ -1416,6 +1418,7 @@ export const jaJPMessages = {
             draftsUnavailable: "このブラウザではローカル下書き保存を利用できません（プライベートモード等）。.msk のダウンロードをお試しください。",
           },
         },
+        safariNote: 'Safari は、7日間アクセスのないサイトのデータを、ここの下書きも含めて削除します。.msk ファイルとして書き出すか、コミュニティに公開してください。',
         communityPlayer: {
           viewOriginalPost: "元の投稿",
           copied: "コピーしました",
@@ -1862,6 +1865,21 @@ export const jaJPMessages = {
       }
     },
     patreon: {
+      heading: 'moesekai を支援する',
+      donate: {
+        title: 'スポンサー',
+        noteLabel: 'ご案内：',
+        note: '爱发电（Afdian）/ Ko-fi でご支援いただくと、プラットフォームのニックネームが下のスポンサー一覧に自動で表示されます。',
+        upgraded: 'moesekai のサーバーはすでに増設・強化されています。ご支援がなくても、応援してくださる限り運営を続けていきます！',
+        afdian: '中国国内向けの支援窓口です（WeChat Pay / Alipay など）。',
+        afdianAction: '爱发电（Afdian）で支援する',
+        kofi: '海外向けの支援窓口です。国際的な決済方法に対応しています。',
+        otherTitle: 'ほかの方法で支援する',
+        serverLabel: 'サーバーの提供：',
+        server: '市場価格より安く貸していただける、または無償で提供していただけるサーバーをお持ちの方は、ぜひご連絡ください！',
+        serverNeeds: 'moesekai が現在必要としているもの：ストレージ≈帯域＞メモリ／コア',
+        group: '公式 QQ グループ {id} では、サイトへのフィードバックや開発者との交流、moesekai の最新情報の確認ができます。',
+      },
       sponsors: {
         title: 'スポンサー一覧',
         afdianHint: '爱发电（Afdian）/ Ko-fi で支援すると、あなたのニックネームが自動でここに表示されます（Afdianは1時間ごと、Ko-fiはリアルタイム更新）。',
@@ -1878,7 +1896,9 @@ export const jaJPMessages = {
       title: '更新履歴',
       subtitle: 'Moesekai のリリースノート',
       latest: '最新',
-      empty: '更新履歴はまだありません'
+      empty: '更新履歴はまだありません',
+      commits: '最近のコミット',
+      more: 'さらに表示'
     },
     privacy: {
       title: 'プライバシーポリシー',
@@ -4719,7 +4739,7 @@ export const jaJPMessages = {
       description: 'ゲームアカウントを管理します。データはすべてこのブラウザ内にのみ保存されます。',
       toolQuickLinks: 'ツールへのショートカット',
       toolQuickLinksHint: '下のツールでは、連携済みのアカウントをすぐに選択できます',
-      goTo: '開く →',
+      goTo: '開く',
       tools: {
         deckRecommend: {
           title: '編成おすすめ',
@@ -5422,7 +5442,7 @@ export const jaJPMessages = {
         baijingTop: 'Top Entry',
         server: 'サーバー',
         notProvided: 'Not provided',
-        noImage: 'No Image',
+        noImage: '画像なし',
         uid: 'UID',
         jsonUrl: 'JSON URL',
         jsonFile: 'JSON File',
@@ -5446,6 +5466,7 @@ export const jaJPMessages = {
         popular: 'Popular',
         trend: 'Trending',
         recommend: 'Recommended',
+        new_arrival: '新着',
         top: 'TOP'
       },
       top: {

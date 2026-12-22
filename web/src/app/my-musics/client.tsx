@@ -623,7 +623,9 @@ function MyMusicsContent() {
         />
     );
 
-    useQuickFilter(t("page.myMusics.filterTitle"), quickFilterContent, [
+    // Nothing to filter until there is an account.
+    useQuickFilter(t("page.myMusics.filterTitle"), accounts.length > 0 ? quickFilterContent : null, [
+        accounts.length,
         selectedTag,
         selectedCategories,
         selectedDifficulty,

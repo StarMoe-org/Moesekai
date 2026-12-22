@@ -46,6 +46,8 @@ export const enUSMessages = {
             reset: "Reset",
             copy: "Copy",
             copyLinkFailed: "Could not copy. Please copy the link yourself: {link}",
+            previousItem: "Previous",
+            nextItem: "Next",
             copyUnavailable: "Could not copy. Please select the text and copy it by hand.",
             copyTextFailed: "Could not copy. Please copy it by hand: {text}",
             copiedText: "Copied: {text}",
@@ -1417,6 +1419,7 @@ export const enUSMessages = {
                     draftsUnavailable: "Local draft storage is unavailable in this browser (e.g. private mode). Try downloading the .msk script instead.",
                 },
             },
+            safariNote: "Safari deletes a site's data after seven days without a visit, including the drafts here. Export them as .msk files or publish them to the community.",
             communityPlayer: {
                 viewOriginalPost: "Original post",
                 copied: "Copied",
@@ -1863,6 +1866,21 @@ export const enUSMessages = {
             },
         },
         patreon: {
+            heading: "Support moesekai!",
+            donate: {
+                title: "Sponsor",
+                noteLabel: "Note: ",
+                note: "Sponsor via Afdian / Ko-fi and your platform nickname will automatically appear in the sponsor list below.",
+                upgraded: "moesekai's servers have already been extended and upgraded. Even without a donation, as long as you keep supporting us, we will keep it running!",
+                afdian: "For supporters in China (WeChat Pay / Alipay).",
+                afdianAction: "Support us on Afdian",
+                kofi: "For international supporters.",
+                otherTitle: "Other ways to support us",
+                serverLabel: "Servers: ",
+                server: "If you have a server that you could lend us for free or rent to us below the market price, please get in touch!",
+                serverNeeds: "What moesekai needs at the moment: storage ≈ bandwidth > memory / cores",
+                group: "Join our official QQ group {id} to send feedback, talk with the developers and get the latest news about moesekai!",
+            },
             sponsors: {
                 title: "Our Sponsors",
                 afdianHint: "Sponsor us on Afdian / Ko-fi and your nickname will automatically appear here (Afdian updates hourly, Ko-fi in real time).",
@@ -1880,6 +1898,8 @@ export const enUSMessages = {
             subtitle: "Moesekai release notes",
             latest: "Latest",
             empty: "No changelog entries yet",
+            commits: "Recent commits",
+            more: "Show more",
         },
         privacy: {
             title: "Privacy Policy",
@@ -4696,7 +4716,7 @@ export const enUSMessages = {
             description: "Manage your game accounts. All data is stored locally in your browser.",
             toolQuickLinks: "Tool Shortcuts",
             toolQuickLinksHint: "Connected accounts can be selected quickly in the tools below",
-            goTo: "Open →",
+            goTo: "Open",
             tools: {
                 deckRecommend: {
                     title: "Deck Recommender",
@@ -5423,6 +5443,7 @@ export const enUSMessages = {
                 popular: "Popular",
                 trend: "Trending",
                 recommend: "Recommended",
+                new_arrival: "New",
                 top: "TOP",
             },
             top: {

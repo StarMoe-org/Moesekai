@@ -6,6 +6,7 @@ import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
+import DetailPager from "@/components/common/DetailPager";
 import { fetchMasterData, fetchBilibiliEventsData } from "@/lib/fetch";
 import {
   IEventInfo,
@@ -234,6 +235,8 @@ export default function StoryEventDetailClient() {
   const [adminData, setAdminData] = useState<IStoryAdminResponse | null>(null);
   const [eventInfo, setEventInfo] = useState<IEventInfo | null>(null);
   const [eventStory, setEventStory] = useState<IEventStory | null>(null);
+  /** The events that have a story, for the ones before and after this. */
+  const [storyEventIds, setStoryEventIds] = useState<ReadonlySet<number>>(new Set());
   const [translationState, setTranslationState] = useState<{
     locale: UiLocale;
     translation: IEventStoryTranslation | null;
@@ -298,6 +301,7 @@ export default function StoryEventDetailClient() {
         if (cancelled) return;
 
         setEventInfo(event);
+        setStoryEventIds(new Set(storiesData.map((s) => s.eventId)));
         setEventStory(story ?? null);
         setTranslationState({ locale, translation: storyTranslation });
         setFallbackChapters(nextFallbackChapters);
@@ -548,6 +552,13 @@ export default function StoryEventDetailClient() {
               )}
             </div>
           </div>
+        </div>
+
+        <DetailPager kind="story/event" id={eventId} among={storyEventIds} />
+        <div className="mt-12 text-center">
+          <Button variant="tonal" icon={mdArrowBack} href="/story/event">
+            {t("page.story.unit.backToList")}
+          </Button>
         </div>
       </PageContainer>
     </MainLayout>

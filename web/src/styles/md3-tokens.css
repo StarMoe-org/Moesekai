@@ -487,6 +487,17 @@
     animation: md3-menu-exit var(--md-sys-motion-duration-short2) var(--ease-md3-emphasized-accelerate) both;
 }
 
+/* ── A changed digit, in a number that otherwise stays still ───────────── */
+@keyframes digit-in {
+    from { opacity: 0; transform: translateY(var(--digit-from, 0.2em)); }
+}
+
+.digit-in {
+    display: inline-block;
+    animation: digit-in var(--md-sys-motion-duration-medium2) var(--ease-md3-emphasized-decelerate);
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .digit-in { animation: none; }
     .md3-menu-enter, .md3-menu-exit { animation-duration: 1ms; }
 }

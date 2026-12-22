@@ -77,7 +77,9 @@ export default function DailyTypeInput({ songs, wrongIds, disabled, onPick, rese
                         setText(value);
                         setHint(null);
                     }}
-                    disabled={disabled}
+                    // Not disabled between two guesses: an iPhone would close the keyboard and keep it closed.
+                    readOnly={disabled}
+                    aria-busy={disabled}
                     label={t("page.guessMusicDaily.round.typeLabel")}
                     placeholder={t("page.guessMusicDaily.round.typePlaceholder")}
                     containerClassName="min-w-0 flex-1"
