@@ -4,7 +4,7 @@ import { StoryEpisodeNav } from "@/components/story/StoryReaderChrome";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
-import { fetchMasterData } from "@/lib/fetch";
+import { fetchSharedMasterData } from "@/lib/fetch";
 import { getCharacterName } from "@/lib/i18n";
 import type { TranslationData } from "@/lib/translations";
 
@@ -55,7 +55,7 @@ export default function DetailPager({ kind, id, among }: DetailPagerProps) {
     useEffect(() => {
         if (!source) return;
         let cancelled = false;
-        fetchMasterData<Record<string, unknown>[]>(source.file).then(
+        fetchSharedMasterData<Record<string, unknown>[]>(source.file).then(
             (rows) => { if (!cancelled) setEntries(rows.map(source.read)); },
             () => {}, // the page itself says so
         );

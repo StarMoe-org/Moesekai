@@ -161,15 +161,44 @@ export function clearCacheBypassFlag(): void {
     }
 }
 
+// On a first visit the version of the data is not known yet when a page asks for it: nothing is kept
+// in IndexedDB then, and a second request has another address, with the version in it.
+const firstVisitRequests = new Map<string, Promise<unknown>>();
+const FIRST_VISIT_REQUEST_KEPT_MS = 20_000;
+
 /**
  * Fetch master data from the runtime server
  * Uses sekaimaster.exmeaning.com with fallback to sk.exmeaning.com
  * @param path - Path relative to master directory (e.g., "gachas.json", "cards.json")
  * @param noCache - If true, bypass browser cache by adding timestamp
  */
-export async function fetchMasterData<T>(
+export function fetchMasterData<T>(
     path: string,
     noCache: boolean = false,
+    server?: ServerSourceType
+): Promise<T> {
+    const request = requestMasterData<T>(path, noCache, server);
+    if (typeof window !== "undefined" && !noCache && !getLocalVersion()) {
+        const key = `${server || getCurrentServer()}/${path}`;
+        firstVisitRequests.set(key, request);
+        const forget = () => { if (firstVisitRequests.get(key) === request) firstVisitRequests.delete(key); };
+        request.then(() => window.setTimeout(forget, FIRST_VISIT_REQUEST_KEPT_MS), forget);
+    }
+    return request;
+}
+
+/**
+ * The same data without a second download, for a part of a page that reads a list the page itself has
+ * just asked for. The rows are shared with it: only read them.
+ */
+export function fetchSharedMasterData<T>(path: string): Promise<T> {
+    const request = firstVisitRequests.get(`${getCurrentServer()}/${path}`);
+    return request ? request as Promise<T> : fetchMasterData<T>(path);
+}
+
+async function requestMasterData<T>(
+    path: string,
+    noCache: boolean,
     server?: ServerSourceType
 ): Promise<T> {
     const activeServer = server || getCurrentServer();
