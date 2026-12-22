@@ -113,12 +113,12 @@ function ChartPreviewInner() {
         }
         if (!hasHydratedThemeSettings) return;
         let cancelled = false;
-        Promise.all([
+        // Both are waited for, whatever becomes of either: which of them has the song decides what is loaded.
+        Promise.allSettled([
             loadSongData(serverSource).then((data) => { if (!cancelled) setSiteSongs(data); }),
             serverSource === "jp" ? undefined : loadSongData("jp").then((data) => { if (!cancelled) setJpSongs(data); }),
         ])
-            .catch(() => { })
-            .finally(() => {
+            .then(() => {
                 if (cancelled) return;
                 // Auto-enter preview if URL has musicId + preview=true
                 if (urlMusicId && urlPreview === "true") {
@@ -567,7 +567,6 @@ function ChartPreviewInner() {
                             />
                             <TextField
                                 type="number"
-                                inputMode="decimal"
                                 label={t("page.chartPreview.offsetOptional")}
                                 placeholder="0"
                                 value={customOffset}

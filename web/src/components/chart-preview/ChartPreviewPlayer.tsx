@@ -1115,7 +1115,6 @@ export default function ChartPreviewPlayer({
         const handleContextLost = () => {
             contextLostRef.current = true;
             cancelAnimationFrame(rafRef.current);
-            resumeAtRef.current = transport.getCurrentTimeSec();
             transport.pause();
             judgementSoundsInstance.stopAll();
             setStatusTitle(t("page.chartPreview.player.contextLostTitle"));
@@ -1424,6 +1423,7 @@ export default function ChartPreviewPlayer({
 
         return () => {
             disposed = true;
+            if (contextLostRef.current) resumeAtRef.current = transport.getCurrentTimeSec();
             bgmRequest.abort();
             canvas.removeEventListener("webglcontextlost", handleContextLost);
             document.removeEventListener("visibilitychange", handleVisible);
@@ -1930,6 +1930,7 @@ export default function ChartPreviewPlayer({
                         min={0}
                         max={duration || 0}
                         step={0.001}
+                        disabled={previewState !== "ready"}
                         formatValue={formatShortTime}
                         aria-label={t("page.chartPreview.player.progress")}
                         className={isFullscreen ? "-my-2" : "-my-1.5"}
