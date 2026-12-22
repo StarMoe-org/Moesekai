@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import QRCode from "qrcode";
 import { Button } from "@/components/md3";
 import { mdContentCopy, mdRefresh, mdReplay, mdTune } from "@/components/md3/icons";
+import ShareQrCode from "@/components/common/ShareQrCode";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import type { AssetSourceType } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
@@ -39,22 +38,6 @@ export default function FreePlayResults({
     onBackToSetup,
 }: FreePlayResultsProps) {
     const { t } = useI18n();
-    const [qr, setQr] = useState<{ url: string; image: string } | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        if (!shareUrl) return;
-        QRCode.toDataURL(shareUrl, { margin: 1, width: 240, errorCorrectionLevel: "M" }).then(
-            (image) => {
-                if (!cancelled) setQr({ url: shareUrl, image });
-            },
-            () => undefined,
-        );
-        return () => {
-            cancelled = true;
-        };
-    }, [shareUrl]);
-
     const config = state.config;
     const summary: Array<[string, React.ReactNode]> = [
         [t("page.guessMusic.results.difficulty"), t(`page.guessMusic.setup.presets.${preset}`)],
@@ -97,10 +80,7 @@ export default function FreePlayResults({
                         ))}
                     </dl>
                     <div className="flex flex-col items-center gap-2">
-                        {/* The QR code is always dark on light, whatever the theme. */}
-                        <div data-theme="light" className="h-32 w-32 rounded-md3-md bg-surface-container-lowest p-2">
-                            {qr?.url === shareUrl && <img src={qr.image} alt={t("page.guessMusic.results.qrAlt")} className="h-full w-full" />}
-                        </div>
+                        <ShareQrCode url={shareUrl} alt={t("page.guessMusic.results.qrAlt")} className="h-32 w-32" />
                         <span className="type-label-m text-on-surface-variant">{t("page.guessMusic.results.scanToChallenge")}</span>
                     </div>
                 </div>
