@@ -29,7 +29,7 @@ export default function AnswerReveal({ correct, verdict, imageUrl, imageClassNam
     }, [returnFocusRef]);
 
     return createPortal(
-        <div role="dialog" aria-modal="true" aria-label={verdict} className="fixed inset-0 z-[9999] animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" aria-label={verdict} className="fixed inset-0 z-[9999] transition-opacity duration-200 ease-md3-standard starting:opacity-0">
             <button
                 ref={panelRef}
                 type="button"
