@@ -1374,11 +1374,20 @@ export default function ChartPreviewPlayer({
                     setBgmLoading(true);
                     setWarningMessage(t("page.chartPreview.player.loadingBgm"));
                     try {
-                        const timer = window.setTimeout(() => bgmRequest.abort(), 30000);
-                        const bgmResponse = await fetch(bgmUrl, { signal: bgmRequest.signal });
-                        window.clearTimeout(timer);
-                        if (!bgmResponse.ok) throw new Error(`BGM: ${bgmResponse.status}`);
-                        const bgmData = await bgmResponse.arrayBuffer();
+                        const loadBgm = async () => {
+                            const timer = window.setTimeout(() => bgmRequest.abort(), 30000);
+                            const bgmResponse = await fetch(bgmUrl, { signal: bgmRequest.signal }).finally(() => window.clearTimeout(timer));
+                            if (!bgmResponse.ok) throw new Error(`BGM: ${bgmResponse.status}`);
+                            return bgmResponse.arrayBuffer();
+                        };
+                        // Several megabytes over a phone's connection: one break of it is not the end of the song.
+                        const bgmData = await loadBgm().catch(async (error: unknown) => {
+                            if (bgmRequest.signal.aborted) throw error;
+                            console.warn("[ChartPreview] BGM, trying again", error);
+                            await new Promise((resolve) => window.setTimeout(resolve, 1000));
+                            if (disposed) throw error;
+                            return loadBgm();
+                        });
                         if (disposed) return;
                         await Promise.race([
                             transport.setAudioData(bgmData),
