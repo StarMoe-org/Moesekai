@@ -43,6 +43,7 @@ export const zhCNMessages = {
             open: "打开",
             reset: "重置",
             copy: "复制",
+            copyLinkFailed: "复制失败，请手动复制链接：{link}",
             download: "下载",
             share: "分享",
             play: "播放",
@@ -5198,6 +5199,7 @@ export const zhCNMessages = {
                 wrong: "错误",
                 timeout: "超时",
                 selectedGuess: "选了: {name}",
+                answer: "你的答案: {name}",
                 difficultyLabels: {
                     easy: "简单",
                     normal: "普通",
@@ -5220,6 +5222,7 @@ export const zhCNMessages = {
                 },
                 errors: {
                     cardLoadFailed: "卡面数据加载失败，请检查网络后重试",
+                    cardImageLoadFailed: "卡面加载失败，本回合记为超时",
                     deckInsufficient: "卡池数量不足 ({count})，请扩大筛选范围",
                 },
             },
@@ -5251,7 +5254,7 @@ export const zhCNMessages = {
                 clickContinue: "点击屏幕继续 ({seconds}s 后自动跳转)",
                 roundLabel: "Round {round}",
                 comboLabel: "COMBO x{multiplier}",
-                streakLabel: "(Streak: {combo})",
+                streakLabel: "（连对 {combo} 题）",
                 loadingImage: "加载中...",
             },
             multiplayer: {

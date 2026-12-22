@@ -43,6 +43,7 @@ export const jaJPMessages = {
       open: '開く',
       reset: 'リセット',
       copy: 'コピー',
+      copyLinkFailed: 'コピーできませんでした。リンクを手動でコピーしてください：{link}',
       download: 'ダウンロード',
       share: '共有',
       play: "再生",
@@ -5221,7 +5222,8 @@ export const jaJPMessages = {
         correct: 'Correct',
         wrong: 'Wrong',
         timeout: 'Timeout',
-        selectedGuess: 'Picked: {name}',
+        selectedGuess: '選択：{name}',
+        answer: 'あなたの答え：{name}',
         difficultyLabels: {
           easy: 'Easy',
           normal: '通常',
@@ -5244,6 +5246,7 @@ export const jaJPMessages = {
         },
         errors: {
           cardLoadFailed: 'Failed to load card data. Please check your network and retry.',
+          cardImageLoadFailed: 'カードイラストを読み込めませんでした。このラウンドは時間切れになります。',
           deckInsufficient: 'Not enough cards in the pool ({count}). Please expand the filters.'
         }
       },
@@ -5263,7 +5266,7 @@ export const jaJPMessages = {
         selectedAllCharacters: 'Selected: all 26 characters',
         startChallenge: 'Start Challenge',
         goGuessJacket: 'Want to guess jackets? Go to Guess Jacket',
-        wrongTimePenalty: 'Wrong answer! Time -50%',
+        wrongTimePenalty: '不正解！残り時間 -50%',
         gameOverBadge: 'GAME OVER',
         challengeComplete: 'Challenge Complete!',
         finalScore: 'Final Score',
@@ -5272,10 +5275,10 @@ export const jaJPMessages = {
         playAgainNewSeed: 'Play Again (new seed)',
         feedbackCorrect: 'Correct!',
         feedbackWrong: 'Wrong!',
-        clickContinue: 'Click to continue (auto-advances in {seconds}s)',
+        clickContinue: 'タップして次へ（{seconds}秒後に自動で進みます）',
         roundLabel: 'Round {round}',
         comboLabel: 'COMBO x{multiplier}',
-        streakLabel: '(Streak: {combo})',
+        streakLabel: '（{combo}問連続正解）',
         loadingImage: '読み込み中...'
       },
       multiplayer: {
@@ -6157,8 +6160,8 @@ export const jaJPMessages = {
         correct: 'Correct',
         wrong: 'Wrong',
         timeout: 'Timeout',
-        selectedGuess: 'You picked: {name}',
-        answer: 'Your answer: {name}',
+        selectedGuess: '選択：{name}',
+        answer: 'あなたの答え：{name}',
         usedTime: 'Time used {time}',
         optionCountLabel: '1 of {count}',
         optionCountSentence: '{count} options per round',
@@ -6186,7 +6189,7 @@ export const jaJPMessages = {
         errors: {
           musicLoadFailed: 'Failed to load music data. Please check your network and retry.',
           deckInsufficient: 'Not enough songs in the pool ({count}). Please retry later.',
-          jacketLoadFailed: 'Failed to load jacket art. This round is counted as timed out.'
+          jacketLoadFailed: 'ジャケットを読み込めませんでした。このラウンドは時間切れになります。'
         }
       },
       single: {
@@ -6201,7 +6204,7 @@ export const jaJPMessages = {
         optionsCount: 'Options',
         startChallenge: 'Start Guess Jacket',
         goGuessWho: 'Want to guess characters? Go to Guess Who',
-        wrongTimePenalty: 'Wrong answer! Time -50%',
+        wrongTimePenalty: '不正解！残り時間 -50%',
         challengeComplete: 'Challenge Complete!',
         finalScore: 'Final Score',
         scanToChallenge: 'Scan to challenge',
@@ -6209,7 +6212,7 @@ export const jaJPMessages = {
         playAgainNewSeed: 'Play Again (new seed)',
         feedbackCorrect: 'Correct!',
         feedbackWrong: 'Wrong!',
-        clickContinue: 'Click to continue (auto-advances in {seconds}s)',
+        clickContinue: 'タップして次へ（{seconds}秒後に自動で進みます）',
         loadingImage: '読み込み中...',
         chooseHint: 'Choose the correct jacket from {count} songs (wrong answers cost 1 HP and halve the remaining time)',
         rules: {

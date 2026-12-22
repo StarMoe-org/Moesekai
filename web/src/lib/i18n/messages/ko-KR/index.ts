@@ -41,6 +41,7 @@ export const koKRMessages = {
             open: "열기",
             reset: "초기화",
             copy: "복사",
+            copyLinkFailed: "복사하지 못했습니다. 링크를 직접 복사해 주세요: {link}",
             download: "다운로드",
             share: "공유",
             play: "재생",
@@ -5220,6 +5221,7 @@ export const koKRMessages = {
                 wrong: "오답",
                 timeout: "시간 초과",
                 selectedGuess: "선택: {name}",
+                answer: "내가 고른 답: {name}",
                 difficultyLabels: {
                     easy: "쉬움",
                     normal: "보통",
@@ -5242,6 +5244,7 @@ export const koKRMessages = {
                 },
                 errors: {
                     cardLoadFailed: "카드 데이터를 불러오지 못했습니다. 네트워크를 확인하고 다시 시도해 주세요.",
+                    cardImageLoadFailed: "카드 일러스트를 불러오지 못해 이번 라운드는 시간 초과로 처리됩니다.",
                     deckInsufficient: "풀의 카드 수가 부족합니다({count}). 필터 범위를 넓혀 주세요."
                 }
             },
@@ -6154,7 +6157,7 @@ export const koKRMessages = {
                 wrong: "오답",
                 timeout: "시간 초과",
                 selectedGuess: "내가 고른 답: {name}",
-                answer: "정답: {name}",
+                answer: "내가 고른 답: {name}",
                 usedTime: "걸린 시간 {time}",
                 optionCountLabel: "{count}지선다",
                 optionCountSentence: "문제마다 {count}지선다",

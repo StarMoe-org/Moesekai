@@ -36,6 +36,7 @@ export const zhTWCommon = {
         open: "開啟",
         reset: "重設",
         copy: "複製",
+        copyLinkFailed: "複製失敗，請手動複製連結：{link}",
         download: "下載",
         share: "分享",
         play: "播放",

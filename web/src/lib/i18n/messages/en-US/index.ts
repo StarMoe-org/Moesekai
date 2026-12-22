@@ -43,6 +43,7 @@ export const enUSMessages = {
             open: "Open",
             reset: "Reset",
             copy: "Copy",
+            copyLinkFailed: "Could not copy. Please copy the link yourself: {link}",
             download: "Download",
             share: "Share",
             play: "Play",
@@ -5199,6 +5200,7 @@ export const enUSMessages = {
                 wrong: "Wrong",
                 timeout: "Timeout",
                 selectedGuess: "Picked: {name}",
+                answer: "Your answer: {name}",
                 difficultyLabels: {
                     easy: "Easy",
                     normal: "Normal",
@@ -5221,6 +5223,7 @@ export const enUSMessages = {
                 },
                 errors: {
                     cardLoadFailed: "Failed to load card data. Please check your network and retry.",
+                    cardImageLoadFailed: "Failed to load the card art. This round is counted as timed out.",
                     deckInsufficient: "Not enough cards in the pool ({count}). Please expand the filters.",
                 },
             },
