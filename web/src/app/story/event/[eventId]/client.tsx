@@ -150,6 +150,7 @@ function ChapterItem({
   assetBundleName,
   showImage,
   locale,
+  serverTitle,
   translatedTitle,
 }: {
   chapter: IStoryAdminChapter;
@@ -157,6 +158,8 @@ function ChapterItem({
   assetBundleName: string;
   showImage: boolean;
   locale: UiLocale;
+  /** The title on the server being read, where that is in the reader's language already. */
+  serverTitle?: string;
   translatedTitle?: string;
 }) {
   const { assetSource } = useTheme();
@@ -166,10 +169,11 @@ function ChapterItem({
     chapter.chapter_no,
     assetSource,
   );
-  const displayTitle = selectEventStoryLocalizedText(
+  // The same order as the chapter's own page has; the summary's title is for what has neither.
+  const displayTitle = serverTitle || selectEventStoryLocalizedText(
     locale,
     chapter.title_jp,
-    chapter.title_cn,
+    translatedTitle || chapter.title_cn,
     translatedTitle,
   );
   const displaySummary = selectEventStoryLocalizedText(
@@ -348,12 +352,17 @@ export default function StoryEventDetailClient() {
     : null;
   const sourceTitle = adminData?.title_jp || eventInfo.name;
   const translatedEventTitle = translateMasterText("events", "name", eventInfo.name) ?? undefined;
-  const displayTitle = selectEventStoryLocalizedText(
+  // The names as the lists and the reader show them: the CN server's own, else the site's translation.
+  const readsServerText = serverSource === "cn" && locale === "zh-CN";
+  const displayTitle = readsServerText ? eventInfo.name : selectEventStoryLocalizedText(
     locale,
     sourceTitle,
-    adminData?.title_cn,
+    translatedEventTitle || adminData?.title_cn,
     translatedEventTitle,
   );
+  const serverChapterTitle = (chapterNo: number) => readsServerText
+    ? eventStory?.eventStoryEpisodes.find((episode) => episode.episodeNo === chapterNo)?.title
+    : undefined;
   const displaySummary = selectEventStoryLocalizedText(
     locale,
     undefined,
@@ -491,6 +500,7 @@ export default function StoryEventDetailClient() {
                     assetBundleName={eventInfo.assetbundleName}
                     showImage={showEpImages}
                     locale={locale}
+                    serverTitle={serverChapterTitle(chapter.chapter_no)}
                     translatedTitle={useLLMTranslation
                       ? getStoryTranslation(storyTranslation, chapter.chapter_no)?.title
                       : undefined}
@@ -517,6 +527,7 @@ export default function StoryEventDetailClient() {
                     assetBundleName={eventInfo.assetbundleName}
                     showImage={showEpImages}
                     locale={locale}
+                    serverTitle={serverChapterTitle(chapter.chapter_no)}
                     translatedTitle={useLLMTranslation
                       ? getStoryTranslation(storyTranslation, chapter.chapter_no)?.title
                       : undefined}
