@@ -48,9 +48,10 @@ export default function ScrollToTop() {
                         "glass text-primary sm:right-6",
                         "transition-[bottom] duration-300 ease-md3-spatial",
                         // 56px filter FAB + 16px gap above it when present; otherwise the FAB slot.
+                        // A page with a bar across the bottom sets --bottom-bar-height while it shows.
                         filterFabVisible
-                            ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.5rem)] sm:bottom-[6.5rem]"
-                            : "bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6",
+                            ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.5rem+var(--bottom-bar-height,0px))] sm:bottom-[calc(6.5rem+var(--bottom-bar-height,0px))]"
+                            : "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+var(--bottom-bar-height,0px))] sm:bottom-[calc(1.5rem+var(--bottom-bar-height,0px))]",
                         filterFabVisible && "mr-2",
                     )}
                 >

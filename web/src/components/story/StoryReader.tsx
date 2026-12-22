@@ -1,12 +1,15 @@
 "use client";
 import { Banner, Button, ErrorState, Icon, IconButton, LinearProgress, LoadingState, Surface } from "@/components/md3";
 import { mdClose, mdGraphicEq, mdLandscape, mdMyLocation, mdPauseFill, mdPlayArrowFill, mdSkipNext, mdSkipPrevious } from "@/components/md3/icons";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LIVE2D_STORY_PLAYER_ID, Live2DStoryPlayer, live2dStoryPlayerTop, type Live2DStoryPlayerHandle } from "@/components/story/Live2DStoryPlayer";
 import { StorySnippet } from "@/components/story/StorySnippet";
 import { live2dActiveRow, live2dRows as mapLive2dRows } from "@/components/story/live2dRows";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import { isStoryLine, useStoryAutoplay } from "@/hooks/useStoryAutoplay";
+import { useStoryTarget } from "@/hooks/useStoryTarget";
+import { claimStorySlot, stopStoryAudio } from "@/lib/story-exclusive";
 import { IProcessedScenarioData, SnippetAction, type StoryTranslationSource } from "@/types/story";
 import type { SsePlayerNode } from "@/lib/sseWeb/player";
 
@@ -28,6 +31,10 @@ interface StoryReaderProps {
      * read from the library of the server the reader chose.
      */
     live2dSelector?: string;
+    /** The next episode's page, offered in the autoplay bar when this one has ended. */
+    nextHref?: string;
+    /** What it is called where it is not an episode. */
+    nextLabel?: string;
 }
 
 export function StoryReader({
@@ -40,21 +47,16 @@ export function StoryReader({
     storyType,
     storyId,
     live2dSelector,
+    nextHref,
+    nextLabel,
 }: StoryReaderProps) {
     const { useLLMTranslation, serverSource } = useTheme();
     const { t } = useI18n();
 
-    // Autoplay Player States
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [activeIndex, setActiveIndex] = useState(-1);
-    const [playbackProgress, setPlaybackProgress] = useState(0);
-    const [speed, setSpeed] = useState(1);
+    const autoplay = useStoryAutoplay(scenarioData?.actions);
+    const { isPlaying, index: activeIndex } = autoplay;
+    const isBarOpen = activeIndex >= 0;
     const [isScrollLocked, setIsScrollLocked] = useState(true);
-
-    // Refs to avoid self-triggering the engine effect.
-    // The current <audio> for voiced dialogue is held in a ref (not state) so that
-    // creating/destroying it does not re-run the playback engine effect.
-    const audioRef = useRef<HTMLAudioElement | null>(null);
 
     // Background Immersion States
     const [activeBgUrl, setActiveBgUrl] = useState<string | null>(null);
@@ -62,6 +64,20 @@ export function StoryReader({
     // Mirror of activeBgUrl for the background-sync effect to compare without
     // adding activeBgUrl to its dependency array (which would cause a loop).
     const activeBgUrlRef = useRef<string | null>(null);
+
+    // The scene behind the page is one reader's at a time, the one being read.
+    const dropBackdrop = useCallback(() => {
+        activeBgUrlRef.current = null;
+        setActiveBgUrl(null);
+    }, []);
+    const releaseBackdropRef = useRef<(() => void) | null>(null);
+    const showBackdrop = useCallback((url: string) => {
+        if (activeBgUrlRef.current === url) return;
+        activeBgUrlRef.current = url;
+        setActiveBgUrl(url);
+        releaseBackdropRef.current = claimStorySlot("backdrop", dropBackdrop);
+    }, [dropBackdrop]);
+    useEffect(() => () => releaseBackdropRef.current?.(), []);
 
     // Tracks asset URLs already preloaded during autoplay, to avoid duplicate fetches.
     const preloadedUrlsRef = useRef<Set<string>>(new Set());
@@ -76,12 +92,17 @@ export function StoryReader({
     const live2dRows = useMemo(() => mapLive2dRows(scenarioData?.actions, live2dNodes), [scenarioData, live2dNodes]);
     const live2dIndex = live2dActive ? live2dActiveRow(live2dRows, live2dNode) : -1;
 
+    // A page may hold several readers (a card's two parts), whose rows share their ids.
+    const rowElement = useCallback((row: number) => rootRef.current?.querySelector<HTMLElement>(`#snippet-${row}`) ?? null, []);
+    /** The line a link asked for (a search hit), marked for a moment. */
+    const targetIndex = useStoryTarget(rootRef, scenarioData);
+    const markedIndex = live2dActive ? live2dIndex : isBarOpen ? activeIndex : targetIndex;
+
     // Keep the current talk's row in view: below the site's header, and clear of the player's
     // window where that lies over the list.
     useEffect(() => {
         if (live2dIndex < 0 || !isScrollLocked) return;
-        // a page may hold several readers (a card's two parts), whose rows share their ids
-        const row = rootRef.current?.querySelector<HTMLElement>(`#snippet-${live2dIndex}`);
+        const row = rowElement(live2dIndex);
         if (!row) return;
         const box = row.getBoundingClientRect();
         let [top, bottom] = [live2dStoryPlayerTop() + 12, window.innerHeight - 12];
@@ -93,7 +114,7 @@ export function StoryReader({
         if (box.top < top || box.bottom > bottom) {
             window.scrollBy({ top: box.top - top, behavior: "smooth" });
         }
-    }, [live2dIndex, isScrollLocked]);
+    }, [live2dIndex, isScrollLocked, rowElement]);
 
     // Extract all backgrounds and their indices
     const bgList = useMemo(() => {
@@ -108,157 +129,24 @@ export function StoryReader({
             .filter(Boolean) as { index: number; url: string }[];
     }, [scenarioData]);
 
-    // Autoplay Core engine
-    // NOTE: dependency array intentionally omits `audio`/`activeBgUrl`/`bgList`/
-    // `immersionMode`. Those are managed via refs / separate effects so this engine
-    // never re-runs because of its own state writes (which previously caused
-    // activeIndex to spin to the end of the story).
+    // Autoplay keeps its line in the middle: each new one, and again when a pause ends.
+    const centredRef = useRef(-1);
     useEffect(() => {
-        if (!isPlaying || activeIndex < 0 || !scenarioData || activeIndex >= scenarioData.actions.length) {
-            if (audioRef.current) {
-                audioRef.current.pause();
-                audioRef.current = null;
-            }
-            return;
-        }
+        if (!isBarOpen) centredRef.current = -1;
+        if (!isBarOpen || !isScrollLocked || (!isPlaying && centredRef.current === activeIndex)) return;
+        if (!isStoryLine(scenarioData?.actions[activeIndex])) return;
+        centredRef.current = activeIndex;
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        rowElement(activeIndex)?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+    }, [isBarOpen, isPlaying, activeIndex, isScrollLocked, scenarioData, rowElement]);
 
-        const action = scenarioData.actions[activeIndex];
-
-        // 1. Smoothly scroll active dialogue card into viewport center
-        if (isScrollLocked) {
-            const activeEl = document.getElementById(`snippet-${activeIndex}`);
-            if (activeEl) {
-                activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
-            }
-        }
-
-        // Helper to advance to the next line with a hard stop at the end.
-        const advance = () => {
-            setActiveIndex(prev => {
-                if (!scenarioData) return prev;
-                if (prev >= scenarioData.actions.length - 1) {
-                    setIsPlaying(false);
-                    setPlaybackProgress(0);
-                    return prev;
-                }
-                setPlaybackProgress(0);
-                return prev + 1;
-            });
-        };
-
-        // 2. Dialogue player trigger
-        if (action.type === SnippetAction.Talk) {
-            if (action.voice) {
-                // Voiced dialogue — hold the Audio in a ref, NOT state, so this
-                // effect doesn't re-run when the audio is created.
-                const newAudio = new Audio(action.voice);
-                newAudio.playbackRate = speed;
-
-                const handleTimeUpdate = () => {
-                    if (newAudio.duration) {
-                        setPlaybackProgress((newAudio.currentTime / newAudio.duration) * 100);
-                    }
-                };
-
-                const handleEnded = () => {
-                    setPlaybackProgress(100);
-                    setTimeout(() => {
-                        advance();
-                    }, 350 / speed);
-                };
-
-                const handleError = () => {
-                    setPlaybackProgress(100);
-                    setTimeout(() => {
-                        advance();
-                    }, 500 / speed);
-                };
-
-                newAudio.addEventListener("timeupdate", handleTimeUpdate);
-                newAudio.addEventListener("ended", handleEnded);
-                newAudio.addEventListener("error", handleError);
-
-                audioRef.current = newAudio;
-                newAudio.play().catch(() => {
-                    // Blocked autoplay browser safety fallback
-                    setTimeout(() => {
-                        advance();
-                    }, 1200 / speed);
-                });
-
-                return () => {
-                    newAudio.removeEventListener("timeupdate", handleTimeUpdate);
-                    newAudio.removeEventListener("ended", handleEnded);
-                    newAudio.removeEventListener("error", handleError);
-                    newAudio.pause();
-                    if (audioRef.current === newAudio) {
-                        audioRef.current = null;
-                    }
-                };
-            } else {
-                // Non-voiced dialogue (monologues / narration)
-                Promise.resolve().then(() => {
-                    setPlaybackProgress(0);
-                });
-                const textLen = action.body?.length || 12;
-                const duration = Math.max(1800, textLen * 95) / speed;
-
-                const start = Date.now();
-                const timer = setInterval(() => {
-                    const elapsed = Date.now() - start;
-                    const pct = Math.min(100, (elapsed / duration) * 100);
-                    setPlaybackProgress(pct);
-                    if (pct >= 100) {
-                        clearInterval(timer);
-                        advance();
-                    }
-                }, 50);
-
-                return () => clearInterval(timer);
-            }
-        } else if (
-            action.type === SnippetAction.SpecialEffect &&
-            (action.seType === "FullScreenText" || action.seType === "Telop")
-        ) {
-            // Fullscreen story slides
-            Promise.resolve().then(() => {
-                setPlaybackProgress(0);
-            });
-            const textLen = action.body?.length || 15;
-            const duration = Math.max(2500, textLen * 110) / speed;
-
-            const start = Date.now();
-            const timer = setInterval(() => {
-                const elapsed = Date.now() - start;
-                const pct = Math.min(100, (elapsed / duration) * 100);
-                setPlaybackProgress(pct);
-                if (pct >= 100) {
-                    clearInterval(timer);
-                    advance();
-                }
-            }, 50);
-
-            return () => clearInterval(timer);
-        } else {
-            // Skip other BGM change/sound effects immediately
-            const timer = setTimeout(() => {
-                advance();
-            }, 50);
-            return () => clearTimeout(timer);
-        }
-    }, [isPlaying, activeIndex, speed, scenarioData, isScrollLocked]);
-
-    // Dynamic background sync during autoplay. Kept separate from the engine effect
-    // so background changes never interrupt/restart the current line's playback.
+    // The scene follows autoplay.
     useEffect(() => {
-        if (!isPlaying || !immersionMode || bgList.length === 0) return;
-        const closestBg = [...bgList].reverse().find(bg => bg.index <= activeIndex);
-        if (closestBg && activeBgUrlRef.current !== closestBg.url) {
-            activeBgUrlRef.current = closestBg.url;
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setActiveBgUrl(closestBg.url);
-        }
-    }, [isPlaying, activeIndex, immersionMode, bgList]);
+        if (!isPlaying || !immersionMode) return;
+        const scene = bgList.findLast(bg => bg.index <= activeIndex);
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the scene is shared by the page's readers
+        if (scene) showBackdrop(scene.url);
+    }, [isPlaying, activeIndex, immersionMode, bgList, showBackdrop]);
 
     // Preload assets for upcoming lines while autoplay is active, so that voiced
     // dialogue and background changes start without a download stall.
@@ -296,67 +184,45 @@ export function StoryReader({
 
         const handleScroll = () => {
             const viewportMiddle = window.innerHeight / 2;
+            const box = rootRef.current?.getBoundingClientRect();
+            if (!box || box.top > viewportMiddle || box.bottom < viewportMiddle) return;
             let currentBg: string | null = null;
 
             for (const bg of bgList) {
-                const el = document.getElementById(`snippet-${bg.index}`);
-                if (el) {
-                    const rect = el.getBoundingClientRect();
-                    if (rect.top < viewportMiddle) {
-                        currentBg = bg.url;
-                    }
-                }
+                const el = rowElement(bg.index);
+                if (el && el.getBoundingClientRect().top < viewportMiddle) currentBg = bg.url;
             }
 
-            if (currentBg && activeBgUrlRef.current !== currentBg) {
-                activeBgUrlRef.current = currentBg;
-                setActiveBgUrl(currentBg);
-            }
+            if (currentBg) showBackdrop(currentBg);
         };
 
-        window.addEventListener("scroll", handleScroll);
+        window.addEventListener("scroll", handleScroll, { passive: true });
         handleScroll();
 
         return () => window.removeEventListener("scroll", handleScroll);
-    }, [isPlaying, immersionMode, bgList]);
+    }, [isPlaying, immersionMode, bgList, rowElement, showBackdrop]);
 
-    // Handle manual player commands
-    const togglePlay = () => {
-        if (activeIndex === -1) {
-            setActiveIndex(0);
-        }
-        setIsPlaying(prev => !prev);
-    };
-
-    const handleStop = () => {
-        setIsPlaying(false);
-        setActiveIndex(-1);
-        setPlaybackProgress(0);
-        if (audioRef.current) {
-            audioRef.current.pause();
-            audioRef.current = null;
-        }
-    };
-
-    const handlePrev = () => {
-        if (activeIndex > 0) {
-            setPlaybackProgress(0);
-            setActiveIndex(prev => prev - 1);
-        }
-    };
-
-    const handleNext = () => {
-        if (scenarioData && activeIndex < scenarioData.actions.length - 1) {
-            setPlaybackProgress(0);
-            setActiveIndex(prev => prev + 1);
-        }
-    };
-
-    const toggleSpeed = () => {
-        const speedOptions = [1, 1.25, 1.5, 2];
-        const nextIdx = (speedOptions.indexOf(speed) + 1) % speedOptions.length;
-        setSpeed(speedOptions[nextIdx]);
-    };
+    // On a narrow page the bar lies across the bottom: the page's back-to-top button goes above it.
+    const barRef = useRef<HTMLDivElement | null>(null);
+    const isBarShown = isBarOpen && !live2dActive;
+    useLayoutEffect(() => {
+        const bar = barRef.current;
+        if (!isBarShown || !bar) return;
+        const root = document.documentElement;
+        const reserve = () => {
+            const inTheWay = bar.getBoundingClientRect().right > window.innerWidth - 80;
+            root.style.setProperty("--bottom-bar-height", inTheWay ? `${bar.offsetHeight + 8}px` : "0px");
+        };
+        reserve();
+        const observer = new ResizeObserver(reserve);
+        observer.observe(bar);
+        window.addEventListener("resize", reserve);
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("resize", reserve);
+            root.style.removeProperty("--bottom-bar-height");
+        };
+    }, [isBarShown]);
 
     if (isLoading) {
         return <LoadingState label={t("page.story.reader.loading")} className="min-h-[30vh]" />;
@@ -400,8 +266,12 @@ export function StoryReader({
                     region={serverSource}
                     onActiveChange={(active) => {
                         setLive2dActive(active);
-                        if (active) handleStop();
-                        else setLive2dNodes(null);
+                        if (active) {
+                            autoplay.stop();
+                            stopStoryAudio();
+                        } else {
+                            setLive2dNodes(null);
+                        }
                     }}
                     onNode={(node, nodes) => {
                         setLive2dNode(node);
@@ -419,59 +289,62 @@ export function StoryReader({
                 />
             )}
 
-            {/* Autoplay onboarding banner */}
-            {activeIndex === -1 && !live2dActive && (
-                <Surface tone="default" radius="xl" className="relative z-10 mb-6 flex animate-fade-in flex-col items-center justify-between gap-4 p-5 sm:flex-row">
+            {/* Autoplay onboarding banner: one row on a phone, so that the story begins on the first screen */}
+            {!isBarOpen && !live2dActive && (
+                <Surface tone="default" radius="xl" className="relative z-10 mb-3 flex animate-fade-in items-center justify-between gap-3 p-3 pl-4 sm:mb-6 sm:gap-4 sm:p-5">
                     <div className="min-w-0">
                         <h3 className="flex items-center gap-2 type-title-m text-on-surface">
                             <Icon path={mdGraphicEq} size={20} className="text-primary" />
                             {t("page.story.reader.autoplay")}
                         </h3>
-                        <p className="mt-1 type-body-s text-on-surface-variant">{t("page.story.reader.autoplayHint")}</p>
+                        <p className="mt-1 hidden type-body-s text-on-surface-variant sm:block">{t("page.story.reader.autoplayHint")}</p>
                     </div>
-                    <Button variant="filled" icon={mdPlayArrowFill} onClick={togglePlay} className="shrink-0">
-                        {t("page.story.reader.autoplay")}
+                    <Button variant="filled" icon={mdPlayArrowFill} onClick={autoplay.toggle} className="shrink-0">
+                        {autoplay.canResume ? t("page.story.reader.resumeAutoplay") : t("page.story.reader.autoplay")}
                     </Button>
                 </Surface>
             )}
 
             {scenarioData.characters.length > 0 && (
-                <Surface tone="card" radius="lg" className="relative z-10 mb-6 p-4">
-                    <h3 className="mb-3 type-title-s text-on-surface-variant">{t("page.story.reader.charactersTitle")}</h3>
-                    <div className="flex flex-wrap gap-2">
-                        {scenarioData.characters.map((char) => (
-                            <span
-                                key={char.id}
-                                className="inline-flex h-8 items-center rounded-md3-sm bg-secondary-container px-3 type-label-l text-on-secondary-container"
-                            >
-                                {char.name}
-                            </span>
-                        ))}
-                    </div>
+                <Surface tone="card" radius="lg" className="relative z-10 mb-3 flex flex-wrap items-center gap-1.5 p-3 pl-4 sm:mb-6 sm:gap-2 sm:p-4">
+                    <h3 className="mr-1 type-title-s text-on-surface-variant sm:mb-1 sm:mr-0 sm:basis-full">{t("page.story.reader.charactersTitle")}</h3>
+                    {scenarioData.characters.map((char) => (
+                        <span
+                            key={char.id}
+                            className="inline-flex h-7 items-center rounded-md3-sm bg-secondary-container px-2.5 type-label-l text-on-secondary-container sm:h-8 sm:px-3"
+                        >
+                            {char.name}
+                        </span>
+                    ))}
                 </Surface>
             )}
 
             {/* Dialogue list with IDs to anchor scroll tracking */}
             <div className="relative z-10 space-y-2">
                 {scenarioData.actions.map((action, index) => {
-                    // In the Live2D mode a node's row takes playback to that node.
+                    // While something plays, a line's row takes it there: the Live2D player to its node, autoplay to the row.
                     const node = live2dActive ? live2dRows.nodeOfRow.get(index) : undefined;
+                    const plays = node !== undefined || (isBarShown && isStoryLine(action));
+                    const active = index === markedIndex;
                     return (
                         <div
                             key={index}
                             id={`snippet-${index}`}
-                            className={node !== undefined ? "cursor-pointer" : undefined}
-                            onClick={node !== undefined ? (event) => {
-                                // the row's own controls (its voice button) keep their meaning
+                            className={plays ? "cursor-pointer" : undefined}
+                            onClick={plays ? (event) => {
+                                // the row's own controls (its voice button) keep their meaning, and so does selecting its text
                                 if ((event.target as HTMLElement).closest("button, a, audio")) return;
-                                live2dRef.current?.seek(node);
+                                if (window.getSelection()?.isCollapsed === false) return;
+                                if (node !== undefined) live2dRef.current?.seek(node);
+                                else autoplay.playFrom(index);
                             } : undefined}
                         >
+                            {/* only the active row changes while a line plays: the others are not drawn again */}
                             <StorySnippet
                                 action={action}
                                 index={index}
-                                activeIndex={live2dActive ? live2dIndex : activeIndex}
-                                playbackProgress={live2dActive ? 0 : playbackProgress}
+                                activeIndex={active ? index : -1}
+                                playbackProgress={active && isBarShown ? autoplay.progress : 0}
                             />
                         </div>
                     );
@@ -496,48 +369,62 @@ export function StoryReader({
             )}
 
             {/* Floating autoplay control bar */}
-            {activeIndex >= 0 && !live2dActive && (
-                <div className="fixed bottom-6 left-4 right-4 z-50 animate-fade-in sm:left-1/2 sm:right-auto sm:w-[520px] sm:-translate-x-1/2">
+            {isBarShown && (
+                <div
+                    ref={barRef}
+                    className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 animate-fade-in sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-[520px] sm:-translate-x-1/2"
+                >
                     <Surface tone="default" radius="xl" elevation={3} className="overflow-hidden">
                         <LinearProgress
                             value={(activeIndex + 1) / scenarioData.actions.length}
                             aria-label={t("page.story.reader.lineProgress", { current: activeIndex + 1, total: scenarioData.actions.length })}
                         />
-                        <div className="flex items-center justify-between gap-2 px-3 py-2">
-                            <div className="flex items-center gap-1">
-                                <IconButton icon={mdSkipPrevious} label={t("common.md3.previous")} onClick={handlePrev} disabled={activeIndex <= 0} />
-                                <IconButton
-                                    icon={isPlaying ? mdPauseFill : mdPlayArrowFill}
-                                    label={isPlaying ? t("page.story.reader.pause") : t("page.story.reader.play")}
-                                    variant="filled"
-                                    onClick={togglePlay}
-                                />
-                                <IconButton
-                                    icon={mdSkipNext}
-                                    label={t("common.md3.next")}
-                                    onClick={handleNext}
-                                    disabled={activeIndex >= scenarioData.actions.length - 1}
-                                />
-                            </div>
-
-                            {/* Line position */}
-                            <div className="min-w-0 flex-1 px-1 text-center">
-                                <span className="block truncate type-label-s text-primary">{t("page.story.reader.autoplay")}</span>
-                                <span className="mt-0.5 block truncate type-label-m text-on-surface">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 px-2 py-2 sm:flex-nowrap sm:px-3">
+                            {/* Line position: a line of its own on a phone, between the buttons on a wider page */}
+                            <div className="flex min-w-0 basis-full items-baseline justify-between gap-2 px-2 pb-1 sm:order-2 sm:block sm:flex-1 sm:basis-0 sm:px-1 sm:pb-0 sm:text-center">
+                                <span className="block truncate type-label-s text-primary">
+                                    {autoplay.ended ? t("page.story.live2d.ended") : t("page.story.reader.autoplay")}
+                                </span>
+                                <span className="block truncate type-label-m tabular-nums text-on-surface sm:mt-0.5">
                                     {t("page.story.reader.lineProgress", { current: activeIndex + 1, total: scenarioData.actions.length })}
                                 </span>
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-1">
+                            <div className="flex items-center sm:order-1 sm:gap-1">
+                                <IconButton
+                                    icon={mdSkipPrevious}
+                                    label={t("common.md3.previous")}
+                                    onClick={autoplay.previous ?? undefined}
+                                    disabled={!autoplay.previous}
+                                />
+                                <IconButton
+                                    icon={isPlaying ? mdPauseFill : mdPlayArrowFill}
+                                    label={isPlaying ? t("page.story.reader.pause") : t("page.story.reader.play")}
+                                    variant="filled"
+                                    onClick={autoplay.toggle}
+                                />
+                                {autoplay.ended && nextHref ? (
+                                    <IconButton icon={mdSkipNext} label={nextLabel ?? t("page.story.navigation.nextEpisode")} variant="tonal" href={nextHref} />
+                                ) : (
+                                    <IconButton
+                                        icon={mdSkipNext}
+                                        label={t("common.md3.next")}
+                                        onClick={autoplay.next ?? undefined}
+                                        disabled={!autoplay.next}
+                                    />
+                                )}
+                            </div>
+
+                            <div className="flex shrink-0 items-center sm:order-3 sm:gap-1">
                                 <Button
                                     variant="text"
                                     size="xs"
-                                    onClick={toggleSpeed}
+                                    onClick={autoplay.cycleSpeed}
                                     title={t("page.story.reader.speed")}
-                                    aria-label={`${t("page.story.reader.speed")} ${speed}x`}
+                                    aria-label={`${t("page.story.reader.speed")} ${autoplay.speed}x`}
                                     className="min-w-12 px-2"
                                 >
-                                    {speed}x
+                                    {autoplay.speed}x
                                 </Button>
                                 <IconButton
                                     icon={mdMyLocation}
@@ -553,7 +440,7 @@ export function StoryReader({
                                     selected={immersionMode}
                                     onClick={() => setImmersionMode(prev => !prev)}
                                 />
-                                <IconButton icon={mdClose} label={t("page.story.reader.close")} onClick={handleStop} />
+                                <IconButton icon={mdClose} label={t("page.story.reader.close")} onClick={autoplay.stop} />
                             </div>
                         </div>
                     </Surface>

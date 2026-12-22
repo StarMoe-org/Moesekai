@@ -2438,6 +2438,8 @@ export const jaJPMessages = {
       },
       area: {
         searchPlaceholder: 'Search category name...',
+        previousTalk: '前の会話',
+        nextTalk: '次の会話',
         eventCategoryFallback: 'Event {id}',
         eventCategory: 'Event {id}: {name}',
         eventCategoryWithTranslation: 'Event {id}: {name} ({translation})',
@@ -2501,6 +2503,7 @@ export const jaJPMessages = {
           ai: 'AI translation'
         },
         autoplay: '自動再生',
+        resumeAutoplay: '続きから再生',
         pause: '一時停止',
         play: '再生',
         speed: '速度',
@@ -2528,6 +2531,7 @@ export const jaJPMessages = {
       live2d: {
         title: "Live2D 再生",
         hint: "このエピソードの Live2D 演出をブラウザーでリアルタイムに描画します。テンポはゲーム内と同じです。再生前にエピソード全体をダウンロードします（長いものは 200 MB 以上）。Wi-Fi での利用をおすすめします。",
+        shortHint: "最初にこの話の全データをダウンロードします（長い話は200 MB以上）。Wi-Fi環境をおすすめします。",
         start: "読み込んで再生",
         openInStoryPlayer: "ストーリープレイヤーで開く",
         preparing: "準備中…",
@@ -2597,6 +2601,7 @@ export const jaJPMessages = {
         errors: {
           unsupportedTitle: "このブラウザーでは Live2D ストーリーを再生できません",
           unsupportedDescription: "不足している機能：{missing}。最新の Chrome、Edge、Safari をお試しください。テキストはそのまま読めます。",
+          needsNewerSystem: "iOS 26 / iPadOS 26 以降が必要です。システム設定からアップデートしてください。テキストの閲覧には影響ありません。",
           notFoundTitle: "このエピソードの Live2D データはまだありません",
           notFoundDescription: "ストーリーライブラリにこのエピソードがまだありません。テキストはそのまま読めます。",
           networkTitle: "読み込めないファイルがありました",

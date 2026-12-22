@@ -81,6 +81,7 @@ export default function StoryUnitReaderClient() {
         fallbackErrorMessage: t("common.state.loadingFailed"),
     });
 
+    const nextHref = nextEp ? `/story/unit/${unitId}/${encodeURIComponent(nextEp.scenarioId)}` : undefined;
     const logoUrl = profile ? getUnitOutlineLogoUrl(profile.unit, serverSource) : null;
 
     return (
@@ -108,12 +109,13 @@ export default function StoryUnitReaderClient() {
                     endLabel={currentEp ? currentEp.episodeNoLabel : t("page.story.unit.currentEpisode")}
                     // the story library names a main story by its chapter's bundle and the episode's number
                     live2dSelector={assetbundleName && currentEp ? `unit:${assetbundleName}/${currentEp.episodeNo}` : undefined}
+                    nextHref={nextHref}
                 />
 
                 {!isLoading && !masterLoading && (
                     <StoryEpisodeNav
                         prev={prevEp ? { href: `/story/unit/${unitId}/${encodeURIComponent(prevEp.scenarioId)}`, title: prevEp.title } : null}
-                        next={nextEp ? { href: `/story/unit/${unitId}/${encodeURIComponent(nextEp.scenarioId)}`, title: nextEp.title } : null}
+                        next={nextEp && nextHref ? { href: nextHref, title: nextEp.title } : null}
                     />
                 )}
 

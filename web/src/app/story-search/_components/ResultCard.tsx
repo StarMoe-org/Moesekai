@@ -8,6 +8,7 @@ import { mdCheck, mdContentCopy, mdMenuBook, mdPlayArrow } from "@/components/md
 import { useI18n } from "@/contexts/I18nContext";
 import { speakerMatchesCharacterIds } from "@/lib/story-search/characters";
 import { parseDialogueLines, stripChunkHeader, type DialogueLine } from "@/lib/story-search/dialogue";
+import { withStoryLine } from "@/lib/story-search/line";
 import { resolveChunkLinks, type StoryLinkLookup } from "@/lib/story-search/links";
 import type { StoryResultView, StorySearchHit, StorySearchMode } from "@/lib/story-search/types";
 
@@ -265,7 +266,7 @@ export default function ResultCard({
                         </Button>
                     )}
                     {links.storyHref && (
-                        <LocalizedLink href={links.storyHref}>
+                        <LocalizedLink href={withStoryLine(links.storyHref, lines[hit.matchedLineIndices?.[0] ?? 0]?.speech)}>
                             <Button variant="tonal" size="s" icon={mdMenuBook}>
                                 {t("page.storySearch.results.readStory")}
                             </Button>

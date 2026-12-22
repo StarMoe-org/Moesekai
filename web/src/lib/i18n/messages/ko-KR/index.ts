@@ -2436,6 +2436,8 @@ export const koKRMessages = {
             },
             area: {
                 searchPlaceholder: "분류 이름 검색...",
+                previousTalk: "이전 대화",
+                nextTalk: "다음 대화",
                 eventCategoryFallback: "이벤트 {id}",
                 eventCategory: "이벤트 {id}: {name}",
                 eventCategoryWithTranslation: "이벤트 {id}: {name}({translation})",
@@ -2499,6 +2501,7 @@ export const koKRMessages = {
                     ai: "AI 번역"
                 },
                 autoplay: "자동 재생",
+                resumeAutoplay: "이어서 재생",
                 pause: "일시 정지",
                 play: "재생",
                 speed: "속도",
@@ -2526,6 +2529,7 @@ export const koKRMessages = {
             live2d: {
                 title: "Live2D 재생",
                 hint: "이 에피소드의 Live2D 연출을 브라우저에서 실시간으로 렌더링합니다. 템포는 게임과 같습니다. 재생 전에 에피소드 전체를 내려받으며(긴 에피소드는 200 MB 이상), Wi-Fi 사용을 권장합니다.",
+                shortHint: "먼저 이 화의 모든 리소스를 내려받습니다(긴 화는 200MB 이상). Wi-Fi 사용을 권장합니다.",
                 start: "불러와서 재생",
                 openInStoryPlayer: "스토리 플레이어에서 열기",
                 preparing: "준비 중…",
@@ -2595,6 +2599,7 @@ export const koKRMessages = {
                 errors: {
                     unsupportedTitle: "이 브라우저에서는 Live2D 스토리를 재생할 수 없습니다",
                     unsupportedDescription: "부족한 기능: {missing}. 최신 Chrome, Edge, Safari를 사용해 보세요. 텍스트는 그대로 읽을 수 있습니다.",
+                    needsNewerSystem: "iOS 26 또는 iPadOS 26 이상이 필요합니다. 시스템 설정에서 업데이트해 주세요. 텍스트 읽기에는 영향이 없습니다.",
                     notFoundTitle: "이 에피소드의 Live2D 데이터가 아직 없습니다",
                     notFoundDescription: "스토리 라이브러리에 이 에피소드가 아직 없습니다. 텍스트는 그대로 읽을 수 있습니다.",
                     networkTitle: "불러오지 못한 파일이 있습니다",

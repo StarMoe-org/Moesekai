@@ -105,6 +105,11 @@ export default function StoryEventReaderClient() {
     });
 
     const displayTitle = useLLMTranslation && translatedTitle ? translatedTitle : episode?.title;
+    const neighbour = (ep: typeof episode) => ep ? {
+        href: `/story/event/${eventId}/${ep.episodeNo}`,
+        title: useLLMTranslation ? mergeStoryTitle(ep.title, translation, ep.episodeNo) : ep.title,
+    } : null;
+    const next = neighbour(nextEpisode);
 
     return (
         <MainLayout>
@@ -156,12 +161,13 @@ export default function StoryEventReaderClient() {
                     storyType="event"
                     storyId={eventId}
                     live2dSelector={`event:${eventId}/${episodeNo}`}
+                    nextHref={next?.href}
                 />
 
                 {!isLoading && !masterLoading && (
                     <StoryEpisodeNav
-                        prev={prevEpisode ? { href: `/story/event/${eventId}/${prevEpisode.episodeNo}`, title: prevEpisode.title } : null}
-                        next={nextEpisode ? { href: `/story/event/${eventId}/${nextEpisode.episodeNo}`, title: nextEpisode.title } : null}
+                        prev={neighbour(prevEpisode)}
+                        next={next}
                     />
                 )}
 
