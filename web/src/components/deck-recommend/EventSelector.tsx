@@ -435,7 +435,7 @@ export default function EventSelector({
                 title={t("page.deckRecommend.selector.selectEventTitle")}
             >
                 {/* Filters above the events, on a wide screen beside them, so that both are in view */}
-                <div className="space-y-4 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
+                <div className="space-y-4 lg:grid lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
                     <EventFilters
                         selectedTypes={selectedTypes}
                         onTypeChange={setSelectedTypes}

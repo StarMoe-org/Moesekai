@@ -408,7 +408,16 @@ export default function BaseFilters({
                         <span className="h-2 w-2 rounded-full bg-primary lg:hidden" />
                     )}
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2">
+                    {hasActiveFilters && onReset && (
+                        <button
+                            type="button"
+                            onClick={(event) => { event.stopPropagation(); onReset(); }}
+                            className="state-layer focus-ring -my-1 h-8 cursor-pointer rounded-full px-2 type-label-l text-primary"
+                        >
+                            {t("common.filter.reset")}
+                        </button>
+                    )}
                     <span className="type-label-m text-on-surface-variant" role="status">{countText}</span>
                     <Icon
                         path={mdKeyboardArrowDown}

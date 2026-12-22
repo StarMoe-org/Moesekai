@@ -564,7 +564,7 @@ export default function MusicSelector({
                         </div>
                     ) : (
                         /* Detailed View: filters above the songs, on a wide screen beside them, so that both are in view */
-                        <div className="space-y-4 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
+                        <div className="space-y-4 lg:grid lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
                             <MusicFilters
                                 selectedDifficulties={levelFilter.difficulties}
                                 onDifficultiesChange={(next) => { levelFilter.changeDifficulties(next); setDisplayCount(30); }}
