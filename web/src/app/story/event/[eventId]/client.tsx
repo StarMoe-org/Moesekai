@@ -208,11 +208,12 @@ export default function StoryEventDetailClient({
     ? event.name
     : selectEventStoryLocalizedText(locale, event.name, translatedName || summary?.title_cn, translatedName);
   const isNameFinal = Boolean(event) && (readsServerText || (!isMasterTextPending && Boolean(translatedName || !isSummaryNamePending)));
-  const displayName = isNameFinal ? finalName : preview?.name ?? "";
+  // Nothing is named when the chosen server turns out not to have the event.
+  const displayName = isNameFinal ? finalName : (source && preview?.name) || "";
 
   const { setDetailName } = useBreadcrumb();
   useEffect(() => {
-    if (displayName) setDetailName(displayName);
+    setDetailName(displayName || null);
   }, [displayName, setDetailName]);
 
   const eventName = event?.name;
@@ -272,7 +273,8 @@ export default function StoryEventDetailClient({
   // Summaries are in Chinese only.
   const isSummaryTextPending = locale === "zh-CN" && isSummaryPending;
   const displaySummary = selectEventStoryLocalizedText(locale, undefined, summary?.summary_cn);
-  const isOutlinePending = isSummaryTextPending || (!event && !master.error);
+  const isOutlineKnown = Boolean(event || master.error || (locale === "zh-CN" && summary?.outline_cn));
+  const isOutlinePending = isSummaryTextPending || !isOutlineKnown;
   const displayOutline = isOutlinePending ? "" : selectEventStoryLocalizedText(
     locale,
     story?.outline || summary?.outline_jp,
