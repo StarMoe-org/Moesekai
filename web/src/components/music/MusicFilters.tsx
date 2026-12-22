@@ -68,6 +68,8 @@ interface MusicFiltersProps {
     title?: string;
     countUnit?: string;
     searchPlaceholder?: string;
+    /** False when the page shows the search box itself. */
+    showSearch?: boolean;
     // Tag filter
     selectedTag: MusicTagType;
     onTagChange: (tag: MusicTagType) => void;
@@ -140,6 +142,7 @@ export default function MusicFilters({
     title,
     countUnit,
     searchPlaceholder,
+    showSearch,
     selectedTag,
     onTagChange,
     selectedCategories,
@@ -200,6 +203,7 @@ export default function MusicFilters({
             searchQuery={searchQuery}
             onSearchChange={onSearchChange}
             searchPlaceholder={searchPlaceholder ?? t("page.music.searchPlaceholder")}
+            showSearch={showSearch}
             searchHelp={searchHelp}
             sortOptions={customSortOptions || SORT_OPTIONS}
             sortBy={sortBy}

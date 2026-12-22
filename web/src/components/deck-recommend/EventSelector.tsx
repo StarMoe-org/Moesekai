@@ -7,12 +7,13 @@ import { fetchMasterDataForServer, type ServerSourceType } from "@/lib/fetch";
 import { isWorldBloomFinale, type WorldBloomChapterRow } from "@/lib/deck-recommend/world-bloom-finale";
 import { getCharacterIconUrl, getEventLogoUrl, getEventStoryBannerUrl } from "@/lib/assets";
 import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
+import { useAutoLoadMore } from "@/hooks/useAutoLoadMore";
 import { useI18n } from "@/contexts/I18nContext";
 import { getCharacterName } from "@/lib/i18n";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import SelectorModal from "./SelectorModal";
-import { Icon, LoadingState } from "@/components/md3";
+import { Button, EmptyState, ErrorState, Icon, LoadingState } from "@/components/md3";
 import { mdCalendarMonth, mdImage, mdUnfoldMore } from "@/components/md3/icons";
 import EventFilters, { type EventUnitFilterId } from "@/components/events/EventFilters";
 import EventBonusAttrIcons from "@/components/events/EventBonusAttrIcons";
@@ -65,6 +66,8 @@ function Wl3SimulationMemberAvatars({
     );
 }
 
+const EVENTS_PER_PAGE = 48;
+
 interface EventSelectorProps {
     selectedEventId: string;
     onSelect: (eventId: string, eventType?: string) => void;
@@ -94,6 +97,8 @@ export default function EventSelector({
     const [eventStories, setEventStories] = useState<IEventStory[]>([]);
     const [translations, setTranslations] = useState<TranslationData | null>(null);
     const [loading, setLoading] = useState(true);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [modalOpen, setModalOpen] = useState(false);
 
     // Filters state
@@ -129,17 +134,25 @@ export default function EventSelector({
                 setEventStories(eventStoriesData);
                 setWorldBlooms(worldBloomsData);
                 setTranslations(translationsData);
+                setLoadFailed(false);
                 setLoading(false);
             })
             .catch(err => {
                 if (cancelled) return;
                 console.error("Failed to load events data", err);
+                setLoadFailed(true);
                 setLoading(false);
             });
         return () => {
             cancelled = true;
         };
-    }, [server]);
+    }, [server, loadAttempt]);
+
+    const retryLoad = () => {
+        setLoading(true);
+        setLoadFailed(false);
+        setLoadAttempt((attempt) => attempt + 1);
+    };
 
     // Derived maps — same logic as useEventListData
     const eventBonusCharMap = useMemo(() => {
@@ -280,6 +293,17 @@ export default function EventSelector({
      
     }, [events, selectedTypes, selectedEventUnits, eventUnitMap, selectedCharacters, eventBonusCharMap, vsCharAllUnitIds, selectedBannerChars, eventBannerCharMapDerived, selectedBonusAttr, eventBonusAttrsMap, searchQuery, sortBy, sortOrder, translations, isShowSpoiler, now]);
 
+    // Another search or filter starts from the first events again.
+    const [shown, setShown] = useState({ list: filteredEvents, count: EVENTS_PER_PAGE });
+    const displayCount = shown.list === filteredEvents ? shown.count : EVENTS_PER_PAGE;
+    const showMore = () => setShown({ list: filteredEvents, count: displayCount + EVENTS_PER_PAGE });
+    const hasMoreEvents = filteredEvents.length > displayCount;
+    const loadMoreRef = useAutoLoadMore({
+        hasMore: hasMoreEvents,
+        itemCount: Math.min(displayCount, filteredEvents.length),
+        onLoadMore: showMore,
+    });
+
     // Get currently selected event object
     const selectedEvent = useMemo(() => {
         if (!selectedEventId) return null;
@@ -338,6 +362,7 @@ export default function EventSelector({
             </label>
 
             <button
+                type="button"
                 onClick={() => setModalOpen(true)}
                 className="state-layer focus-ring group flex w-full items-center gap-3 rounded-md3-md border border-outline bg-surface-container-low p-3 text-left transition-colors hover:border-on-surface"
             >
@@ -395,10 +420,10 @@ export default function EventSelector({
                     </>
                 ) : (
                     <>
-                        <div className="w-16 aspect-video bg-surface-container-high rounded-md3-sm flex items-center justify-center text-on-surface-variant">
+                        <div className="w-16 shrink-0 aspect-video bg-surface-container-high rounded-md3-sm flex items-center justify-center text-on-surface-variant">
                             <Icon path={mdImage} size={24} />
                         </div>
-                        <span className="type-body-m text-on-surface-variant">{t("page.deckRecommend.selector.selectEventPlaceholder")}</span>
+                        <span className="min-w-0 flex-1 type-body-m text-on-surface-variant">{t("page.deckRecommend.selector.selectEventPlaceholder")}</span>
                     </>
                 )}
                 <Icon path={mdUnfoldMore} size={20} className="shrink-0 text-on-surface-variant" />
@@ -409,7 +434,8 @@ export default function EventSelector({
                 onClose={() => setModalOpen(false)}
                 title={t("page.deckRecommend.selector.selectEventTitle")}
             >
-                <div className="space-y-6">
+                {/* Filters above the events, on a wide screen beside them, so that both are in view */}
+                <div className="space-y-4 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
                     <EventFilters
                         selectedTypes={selectedTypes}
                         onTypeChange={setSelectedTypes}
@@ -441,9 +467,18 @@ export default function EventSelector({
 
                     {loading ? (
                         <LoadingState label={t("common.state.loading")} className="min-h-[30vh]" />
+                    ) : loadFailed ? (
+                        <ErrorState title={t("common.state.loadingFailed")} retryLabel={t("common.action.retry")} onRetry={retryLoad} />
+                    ) : filteredEvents.length === 0 ? (
+                        <EmptyState
+                            icon={mdCalendarMonth}
+                            title={t("page.events.noResult")}
+                            description={t("page.events.noResultHint")}
+                            action={<Button type="button" variant="tonal" size="s" onClick={handleReset}>{t("common.filter.reset")}</Button>}
+                        />
                     ) : (
-                        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                            {filteredEvents.slice(0, 50).map(event => (
+                        <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+                            {filteredEvents.slice(0, displayCount).map(event => (
                                 <EventSelectionItem
                                     key={event.id}
                                     event={event}
@@ -455,9 +490,11 @@ export default function EventSelector({
                                     onClick={() => handleSelect(event)}
                                 />
                             ))}
-                            {filteredEvents.length > 50 && (
-                                <div className="col-span-full py-4 text-center type-body-m text-on-surface-variant">
-                                    {t("page.deckRecommend.selector.first50Only")}
+                            {hasMoreEvents && (
+                                <div ref={loadMoreRef} className="col-span-full py-4 text-center">
+                                    <Button type="button" variant="tonal" size="s" onClick={showMore}>
+                                        {t("page.deckRecommend.selector.loadMore", { loaded: displayCount, total: filteredEvents.length })}
+                                    </Button>
                                 </div>
                             )}
                         </div>
@@ -468,7 +505,7 @@ export default function EventSelector({
     );
 }
 
-// EventItem-style card for selection (div instead of Link)
+// EventItem-style card for selection (a button instead of a link)
 function EventSelectionItem({
     event,
     isSpoiler,
@@ -495,55 +532,56 @@ function EventSelectionItem({
     const statusColor = status === "upcoming" ? "#42A5F5" : status === "ongoing" ? "#66BB6A" : "#9E9E9E";
 
     return (
-        <div
+        <button
+            type="button"
             onClick={onClick}
-            className="group block cursor-pointer"
+            className="group block h-full w-full cursor-pointer rounded-md3-md text-left focus-ring"
         >
-            <div className="state-layer overflow-hidden rounded-md3-md bg-surface-card shadow-elev-1 transition-shadow duration-200 ease-md3-standard hover:shadow-elev-2">
+            <span className="block state-layer h-full overflow-hidden rounded-md3-md bg-surface-card shadow-elev-1 transition-shadow duration-200 ease-md3-standard hover:shadow-elev-2">
                 {/* Event Thumbnail */}
-                <div className="relative aspect-[16/9] bg-surface-container-high overflow-hidden">
+                <span className="block relative aspect-[16/9] bg-surface-container-high overflow-hidden">
                     <Image
                         src={thumbnailUrl}
-                        alt={event.name}
+                        alt=""
                         fill
                         className={`object-contain ${hasEventStoryBanner ? "" : "p-4"}`}
                         unoptimized
                     />
 
                     {/* Status Badge */}
-                    <div
+                    <span
                         className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold text-white"
                         style={{ backgroundColor: statusColor }}
                     >
                         {t(`common.status.${status}`)}
-                    </div>
+                    </span>
 
                     {/* Event Type Badge */}
-                    <div
+                    <span
                         className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold text-white"
                         style={{ backgroundColor: EVENT_TYPE_COLORS[event.eventType as EventType] }}
                     >
                         {t(`common.eventTypes.${event.eventType}`)}
-                    </div>
+                    </span>
 
                     {/* Spoiler Badge */}
                     {isSpoiler && (
-                        <div className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 bg-error rounded-full text-[10px] sm:text-xs font-bold text-on-error">
+                        <span className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 bg-error rounded-full text-[10px] sm:text-xs font-bold text-on-error">
                             {t("common.badge.spoiler")}
-                        </div>
+                        </span>
                     )}
-                </div>
+                </span>
 
                 {/* Event Info */}
-                <div className="p-2.5 sm:p-4">
+                <span className="block p-2.5 sm:p-4">
                     {/* ID Badge + Unit Badge */}
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
+                    <span className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
                         <span className="px-1.5 sm:px-2 py-0.5 bg-surface-container-high text-on-surface-variant text-[10px] sm:text-xs font-mono rounded-md3-sm">
                             #{event.id}
                         </span>
                         {unitType && (
                             EVENT_UNIT_ICON[unitType] ? (
-                                <div className="w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center" title={t(EVENT_UNIT_ICON[unitType].labelKey)}>
+                                <span className="w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center" title={t(EVENT_UNIT_ICON[unitType].labelKey)}>
                                     <Image
                                         src={`/data/icon/${EVENT_UNIT_ICON[unitType].icon}`}
                                         alt={t(EVENT_UNIT_ICON[unitType].labelKey)}
@@ -552,16 +590,16 @@ function EventSelectionItem({
                                         className="object-contain"
                                         unoptimized
                                     />
-                                </div>
+                                </span>
                             ) : (
                                 <span className="px-1.5 py-0.5 bg-surface-container-high text-on-surface-variant text-[10px] font-bold rounded-md3-sm" title={t("common.badge.mixed")}>{t("common.badge.mixed")}</span>
                             )
                         )}
                         <EventBonusAttrIcons bonusAttrs={bonusAttrs} assetSource={assetSource} />
-                    </div>
+                    </span>
 
                     {/* Event Name */}
-                    <h3 className="type-title-s text-on-surface mb-1.5 sm:mb-2 group-hover:text-primary transition-colors">
+                    <span className="block type-title-s text-on-surface mb-1.5 sm:mb-2 group-hover:text-primary transition-colors">
                         <TranslatedText
                             original={event.name}
                             category="events"
@@ -569,19 +607,19 @@ function EventSelectionItem({
                             originalClassName=""
                             translationClassName="type-body-s text-on-surface-variant mt-0.5"
                         />
-                    </h3>
+                    </span>
 
                     {/* Date Range */}
-                    <div className="type-body-s text-on-surface-variant space-y-0.5 hidden sm:block">
-                        <div className="flex items-center gap-1">
+                    <span className="type-body-s text-on-surface-variant hidden sm:block">
+                        <span className="flex items-center gap-1">
                             <Icon path={mdCalendarMonth} size={14} />
                             <span>{formatDate(event.startAt, { year: "numeric", month: "short", day: "numeric" })}</span>
                             <span>~</span>
                             <span>{formatDate(event.aggregateAt, { year: "numeric", month: "short", day: "numeric" })}</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+                        </span>
+                    </span>
+                </span>
+            </span>
+        </button>
     );
 }

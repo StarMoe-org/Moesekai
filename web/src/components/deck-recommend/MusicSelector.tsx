@@ -16,7 +16,8 @@ import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/cont
 import { useI18n } from "@/contexts/I18nContext";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import SelectorModal from "./SelectorModal";
-import { Button, Icon, LoadingState } from "@/components/md3";
+import { Button, EmptyState, ErrorState, Icon, LoadingState } from "@/components/md3";
+import { FilterSearchField } from "@/components/common/BaseFilters";
 import { mdArrowBack, mdArrowForward, mdMusicNote, mdSearch, mdUnfoldMore } from "@/components/md3/icons";
 import MusicFilters, { useMusicLevelFilter, type MusicLevelChart } from "@/components/music/MusicFilters";
 import { useAutoLoadMore } from "@/hooks/useAutoLoadMore";
@@ -73,7 +74,10 @@ export default function MusicSelector({
     const { matches: matchesLevel } = levelFilter;
     const [musicMetas, setMusicMetas] = useState<IMusicMeta[]>([]);
     const [translations, setTranslations] = useState<TranslationData | null>(null);
+    const [eventMusicIds, setEventMusicIds] = useState<ReadonlySet<number>>(new Set());
     const [loading, setLoading] = useState(true);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [modalOpen, setModalOpen] = useState(false);
 
     // View mode: "recommend" (vertical 3 categories) vs "all" (detailed search & filter)
@@ -115,6 +119,7 @@ export default function MusicSelector({
             fetchMasterDataForServer<IMusicTagInfo[]>(server, "musicTags.json"),
             loadTranslations(),
             fetchMasterDataForServer<MusicLevelChart[]>(server, "musicDifficulties.json"),
+            fetchMasterDataForServer<{ musicId: number }[]>(server, "eventMusics.json").catch(() => []),
         ];
         if (showRecommendations) {
             fetches.push(
@@ -125,7 +130,7 @@ export default function MusicSelector({
             );
         }
         Promise.all(fetches)
-            .then(([musicsData, categoriesData, tagsData, translationsData, chartsData, metasData]) => {
+            .then(([musicsData, categoriesData, tagsData, translationsData, chartsData, eventMusicsData, metasData]) => {
                 if (cancelled) return;
                 const rawMusics = musicsData as IMusicInfo[];
                 const rawCats = categoriesData as IMusicCategoryInfo[];
@@ -134,18 +139,27 @@ export default function MusicSelector({
                 setMusicTags(tagsData as IMusicTagInfo[]);
                 setCharts(chartsData as MusicLevelChart[]);
                 setTranslations(translationsData as TranslationData);
+                setEventMusicIds(new Set((eventMusicsData as { musicId: number }[]).map((item) => item.musicId)));
                 if (metasData) setMusicMetas(metasData as IMusicMeta[]);
+                setLoadFailed(false);
                 setLoading(false);
             })
             .catch((err) => {
                 if (cancelled) return;
                 console.error("Failed to load musics", err);
+                setLoadFailed(true);
                 setLoading(false);
             });
         return () => {
             cancelled = true;
         };
-    }, [showRecommendations, server]);
+    }, [showRecommendations, server, loadAttempt]);
+
+    const retryLoad = () => {
+        setLoading(true);
+        setLoadFailed(false);
+        setLoadAttempt((attempt) => attempt + 1);
+    };
 
     // Vertically arranged recommended categories: Efficiency, PT, Score
     const recommendationCategories = useMemo<RecommendationCategory[]>(() => {
@@ -293,6 +307,11 @@ export default function MusicSelector({
             );
         }
 
+        // Songs written for an event
+        if (hasEventOnly) {
+            result = result.filter((m) => eventMusicIds.has(m.id));
+        }
+
         // Search filter
         if (searchQuery.trim()) {
             const q = searchQuery.toLowerCase();
@@ -320,7 +339,7 @@ export default function MusicSelector({
         });
 
         return result;
-    }, [matchesLevel, musics, musicTags, selectedTag, selectedCategories, searchQuery, sortBy, sortOrder, translations, isShowSpoiler, now, filter]);
+    }, [matchesLevel, musics, musicTags, selectedTag, selectedCategories, hasEventOnly, eventMusicIds, searchQuery, sortBy, sortOrder, translations, isShowSpoiler, now, filter]);
 
     const shownMusicCount = Math.min(displayCount, filteredMusics.length);
     const hasMoreMusics = filteredMusics.length > displayCount;
@@ -335,6 +354,23 @@ export default function MusicSelector({
         if (!selectedMusicId) return null;
         return musics.find((m) => m.id.toString() === selectedMusicId) || null;
     }, [musics, selectedMusicId]);
+
+    const changeSearch = (query: string) => {
+        setSearchQuery(query);
+        setDisplayCount(30);
+        if (query) setViewMode("all");
+    };
+
+    const resetFilters = () => {
+        levelFilter.reset();
+        setSelectedTag("all");
+        setSelectedCategories([]);
+        setHasEventOnly(false);
+        setSearchQuery("");
+        setSortBy("publishedAt");
+        setSortOrder("desc");
+        setDisplayCount(30);
+    };
 
     const handleSelect = (music: IMusicInfo) => {
         onSelect(music.id.toString());
@@ -380,10 +416,10 @@ export default function MusicSelector({
                     </>
                 ) : (
                     <>
-                        <div className="w-16 aspect-square bg-surface-container-high rounded-md3-sm flex items-center justify-center text-on-surface-variant">
+                        <div className="w-16 shrink-0 aspect-square bg-surface-container-high rounded-md3-sm flex items-center justify-center text-on-surface-variant">
                             <Icon path={mdMusicNote} size={24} />
                         </div>
-                        <span className="type-body-m text-on-surface-variant">{t("page.deckRecommend.selector.selectMusicPlaceholder")}</span>
+                        <span className="min-w-0 flex-1 type-body-m text-on-surface-variant">{t("page.deckRecommend.selector.selectMusicPlaceholder")}</span>
                     </>
                 )}
                 <Icon path={mdUnfoldMore} size={20} className="shrink-0 text-on-surface-variant" />
@@ -420,8 +456,15 @@ export default function MusicSelector({
                         </div>
                     )}
 
+                    {/* One field for both views: the first letter opens the full list without taking the focus away */}
+                    {showRecommendations && !loadFailed && (
+                        <FilterSearchField value={searchQuery} onChange={changeSearch} placeholder={t("page.music.searchPlaceholder")} className="bg-surface-card" />
+                    )}
+
                     {loading ? (
                         <LoadingState label={t("common.state.loading")} className="min-h-[30vh]" />
+                    ) : loadFailed ? (
+                        <ErrorState title={t("common.state.loadingFailed")} retryLabel={t("common.action.retry")} onRetry={retryLoad} />
                     ) : viewMode === "recommend" && showRecommendations ? (
                         /* Recommendations View: Vertical layout with Efficiency, PT, and Score */
                         <div className="space-y-5">
@@ -444,13 +487,14 @@ export default function MusicSelector({
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                         {category.items.map((item) => (
-                                            <div
+                                            <button
+                                                type="button"
                                                 key={`${category.key}-${item.music.id}`}
                                                 onClick={() => handleSelect(item.music)}
-                                                className="state-layer cursor-pointer rounded-md3-md border border-outline-variant bg-surface-container-low transition-colors hover:border-outline flex items-center gap-3 p-2.5 group"
+                                                className="state-layer focus-ring w-full cursor-pointer text-left rounded-md3-md border border-outline-variant bg-surface-container-low transition-colors hover:border-outline flex items-center gap-3 p-2.5 group"
                                             >
                                                 {/* Rank Badge */}
-                                                <div
+                                                <span
                                                     className={`w-7 h-7 flex-shrink-0 flex items-center justify-center type-label-m rounded-md3-sm ${
                                                         item.rank === 1
                                                             ? "bg-tertiary-container text-on-tertiary-container type-emphasized"
@@ -462,50 +506,50 @@ export default function MusicSelector({
                                                     }`}
                                                 >
                                                     #{item.rank}
-                                                </div>
+                                                </span>
 
                                                 {/* Jacket */}
-                                                <div className="relative w-12 h-12 rounded-md3-sm overflow-hidden bg-surface-container-high flex-shrink-0">
+                                                <span className="relative w-12 h-12 rounded-md3-sm overflow-hidden bg-surface-container-high flex-shrink-0">
                                                     <Image
                                                         src={getMusicJacketUrl(item.music.assetbundleName, assetSource)}
-                                                        alt={item.music.title}
+                                                        alt=""
                                                         fill
                                                         className="object-cover"
                                                         unoptimized
                                                         loading="lazy"
                                                     />
-                                                </div>
+                                                </span>
 
                                                 {/* Info */}
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="flex items-center gap-1.5 mb-0.5">
+                                                <span className="block flex-1 min-w-0">
+                                                    <span className="flex items-center gap-1.5 mb-0.5">
                                                         <span className="text-[10px] font-mono text-on-surface-variant bg-surface-container-high px-1 rounded-md3-xs">
                                                             #{item.music.id}
                                                         </span>
-                                                    </div>
-                                                    <div className="type-title-s text-on-surface truncate group-hover:text-primary transition-colors">
+                                                    </span>
+                                                    <span className="block type-title-s text-on-surface truncate group-hover:text-primary transition-colors">
                                                         {item.music.title}
-                                                    </div>
+                                                    </span>
                                                     {translations?.music?.title?.[item.music.title] && (
-                                                        <div className="type-body-s text-on-surface-variant truncate">
+                                                        <span className="block type-body-s text-on-surface-variant truncate">
                                                             {translations.music.title[item.music.title]}
-                                                        </div>
+                                                        </span>
                                                     )}
-                                                    <div className="text-[11px] text-on-surface-variant truncate mt-0.5">
+                                                    <span className="block text-[11px] text-on-surface-variant truncate mt-0.5">
                                                         {item.music.composer}
-                                                    </div>
-                                                </div>
+                                                    </span>
+                                                </span>
 
                                                 {/* Value */}
-                                                <div className="text-right flex-shrink-0 pl-1">
-                                                    <div className="type-title-s type-emphasized text-primary font-mono">
+                                                <span className="block text-right flex-shrink-0 pl-1">
+                                                    <span className="block type-title-s type-emphasized text-primary font-mono">
                                                         {item.value.toFixed(0)}
-                                                    </div>
-                                                    <div className="text-[10px] text-on-surface-variant font-medium">
+                                                    </span>
+                                                    <span className="block text-[10px] text-on-surface-variant font-medium">
                                                         {category.unit}
-                                                    </div>
-                                                </div>
-                                            </div>
+                                                    </span>
+                                                </span>
+                                            </button>
                                         ))}
                                     </div>
                                 </div>
@@ -519,8 +563,8 @@ export default function MusicSelector({
                             </div>
                         </div>
                     ) : (
-                        /* Detailed View: Filter + Search + Paginated All Songs */
-                        <div className="space-y-6">
+                        /* Detailed View: filters above the songs, on a wide screen beside them, so that both are in view */
+                        <div className="space-y-4 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
                             <MusicFilters
                                 selectedDifficulties={levelFilter.difficulties}
                                 onDifficultiesChange={(next) => { levelFilter.changeDifficulties(next); setDisplayCount(30); }}
@@ -543,10 +587,8 @@ export default function MusicSelector({
                                     setDisplayCount(30);
                                 }}
                                 searchQuery={searchQuery}
-                                onSearchChange={(q) => {
-                                    setSearchQuery(q);
-                                    setDisplayCount(30);
-                                }}
+                                onSearchChange={changeSearch}
+                                showSearch={!showRecommendations}
                                 sortBy={sortBy}
                                 sortOrder={sortOrder}
                                 onSortChange={(nextSortBy, nextSortOrder) => {
@@ -556,29 +598,22 @@ export default function MusicSelector({
                                     setDisplayCount(30);
                                 }}
                                 customSortOptions={selectorSortOptions}
-                                onReset={() => {
-                                    levelFilter.reset();
-                                    setSelectedTag("all");
-                                    setSelectedCategories([]);
-                                    setHasEventOnly(false);
-                                    setSearchQuery("");
-                                    setSortBy("publishedAt");
-                                    setSortOrder("desc");
-                                    setDisplayCount(30);
-                                }}
+                                onReset={resetFilters}
                                 totalMusics={musics.length}
                                 filteredMusics={filteredMusics.length}
                             />
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                            {filteredMusics.length === 0 ? (
+                                <EmptyState
+                                    icon={mdMusicNote}
+                                    title={t("page.music.noResult")}
+                                    description={t("page.music.noResultHint")}
+                                    action={<Button type="button" variant="tonal" size="s" onClick={resetFilters}>{t("common.filter.reset")}</Button>}
+                                />
+                            ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                                 {filteredMusics.slice(0, displayCount).map((music) => (
-                                    <div
-                                        key={music.id}
-                                        onClick={() => handleSelect(music)}
-                                        className="cursor-pointer"
-                                    >
-                                        <MusicSelectionItem music={music} translations={translations} assetSource={assetSource} />
-                                    </div>
+                                    <MusicSelectionItem key={music.id} music={music} translations={translations} assetSource={assetSource} onClick={() => handleSelect(music)} />
                                 ))}
 
                                 {hasMoreMusics && (
@@ -597,6 +632,7 @@ export default function MusicSelector({
                                     </div>
                                 )}
                             </div>
+                            )}
                         </div>
                     )}
                 </div>
@@ -606,51 +642,55 @@ export default function MusicSelector({
 }
 
 // Simplified MusicItem for selection
-function MusicSelectionItem({ music, translations, assetSource }: { music: IMusicInfo; translations: TranslationData | null; assetSource: AssetSourceType }) {
+function MusicSelectionItem({ music, translations, assetSource, onClick }: { music: IMusicInfo; translations: TranslationData | null; assetSource: AssetSourceType; onClick: () => void }) {
     const jacketUrl = getMusicJacketUrl(music.assetbundleName, assetSource);
 
     return (
-        <div className="state-layer group rounded-md3-md bg-surface-card shadow-elev-1 overflow-hidden transition-shadow hover:shadow-elev-2 flex items-center gap-3 p-2">
-            <div className="relative w-14 h-14 rounded-md3-sm overflow-hidden flex-shrink-0 bg-surface-container-high">
+        <button
+            type="button"
+            onClick={onClick}
+            className="state-layer focus-ring group flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-md3-md bg-surface-card p-2 text-left shadow-elev-1 transition-shadow hover:shadow-elev-2"
+        >
+            <span className="relative w-14 h-14 rounded-md3-sm overflow-hidden flex-shrink-0 bg-surface-container-high">
                 <Image
                     src={jacketUrl}
-                    alt={music.title}
+                    alt=""
                     fill
                     className="object-cover"
                     unoptimized
                     loading="lazy"
                 />
-            </div>
+            </span>
 
-            <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-0.5">
-                    <div className="type-label-s font-mono text-on-surface-variant bg-surface-container-high px-1 rounded-md3-xs">
+            <span className="block flex-1 min-w-0">
+                <span className="flex items-center justify-between mb-0.5">
+                    <span className="type-label-s font-mono text-on-surface-variant bg-surface-container-high px-1 rounded-md3-xs">
                         #{music.id}
-                    </div>
+                    </span>
                     {/* Categories Badges */}
-                    <div className="flex gap-1">
+                    <span className="flex gap-1">
                         {(music.categories ?? []).includes("mv") && (
                             <span className="w-1.5 h-1.5 rounded-full bg-primary" title="3D MV" />
                         )}
                         {(music.categories ?? []).includes("mv_2d") && (
                             <span className="w-1.5 h-1.5 rounded-full bg-tertiary" title="2D MV" />
                         )}
-                    </div>
-                </div>
+                    </span>
+                </span>
 
-                <h3 className="type-title-s text-on-surface line-clamp-1 group-hover:text-primary transition-colors custom-font-jp">
+                <span className="type-title-s text-on-surface line-clamp-1 group-hover:text-primary transition-colors custom-font-jp">
                     {music.title}
-                </h3>
+                </span>
                 {translations?.music?.title?.[music.title] && (
-                    <div className="type-body-s text-on-surface-variant line-clamp-1 mb-0.5">
+                    <span className="type-body-s text-on-surface-variant line-clamp-1 mb-0.5">
                         {translations.music.title[music.title]}
-                    </div>
+                    </span>
                 )}
 
-                <div className="type-body-s text-on-surface-variant line-clamp-1">
+                <span className="type-body-s text-on-surface-variant line-clamp-1">
                     {music.composer}
-                </div>
-            </div>
-        </div>
+                </span>
+            </span>
+        </button>
     );
 }
