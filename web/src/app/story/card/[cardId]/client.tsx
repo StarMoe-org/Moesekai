@@ -23,6 +23,7 @@ import {
 } from "@/lib/eventStoryTranslation";
 import { IProcessedScenarioData } from "@/types/story";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import type { UiLocale } from "@/lib/i18n";
 import { ICardStoryEpisode, selectCardStoryParts } from "../cardStoryParts";
 import { sanitizeCommunityTargetId } from "@/types/community";
@@ -34,6 +35,7 @@ const EntityCommunitySection = dynamic(
 
 export default function StoryCardReaderClient() {
     const params = useParams();
+    const { setDetailName } = useBreadcrumb();
     const { assetSource, serverSource, useLLMTranslation } = useTheme();
     const { locale, t } = useI18n();
     const cardId = Number(params.cardId);
@@ -81,6 +83,7 @@ export default function StoryCardReaderClient() {
                 setEp2({ title: e2.title, scenarioId: e2.scenarioId });
 
                 document.title = t("page.story.card.documentTitle", { name: c.prefix });
+                setDetailName(c.prefix);
 
                 // Load both parts
                 const loadPart = async (scenarioId: string, setData: typeof setPart1, setMissing: typeof setMissing1, setErr: typeof setError1) => {
@@ -106,7 +109,7 @@ export default function StoryCardReaderClient() {
         }
         load();
         return () => { cancelled = true; };
-    }, [cardId, lang, assetSource, serverSource, t]);
+    }, [cardId, lang, assetSource, serverSource, t, setDetailName]);
 
     const translationEnabled = sideStoryTranslationEnabled(serverSource, locale, useLLMTranslation);
     useEffect(() => {

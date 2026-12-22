@@ -76,7 +76,7 @@ import {
 import { countClearStatus, honorMissionCountFromTable, type ClearStatusTable } from "@/lib/music-clear-status";
 import { fetchMasterData, fetchMasterDataForServer, getCurrentServer, type ServerSourceType } from "@/lib/fetch";
 import { getCharacterName } from "@/lib/i18n";
-import { canvasToPngBlob, saveImageBlob } from "@/lib/imageActions";
+import { canvasToPngBlob, saveBlob } from "@/lib/imageActions";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import {
     PLAYER_FRAME_PART_COUNT,
@@ -1915,7 +1915,7 @@ function PlayerFramesContent() {
 
             if (selectedCardId !== null) nameParts.push(`card-${selectedCardId}`);
             if (effectiveTrained) nameParts.push("trained");
-            await saveImageBlob(blob, `player-frame-${nameParts.join("-")}.png`);
+            await saveBlob(blob, `player-frame-${nameParts.join("-")}.png`);
         } finally {
             setIsExporting(false);
         }

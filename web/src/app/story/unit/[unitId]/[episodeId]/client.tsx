@@ -10,6 +10,7 @@ import { useStoryAsset } from "@/hooks/useStoryAsset";
 import { fetchMasterData } from "@/lib/fetch";
 import { IUnitProfile } from "@/types/types";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { sanitizeCommunityTargetId } from "@/types/community";
 
@@ -35,6 +36,7 @@ interface IUnitStory { id: number; seq: number; unit: string; chapters: IUnitSto
 
 export default function StoryUnitReaderClient() {
     const params = useParams();
+    const { setDetailName } = useBreadcrumb();
     const { serverSource } = useTheme();
     const { t } = useI18n();
     const unitId = Number(params.unitId);
@@ -63,12 +65,13 @@ export default function StoryUnitReaderClient() {
                 setAssetbundleName(s.chapters[0].assetbundleName);
                 const ep = s.chapters[0].episodes.find(e => e.scenarioId === episodeId);
                 if (ep) document.title = `${ep.title} - ${p.unitName} - Moesekai`;
+                if (ep) setDetailName(ep.title);
             } finally {
                 setMasterLoading(false);
             }
         }
         load();
-    }, [unitId, episodeId, serverSource]);
+    }, [unitId, episodeId, serverSource, setDetailName]);
 
     const currentEp = allEpisodes.find(e => e.scenarioId === episodeId);
     const currentIndex = allEpisodes.findIndex(e => e.scenarioId === episodeId);

@@ -22,6 +22,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { IStoryAdminResponse, IStoryAdminChapter } from "@/types/storyAdmin";
 import ExternalLink from "@/components/ExternalLink";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import {
   getStoryTranslation,
@@ -317,6 +318,13 @@ export default function StoryEventDetailClient() {
       cancelled = true;
     };
   }, [eventId, locale, serverSource, t]);
+
+  const { setDetailName } = useBreadcrumb();
+  useEffect(() => {
+    if (!eventInfo) return;
+    const isServerText = serverSource === "cn" && locale === "zh-CN";
+    setDetailName((!isServerText && translateMasterText("events", "name", eventInfo.name)) || eventInfo.name);
+  }, [eventInfo, locale, serverSource, setDetailName, translateMasterText]);
 
   if (isLoading) {
     return (

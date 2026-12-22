@@ -11,6 +11,7 @@ import { getUnitStoryEpisodeImageUrl } from "@/lib/assets";
 import { useTheme } from "@/contexts/ThemeContext";
 import { IUnitProfile } from "@/types/types";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 
 function getUnitOutlineLogoUrl(unitCode: string, server: string): string {
     const s = server === "cn" ? "cn" : "jp";
@@ -51,6 +52,7 @@ interface IUnitStory {
 
 export default function StoryUnitDetailClient() {
     const params = useParams();
+    const { setDetailName } = useBreadcrumb();
     const { serverSource, assetSource } = useTheme();
     const { t } = useI18n();
     const unitId = Number(params.unitId);
@@ -135,6 +137,7 @@ export default function StoryUnitDetailClient() {
                 setStory(s);
                 setEpisodeGroups(groups.filter(g => g.unit === p.unit));
                 document.title = t("page.story.unit.documentTitle", { name: p.unitName });
+                setDetailName(p.unitName);
             } catch (err) {
                 setError(err instanceof Error ? err.message : t("common.state.loadingFailed"));
             } finally {
@@ -142,7 +145,7 @@ export default function StoryUnitDetailClient() {
             }
         }
         load();
-    }, [unitId, serverSource, t]);
+    }, [unitId, serverSource, t, setDetailName]);
 
     if (isLoading) {
         return (

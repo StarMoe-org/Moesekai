@@ -2,10 +2,12 @@
 
 import Image from "next/image";
 import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import ExternalLink from "@/components/ExternalLink";
 import MainLayout from "@/components/MainLayout";
+import AudioDownloadButton from "@/components/common/AudioDownloadButton";
+import { useExclusiveAudio } from "@/hooks/useExclusiveAudio";
 import LyricText from "@/components/lyrics/LyricText";
 import TranslationEditionSelect from "@/components/lyrics/TranslationEditionSelect";
 import Link from "@/components/LocalizedLink";
@@ -42,8 +44,8 @@ import { fetchLyricsMusicById } from "@/lib/lyrics-music-source";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import type { IMusicInfo, IMusicVocalInfo, IOutsideCharacter } from "@/types/music";
 import { getMusicJacketUrl, MUSIC_CATEGORY_COLORS } from "@/types/music";
-import { Button, EmptyState, Icon, LoadingState, PageContainer, SegmentedButton } from "@/components/md3";
-import { mdArrowBack, mdArrowForward, mdDownload, mdEditNote, mdInfo, mdLyrics, mdMic, mdPause, mdPlayArrow } from "@/components/md3/icons";
+import { Button, EmptyState, Icon, LoadingState, PageContainer, SegmentedButton, Slider } from "@/components/md3";
+import { mdArrowBack, mdArrowForward, mdEditNote, mdInfo, mdLyrics, mdMic, mdPause, mdPlayArrow } from "@/components/md3/icons";
 type LyricsDisplayAttribution = ILyricsAttribution | ILyricsV3ComponentAttribution;
 
 function getLyricsDisplayAttributions(attributions: readonly LyricsDisplayAttribution[]): LyricsDisplayAttribution[] {
@@ -69,6 +71,7 @@ function VocalPlayer({
     fillerSec,
     assetSource,
     outsideCharacters,
+    songTitle,
     downloadLabel,
     getCharacterLabel,
 }: {
@@ -76,65 +79,19 @@ function VocalPlayer({
     fillerSec: number;
     assetSource: AssetSourceType;
     outsideCharacters: Record<number, string>;
+    songTitle: string;
     downloadLabel: string;
     getCharacterLabel: (characterId: number) => string;
 }) {
     const { t } = useI18n();
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [progress, setProgress] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const audioRef = useRef<HTMLAudioElement | null>(null);
     const audioUrl = getMusicVocalAudioUrl(vocal.assetbundleName, assetSource);
-
-    const togglePlay = () => {
-        if (!audioRef.current) {
-            audioRef.current = new Audio(audioUrl);
-            audioRef.current.onended = () => setIsPlaying(false);
-            audioRef.current.onplay = () => setIsPlaying(true);
-            audioRef.current.onpause = () => setIsPlaying(false);
-            audioRef.current.onloadedmetadata = () => {
-                if (audioRef.current) setDuration(audioRef.current.duration);
-            };
-            audioRef.current.ontimeupdate = () => {
-                if (audioRef.current) {
-                    setProgress(audioRef.current.currentTime);
-                }
-            };
-
-            if (fillerSec > 0) {
-                audioRef.current.currentTime = fillerSec;
-            }
-        }
-
-        if (isPlaying) {
-            audioRef.current.pause();
-        } else {
-            audioRef.current.play().catch(console.error);
-        }
-    };
-
-    const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const time = parseFloat(e.target.value);
-        setProgress(time);
-        if (audioRef.current) {
-            audioRef.current.currentTime = time;
-        }
-    };
+    const { isPlaying, progress, duration, toggle: togglePlay, seek: handleSeek } = useExclusiveAudio(audioUrl, { startAt: fillerSec });
 
     const formatTime = (time: number) => {
         const mins = Math.floor(time / 60);
         const secs = Math.floor(time % 60);
         return `${mins}:${secs.toString().padStart(2, "0")}`;
     };
-
-    useEffect(() => {
-        return () => {
-            if (audioRef.current) {
-                audioRef.current.pause();
-                audioRef.current = null;
-            }
-        };
-    }, []);
 
     return (
         <div className="px-5 py-4 transition-colors group">
@@ -163,18 +120,7 @@ function VocalPlayer({
                                 translationClassName="type-body-s text-on-surface-variant truncate block"
                             />
                         </div>
-                        <a
-                            href={audioUrl}
-                            download={`${vocal.caption}.mp3`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="state-layer focus-ring flex h-10 w-10 items-center justify-center rounded-full text-on-surface-variant"
-                            title={downloadLabel}
-                            aria-label={downloadLabel}
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <Icon path={mdDownload} size={20} />
-                        </a>
+                        <AudioDownloadButton url={audioUrl} fileName={`${songTitle} - ${vocal.caption.replace(/\.+$/, "")}.mp3`} label={downloadLabel} />
                     </div>
 
                     <div className="flex flex-wrap gap-1 mb-2">
@@ -216,14 +162,14 @@ function VocalPlayer({
                     {duration > 0 && (
                         <div className="flex items-center gap-2 type-label-s text-on-surface-variant">
                             <span>{formatTime(progress)}</span>
-                            <input
-                                type="range"
+                            <Slider
                                 min={0}
                                 max={duration}
                                 step={0.1}
                                 value={progress}
-                                onChange={handleSeek}
-                                className="flex-1 h-1 bg-surface-container-highest rounded-full appearance-none cursor-pointer accent-primary"
+                                onValueChange={handleSeek}
+                                aria-label={t("page.storyPlayer.seek")}
+                                className="-my-3 flex-1"
                             />
                             <span>{formatTime(duration)}</span>
                         </div>
@@ -576,6 +522,7 @@ export default function LyricsDetailClient() {
                                             fillerSec={music.fillerSec}
                                             assetSource={assetSource}
                                             outsideCharacters={outsideCharacters}
+                                            songTitle={music.title}
                                             downloadLabel={t("page.music.downloadAudio")}
                                             getCharacterLabel={(characterId) => getCharacterName(t, characterId)}
                                         />
@@ -756,7 +703,7 @@ export default function LyricsDetailClient() {
                                             ]}
                                         />
                                     ) : (
-                                        <span className="inline-flex h-8 items-center rounded-md3-sm bg-secondary-container px-3 type-label-l text-on-secondary-container">
+                                        <span className="inline-flex h-8 w-fit items-center rounded-md3-sm bg-secondary-container px-3 type-label-l text-on-secondary-container">
                                             {activeVersion === "game" ? t("page.lyrics.versionGame") : t("page.lyrics.versionFull")}
                                         </span>
                                     )}
@@ -782,12 +729,9 @@ export default function LyricsDetailClient() {
                                             return (
                                                 <article
                                                     key={line.id}
-                                                    className={`${line.stanzaBreakBefore ? "border-t-8 border-t-surface-container" : ""} grid grid-cols-1 gap-4 px-5 py-5 md:gap-6 ${showTargetColumn ? "md:grid-cols-2" : "md:grid-cols-1"}`}
+                                                    className={`${line.stanzaBreakBefore ? "border-t-8 border-t-surface-container" : ""} grid grid-cols-1 gap-1 px-5 py-3 md:gap-6 md:py-5 ${showTargetColumn ? "md:grid-cols-2" : "md:grid-cols-1"}`}
                                                 >
-                                                    <div className="min-w-0">
-                                                        <span className="mb-2 block type-label-s text-on-surface-variant md:hidden">
-                                                            {t("page.lyrics.japanese")}
-                                                        </span>
+                                                    <div lang="ja" className="min-w-0">
                                                         <LyricText
                                                             segments={getLyricsDisplaySegments(line)}
                                                             trailingPerformerIds={"trailingPerformerIds" in line ? line.trailingPerformerIds : undefined}
@@ -795,10 +739,10 @@ export default function LyricsDetailClient() {
                                                         />
                                                     </div>
                                                     {showTargetColumn && (
-                                                        <div className="min-w-0 border-t border-outline-variant pt-4 md:border-l md:border-t-0 md:pl-6 md:pt-0">
-                                                            <span className="mb-2 block type-label-s text-on-surface-variant md:hidden">
-                                                                {displayTargetLocale === "zh-CN" ? t("page.lyrics.chinese") : t("page.lyrics.english")}
-                                                            </span>
+                                                        <div
+                                                            lang={translated ? displayTargetLocale ?? undefined : "ja"}
+                                                            className="min-w-0 md:border-l md:border-outline-variant md:pl-6"
+                                                        >
                                                             <LyricText text={targetText} performerIds={[]} />
                                                             {!translated && (
                                                                 <span className="mt-2 inline-flex rounded-md3-xs bg-tertiary-container px-2 py-0.5 type-label-s text-on-tertiary-container">

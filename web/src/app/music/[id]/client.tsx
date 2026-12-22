@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -7,6 +7,8 @@ import Link from "@/components/LocalizedLink";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import AudioDownloadButton from "@/components/common/AudioDownloadButton";
+import { useExclusiveAudio } from "@/hooks/useExclusiveAudio";
 import {
     IlimitedTimeMusicsInfo,
     IMusicInfo,
@@ -43,8 +45,8 @@ import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import ChartAnalysisCard from "@/components/music/ChartAnalysisCard";
 import { useI18n } from "@/contexts/I18nContext";
-import { Button, EmptyState, Icon, LoadingState, PageContainer } from "@/components/md3";
-import { mdArrowBack, mdBarChart, mdCalendarMonth, mdDownload, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdLink, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule } from "@/components/md3/icons";
+import { Button, EmptyState, Icon, LoadingState, PageContainer, Slider } from "@/components/md3";
+import { mdArrowBack, mdBarChart, mdCalendarMonth, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdLink, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule } from "@/components/md3/icons";
 
 // Difficulty order for tabs
 const DIFFICULTY_ORDER: MusicDifficultyType[] = ["easy", "normal", "hard", "expert", "master", "append"];
@@ -903,6 +905,7 @@ export default function MusicDetailPage() {
                                             fillerSec={music.fillerSec}
                                             assetSource={assetSource}
                                             outsideCharacters={outsideCharacters}
+                                            songTitle={music.title}
                                             downloadLabel={t("page.music.downloadAudio")}
                                             getCharacterLabel={(characterId) => getCharacterName(t, characterId)}
                                         />
@@ -992,6 +995,7 @@ function VocalPlayer({
     fillerSec,
     assetSource,
     outsideCharacters,
+    songTitle,
     downloadLabel,
     getCharacterLabel,
 }: {
@@ -999,67 +1003,19 @@ function VocalPlayer({
     fillerSec: number;
     assetSource: AssetSourceType;
     outsideCharacters: Record<number, string>;
+    songTitle: string;
     downloadLabel: string;
     getCharacterLabel: (characterId: number) => string;
 }) {
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [progress, setProgress] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const audioRef = useRef<HTMLAudioElement | null>(null);
+    const { t } = useI18n();
     const audioUrl = getMusicVocalAudioUrl(vocal.assetbundleName, assetSource);
+    const { isPlaying, progress, duration, toggle: togglePlay, seek: handleSeek } = useExclusiveAudio(audioUrl, { startAt: fillerSec });
 
-    const togglePlay = () => {
-        if (!audioRef.current) {
-            audioRef.current = new Audio(audioUrl);
-            audioRef.current.onended = () => setIsPlaying(false);
-            audioRef.current.onplay = () => setIsPlaying(true);
-            audioRef.current.onpause = () => setIsPlaying(false);
-            audioRef.current.onloadedmetadata = () => {
-                if (audioRef.current) setDuration(audioRef.current.duration);
-            };
-            audioRef.current.ontimeupdate = () => {
-                if (audioRef.current) {
-                    setProgress(audioRef.current.currentTime);
-                }
-            };
-
-            // Initial offset skip
-            if (fillerSec > 0) {
-                audioRef.current.currentTime = fillerSec;
-            }
-        }
-
-        if (isPlaying) {
-            audioRef.current.pause();
-        } else {
-            audioRef.current.play().catch(console.error);
-        }
-    };
-
-    const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const time = parseFloat(e.target.value);
-        setProgress(time);
-        if (audioRef.current) {
-            audioRef.current.currentTime = time;
-        }
-    };
-
-    // Format time (mm:ss)
     const formatTime = (time: number) => {
         const mins = Math.floor(time / 60);
         const secs = Math.floor(time % 60);
         return `${mins}:${secs.toString().padStart(2, "0")}`;
     };
-
-    // Clean up on unmount
-    useEffect(() => {
-        return () => {
-            if (audioRef.current) {
-                audioRef.current.pause();
-                audioRef.current = null;
-            }
-        };
-    }, []);
 
     return (
         <div className="px-5 py-4 transition-colors group">
@@ -1068,6 +1024,7 @@ function VocalPlayer({
                 <button
                     type="button"
                     onClick={togglePlay}
+                    aria-label={isPlaying ? t("common.action.pause") : t("common.action.play")}
                     aria-pressed={isPlaying}
                     className={`state-layer focus-ring shrink-0 w-12 h-12 flex items-center justify-center transition-[border-radius,background-color] duration-200 ease-md3-standard ${isPlaying
                         ? "bg-primary-container text-on-primary-container rounded-md3-lg"
@@ -1090,18 +1047,7 @@ function VocalPlayer({
                         </div>
                         <div className="flex items-center gap-2">
                             {/* Download Button */}
-                            <a
-                                href={audioUrl}
-                                download={`${vocal.caption}.mp3`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="state-layer focus-ring flex h-10 w-10 items-center justify-center rounded-full text-on-surface-variant"
-                                title={downloadLabel}
-                                aria-label={downloadLabel}
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <Icon path={mdDownload} size={20} />
-                            </a>
+                            <AudioDownloadButton url={audioUrl} fileName={`${songTitle} - ${vocal.caption.replace(/\.+$/, "")}.mp3`} label={downloadLabel} />
                         </div>
                     </div>
 
@@ -1146,13 +1092,14 @@ function VocalPlayer({
 
                     {/* Progress Bar & Time */}
                     <div className="flex items-center gap-3">
-                        <input
-                            type="range"
-                            min="0"
+                        <Slider
+                            min={0}
                             max={duration || 100}
                             value={progress}
-                            onChange={handleSeek}
-                            className="flex-1 h-1.5 bg-surface-container-highest rounded-full appearance-none cursor-pointer accent-primary"
+                            disabled={duration === 0}
+                            onValueChange={handleSeek}
+                            aria-label={t("page.storyPlayer.seek")}
+                            className="-my-3 flex-1"
                         />
                         <span className="text-[10px] font-mono text-on-surface-variant shrink-0 min-w-[60px] text-right">
                             {formatTime(progress)} / {formatTime(duration)}

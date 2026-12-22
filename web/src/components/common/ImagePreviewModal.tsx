@@ -5,7 +5,7 @@ import ZoomableImage, { type ZoomableImageHandle } from "@/components/common/Zoo
 import { useI18n } from "@/contexts/I18nContext";
 import { getLosslessImageUrl } from "@/lib/assets";
 import { FIT_ENLARGEMENT, type ImageSize } from "@/lib/image-zoom";
-import { copyImageFromUrl, fetchImageBlob, saveImageBlob } from "@/lib/imageActions";
+import { copyImageFromUrl, fetchImageBlob, saveBlob } from "@/lib/imageActions";
 import { isAppleMobile } from "@/lib/platform";
 import { Banner, CircularProgress, Dialog, IconButton } from "@/components/md3";
 import { cn } from "@/components/md3/cn";
@@ -116,7 +116,7 @@ export default function ImagePreviewModal({
         setSaveClickCount((prev) => prev + 1);
         try {
             const ready = readyRef.current?.url === previewUrl ? readyRef.current.blob : null;
-            if (!await saveImageBlob(ready ?? await fetchImageBlob(previewUrl), fileName)) return;
+            if (!await saveBlob(ready ?? await fetchImageBlob(previewUrl), fileName)) return;
             setSaveSuccess(true);
             if (saveResetTimerRef.current) {
                 window.clearTimeout(saveResetTimerRef.current);

@@ -10,6 +10,7 @@ import { StoryTranslationSourceBadge } from "@/components/story/StoryTranslation
 import { fetchMasterData } from "@/lib/fetch";
 import { useTheme, type ServerSourceType } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import { fetchStoryAssetFromMirror, StoryAssetMissingError } from "@/lib/storyAsset";
 import { mergeTranslations, processScenarioForDisplay } from "@/lib/storyLoader";
 import {
@@ -34,6 +35,7 @@ interface AreaTalkLink { href: string; title: string }
 
 export default function StoryAreaTalkClient() {
     const params = useParams();
+    const { setDetailName } = useBreadcrumb();
     const { serverSource, assetSource, useLLMTranslation } = useTheme();
     const { locale, t } = useI18n();
     const areaIdParam = decodeURIComponent(params.category as string);
@@ -88,6 +90,7 @@ export default function StoryAreaTalkClient() {
                 } : null;
                 setNeighbours(at < 0 ? { prev: null, next: null } : { prev: linkTo(siblings[at - 1]), next: linkTo(siblings[at + 1]) });
                 document.title = t("page.story.area.documentTitle", { name });
+                setDetailName(name);
 
                 const group = Math.floor(action.id / 100);
                 const raw = await fetchStoryAssetFromMirror("talk", assetSource, {

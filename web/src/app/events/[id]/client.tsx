@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -7,6 +7,8 @@ import Link from "@/components/LocalizedLink";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import AudioDownloadButton from "@/components/common/AudioDownloadButton";
+import { useExclusiveAudio } from "@/hooks/useExclusiveAudio";
 import { useI18n } from "@/contexts/I18nContext";
 import {
     IEventInfo,
@@ -34,7 +36,6 @@ import { Button, Card, EmptyState, Icon, IconButton, LoadingState, PageContainer
 import {
     mdArrowBack,
     mdChevronRight,
-    mdDownload,
     mdEventBusy,
     mdForum,
     mdInfo,
@@ -804,74 +805,14 @@ function EventLinkCard({
 
 function EventBgmPlayer({ event, assetSource }: { event: IEventInfo; assetSource: AssetSourceType }) {
     const { t } = useI18n();
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [progress, setProgress] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const audioRef = useRef<HTMLAudioElement | null>(null);
-    // Use useRef to keep track of the current audio URL to handle changes if needed, 
-    // though usually event ID doesn't change without remount.
-    // We get the URL directly in the render to ensure reactivity to assetSource changes
     const audioUrl = getEventBgmUrl(event.assetbundleName, assetSource);
-
-    const togglePlay = () => {
-        if (!audioRef.current) {
-            audioRef.current = new Audio(audioUrl);
-            audioRef.current.volume = 0.5; // Default volume
-            audioRef.current.onended = () => setIsPlaying(false);
-            audioRef.current.onplay = () => setIsPlaying(true);
-            audioRef.current.onpause = () => setIsPlaying(false);
-            audioRef.current.onloadedmetadata = () => {
-                if (audioRef.current) setDuration(audioRef.current.duration);
-            };
-            audioRef.current.ontimeupdate = () => {
-                if (audioRef.current) {
-                    setProgress(audioRef.current.currentTime);
-                }
-            };
-        }
-
-        if (isPlaying) {
-            audioRef.current.pause();
-        } else {
-            audioRef.current.play().catch(console.error);
-        }
-    };
-
-    const handleSeek = (time: number) => {
-        setProgress(time);
-        if (audioRef.current) {
-            audioRef.current.currentTime = time;
-        }
-    };
+    const { isPlaying, progress, duration, toggle: togglePlay, seek: handleSeek } = useExclusiveAudio(audioUrl, { volume: 0.5 });
 
     const formatTime = (time: number) => {
         const mins = Math.floor(time / 60);
         const secs = Math.floor(time % 60);
         return `${mins}:${secs.toString().padStart(2, "0")}`;
     };
-
-    // Clean up on unmount
-    useEffect(() => {
-        return () => {
-            if (audioRef.current) {
-                audioRef.current.pause();
-                audioRef.current = null;
-            }
-        };
-    }, []);
-
-    // Also restart/reset if audioUrl changes (e.g. source change)
-    useEffect(() => {
-        if (audioRef.current) {
-            audioRef.current.pause();
-            audioRef.current = null;
-            requestAnimationFrame(() => {
-                setIsPlaying(false);
-                setProgress(0);
-                setDuration(0);
-            });
-        }
-    }, [audioUrl]);
 
     return (
         <div className="px-5 py-4">
@@ -892,18 +833,7 @@ function EventBgmPlayer({ event, assetSource }: { event: IEventInfo; assetSource
                             {t("page.events.themeSongLabel")}
                         </div>
                         {/* Download Button */}
-                        <a
-                            href={audioUrl}
-                            download={`${event.assetbundleName}_top.mp3`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="state-layer focus-ring inline-flex h-10 w-10 items-center justify-center rounded-full text-on-surface-variant"
-                            title={t("page.events.downloadAudio")}
-                            aria-label={t("page.events.downloadAudio")}
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <Icon path={mdDownload} size={22} />
-                        </a>
+                        <AudioDownloadButton url={audioUrl} fileName={`${event.assetbundleName}_top.mp3`} label={t("page.events.downloadAudio")} />
                     </div>
 
                     {/* Progress Bar & Time */}
@@ -913,6 +843,7 @@ function EventBgmPlayer({ event, assetSource }: { event: IEventInfo; assetSource
                             max={duration || 100}
                             step={0.1}
                             value={progress}
+                            disabled={duration === 0}
                             onValueChange={handleSeek}
                             aria-label={t("page.events.themeSongLabel")}
                             className="flex-1"
