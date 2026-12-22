@@ -40,13 +40,15 @@ interface Costume3dViewportProps {
     /** What the stage says on behalf of the screen reader: who wears what. */
     label: string;
     className?: string;
+    /** The page says over the stage why nothing is on its way. */
+    blocked?: boolean;
 }
 
 /**
  * The 3D stage with its toolbar. The look on stage stays while the next one loads; a failed
  * load leaves it there with a banner to retry.
  */
-export function Costume3dViewport({ load, unitColor, caption, topRight, hairTweaks, label, className = "" }: Costume3dViewportProps) {
+export function Costume3dViewport({ load, unitColor, caption, topRight, hairTweaks, label, className = "", blocked = false }: Costume3dViewportProps) {
     const { t } = useI18n();
     const hostRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<Costume3dStage | null>(null);
@@ -59,6 +61,9 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
     const [playing, setPlaying] = useState(true);
     const [rotating, setRotating] = useState(false);
     const [shown, setShown] = useState(false);
+    /** The graphics are gone for good: the next generation is a new stage with the same look. */
+    const [isLost, setIsLost] = useState(false);
+    const [generation, setGeneration] = useState(0);
 
     useEffect(() => {
         const host = hostRef.current;
@@ -71,7 +76,7 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
         }
         let stage: Costume3dStage;
         try {
-            stage = new Costume3dStage(host, { still: prefersReducedMotion() });
+            stage = new Costume3dStage(host, { still: prefersReducedMotion(), onContextLost: () => setIsLost(true) });
         } catch (error) {
             // No WebGL context (hardware acceleration off, GPU blocklisted, context limit):
             // only the stage gives way, not the page around it.
@@ -86,11 +91,11 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
             stageRef.current = null;
             stage.dispose();
         };
-    }, []);
+    }, [generation]);
 
     useEffect(() => {
         stageRef.current?.setUnitColor(unitColor);
-    }, [unitColor, ready]);
+    }, [unitColor, ready, generation]);
 
     useEffect(() => {
         hairTweaksRef.current = hairTweaks;
@@ -122,7 +127,7 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
             setFailed(error instanceof Error ? error.message : String(error));
         });
         return () => controller.abort();
-    }, [load, ready, attempt]);
+    }, [load, ready, attempt, generation]);
 
     const togglePlay = useCallback(() => {
         const stage = stageRef.current;
@@ -197,7 +202,7 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
                     <LinearProgress value={progress} aria-label={t("page.costume3d.stage.loading")} />
                 </div>
             )}
-            {!shown && !webglUnavailable && !failed && (
+            {!shown && !webglUnavailable && !failed && !blocked && (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center type-body-m text-on-surface-variant">
                     {t("page.costume3d.stage.loading")}
                 </div>
@@ -210,7 +215,28 @@ export function Costume3dViewport({ load, unitColor, caption, topRight, hairTwea
             )}
             {topRight && <div className="absolute right-3 top-3 z-10">{topRight}</div>}
 
-            {failed && (
+            {isLost && (
+                <div className="absolute inset-x-3 top-3 z-20">
+                    <Banner
+                        tone="error"
+                        title={t("page.chartPreview.player.contextLostTitle")}
+                        action={(
+                            <Button
+                                variant="text"
+                                onClick={() => {
+                                    setIsLost(false);
+                                    setShown(false);
+                                    setGeneration(n => n + 1);
+                                }}
+                            >
+                                {t("page.costume3d.stage.retry")}
+                            </Button>
+                        )}
+                    />
+                </div>
+            )}
+
+            {failed && !isLost && (
                 <div className="absolute inset-x-3 top-3 z-20">
                     <Banner
                         tone="error"

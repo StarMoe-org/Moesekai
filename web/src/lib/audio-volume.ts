@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 let settable: boolean | undefined;
 
 /** On an iPhone only its own buttons set the volume: an element stays at 1 whatever a page writes. */
-function canSetVolume(): boolean {
+export function canSetVolume(): boolean {
     if (settable === undefined) {
         const audio = document.createElement("audio");
         audio.volume = 0.5;

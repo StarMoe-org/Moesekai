@@ -3,6 +3,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import { canSetVolume } from "@/lib/audio-volume";
+import { holdPageBehindStage, lowerFromTopLayer, raiseToTopLayer } from "@/lib/page-stage";
 import type { AssetSourceType } from "@/contexts/ThemeContext";
 import {
     getCustomFixtureAttachObjectPaths,
@@ -614,6 +616,7 @@ export class MysekaiScenePreviewRuntime {
     private joystickKnobElement: HTMLDivElement | null = null;
     private fullscreenHost: HTMLElement | null = null;
     private fullscreenRestoreStyle: Partial<CSSStyleDeclaration> | null = null;
+    private letPageGo: (() => void) | null = null;
     private currentSiteSize: MysekaiSceneSize = { width: 80, depth: 80, height: 10 };
     private viewMode: MysekaiViewMode = "free";
     private freeLookYaw = -Math.PI * 0.25;
@@ -2755,12 +2758,17 @@ export class MysekaiScenePreviewRuntime {
         overlay.style.zIndex = "80";
         this.controlsOverlay = overlay;
 
+        // One column: where the buttons wrap, the music goes below all of them.
+        const corner = document.createElement("div");
+        corner.className = "pointer-events-none absolute right-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2";
+        corner.style.zIndex = "120";
+        overlay.appendChild(corner);
+
         const panel = document.createElement("div");
-        panel.className = "pointer-events-auto absolute right-3 top-3 flex flex-wrap items-center justify-end gap-2 rounded-md3-lg border border-outline-variant bg-surface-container-high p-2 type-label-s text-on-surface shadow-elev-2";
+        panel.className = "pointer-events-auto flex flex-wrap items-center justify-end gap-2 rounded-md3-lg border border-outline-variant bg-surface-container-high p-2 type-label-s text-on-surface shadow-elev-2";
         panel.style.pointerEvents = "auto";
-        panel.style.zIndex = "120";
         panel.style.touchAction = "manipulation";
-        overlay.appendChild(panel);
+        corner.appendChild(panel);
 
         const freeButton = this.createOverlayButton(this.options.messages.freeView, () => this.applyViewMode("free"));
         const fixedButton = this.createOverlayButton(this.options.messages.fixedView, () => this.applyViewMode("fixed"));
@@ -2773,9 +2781,8 @@ export class MysekaiScenePreviewRuntime {
         panel.append(freeButton, fixedButton, this.cycleSiteButton, this.bgmButton, this.pointerLockButton, this.fullscreenButton);
 
         const bgmPanel = document.createElement("div");
-        bgmPanel.className = "pointer-events-auto absolute right-3 top-[4.35rem] flex max-w-[min(360px,calc(100%-1.5rem))] items-center gap-2 rounded-md3-lg border border-outline-variant bg-inverse-surface px-3 py-2 type-label-s text-inverse-on-surface shadow-elev-2";
+        bgmPanel.className = "pointer-events-auto flex max-w-[min(360px,100%)] items-center gap-2 rounded-md3-lg border border-outline-variant bg-inverse-surface px-3 py-2 type-label-s text-inverse-on-surface shadow-elev-2";
         bgmPanel.style.pointerEvents = "auto";
-        bgmPanel.style.zIndex = "110";
         this.bgmInfoElement = document.createElement("div");
         this.bgmInfoElement.className = "min-w-0 flex-1 truncate type-label-s";
         this.bgmVolumeInput = document.createElement("input");
@@ -2789,8 +2796,9 @@ export class MysekaiScenePreviewRuntime {
         this.bgmVolumeInput.addEventListener("pointerdown", (event) => event.stopPropagation());
         this.bgmVolumeInput.addEventListener("click", (event) => event.stopPropagation());
         this.bgmVolumeInput.addEventListener("input", this.handleBgmVolumeChange);
-        bgmPanel.append(this.bgmInfoElement, this.bgmVolumeInput);
-        overlay.appendChild(bgmPanel);
+        bgmPanel.append(this.bgmInfoElement);
+        if (canSetVolume()) bgmPanel.append(this.bgmVolumeInput);
+        corner.appendChild(bgmPanel);
 
         const hint = document.createElement("div");
         hint.className = "pointer-events-none absolute left-3 top-3 max-w-[min(360px,calc(100%-1.5rem))] rounded-md3-md border border-outline-variant bg-inverse-surface px-3 py-2 type-label-s leading-relaxed text-inverse-on-surface shadow-elev-2";
@@ -2996,7 +3004,10 @@ export class MysekaiScenePreviewRuntime {
         }
         this.refreshBgmOverlayState();
         if (this.crosshairElement) this.crosshairElement.classList.toggle("hidden", this.viewMode !== "free");
-        if (this.mobileControlsElement) this.mobileControlsElement.classList.toggle("hidden", !(this.viewMode === "free" && this.isTouchDevice()));
+        const showsMobileControls = this.viewMode === "free" && touchDevice;
+        this.mobileControlsElement?.classList.toggle("hidden", !showsMobileControls);
+        // The page's own parts of the stage make room for the thumbs.
+        (this.container.parentElement ?? this.container).dataset.mobileControls = showsMobileControls ? "on" : "off";
     }
 
     private isTouchDevice(): boolean {
@@ -3130,20 +3141,32 @@ export class MysekaiScenePreviewRuntime {
 
     private enterPseudoFullscreen(host: HTMLElement) {
         this.fullscreenHost = host;
-        this.fullscreenRestoreStyle = { position: host.style.position, inset: host.style.inset, zIndex: host.style.zIndex,             width: host.style.width,
-            height: host.style.height,
-            minHeight: host.style.minHeight,
-            borderRadius: host.style.borderRadius, background: host.style.background };
-        Object.assign(host.style, { position: "fixed", inset: "0", zIndex: "9999",             width: "100vw",
-            height: "100dvh",
-            minHeight: "100dvh",
-            borderRadius: "0", background: "var(--md-sys-color-surface-container-lowest)" });
+        const filling: Partial<CSSStyleDeclaration> = {
+            position: "fixed", inset: "0", zIndex: "9999", width: "100vw", height: "100dvh", minHeight: "100dvh",
+            maxWidth: "none", maxHeight: "none", margin: "0", padding: "0", border: "0", overflow: "hidden",
+            borderRadius: "0", background: "var(--md-sys-color-surface-container-lowest)",
+        };
+        const names = Object.keys(filling) as Array<keyof typeof filling>;
+        this.fullscreenRestoreStyle = Object.fromEntries(names.map((name) => [name, host.style[name]])) as Partial<CSSStyleDeclaration>;
+        Object.assign(host.style, filling);
+        // Over the site's own bars too, which cover the way out otherwise.
+        raiseToTopLayer(host);
+        this.letPageGo = holdPageBehindStage();
+        window.addEventListener("keydown", this.handlePseudoFullscreenKey);
         this.isPseudoFullscreen = true;
         this.isFullscreen = true;
         this.refreshOverlayState();
     }
 
+    private handlePseudoFullscreenKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") this.exitPseudoFullscreen();
+    };
+
     private exitPseudoFullscreen() {
+        window.removeEventListener("keydown", this.handlePseudoFullscreenKey);
+        lowerFromTopLayer(this.fullscreenHost);
+        this.letPageGo?.();
+        this.letPageGo = null;
         if (this.fullscreenHost && this.fullscreenRestoreStyle) Object.assign(this.fullscreenHost.style, this.fullscreenRestoreStyle);
         this.fullscreenHost = null;
         this.fullscreenRestoreStyle = null;

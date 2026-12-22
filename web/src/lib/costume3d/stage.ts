@@ -213,7 +213,12 @@ export class Costume3dStageAbortedError extends Error {
 export interface Costume3dStageOptions {
     /** Start paused on the first frame of the loop (reduced motion). */
     still?: boolean;
+    /** The browser took the graphics away and has not given them back: only a new stage helps. */
+    onContextLost?: () => void;
 }
+
+/** Usually the graphics are back within a second. */
+const CONTEXT_WAIT_MS = 3000;
 
 export class Costume3dStage {
     readonly canvas: HTMLCanvasElement;
@@ -240,11 +245,16 @@ export class Costume3dStage {
     } | null = null;
     private onScreen = true;
     private disposed = false;
+    private drawsFrames = false;
+    private size = { width: 0, height: 0 };
+    private contextTimer: ReturnType<typeof setTimeout> | undefined;
+    private readonly options: Costume3dStageOptions;
     playing: boolean;
     outlines = true;
 
     constructor(host: HTMLElement, options: Costume3dStageOptions = {}) {
         this.host = host;
+        this.options = options;
         this.playing = !options.still;
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -297,32 +307,58 @@ export class Costume3dStage {
         });
         this.intersectionObserver.observe(host);
         document.addEventListener("visibilitychange", this.updateLoop);
+        this.canvas.addEventListener("webglcontextlost", this.onContextLost);
+        this.canvas.addEventListener("webglcontextrestored", this.onContextRestored);
         this.resize();
         this.viewBody();
         this.updateLoop();
     }
 
     private readonly frame = () => {
+        // The browser took the graphics away for a while (Safari under load): nothing can be drawn until it gives them back.
+        if (this.renderer.getContext().isContextLost()) return;
         const dt = Math.min(this.clock.getDelta(), 0.1);
         if (this.playing) this.player.tick(dt);
         // Springs keep moving while the motion is paused: they settle as they would in the game.
         if (this.current?.physics) this.current.physics.update(this.current.group, dt);
         this.controls.update();
-        this.renderer.render(this.scene, this.camera);
+        try {
+            this.renderer.render(this.scene, this.camera);
+        } catch (error) {
+            // Taken away in the middle of a frame: throwing here would end the loop for good.
+            if (!this.renderer.getContext().isContextLost()) throw error;
+            console.warn("[costume3d] graphics context lost while drawing", error);
+        }
+    };
+
+    private readonly onContextLost = () => {
+        clearTimeout(this.contextTimer);
+        this.contextTimer = setTimeout(() => this.options.onContextLost?.(), CONTEXT_WAIT_MS);
+    };
+
+    private readonly onContextRestored = () => {
+        clearTimeout(this.contextTimer);
+        this.renderer.setAnimationLoop(null);
+        this.updateLoop();
     };
 
     private readonly updateLoop = () => {
         const run = !this.disposed && this.onScreen && document.visibilityState !== "hidden";
         this.clock.getDelta();
+        this.drawsFrames = run;
         this.renderer.setAnimationLoop(run ? this.frame : null);
     };
 
     private resize(): void {
         const width = Math.max(1, this.host.clientWidth);
         const height = Math.max(1, this.host.clientHeight);
+        if (width === this.size.width && height === this.size.height) return;
+        this.size = { width, height };
         this.renderer.setSize(width, height, false);
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
+        // A new size clears the picture: drawn again before the browser shows it.
+        if (this.drawsFrames) this.frame();
     }
 
     /** Tints the platform with the role's unit colour. */
@@ -771,6 +807,9 @@ export class Costume3dStage {
         this.disposed = true;
         this.updateLoop();
         document.removeEventListener("visibilitychange", this.updateLoop);
+        clearTimeout(this.contextTimer);
+        this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
+        this.canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
         this.resizeObserver.disconnect();
         this.intersectionObserver.disconnect();
         this.controls.dispose();
