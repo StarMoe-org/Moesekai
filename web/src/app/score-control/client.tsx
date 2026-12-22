@@ -1015,6 +1015,7 @@ export default function ScoreControlClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="numeric"
                                 value={targetPT}
                                 onChange={(e) => setTargetPT(Number(e.target.value))}
                                 placeholder="698"
@@ -1031,6 +1032,7 @@ export default function ScoreControlClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="decimal"
                                 value={minBonus}
                                 onChange={(e) => setMinBonus(Number(e.target.value))}
                                 placeholder="5"
@@ -1048,6 +1050,7 @@ export default function ScoreControlClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="decimal"
                                 value={maxBonus}
                                 onChange={(e) => setMaxBonus(Number(e.target.value))}
                                 placeholder="200"

@@ -259,6 +259,7 @@ export default function DataOverridePanel({
                                 </span>
                                 <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={1}
                                     max={maxRank}
                                     value={values.characterRank}
@@ -323,6 +324,7 @@ export default function DataOverridePanel({
                                     </div>
                                     <input
                                         type="number"
+                                        inputMode="numeric"
                                         min={1}
                                         max={char.max}
                                         value={hasOverride ? overrideVal : ""}
@@ -358,6 +360,7 @@ export default function DataOverridePanel({
                                 </span>
                                 <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={1}
                                     max={maxGate}
                                     value={values.mysekaiGateLevel}
@@ -416,6 +419,7 @@ export default function DataOverridePanel({
                                     </div>
                                     <input
                                         type="number"
+                                        inputMode="numeric"
                                         min={1}
                                         max={gate.max}
                                         value={hasOverride ? overrideVal : ""}
@@ -453,6 +457,7 @@ export default function DataOverridePanel({
                                 </span>
                                 <input
                                     type="number"
+                                    inputMode="decimal"
                                     min={0}
                                     step="0.1"
                                     value={values.mysekaiFixtureBonusRate}
@@ -507,6 +512,7 @@ export default function DataOverridePanel({
                                     </div>
                                     <input
                                         type="number"
+                                        inputMode="decimal"
                                         min={0}
                                         step="0.1"
                                         value={hasOverride ? overrideVal : ""}
@@ -543,6 +549,7 @@ export default function DataOverridePanel({
                                 </span>
                                 <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={1}
                                     max={maxArea}
                                     value={values.areaItemLevel}
@@ -599,6 +606,7 @@ export default function DataOverridePanel({
                                                             <div key={item.id} className="relative">
                                                                 <input
                                                                     type="number"
+                                                                    inputMode="numeric"
                                                                     min={1}
                                                                     max={item.max}
                                                                     value={hasOverride ? overrideVal : ""}
@@ -660,6 +668,7 @@ export default function DataOverridePanel({
                                                             <div key={item.id} className="relative">
                                                                 <input
                                                                     type="number"
+                                                                    inputMode="numeric"
                                                                     min={1}
                                                                     max={item.max}
                                                                     value={hasOverride ? overrideVal : ""}
@@ -728,6 +737,7 @@ export default function DataOverridePanel({
                                                 </div>
                                                 <input
                                                     type="number"
+                                                    inputMode="numeric"
                                                     min={1}
                                                     max={item.max}
                                                     value={hasOverride ? overrideVal : ""}
@@ -781,6 +791,7 @@ export default function DataOverridePanel({
                                                 </div>
                                                 <input
                                                     type="number"
+                                                    inputMode="numeric"
                                                     min={1}
                                                     max={item.max}
                                                     value={hasOverride ? overrideVal : ""}
