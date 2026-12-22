@@ -90,7 +90,7 @@ const INPUT_CLASS =
 const LABEL_CLASS = "block type-label-l text-on-surface-variant mb-1.5";
 /** Chips share the row on phones so each keeps a usable tap size in the half-width column. */
 const CHIP_ROW_CLASS = "mt-1.5 flex gap-1.5";
-const CHIP_CLASS = "flex-1 min-w-0 sm:flex-none [&>button]:w-full [&>button]:min-w-0 [&>button]:justify-center [&>button]:px-2 [&>button]:font-mono";
+const CHIP_CLASS = "flex-1 min-w-0 sm:flex-none [&>button]:w-full [&>button]:min-w-0 [&>button]:justify-center [&>button]:px-0 sm:[&>button]:px-2 [&>button]:tabular-nums max-sm:[&>button]:h-10";
 
 const HOUR_CHIPS = [2, 4, 6, 8, 12, 16, 24];
 /** Seven hour chips wrap to two rows of four in the half-width phone column. */
@@ -181,7 +181,7 @@ export default function TargetPanel({
     const autoChips = [...new Set([0, Math.min(10, autoDailyLimit), autoDailyLimit])];
 
     return (
-        <Surface as="section" tone="card" radius="lg" className="p-4 sm:p-6 space-y-5">
+        <Surface as="section" id="planner-target" tone="card" radius="lg" className="scroll-mt-24 p-4 sm:p-6 space-y-5 max-sm:scroll-mt-28">
             <div className="space-y-4">
                 <h2 className="type-title-l text-on-surface">
                     {t("page.predictionPlanner.target.title")}
@@ -189,7 +189,7 @@ export default function TargetPanel({
 
                 <div>
                     <span className={LABEL_CLASS}>{t("page.predictionPlanner.target.tier")}</span>
-                    <div className="grid grid-cols-4 min-[380px]:grid-cols-5 sm:grid-cols-8 gap-1.5">
+                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
                         {ranks.map((rank) => {
                             const selected = value.targetTier === rank;
                             const reached = reachedTier === rank;
@@ -199,7 +199,7 @@ export default function TargetPanel({
                                     selected={selected}
                                     showCheckmark={false}
                                     onClick={() => selectTier(rank)}
-                                    className={`min-w-0 [&>button]:w-full [&>button]:min-w-0 [&>button]:justify-center [&>button]:px-1 [&>button]:font-mono ${reached
+                                    className={`min-w-0 [&>button]:w-full [&>button]:min-w-0 [&>button]:justify-center [&>button]:px-1 [&>button]:tabular-nums max-sm:[&>button]:h-10 ${reached
                                         ? selected
                                             ? "rounded-md3-sm ring-2 ring-tertiary"
                                             : "[&>button]:bg-tertiary-container [&>button]:text-on-tertiary-container [&>button]:border-tertiary"
@@ -214,7 +214,7 @@ export default function TargetPanel({
                             selected={value.targetTier == null}
                             showCheckmark={false}
                             onClick={() => onChange({ ...value, targetTier: null })}
-                            className="col-span-2 min-w-0 [&>button]:w-full [&>button]:justify-center"
+                            className="col-span-2 min-w-0 [&>button]:w-full [&>button]:justify-center max-sm:[&>button]:h-10"
                         >
                             {t("page.predictionPlanner.target.custom")}
                         </Chip>

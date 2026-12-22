@@ -8,6 +8,7 @@
 // legacy fetchRealtimeRankingMasterData from realtime-ranking-api.ts.
 // ============================================================================
 
+import { normalizeParkingPeriods } from "@/lib/realtime-ranking-parking";
 import {
     BoardEntryV2,
     BoardSnapshotV2,
@@ -251,6 +252,12 @@ export async function fetchParkingLiveV2(region: RealtimeRankingRegion): Promise
     return Array.isArray(data.users) ? data.users : [];
 }
 
+/** The response's rows, with the parking periods in the page's own shape. */
+function churnRankings(data: ChurnApiResponseV2): ChurnEntryV2[] {
+    if (!Array.isArray(data.rankings)) return [];
+    return data.rankings.map((entry) => ({ ...entry, parking_periods: normalizeParkingPeriods(entry.parking_periods) }));
+}
+
 export async function fetchChurnV2(
     region: RealtimeRankingRegion,
     options?: { top?: number },
@@ -259,7 +266,7 @@ export async function fetchChurnV2(
         buildUrl(region, "churn", { top: options?.top }),
         CHURN_TIMEOUT_MS,
     );
-    return Array.isArray(data.rankings) ? data.rankings : [];
+    return churnRankings(data);
 }
 
 /**
@@ -281,7 +288,7 @@ export async function fetchWorldLinkChurnV2(
         }),
         CHURN_TIMEOUT_MS,
     );
-    return Array.isArray(data.rankings) ? data.rankings : [];
+    return churnRankings(data);
 }
 // World Link series variants (require gameCharacterId)
 // ----------------------------------------------------------------------------

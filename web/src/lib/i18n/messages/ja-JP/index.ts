@@ -3678,6 +3678,7 @@ export const jaJPMessages = {
         unarchivedChapterChartHint: 'チャプター別ボーダー履歴はアーカイブされていません',
       },
       stopPredictionNotice: 'Moesekai stops prediction a few hours before the event ends',
+      staleNotice: 'ボーダーデータは {time} から更新されていません。以下の予測は参考程度にご覧ください。',
       loading: 'Loading prediction data...',
       table: {
         activeTitle: 'Tier Prediction Overview',
@@ -3696,7 +3697,8 @@ export const jaJPMessages = {
         detailTitle: 'T{rank} Detailed Trend Prediction',
         noTierData: 'No T{rank} tier data available',
         actualScore: 'Actual Score',
-        predictedScore: 'Predicted Score'
+        predictedScore: 'Predicted Score',
+        now: '現在'
       },
       pgai: {
         noKlineData: 'No K-line data available',
@@ -3816,6 +3818,7 @@ export const jaJPMessages = {
         liveType: 'ライブの種類',
         song: '楽曲',
         songSearch: '楽曲を検索',
+        needSong: '先に楽曲を選択してください',
         difficulty: '難易度',
         fire: '炊き数',
         autoFire: 'オートの炊き数',
@@ -3847,6 +3850,7 @@ export const jaJPMessages = {
           power: '総合力',
           effectiveSkill: '実効値（%）',
           calculate: '計算',
+          needPower: '総合力を入力すると計算できます',
         },
         direct: {
           manualPt: '手動1回のPT',
@@ -3892,6 +3896,9 @@ export const jaJPMessages = {
       },
       results: {
         title: '達成プラン',
+        needPt: '1回あたりのPTを入力または計算すると、必要な時間と体力が表示されます。',
+        needTarget: '目標スコアを入力すると、必要な時間と体力が表示されます。',
+        goFill: '入力欄へ移動',
         gap: '不足スコア',
         remaining: '残り{days}日{hours}時間',
         remainingHours: '残り{hours}時間',
@@ -3947,6 +3954,7 @@ export const jaJPMessages = {
       loadFailed: '読み込みに失敗しました。後でもう一度お試しください。',
       track: 'このプレイヤーを追跡',
       untrack: '追跡を解除',
+      jumpTo: '順位へ移動',
       viewDetail: '詳細を見る',
       list: {
         tierLine: 'ボーダー',

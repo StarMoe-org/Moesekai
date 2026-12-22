@@ -14,6 +14,7 @@ import {
     WorldLinkSnapshotV2,
 } from "@/types/realtime-ranking-next";
 import { buildEntriesWithDiff, LastChange } from "../_lib/board-utils";
+import { pollWhileVisible } from "@/lib/poll-visible";
 import { mergeResilientEntries } from "@/lib/realtime-ranking-resilience";
 import { useRealtimeRankingLine } from "@/lib/realtime-ranking-line";
 import { publishRankingSync, extractTierScoresFromEntries } from "@/lib/ranking-sync";
@@ -52,13 +53,15 @@ export function useRealtimeBoard(
     region: RealtimeRankingRegion,
     boardMode: RealtimeRankingNextBoardMode,
     enabled: boolean,
+    /** Chapter to open the World Link board on, e.g. from the URL. */
+    initialCharacterId: number | null = null,
 ): UseRealtimeBoardResult {
     const line = useRealtimeRankingLine();
     const [snapshot, setSnapshot] = useState<BoardSnapshotV2 | null>(null);
     const [previousSnapshot, setPreviousSnapshot] = useState<BoardSnapshotV2 | null>(null);
     const [worldLinkSnapshot, setWorldLinkSnapshot] = useState<WorldLinkSnapshotV2 | null>(null);
     const [previousWorldLinkSnapshot, setPreviousWorldLinkSnapshot] = useState<WorldLinkSnapshotV2 | null>(null);
-    const [selectedCharacterId, setSelectedCharacterId] = useState<number | null>(null);
+    const [selectedCharacterId, setSelectedCharacterId] = useState<number | null>(initialCharacterId);
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -104,6 +107,15 @@ export function useRealtimeBoard(
                 shouldFetchWorldLink ? fetchWorldLinkLatestV2(nextRegion) : Promise.resolve(worldLinkSnapshotRef.current),
             ]);
             if (id !== requestIdRef.current) return;
+
+            // A poll that fails for the board on screen leaves it as it is and says so in the header.
+            const shown = currentMode === "worldlink" ? worldLinkResult : latestResult;
+            if (isPoll && shown.status === "rejected") throw shown.reason;
+            // A World Link poll that times out comes back as null; taking it as "no chapters" would drop the reader
+            // onto the overall board.
+            if (isPoll && currentMode === "worldlink" && shown.status === "fulfilled" && !shown.value && worldLinkSnapshotRef.current) {
+                throw new Error("timeout");
+            }
 
             const latest = latestResult.status === "fulfilled" ? latestResult.value : snapshotRef.current;
             const worldLink = worldLinkResult.status === "fulfilled" ? worldLinkResult.value : worldLinkSnapshotRef.current;
@@ -214,8 +226,7 @@ export function useRealtimeBoard(
         if (!enabled) return;
 
         void load(region, false);
-        const timer = window.setInterval(() => void load(region, true), POLL_INTERVAL);
-        return () => window.clearInterval(timer);
+        return pollWhileVisible(() => void load(region, true), POLL_INTERVAL);
         // `line` switches the API host, so a fresh reload is required on change.
     }, [enabled, region, load, line]);
 
@@ -227,10 +238,7 @@ export function useRealtimeBoard(
 
     // Auto-select the first WL group when entering WL mode.
     useEffect(() => {
-        if (!worldLinkSnapshot || worldLinkSnapshot.groups.length === 0) {
-            setSelectedCharacterId(null);
-            return;
-        }
+        if (!worldLinkSnapshot || worldLinkSnapshot.groups.length === 0) return;
         setSelectedCharacterId((prev) => {
             if (prev != null && worldLinkSnapshot.groups.some((g) => g.gameCharacterId === prev)) {
                 return prev;

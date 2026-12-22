@@ -3654,6 +3654,7 @@ export const zhCNMessages = {
                 unarchivedChapterChartHint: "该单章节历史榜线数据未归档收录",
             },
             stopPredictionNotice: "活动结束前数小时 Moesekai 停止预测",
+            staleNotice: "榜线数据自 {time} 起未更新，以下预测仅供参考。",
             loading: "加载预测数据...",
             table: {
                 activeTitle: "各榜线预测一览",
@@ -3673,6 +3674,7 @@ export const zhCNMessages = {
                 noTierData: "暂无 T{rank} 榜线数据",
                 actualScore: "实际分数",
                 predictedScore: "预测分数",
+                now: "当前",
             },
             pgai: {
                 noKlineData: "暂无 K 线数据",
@@ -3792,6 +3794,7 @@ export const zhCNMessages = {
                 liveType: "Live 类型",
                 song: "歌曲",
                 songSearch: "搜索歌曲",
+                needSong: "请先选择歌曲",
                 difficulty: "难度",
                 fire: "每局消耗体力",
                 autoFire: "Auto 每局消耗体力",
@@ -3823,6 +3826,7 @@ export const zhCNMessages = {
                     power: "综合力",
                     effectiveSkill: "实效（%）",
                     calculate: "计算",
+                    needPower: "填写综合力后即可计算",
                 },
                 direct: {
                     manualPt: "每局 PT",
@@ -3868,6 +3872,9 @@ export const zhCNMessages = {
             },
             results: {
                 title: "达成方案",
+                needPt: "填写或计算每局 PT 后，这里会显示所需的时长与体力。",
+                needTarget: "填写目标分数后，这里会显示所需的时长与体力。",
+                goFill: "前往填写",
                 gap: "分数缺口",
                 remaining: "剩余 {days} 天 {hours} 小时",
                 remainingHours: "剩余 {hours} 小时",
@@ -3923,6 +3930,7 @@ export const zhCNMessages = {
             loadFailed: "加载失败，请稍后重试。",
             track: "追踪此玩家",
             untrack: "取消追踪",
+            jumpTo: "跳转至名次",
             viewDetail: "查看详情",
             list: {
                 tierLine: "榜线",

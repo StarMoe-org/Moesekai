@@ -225,7 +225,11 @@ export default function BoardRow({
                                     e.stopPropagation();
                                     setLocalExpanded((v) => !v);
                                 }}
-                                className={`inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors ${
+                                type="button"
+                                aria-expanded={localExpanded}
+                                aria-label={localExpanded ? t("page.realtimeRanking.list.collapseChurn") : t("page.realtimeRanking.list.expandChurn")}
+                                // 20 px to look at, 40 px to hit.
+                                className={`focus-ring relative inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors after:absolute after:-inset-2.5 after:content-[''] ${
                                     localExpanded
                                         ? "bg-primary-container text-on-primary-container"
                                         : "text-outline hover:bg-primary-container hover:text-on-primary-container "
@@ -264,13 +268,24 @@ export default function BoardRow({
                 </div>
 
                 {/* Player info */}
-                <div className="min-w-0 overflow-hidden sm:ml-3 sm:flex-1">
+                <div className="min-w-0 sm:ml-3 sm:flex-1">
                     <div className="relative">
                         <div
                             className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-1.5"
                         >
                             <h3 className="flex w-full min-w-0 items-center gap-1.5 text-sm font-bold leading-tight text-on-surface sm:w-auto sm:shrink sm:truncate">
-                                <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate">{entry.displayName}</span>
+                                {clickable ? (
+                                    // The row's link for the keyboard, a new tab and screen readers.
+                                    <Link
+                                        href={detailHref}
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="focus-ring min-w-0 rounded-md3-xs [overflow-wrap:anywhere] sm:truncate"
+                                    >
+                                        {entry.displayName}
+                                    </Link>
+                                ) : (
+                                    <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate">{entry.displayName}</span>
+                                )}
                                 {!isTierLine && onTrackToggle && (
                                     <button
                                         onClick={(e) => {
@@ -278,7 +293,11 @@ export default function BoardRow({
                                             e.stopPropagation();
                                             onTrackToggle(entry.userId);
                                         }}
-                                        className={`inline-flex shrink-0 items-center justify-center p-0.5 rounded-md3-xs transition-all duration-200 hover:bg-primary-container hover:text-on-primary-container ${
+                                        type="button"
+                                        aria-pressed={isTracked}
+                                        aria-label={isTracked ? t("page.realtimeRankingNext.untrack") : t("page.realtimeRankingNext.track")}
+                                        // 18 px to look at, 40 px to hit.
+                                        className={`focus-ring relative inline-flex shrink-0 items-center justify-center p-0.5 rounded-md3-xs transition-colors duration-200 after:absolute after:-inset-[11px] after:content-[''] hover:bg-primary-container hover:text-on-primary-container ${
                                             isTracked ? "text-primary" : "text-outline"
                                         }`}
                                         title={isTracked ? t("page.realtimeRankingNext.untrack") : t("page.realtimeRankingNext.track")}
@@ -301,10 +320,10 @@ export default function BoardRow({
                     </div>
                     {/* Held at its final height: the honor tiles (26.7 / 30.2 px) draw once master data loads, the
                         1H chip (20 px) once churn data does; either used to grow the row under the reader. */}
-                    <div className={`mt-1 flex items-center gap-2 max-w-full overflow-hidden ${entry.honors.length > 0 ? "min-h-[27px] sm:min-h-[31px]" : !isTierLine ? "min-h-5" : ""}`}>
+                    <div className={`mt-1 flex items-center gap-2 max-w-full overflow-hidden ${entry.honors.length > 0 ? "min-h-[27px] sm:min-h-[31px]" : !isTierLine ? "sm:min-h-5" : ""}`}>
                         <PlayerHonorPreview honors={entry.honors} masterData={masterData} assetSource={assetSource} compact />
                         {!isTierLine && !showChurn && speed1h > 0 && (
-                            <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-primary-container px-1.5 py-0.5 type-label-s text-on-primary-container tabular-nums">
+                            <span className="shrink-0 hidden sm:inline-flex items-center gap-1 rounded-full bg-primary-container px-1.5 py-0.5 type-label-s text-on-primary-container tabular-nums">
                                 1H {fmtSpeed(speed1h)}
                             </span>
                         )}
@@ -325,6 +344,12 @@ export default function BoardRow({
                     </motion.div>
                     {/* 20 px, the height of a change chip: the line goes NEW → «—» → chip as churn data lands. */}
                     <div className="mt-0.5 flex min-h-5 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
+                        {/* On phones the honor tiles fill their line and used to push this chip out of it. */}
+                        {!isTierLine && !showChurn && speed1h > 0 && (
+                            <span className="mr-auto shrink-0 inline-flex sm:hidden items-center gap-1 rounded-full bg-primary-container px-1.5 py-0.5 type-label-s text-on-primary-container tabular-nums">
+                                1H {fmtSpeed(speed1h)}
+                            </span>
+                        )}
                         <RankChangeBadge rankDelta={displayRankDelta} isNewEntry={entry.isNewEntry} hasChurnData={!!churnEntry} />
                         <AnimatePresence mode="wait">
                             {displayScoreDelta !== 0 ? (
@@ -370,6 +395,9 @@ export default function BoardRow({
                     <Link
                         href={detailHref}
                         onClick={(e) => e.stopPropagation()}
+                        // The name is the same link; this one is for the pointer only.
+                        tabIndex={-1}
+                        aria-hidden
                         className="ml-1 hidden shrink-0 items-center justify-center text-outline transition-colors hover:text-primary sm:flex"
                         title={t("page.realtimeRankingNext.viewDetail")}
                     >

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
+import { useSelectedInView } from "@/hooks/useSelectedInView";
 import { Button, Chip, PageHeader } from "@/components/md3";
 import { mdBolt, mdRefresh } from "@/components/md3/icons";
 import {
@@ -15,6 +16,9 @@ import {
     RealtimeRankingLine,
 } from "@/lib/realtime-ranking-line";
 import { POLL_INTERVAL } from "../_hooks/useRealtimeBoard";
+
+/** One line that scrolls sideways on phones instead of taking two or three; it runs to the screen's edge there. */
+const CHIP_ROW = "scrollbar-hide flex max-w-full gap-1.5 max-sm:-mx-4 max-sm:max-w-[calc(100%+2rem)] max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:shrink-0 sm:flex-wrap";
 
 interface BoardHeaderProps {
     region: RealtimeRankingRegion;
@@ -46,10 +50,11 @@ export default function BoardHeader({
     showChurn,
     onShowChurnChange,
 }: BoardHeaderProps) {
-    const { t, formatNumber } = useI18n();
+    const { t, formatDate, formatNumber } = useI18n();
+    const regionRow = useSelectedInView<HTMLDivElement>(region);
 
     const updatedLabel = updatedAt
-        ? new Date(updatedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        ? formatDate(updatedAt, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
         : "—";
 
     return (
@@ -71,7 +76,7 @@ export default function BoardHeader({
             {/* Controls Bar: Server (Region), Line, Churn toggle */}
             <div className="flex flex-wrap items-center gap-3">
                 {/* Server (Region) Selector */}
-                <div className="flex max-w-full flex-wrap gap-1.5">
+                <div ref={regionRow} className={CHIP_ROW}>
                     {REALTIME_RANKING_REGION_OPTIONS.map((r) => {
                         const regionText = t(`page.realtimeRanking.regions.${r}`);
                         return (
@@ -83,11 +88,11 @@ export default function BoardHeader({
                 </div>
 
                 {/* Line / Route Selector */}
-                <div className="flex items-center gap-1.5">
+                <div className={`${CHIP_ROW} items-center`}>
                     <span className="type-label-m text-on-surface-variant whitespace-nowrap">
                         {t("page.realtimeRanking.line.label")}
                     </span>
-                    <div className="flex max-w-full flex-wrap gap-1.5">
+                    <div className="flex gap-1.5">
                         {REALTIME_RANKING_LINE_OPTIONS.map((l) => (
                             <Chip key={l} selected={line === l} onClick={() => onLineChange(l)}>
                                 {t(`page.realtimeRanking.line.${l}`)}

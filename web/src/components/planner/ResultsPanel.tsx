@@ -1,6 +1,7 @@
 "use client";
+import { useReducedMotion } from "framer-motion";
 import { useI18n } from "@/contexts/I18nContext";
-import { List, Surface } from "@/components/md3";
+import { Button, List, Surface } from "@/components/md3";
 import { getCharacterName } from "@/lib/i18n";
 import type { EventRules } from "@/lib/event-rules/types";
 import type { Feasibility, PlannerResult, SongComparison } from "@/lib/goal-planner/types";
@@ -9,6 +10,8 @@ export interface ResultsPanelProps {
     result: PlannerResult | null;
     comparison: SongComparison | null;
     rules: EventRules;
+    /** The input a plan still waits for, while there is no result. */
+    missing: "pt" | "target" | null;
 }
 
 const FEASIBILITY: Record<Feasibility, { key: string; badge: string; value: string; tile: string }> = {
@@ -64,8 +67,12 @@ const TILE_VALUE = "block type-title-m type-emphasized font-mono break-words";
 const TILE_TEXT_VALUE = "block type-title-m type-emphasized tabular-nums break-words";
 const TILE_SUB = "block mt-1 type-body-s break-words";
 
-export default function ResultsPanel({ result, comparison, rules }: ResultsPanelProps) {
+export default function ResultsPanel({ result, comparison, rules, missing }: ResultsPanelProps) {
     const { t, formatNumber } = useI18n();
+    const reducedMotion = useReducedMotion();
+    const goToMissing = () => {
+        document.getElementById(`planner-${missing}`)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    };
     const hours = (value: number) => formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const staminaParams = (stamina: number) => ({
         stamina: formatNumber(stamina),
@@ -163,7 +170,14 @@ export default function ResultsPanel({ result, comparison, rules }: ResultsPanel
             </div>
 
             {!result ? (
-                <p className="type-body-m font-mono text-on-surface-variant">—</p>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <p className="type-body-m text-on-surface-variant">
+                        {missing ? t(missing === "pt" ? "page.predictionPlanner.results.needPt" : "page.predictionPlanner.results.needTarget") : "—"}
+                    </p>
+                    {missing && (
+                        <Button variant="text" onClick={goToMissing} className="max-sm:-ml-3">{t("page.predictionPlanner.results.goFill")}</Button>
+                    )}
+                </div>
             ) : (
                 <>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

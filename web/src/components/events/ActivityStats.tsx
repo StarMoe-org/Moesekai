@@ -34,7 +34,7 @@ function StatBlock({ title, data, type }: StatBlockProps) {
                         <div className={`type-label-m ${tier.ChangePct >= 0 ? 'text-red-500' : 'text-emerald-500'}`}>
                             {tier.ChangePct > 0 ? '+' : ''}{tier.ChangePct.toFixed(1)}%
                         </div>
-                        <div className="type-label-s text-on-surface-variant font-mono mt-0.5 truncate">
+                        <div className="type-label-s text-on-surface-variant tabular-nums mt-0.5 truncate">
                             ({formatNumber(tier.Speed)}/h)
                         </div>
                     </div>
