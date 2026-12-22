@@ -110,6 +110,8 @@ async function getComponentHarness() {
       startNavigation: () => {},
       usePendingPath: () => null,
       useOverlay: () => ({ overlayRef: { current: null }, onFocusCapture: () => {} }),
+      modalOpen: false,
+      isModalOpen: () => dependencies.modalOpen,
       useCloseWatcher: () => {},
     });
     dependencies.localizePath = localizedPath.localizePath;
@@ -204,7 +206,7 @@ async function getComponentHarness() {
         Icon, IconButton, NavigationDrawerItem, cn, ${Object.keys(icons).join(", ")},
         AccountCenter, navigationGroups, SIDEBAR_GROUP_LABEL_KEYS,
         applySidebarOrder, getServerSidebarOrder, readSidebarOrder, subscribeSidebarOrder,
-        usePendingPath, useOverlay, useCloseWatcher,
+        usePendingPath, useOverlay, isModalOpen, useCloseWatcher,
       } = dependencies;
     `;
     const Sidebar = await importTsxComponent("src/components/Sidebar.tsx", sidebarPrelude);
@@ -523,6 +525,12 @@ test("post-hydration storage, keyboard navigation, and mobile close remain inter
   const capture = captureHydrationErrors();
   const root = await hydrate(element, container, capture);
 
+  dependencies.modalOpen = true;
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  assert.doesNotMatch(container.querySelector('a[data-nav-index="0"]').className, /ring-2/, "arrow keys belong to an open dialog");
+  dependencies.modalOpen = false;
   await act(async () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
@@ -638,4 +646,37 @@ test("AppShell leaves bare routes without chrome", async () => {
     assert.match(html, /id="page"/);
   }
   dependencies.currentPathname = "/";
+});
+
+test("Enter on a focused button or link is left to the browser, and opens the current list item elsewhere", async () => {
+  await getComponentHarness();
+  clearDomGlobals();
+  globalThis.__moesekaiNavigationHydration.shortcuts = await importWebTypeScript("src/lib/shortcuts.ts");
+  const usePageListShortcuts = await importTsxComponent("src/hooks/usePageListShortcuts.ts", `
+    const { useCallback, useEffect, useRef } = globalThis.__moesekaiNavigationHydration.React;
+    const { getShortcutById, isEditableEventTarget, isKeyboardEventComposing, matchesShortcutCombo, parseShortcutCombos } = globalThis.__moesekaiNavigationHydration.shortcuts;
+  `, "usePageListShortcuts");
+  function Page() {
+    const [rootRef] = React.useState(() => ({ current: null }));
+    usePageListShortcuts({ rootRef });
+    return React.createElement("div", { ref: rootRef },
+      React.createElement("button", { type: "button" }, React.createElement("span", null, "Open")),
+      React.createElement("a", { href: "/zh-cn/cards/" }, "Cards"));
+  }
+  const element = React.createElement(Page);
+  const serverHtml = renderToString(element);
+  const dom = installDom("https://pjsk.moe/zh-cn/");
+  const container = document.getElementById("root");
+  container.innerHTML = serverHtml;
+  const capture = captureHydrationErrors();
+  const root = await hydrate(element, container, capture);
+  const pressEnter = (target) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(pressEnter(container.querySelector("button")), false, "a button presses itself");
+  assert.equal(pressEnter(container.querySelector("a")), false, "a link opens itself");
+  assert.equal(pressEnter(document.body), true, "elsewhere Enter opens the current item");
+  await unmount(root, dom, capture);
 });
