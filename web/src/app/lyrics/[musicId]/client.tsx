@@ -613,7 +613,7 @@ export default function LyricsDetailClient() {
                                                         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                                                             <dt>{t("page.lyrics.sourceLicense")}</dt>
                                                             <dd>
-                                                                <ExternalLink href={attribution.licenseUrl} className="font-medium text-primary hover:underline">
+                                                                <ExternalLink href={attribution.licenseUrl} className="font-medium text-primary hover:underline whitespace-nowrap">
                                                                     {attribution.licenseName}
                                                                 </ExternalLink>
                                                             </dd>

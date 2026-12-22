@@ -92,6 +92,20 @@ body {
   line-height: 1.5;
 }
 
+/* No lone last character on a line of its own. Only the style: whether text wraps at all stays with the element. */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap-style: balance;
+  }
+
+  p,
+  li {
+    text-wrap-style: pretty;
+  }
+}
+
 /* Safari on a Mac always shows its steppers, in fields with room for three digits. The arrow keys still step. */
 input[type="number"] {
   appearance: textfield;

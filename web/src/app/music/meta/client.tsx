@@ -484,7 +484,7 @@ function MusicMetaContent() {
                 <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-3">
                         <Icon path={mdLeaderboard} size={24} className="text-primary" />
-                        <h2 className="type-title-l text-on-surface">{t(category.titleKey)}</h2>
+                        <h2 className="type-title-l text-on-surface whitespace-nowrap">{t(category.titleKey)}</h2>
                         <span className="type-label-m text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded-md3-xs">{t(category.subtitleKey)}</span>
                     </div>
                     <Button
