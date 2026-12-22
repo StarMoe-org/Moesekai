@@ -181,18 +181,25 @@ export function Snackbar({ open, message, onClose, actionLabel, onAction, durati
         const raf = requestAnimationFrame(() => setMounted(true));
         return () => cancelAnimationFrame(raf);
     }, []);
+    // Time stops while someone is on it, so an action can still be reached.
+    const [isHeld, setIsHeld] = useState(false);
     useEffect(() => {
-        if (!open || duration <= 0) return;
+        if (!open || duration <= 0 || isHeld) return;
         const timer = window.setTimeout(onClose, duration);
         return () => window.clearTimeout(timer);
-    }, [open, duration, onClose]);
+    }, [open, duration, onClose, isHeld]);
     if (!mounted) return null;
     return (
-        <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-0 z-[260] flex justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        // On a narrow page it spans the width: above the floating buttons and bars, which report their heights.
+        <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-0 z-[260] flex justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] transition-[bottom] duration-300 ease-md3-spatial max-md:bottom-[calc(var(--bottom-bar-height,0px)+var(--filter-fab-height,0px)+var(--scroll-top-height,0px))]">
             <AnimatePresence>
                 {open && (
                     <motion.div
                         role="status"
+                        onPointerEnter={(event) => { if (event.pointerType === "mouse") setIsHeld(true); }}
+                        onPointerLeave={() => setIsHeld(false)}
+                        onFocus={() => setIsHeld(true)}
+                        onBlur={() => setIsHeld(false)}
                         initial={reduced ? { opacity: 0 } : { opacity: 0, y: 24 }}
                         animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
                         exit={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}

@@ -191,6 +191,7 @@ function AppChrome({
         hasFilters,
         isOpen: isFilterDrawerOpen,
         isDocked: isFilterDrawerDocked,
+        open: openFilterDrawer,
         close: closeFilterDrawer,
     } = useQuickFilterContext();
 
@@ -563,6 +564,7 @@ function AppChrome({
         rootRef: pageContentRef,
         disabled: isShortcutScopeLocked,
         resetKey: routePath,
+        openFilters: hasFilters ? openFilterDrawer : undefined,
     });
 
     return (

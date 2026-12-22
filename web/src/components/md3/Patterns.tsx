@@ -103,10 +103,13 @@ export function SectionCard({
     return (
         <section className={withOverrides("overflow-hidden rounded-md3-lg text-on-surface", toneCls, className)}>
             {(title || actions) && (
-                <div className="flex min-h-14 items-center gap-3 px-4 pt-4 sm:px-5">
-                    {icon && <Icon path={icon} size={24} className="text-primary" />}
-                    {title && <h2 className="min-w-0 flex-1 truncate type-title-l">{title}</h2>}
-                    {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+                // Where the title and the actions do not fit side by side, the actions take a row of their own.
+                <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-4 sm:px-5">
+                    <div className="flex min-w-0 max-w-full grow items-center gap-3">
+                        {icon && <Icon path={icon} size={24} className="text-primary" />}
+                        {title && <h2 className="min-w-0 truncate type-title-l">{title}</h2>}
+                    </div>
+                    {actions && <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">{actions}</div>}
                 </div>
             )}
             <div className={withOverrides("p-4 sm:p-5", title ? "pt-3 sm:pt-3" : undefined, bodyClassName)}>{children}</div>

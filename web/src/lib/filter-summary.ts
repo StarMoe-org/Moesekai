@@ -7,6 +7,9 @@
  */
 import { createContext, useSyncExternalStore } from "react";
 
+/** The panel that holds the page's filters, floating or docked. It is mounted outside the page. */
+export const FILTER_DRAWER_ID = "filter-drawer";
+
 export interface FilterSummary {
     active: boolean;
     countText: string;

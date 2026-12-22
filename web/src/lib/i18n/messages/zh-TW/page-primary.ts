@@ -2008,6 +2008,8 @@ export const zhTWPagePrimary = {
             schedulesTitle: "演出時間表 ({count} 場)",
             scheduleFirst: "首場",
             scheduleLast: "末場",
+            scheduleNext: "下一場",
+            scheduleOnNow: "正在演出",
             scheduleSeq: "第 {seq} 場",
             scheduleMiddleCollapse: "收起",
             scheduleMiddleExpand: "展開其他 {count} 場演出",

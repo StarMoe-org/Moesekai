@@ -60,8 +60,9 @@ export function Card(props: CardProps) {
     if (props.onClick !== undefined) {
         const { variant: _v, radius: _r, interactive: _i, className: _c, children: _ch, href: _h, type, ...rest } = props as CardBaseProps &
             React.ButtonHTMLAttributes<HTMLButtonElement> & { href?: undefined };
+        // A column from the top: a button centres its content when the grid row stretches it.
         return (
-            <button type={type ?? "button"} className={withOverrides(cardClassName({ variant, radius, interactive: true }), "w-full", className)} {...rest}>
+            <button type={type ?? "button"} className={withOverrides(cardClassName({ variant, radius, interactive: true }), "flex w-full flex-col items-stretch justify-start", className)} {...rest}>
                 {children}
             </button>
         );

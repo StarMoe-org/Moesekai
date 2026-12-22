@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useId, useRef } from "react";
 import { motion, AnimatePresence, useReducedMotion, useDragControls } from "framer-motion";
 import { guardTouchScroll } from "@/lib/touch-scroll-guard";
 import { useCloseWatcher } from "@/hooks/useCloseWatcher";
-import { FilterProbeContext, useFilterSummary } from "@/lib/filter-summary";
+import { FILTER_DRAWER_ID, FilterProbeContext, useFilterSummary } from "@/lib/filter-summary";
 import { usePathname } from "next/navigation";
 import { stripRouteLocale } from "@/lib/localized-path";
 import { useQuickFilterContext } from "@/contexts/QuickFilterContext";
@@ -24,7 +24,6 @@ import { isKeyboardEventComposing } from "@/lib/shortcuts";
  * only ever one-to-one — there is a single drawer per document — so a literal
  * is both correct and inspectable in devtools.
  */
-export const FILTER_DRAWER_ID = "filter-drawer";
 
 /** Scrim fade. Shorter than the panel, so dismissal never lags behind. */
 const SCRIM_TRANSITION = { type: "tween", duration: 0.2, ease: [0.2, 0, 0, 1] } as const;

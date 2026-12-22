@@ -23,6 +23,13 @@ export function useNotice() {
         return () => window.clearTimeout(timer);
     }, [current, close]);
 
+    /** Copies something short enough to be shown in the answer. */
+    const copyText = useCallback((text: string) => {
+        const failed = () => setCurrent({ message: t("common.action.copyTextFailed", { text }), duration: 20_000 });
+        if (!navigator.clipboard) return failed();
+        navigator.clipboard.writeText(text).then(() => setCurrent({ message: t("common.action.copiedText", { text }) }), failed);
+    }, [t]);
+
     /** Copies a link. A browser that refuses gets the link itself, to copy by hand. */
     const copyLink = useCallback((link: string, copied: string, text = link) => {
         const failed = () => setCurrent({ message: t("common.action.copyLinkFailed", { link }), duration: 20_000 });
@@ -38,5 +45,5 @@ export function useNotice() {
             onClose={close}
         />
     );
-    return { notify, copyLink, notice };
+    return { notify, copyText, copyLink, notice };
 }

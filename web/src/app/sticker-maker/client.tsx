@@ -4,11 +4,12 @@ import NextImage from "next/image";
 import ExternalLink from "@/components/ExternalLink";
 import MainLayout from "@/components/MainLayout";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
 import { UNIT_DATA, UNIT_ICON_FILES, UNIT_ID_LABEL_KEYS } from "@/types/types";
 import { getCharacterIconUrl } from "@/lib/assets";
 import { canvasToPngBlob, copyImageBlob } from "@/lib/imageActions";
 import { getCharacterName } from "@/lib/i18n";
-import { Button, EmptyState, Icon, PageContainer, PageHeader, SectionCard, SegmentedButton, Surface, Switch } from "@/components/md3";
+import { Button, EmptyState, Icon, PageContainer, PageHeader, SectionCard, SegmentedButton, Slider, Surface, Switch } from "@/components/md3";
 import { mdAdd, mdCheck, mdContentCopy, mdDownload, mdFormatColorReset, mdSentimentSatisfied, mdUpload } from "@/components/md3/icons";
 
 const STICKER_MAKER_BASE_URL = "https://moe.exmeaning.com/sticker-maker";
@@ -52,6 +53,11 @@ interface FontOption {
     isCustom?: boolean;
 }
 
+/** A slider pressed while typing on a phone: the keyboard goes, or it would cover the preview. */
+function leaveTextField() {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 // ==================== RangeSlider Component ====================
 function RangeSlider({
     label,
@@ -73,23 +79,15 @@ function RangeSlider({
             <label className="min-w-[4rem] whitespace-nowrap type-label-l text-on-surface-variant">
                 {label}
             </label>
-            <input
-                type="range"
+            <Slider
                 min={min}
                 max={max}
                 step={step}
                 value={value}
-                onChange={(e) => onChange(Number(e.target.value))}
-                onPointerDown={() => {
-                    // Fix for mobile: Blur active element (like textarea) when touching slider
-                    // to prevent keyboard from popping up or staying open
-                    if (document.activeElement instanceof HTMLElement) {
-                        document.activeElement.blur();
-                    }
-                }}
-                className="focus-ring h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-secondary-container accent-primary
-                    [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none
-                    [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-elev-1"
+                onValueChange={onChange}
+                onPointerDown={leaveTextField}
+                aria-label={label}
+                className="flex-1"
             />
             <span className="min-w-[2rem] text-right font-mono type-label-m text-on-surface-variant">
                 {typeof value === "number" ? (Number.isInteger(step) ? value : value.toFixed(1)) : value}
@@ -101,6 +99,7 @@ function RangeSlider({
 // ==================== Main StickerMakerContent ====================
 export default function StickerMakerContent() {
     const { t, formatNumber } = useI18n();
+    const { notify, notice } = useNotice();
 
     // Data
     const [allStickers, setAllStickers] = useState<CharacterData[]>([]);
@@ -192,7 +191,7 @@ export default function StickerMakerContent() {
             if (fileInputRef.current) fileInputRef.current.value = "";
         } catch (error) {
             console.error("Error loading custom font:", error);
-            alert(t("page.stickerMaker.errors.fontLoadFailed"));
+            notify(t("page.stickerMaker.errors.fontLoadFailed"));
         }
     };
 
@@ -470,7 +469,7 @@ export default function StickerMakerContent() {
         const canvas = canvasRef.current;
         if (!canvas) return;
         if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
-            alert(t("page.stickerMaker.errors.clipboardUnsupported"));
+            notify(t("page.stickerMaker.errors.clipboardUnsupported"));
             return;
         }
         try {
@@ -478,7 +477,7 @@ export default function StickerMakerContent() {
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {
-            alert(t("page.stickerMaker.errors.copyFailed"));
+            notify(t("page.stickerMaker.errors.copyFailed"));
         }
     };
 
@@ -658,38 +657,23 @@ export default function StickerMakerContent() {
                                                                 : 256 - Number(e.target.value),
                                                         })
                                                     }
-                                                    onPointerDown={() => {
-                                                        if (document.activeElement instanceof HTMLElement) {
-                                                            document.activeElement.blur();
-                                                        }
-                                                    }}
-                                                    className="h-full w-2 cursor-pointer accent-primary"
-                                                    style={{
-                                                        writingMode: "vertical-lr",
-                                                        direction: "rtl",
-                                                        WebkitAppearance: "slider-vertical",
-                                                    }}
+                                                    onPointerDown={leaveTextField}
+                                                    aria-label="Y"
+                                                    className="focus-ring h-full w-1.5 cursor-pointer appearance-none rounded-full bg-surface-container-highest [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-elev-1 [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary"
+                                                    style={{ writingMode: "vertical-lr", direction: "rtl" }}
                                                 />
                                             </div>
                                         </div>
 
                                         {/* Horizontal X Control */}
                                         <div className="mt-4 w-[296px]">
-                                            <input
-                                                type="range"
+                                            <Slider
                                                 min={0}
                                                 max={296}
-                                                step={1}
                                                 value={position.x}
-                                                onChange={(e) =>
-                                                    setPosition({ ...position, x: Number(e.target.value) })
-                                                }
-                                                onPointerDown={() => {
-                                                    if (document.activeElement instanceof HTMLElement) {
-                                                        document.activeElement.blur();
-                                                    }
-                                                }}
-                                                className="h-2 w-full cursor-pointer appearance-none rounded-full bg-secondary-container accent-primary"
+                                                onValueChange={(x) => setPosition({ ...position, x })}
+                                                onPointerDown={leaveTextField}
+                                                aria-label="X"
                                             />
                                         </div>
                                     </div>
@@ -873,6 +857,7 @@ export default function StickerMakerContent() {
                     </p>
                 </div>
             </PageContainer>
+            {notice}
         </MainLayout>
     );
 }

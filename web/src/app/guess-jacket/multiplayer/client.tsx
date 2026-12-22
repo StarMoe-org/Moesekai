@@ -134,7 +134,7 @@ function MultiplayerContent() {
     const searchParams = useSearchParams();
     const { themeColor } = useTheme();
     const { t } = useI18n();
-    const { copyLink, notice } = useNotice();
+    const { copyText, copyLink, notice } = useNotice();
     const getRelayServerName = useCallback((serverId: string) => {
         const server = SERVERS.find(s => s.id === serverId);
         return server ? t(server.nameKey) : serverId;
@@ -1769,9 +1769,7 @@ function MultiplayerContent() {
                                 cursor: "pointer",
                                 fontWeight: 700,
                             }}
-                            onClick={() => {
-                                navigator.clipboard.writeText(roomCode);
-                            }}
+                            onClick={() => copyText(roomCode)}
                         >
                             {t("page.guessJacket.multiplayer.copyRoomCode")}
                         </button>

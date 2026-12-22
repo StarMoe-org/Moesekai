@@ -1108,6 +1108,7 @@ export const zhTWPageSecondaryB = {
         metadataDescription: "瀏覽 Project SEKAI 的所有遊戲內貼圖",
         countUnit: "張",
         filterTitle: "貼圖篩選",
+        searchPlaceholder: "輸入貼圖名稱或 ID...",
         loadFailed: "載入失敗",
         loadingFallback: "正在載入貼圖...",
         loadMore: "載入更多",

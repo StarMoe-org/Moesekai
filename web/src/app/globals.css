@@ -89,8 +89,18 @@ body {
   font-weight: 400;
   font-synthesis-weight: none;
   font-synthesis-style: none;
-  text-rendering: optimizeLegibility;
   line-height: 1.5;
+}
+
+/* Safari on a Mac always shows its steppers, in fields with room for three digits. The arrow keys still step. */
+input[type="number"] {
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 /* Stops the macOS trackpad bounce past the top and bottom of the page; touch devices keep pull-to-refresh. */

@@ -12,6 +12,7 @@ import {
     Icon,
     Surface,
     TextField,
+    Collapse,
 } from "@/components/md3";
 import {
     mdDescription,
@@ -68,6 +69,7 @@ function RecordDiffCard({ record }: { record: MasterdataRecordDiff }) {
             <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left state-layer focus-ring"
             >
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -95,7 +97,7 @@ function RecordDiffCard({ record }: { record: MasterdataRecordDiff }) {
                 </div>
             </button>
 
-            {expanded && (
+            <Collapse open={expanded}>{() => (
                 <div className="border-t border-outline-variant/60 bg-surface-container-low p-4">
                     {record.fields && record.fields.length > 0 ? (
                         <div className="space-y-2.5">
@@ -134,7 +136,7 @@ function RecordDiffCard({ record }: { record: MasterdataRecordDiff }) {
                         </pre>
                     )}
                 </div>
-            )}
+            )}</Collapse>
         </Surface>
     );
 }
