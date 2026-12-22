@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import TurnstileFrame from "@/components/common/TurnstileFrame";
 import { useI18n } from "@/contexts/I18nContext";
 
 const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -198,7 +199,7 @@ export function TurnstileWidget({ siteKey, onToken, resetNonce = 0 }: TurnstileW
 
     return (
         <div className="my-2 flex flex-col items-start gap-1.5">
-            <div ref={hostRef} className="min-h-[65px] overflow-hidden rounded-md3-md" />
+            <TurnstileFrame hostRef={hostRef} />
             {visibleError && <div className="type-body-s text-error">{visibleError}</div>}
         </div>
     );
