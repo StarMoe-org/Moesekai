@@ -1,17 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-import Modal from "@/components/common/Modal";
+import { useSearchParams } from "next/navigation";
 
 import BaseFilters, { FilterButton, FilterSection } from "@/components/common/BaseFilters";
 import { TranslatedText } from "@/components/common/TranslatedText";
+import AnnouncementModal from "@/components/information/AnnouncementModal";
 import MainLayout from "@/components/MainLayout";
-import { EmptyState as Md3EmptyState, ErrorState as Md3ErrorState, Icon, LoadingIndicator, PageContainer, PageHeader, cn } from "@/components/md3";
+import { EmptyState as Md3EmptyState, ErrorState as Md3ErrorState, Icon, LoadMore, PageContainer, PageHeader, cn } from "@/components/md3";
 import { mdArticle, mdCalendarMonth, mdDescription, mdSchedule } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
+import { useScrollRestore } from "@/hooks/useScrollRestore";
+import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import {
     type InformationItem,
     type InformationServer,
@@ -19,12 +21,12 @@ import {
     fetchInformationList,
     getInformationBannerUrl,
     getInformationStatus,
-    resolveInformationPath,
     normalizeInformationServer,
 } from "@/lib/information";
 
 const ALL_FILTER = "all";
-type SortKey = "displayOrder" | "startAt" | "endAt" | "id";
+const SORT_KEYS = ["displayOrder", "startAt", "endAt", "id"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 
 type SortOrder = "asc" | "desc";
 
@@ -104,7 +106,7 @@ function InformationSkeleton() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {Array.from({ length: 12 }).map((_, index) => (
                 <div key={index} className="overflow-hidden rounded-md3-md bg-surface-container-low">
-                    <div className="aspect-[16/7] animate-pulse bg-surface-container-highest" />
+                    <div className="hidden aspect-[16/7] animate-pulse bg-surface-container-highest sm:block" />
                     <div className="space-y-3 p-4">
                         <div className="h-4 w-20 animate-pulse rounded-full bg-surface-container-highest" />
                         <div className="h-4 w-5/6 animate-pulse rounded-full bg-surface-container-highest" />
@@ -168,7 +170,16 @@ function InformationCard({
             className="group block h-full w-full cursor-pointer rounded-md3-md text-left focus-ring"
         >
             <article className="state-layer relative flex h-full flex-col overflow-hidden rounded-md3-md bg-surface-card text-on-surface shadow-elev-1 transition-shadow duration-200 ease-md3-standard group-hover:shadow-elev-2">
-                <div className="relative aspect-[16/7] overflow-hidden bg-surface-container-high">
+                {/* Most announcements have no banner: on a phone their marks stand above the title instead of on an empty one. */}
+                {!bannerUrl && (
+                    <div className="-mb-2 flex flex-wrap items-center gap-1.5 px-4 pt-4 sm:hidden">
+                        <span className={cn("rounded-full px-2.5 py-1 type-label-s", getTagToneClass(item.informationTag))}>{tagLabel}</span>
+                        <span className={cn("rounded-full px-2.5 py-1 type-label-s", getStatusToneClass(status))}>{statusLabel}</span>
+                        <span className="rounded-full bg-surface-container-high px-2.5 py-1 type-label-s text-on-surface-variant">{platformLabel}</span>
+                        <span className="ml-auto type-label-s font-mono text-on-surface-variant">#{item.id}</span>
+                    </div>
+                )}
+                <div className={cn("relative aspect-[16/7] overflow-hidden bg-surface-container-high", !bannerUrl && "hidden sm:block")}>
                     {hasBanner ? (
                         <img
                             src={bannerUrl}
@@ -207,7 +218,7 @@ function InformationCard({
                         )}
                     </div>
 
-                    <h3 className="min-h-[3.5rem] type-title-s text-on-surface transition-colors group-hover:text-primary sm:type-title-m">
+                    <h3 className="type-title-s sm:min-h-[3.5rem] text-on-surface transition-colors group-hover:text-primary sm:type-title-m">
                         <TranslatedText
                             original={item.title}
                             category="information"
@@ -233,65 +244,13 @@ function InformationCard({
     );
 }
 
-function AnnouncementModal({
-    item,
-    server,
-    onClose,
-}: {
-    item: InformationItem | null;
-    server: InformationServer;
-    onClose: () => void;
-}) {
-    const { t } = useI18n();
-    const { t: translateGameData } = useTranslation();
-    const [loadedFrameUrl, setLoadedFrameUrl] = useState<string | null>(null);
-    const frameUrl = item ? resolveInformationPath(server, item) : "";
-    const isFrameLoaded = frameUrl !== "" && loadedFrameUrl === frameUrl;
-    const translatedTitle = item ? translateGameData("information", "title", item.title) : null;
-    const modalTitle = item
-        ? translatedTitle ? `${item.title} / ${translatedTitle}` : item.title
-        : t("page.information.latestAnnouncements");
-
-    return (
-        <Modal
-            isOpen={!!item}
-            onClose={onClose}
-            title={modalTitle}
-            size="xl"
-        >
-            {frameUrl ? (
-                <div className="relative h-[72vh] min-h-[28rem] overflow-hidden rounded-md3-lg border border-outline-variant bg-surface-container-lowest">
-                    {!isFrameLoaded && (
-                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface-container-lowest/90 type-body-m text-on-surface-variant">
-                            <LoadingIndicator size={40} />
-                            <span>{t("page.information.loadingAnnouncement")}</span>
-                        </div>
-                    )}
-                    <iframe
-                        key={frameUrl}
-                        src={frameUrl}
-                        title={modalTitle}
-                        className="h-full w-full bg-white"
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onLoad={() => setLoadedFrameUrl(frameUrl)}
-                    />
-                </div>
-            ) : (
-                <div className="rounded-md3-lg border border-dashed border-outline-variant bg-surface-container p-8 text-center type-body-m text-on-surface-variant">
-                    {t("page.information.emptyAnnouncementUrl")}
-                </div>
-            )}
-        </Modal>
-    );
-}
-
 export default function InformationClient() {
     const { t } = useI18n();
     const { serverSource, hasHydratedThemeSettings } = useTheme();
     const { translations } = useTranslation();
     const server: InformationServer = normalizeInformationServer(serverSource);
     const latestLoadRef = useRef(0);
+    const loadedServerRef = useRef<InformationServer | null>(null);
     const [items, setItems] = useState<InformationItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -303,6 +262,46 @@ export default function InformationClient() {
     const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
     const [now, setNow] = useState(() => Date.now());
     const [selectedItem, setSelectedItem] = useState<InformationItem | null>(null);
+    const [filtersInitialized, setFiltersInitialized] = useState(false);
+    const { displayCount, loadMore } = useScrollRestore({
+        storageKey: "information",
+        defaultDisplayCount: 24,
+        increment: 24,
+        resetKey: filtersInitialized ? JSON.stringify([searchQuery, tagFilter, typeFilter, statusFilter, sortBy, sortOrder]) : null,
+    });
+
+    // The address has the filters: a reload, or a link, shows the same announcements.
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const oneOf = <T extends string>(name: string, known: readonly T[], fallback: NoInfer<T>): T => {
+            const value = params.get(name) as T | null;
+            return value && known.includes(value) ? value : fallback;
+        };
+        setSearchQuery(params.get("search") ?? "");
+        setTagFilter(params.get("tag") || ALL_FILTER);
+        setTypeFilter(params.get("type") || ALL_FILTER);
+        setStatusFilter(oneOf<typeof ALL_FILTER | InformationStatus>("status", [ALL_FILTER, ...STATUS_ORDER], ALL_FILTER));
+        setSortBy(oneOf("sortBy", SORT_KEYS, "displayOrder"));
+        setSortOrder(oneOf<SortOrder>("sortOrder", ["asc", "desc"], "desc"));
+        setFiltersInitialized(true);
+    }, []);
+    // The menu's link to this very page empties the address but not the filters: written again then.
+    const address = useSearchParams().toString();
+    useEffect(() => {
+        if (!filtersInitialized) return;
+        const params = new URLSearchParams(window.location.search);
+        const write = (name: string, value: string, fallback: string) => {
+            if (value && value !== fallback) params.set(name, value);
+            else params.delete(name);
+        };
+        write("search", searchQuery.trim(), "");
+        write("tag", tagFilter, ALL_FILTER);
+        write("type", typeFilter, ALL_FILTER);
+        write("status", statusFilter, ALL_FILTER);
+        write("sortBy", sortBy, "displayOrder");
+        write("sortOrder", sortOrder, "desc");
+        replaceCurrentUrlSearchParams(params);
+    }, [address, filtersInitialized, searchQuery, tagFilter, typeFilter, statusFilter, sortBy, sortOrder]);
 
     const loadInformation = useCallback(async (targetServer: InformationServer) => {
         // Only the latest load may touch the list: a slower answer for the server shown before
@@ -327,9 +326,13 @@ export default function InformationClient() {
         // The saved server is only known once the theme settings hydrate; before that serverSource
         // is the default, and loading it would fetch a list the page is about to drop.
         if (!hasHydratedThemeSettings) return;
-        setTagFilter(ALL_FILTER);
-        setTypeFilter(ALL_FILTER);
-        setStatusFilter(ALL_FILTER);
+        // Another server has tags and types of its own; the first one keeps what the address asked for.
+        if (loadedServerRef.current !== null && loadedServerRef.current !== server) {
+            setTagFilter(ALL_FILTER);
+            setTypeFilter(ALL_FILTER);
+            setStatusFilter(ALL_FILTER);
+        }
+        loadedServerRef.current = server;
         void loadInformation(server);
     }, [hasHydratedThemeSettings, loadInformation, server]);
 
@@ -492,7 +495,7 @@ export default function InformationClient() {
                             <EmptyState />
                         ) : (
                             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                                {filteredItems.map((item) => (
+                                {filteredItems.slice(0, displayCount).map((item) => (
                                     <InformationCard
                                         key={`${server}-${item.id}`}
                                         item={item}
@@ -502,6 +505,15 @@ export default function InformationClient() {
                                     />
                                 ))}
                             </div>
+                        )}
+                        {!loading && !error && (
+                            <LoadMore
+                                label={t("page.information.loadMore")}
+                                shown={Math.min(displayCount, filteredItems.length)}
+                                total={filteredItems.length}
+                                onLoadMore={loadMore}
+                                allLoadedLabel={t("page.information.allLoaded", { count: filteredItems.length })}
+                            />
                         )}
                     </section>
                 </div>

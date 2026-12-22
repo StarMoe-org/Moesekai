@@ -15,6 +15,8 @@ interface ModalProps {
     actions?: React.ReactNode;
     /** Whether to sync modal open state to browser history. Default: true */
     syncHistory?: boolean;
+    /** For the scrolling body: other paddings, or a layout of its own. */
+    bodyClassName?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export default function Modal({
     headerActions,
     actions,
     syncHistory = true,
+    bodyClassName,
 }: ModalProps) {
     return (
         <Dialog
@@ -40,6 +43,7 @@ export default function Modal({
             headerActions={headerActions}
             actions={actions}
             syncHistory={syncHistory}
+            bodyClassName={bodyClassName}
             showClose
             fullscreenOnMobile={size === "lg" || size === "xl"}
         >

@@ -32,6 +32,7 @@ import {
 } from "@/lib/assets";
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
+import { decodeCompactResourceBoxes } from "@/lib/resourceBoxes";
 import { getSetlistMcKind, parseMcScenarioAsset, parseMcTimelineDump, type IMcCharacterInfo, type IMcScriptLine, type McCharacterResolver } from "@/lib/virtualLiveMc";
 import { getCharacterName } from "@/lib/i18n/characters";
 import { UNIT_FIELD_TO_ID, UNIT_ICON_FILES } from "@/types/types";
@@ -193,58 +194,16 @@ function getRelevantRewardBoxes(
     return resourceBoxes.filter((box) => box.resourceBoxPurpose === VIRTUAL_LIVE_REWARD_PURPOSE && rewardBoxIds.has(box.id));
 }
 
-function resolveCompactEnumValue(enumValues: string[] | undefined, value: number | string | undefined): string | undefined {
-    if (typeof value === "string") return value;
-    if (typeof value === "number") return enumValues?.[value];
-    return undefined;
-}
-
 function getRelevantRewardBoxesFromCompact(
     virtualLive: IVirtualLiveInfo,
     compactDetails: ICompactResourceBoxDetails | null
 ): IResourceBoxInfo[] {
-    if (!compactDetails?.resourceBoxId?.length) return [];
-
-    const rewardBoxIds = new Set(getVirtualLiveRewards(virtualLive).map((reward) => reward.resourceBoxId));
-    const purposeEnum = compactDetails.__ENUM__?.resourceBoxPurpose;
-    const typeEnum = compactDetails.__ENUM__?.resourceType;
-    const boxes = new Map<number, IResourceBoxInfo>();
-
-    for (let index = 0; index < compactDetails.resourceBoxId.length; index++) {
-        const resourceBoxId = compactDetails.resourceBoxId[index];
-        if (!rewardBoxIds.has(resourceBoxId)) continue;
-
-        const resourceBoxPurpose = resolveCompactEnumValue(purposeEnum, compactDetails.resourceBoxPurpose[index]);
-        if (resourceBoxPurpose !== VIRTUAL_LIVE_REWARD_PURPOSE) continue;
-
-        const resourceType = resolveCompactEnumValue(typeEnum, compactDetails.resourceType[index]);
-        if (!resourceType) continue;
-
-        let box = boxes.get(resourceBoxId);
-        if (!box) {
-            box = {
-                resourceBoxPurpose,
-                id: resourceBoxId,
-                resourceBoxType: "expand",
-                details: [],
-            };
-            boxes.set(resourceBoxId, box);
-        }
-
-        box.details?.push({
-            resourceBoxPurpose,
-            resourceBoxId,
-            seq: (box.details.length || 0) + 1,
-            resourceType,
-            resourceId: compactDetails.resourceId?.[index],
-            resourceLevel: compactDetails.resourceLevel?.[index],
-            resourceQuantity: compactDetails.resourceQuantity?.[index],
-        });
-    }
-
-    return getVirtualLiveRewards(virtualLive)
-        .map((reward) => boxes.get(reward.resourceBoxId))
-        .filter((box): box is IResourceBoxInfo => Boolean(box));
+    const rewards = getVirtualLiveRewards(virtualLive);
+    const boxes = decodeCompactResourceBoxes(compactDetails, VIRTUAL_LIVE_REWARD_PURPOSE, new Set(rewards.map((reward) => reward.resourceBoxId)));
+    return rewards.flatMap(({ resourceBoxId }) => {
+        const details = boxes.get(resourceBoxId);
+        return details ? [{ resourceBoxPurpose: VIRTUAL_LIVE_REWARD_PURPOSE, id: resourceBoxId, resourceBoxType: "expand", details }] : [];
+    });
 }
 
 function mergeRewardBoxes(primary: IResourceBoxInfo[], fallback: IResourceBoxInfo[]): IResourceBoxInfo[] {

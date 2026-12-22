@@ -114,11 +114,12 @@ export function Dialog({
                         transition={reduced ? reducedMotionFade : md3SpatialDefault}
                     >
                         {fullscreenOnMobile && (
-                            <div className="flex h-14 shrink-0 items-center gap-1 px-1 sm:hidden short:flex">
+                            <div className="flex min-h-14 shrink-0 items-center gap-1 px-1 sm:hidden short:flex">
                                 {/* a full-screen dialog's top app bar leads with its close button (M3 Dialogs) */}
                                 <IconButton icon={mdClose} label={t("common.md3.close")} onClick={close} />
                                 {title && (
-                                    <h2 id={titleId} className="flex-1 truncate type-title-l">
+                                    // a long title takes a second line: nothing else in the dialog repeats it
+                                    <h2 id={titleId} className="line-clamp-2 min-w-0 flex-1 py-1 type-title-m">
                                         {title}
                                     </h2>
                                 )}

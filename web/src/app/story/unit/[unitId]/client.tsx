@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, PageContainer, Surface } from "@/components/md3";
 import { mdAcUnit, mdArrowBack, mdLock } from "@/components/md3/icons";
 import MainLayout from "@/components/MainLayout";
 import { fetchMasterData } from "@/lib/fetch";
+import { localizePathForBrowser } from "@/lib/localized-path";
+import { getPendingPath, startNavigation } from "@/lib/nav-pending";
 import { getUnitStoryEpisodeImageUrl } from "@/lib/assets";
 import { useTheme } from "@/contexts/ThemeContext";
 import { IUnitProfile } from "@/types/types";
@@ -77,36 +79,43 @@ export default function StoryUnitDetailClient() {
         }
     }, []);
 
-    // The episode's card turns from a button into a link: the keyboard goes along.
-    const listRef = useRef<HTMLDivElement>(null);
-    const focusAfterUnlockRef = useRef<string | null>(null);
-    useEffect(() => {
-        const scenarioId = focusAfterUnlockRef.current;
-        if (!scenarioId || !unlockedStories[scenarioId]) return;
-        focusAfterUnlockRef.current = null;
-        listRef.current?.querySelector<HTMLElement>(`[data-episode="${CSS.escape(scenarioId)}"]`)?.focus({ preventScroll: true });
-    }, [unlockedStories]);
+    // Unlocking opens the episode: once its animation has played, or at once where motion is unwanted.
+    const router = useRouter();
+    const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(unlockTimerRef.current), []);
 
-    const triggerUnlockEffect = (scenarioId: string) => {
-        if (unlockingId) return;
-        setUnlockingId(scenarioId);
-
-        // Haptic feedback if supported
-        if (typeof navigator !== "undefined" && navigator.vibrate) {
-            navigator.vibrate([80, 50, 100]);
+    const unlockAndOpen = (event: React.MouseEvent, scenarioId: string, href: string) => {
+        // another tab, or a window: the link does that by itself
+        const opensElsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
+        if (!opensElsewhere) {
+            event.preventDefault();
+            if (unlockingId) return;
         }
-        
-        setTimeout(() => {
-            focusAfterUnlockRef.current = scenarioId;
-            const newUnlocked = { ...unlockedStories, [scenarioId]: true };
-            setUnlockedStories(newUnlocked);
+        // Saved at the press: whoever leaves during the animation has unlocked it all the same.
+        try {
+            const saved = JSON.parse(localStorage.getItem("moesekai_unlocked_stories") ?? "{}");
+            localStorage.setItem("moesekai_unlocked_stories", JSON.stringify({ ...saved, [scenarioId]: true }));
+        } catch {
+            // no room, or not allowed: unlocked for this visit
+        }
+        const showUnlocked = () => setUnlockedStories((current) => ({ ...current, [scenarioId]: true }));
+        if (opensElsewhere) {
+            showUnlocked();
+            return;
+        }
+        setUnlockingId(scenarioId);
+        navigator.vibrate?.([80, 50, 100]);
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const pendingBefore = getPendingPath();
+        unlockTimerRef.current = setTimeout(() => {
+            showUnlocked();
             setUnlockingId(null);
-            try {
-                localStorage.setItem("moesekai_unlocked_stories", JSON.stringify(newUnlocked));
-            } catch {
-                // no room, or not allowed: unlocked for this visit
-            }
-        }, 850);
+            // pressed something else in the meantime: that page is on its way
+            if (getPendingPath() !== pendingBefore) return;
+            const target = localizePathForBrowser(href);
+            startNavigation(target);
+            router.push(target);
+        }, still ? 0 : 850);
     };
 
     useEffect(() => {
@@ -199,7 +208,7 @@ export default function StoryUnitDetailClient() {
                     </div>
                 </Surface>
 
-                <div ref={listRef} className="relative space-y-10">
+                <div className="relative space-y-10">
                     {/* Vertical story tree backbone connector */}
                     <div className="pointer-events-none absolute bottom-4 left-6 top-4 hidden w-0.5 rounded-full bg-outline-variant md:block" />
 
@@ -274,17 +283,19 @@ export default function StoryUnitDetailClient() {
                                         </div>
                                     );
 
-                                    return isLocked ? (
-                                        <Card key={ep.scenarioId} variant="filled" className="h-full" onClick={() => triggerUnlockEffect(ep.scenarioId)}>
-                                            {CardContent}
-                                        </Card>
-                                    ) : (
+                                    const href = `/story/unit/${unitId}/${encodeURIComponent(ep.scenarioId)}`;
+                                    return (
                                         <Card
                                             key={ep.scenarioId}
-                                            href={`/story/unit/${unitId}/${encodeURIComponent(ep.scenarioId)}`}
-                                            data-episode={ep.scenarioId}
+                                            href={href}
                                             variant="filled"
                                             className="group h-full"
+                                            {...(isLocked ? {
+                                                "aria-label": `${ep.episodeNoLabel} ${ep.title} ${t("page.story.reader.lockedEpisode")}`,
+                                                onClickCapture: (event: React.MouseEvent) => unlockAndOpen(event, ep.scenarioId, href),
+                                                // the middle button, which opens a tab, is not a click
+                                                onAuxClick: (event: React.MouseEvent) => { if (event.button === 1) unlockAndOpen(event, ep.scenarioId, href); },
+                                            } : {})}
                                         >
                                             {CardContent}
                                         </Card>

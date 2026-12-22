@@ -145,7 +145,22 @@ function ScrollRow({ label, children }: { label: string; children: React.ReactNo
         </div>
     );
 }
-function RewardThumbnail({ detail }: { detail: { resourceType: string; resourceId?: number; resourceQuantity?: number } }) {
+type RewardDetail = { resourceType: string; resourceId?: number; resourceQuantity?: number };
+
+function RewardThumbnail({ detail }: { detail: RewardDetail }) {
+    const { locale } = useI18n();
+    const quantity = detail.resourceQuantity ?? 1;
+    return (
+        <div className="relative shrink-0">
+            <RewardIcon detail={detail} />
+            {quantity > 1 && (
+                <span className={QTY_BADGE}>{quantity.toLocaleString(locale, { notation: "compact", maximumFractionDigits: 1 })}</span>
+            )}
+        </div>
+    );
+}
+
+function RewardIcon({ detail }: { detail: { resourceType: string; resourceId?: number; resourceQuantity?: number } }) {
     const { t } = useI18n();
     const { assetSource } = useTheme();
     const { coreData, cardsMap } = useExchangePageContext();
