@@ -181,6 +181,8 @@ function GachaSimulatorContent() {
     const [recentPullCardIds, setRecentPullCardIds] = useState<number[]>([]);
     /** Counts the pulls, so that each one is seen to bring new cards. */
     const [pullNumber, setPullNumber] = useState(0);
+    /** The last pull whose cards have been there for a moment. */
+    const [settledPull, setSettledPull] = useState(0);
     const resultsRef = useRef<HTMLDivElement>(null);
     const [historyHighRarity, setHistoryHighRarity] = useState<HistoryItem[]>([]);
 
@@ -898,7 +900,10 @@ function GachaSimulatorContent() {
 
     // The cards of a pull belong on the screen, however low the buttons were.
     useEffect(() => {
-        if (pullNumber > 0) resultsRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        if (pullNumber === 0) return;
+        resultsRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        const timer = window.setTimeout(() => setSettledPull(pullNumber), 800);
+        return () => window.clearTimeout(timer);
     }, [pullNumber]);
 
     const pullCustomCount = () => {
@@ -1115,7 +1120,8 @@ function GachaSimulatorContent() {
                                         <Icon path={mdWandStars} size={18} className="text-primary" />
                                         {t("page.gacha.recentResultsTitle")}
                                     </h3>
-                                    <div key={pullNumber} className="grid grid-cols-5 gap-2 transition-opacity duration-300 ease-md3-standard starting:opacity-0">
+                                    {/* The cards may come up where the button was: a quick second tap must not open one and lose the pulls. */}
+                                    <div key={pullNumber} className={`grid grid-cols-5 gap-2 transition-opacity duration-300 ease-md3-standard starting:opacity-0 ${settledPull === pullNumber ? "" : "pointer-events-none"}`}>
                                         {recentPullCardIds.map((cardId, idx) => {
                                             const card = cardMap.get(cardId);
                                             if (!card) return null;

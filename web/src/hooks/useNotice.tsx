@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Snackbar } from "@/components/md3";
 import { useI18n } from "@/contexts/I18nContext";
 
@@ -15,6 +15,14 @@ export function useNotice() {
     const close = useCallback(() => setCurrent(null), []);
     const notify = useCallback((message: string) => setCurrent({ message }), []);
 
+    // Timed here and not by the Snackbar: a page may stop showing it for a while, and a second
+    // message in the place of the first gets its own time.
+    useEffect(() => {
+        if (!current) return;
+        const timer = window.setTimeout(close, current.duration ?? 4000);
+        return () => window.clearTimeout(timer);
+    }, [current, close]);
+
     /** Copies a link. A browser that refuses gets the link itself, to copy by hand. */
     const copyLink = useCallback((link: string, copied: string, text = link) => {
         const failed = () => setCurrent({ message: t("common.action.copyLinkFailed", { link }), duration: 20_000 });
@@ -26,7 +34,7 @@ export function useNotice() {
         <Snackbar
             open={current !== null}
             message={<span className="select-text break-all">{current?.message}</span>}
-            duration={current?.duration}
+            duration={0}
             onClose={close}
         />
     );
