@@ -16,7 +16,7 @@ import {
     storeSseWebSettings,
     type SseWebAntialiasing, type SseWebSettings,
 } from "@/lib/sseWeb/settings";
-import { claimStorySlot, stopStoryAudio } from "@/lib/story-exclusive";
+import { claimStorySlot, isStorySlotTaken, stopStoryAudio } from "@/lib/story-exclusive";
 
 export type Live2DPhase = "idle" | "loading" | "ready" | "failed";
 
@@ -227,13 +227,24 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         setAudioSession("playback");
         const started = player.play().then(() => {
             if (epoch !== epochRef.current) return true;
-            if (request === playRequestRef.current) setPlaying(true);
-            else if (!wantsPlayRef.current) player.pause();
+            if (request === playRequestRef.current) {
+                // a start held back gives way to a clip asked for since
+                if (isStorySlotTaken("voice", pause) || isStorySlotTaken("bgm", pause)) pause();
+                else setPlaying(true);
+            } else if (!wantsPlayRef.current) player.pause();
             return true;
         }).catch(() => false);
         const inTime = await Promise.race([started, new Promise<boolean>(resolve => setTimeout(() => resolve(false), PLAY_STARTS_WITHIN_MS))]);
         if (!inTime && epoch === epochRef.current && request === playRequestRef.current) setPlaying(false);
-    }, []);
+    }, [pause]);
+
+    /** Moves in the episode. From its end the story plays on, which is a start like any other. */
+    const goTo = useCallback((move: (player: SsePlayer) => void) => {
+        const player = playerRef.current;
+        if (!player) return;
+        if (player.position.ended) void play();
+        move(player);
+    }, [play]);
 
     // A clip of the page played meanwhile takes the story's place, as any other clip's.
     useEffect(() => {
@@ -539,6 +550,7 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         setFullscreen(true);
         // a touch has no hover: the way out is shown first
         setPointerAtBottom(true);
+        setToolbarFocused(false);
         clearTimeout(touchTimerRef.current);
         touchTimerRef.current = setTimeout(() => setPointerAtBottom(false), TOOLBAR_IDLE_MS);
     };
@@ -604,9 +616,7 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
     };
 
     /** Continues from the start of node `node` (0-based), when the player is loaded. */
-    const seek = useCallback((node: number) => {
-        playerRef.current?.seek(node);
-    }, []);
+    const seek = useCallback((node: number) => goTo(player => player.seek(node)), [goTo]);
 
     const failureTitle = failure && {
         unsupported: t("page.story.live2d.errors.unsupportedTitle"),
@@ -680,8 +690,8 @@ export function useLive2DPlayer({ selector, region, onActiveChange, onNode }: Us
         start,
         close,
         togglePlay,
-        previous: () => playerRef.current?.previous(),
-        next: () => playerRef.current?.next(),
+        previous: () => goTo(player => player.previous()),
+        next: () => goTo(player => player.next()),
         seek,
         onStageClick,
         toggleFullscreen,

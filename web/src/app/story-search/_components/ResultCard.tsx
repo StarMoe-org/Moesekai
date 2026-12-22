@@ -112,6 +112,9 @@ export default function ResultCard({
         return lines.filter((item) => item.speaker !== null && speakerMatchesCharacterIds(item.speaker, selectedCharacters));
     }, [hit.matchedLineIndices, lines, mode, resultView, selectedCharacters]);
 
+    const matchedLine = hit.matchedLineIndices?.[0] ?? 0;
+    const storyHref = links.storyHref && withStoryLine(links.storyHref, lines[matchedLine]?.speech, chunk.line_start + matchedLine);
+
     const handleCopy = async () => {
         if (!bodyText) return;
         try {
@@ -265,8 +268,8 @@ export default function ResultCard({
                             {copied ? t("page.storySearch.results.copied") : t("page.storySearch.results.copyText")}
                         </Button>
                     )}
-                    {links.storyHref && (
-                        <LocalizedLink href={withStoryLine(links.storyHref, lines[hit.matchedLineIndices?.[0] ?? 0]?.speech)}>
+                    {storyHref && (
+                        <LocalizedLink href={storyHref}>
                             <Button variant="tonal" size="s" icon={mdMenuBook}>
                                 {t("page.storySearch.results.readStory")}
                             </Button>

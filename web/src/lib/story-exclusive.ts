@@ -4,9 +4,10 @@
  *  - `voice`: a line being spoken, a sound effect, the autoplay, the Live2D player;
  *  - `bgm`: music, which may go on under a voice;
  *  - `reader`: the reader whose autoplay bar is open;
+ *  - `autoplay`: the reader that is playing, which has the scene to itself;
  *  - `backdrop`: the reader whose scene lies behind the page.
  */
-export type StorySlot = "voice" | "bgm" | "reader" | "backdrop";
+export type StorySlot = "voice" | "bgm" | "reader" | "autoplay" | "backdrop";
 
 const holders = new Map<StorySlot, () => void>();
 
@@ -18,6 +19,12 @@ export function claimStorySlot(slot: StorySlot, yieldSlot: () => void): () => vo
     return () => {
         if (holders.get(slot) === yieldSlot) holders.delete(slot);
     };
+}
+
+/** Whether someone has the slot, other than the one who yields it with `own`. */
+export function isStorySlotTaken(slot: StorySlot, own?: () => void): boolean {
+    const holder = holders.get(slot);
+    return holder !== undefined && holder !== own;
 }
 
 /** Silences the page's clips and voices. */

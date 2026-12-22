@@ -36,9 +36,12 @@ export function useStoryAutoplay(actions: readonly IProcessedAction[] | undefine
     const [speed, setSpeed] = useState(1);
     /** The last row was played to its end. */
     const [ended, setEnded] = useState(false);
+    /** Counts what was asked to play: asking for the line that is playing starts it over. */
+    const [take, setTake] = useState(0);
     /** Where the bar was closed: the next start goes on from there. */
     const [resumeIndex, setResumeIndex] = useState(-1);
 
+    const isOpen = index >= 0;
     const voiceRef = useRef<HTMLAudioElement | null>(null);
     const speedRef = useRef(speed);
     /** The row that `voiceRef` and `shareRef` are at: a pause keeps the place in it. */
@@ -79,6 +82,7 @@ export function useStoryAutoplay(actions: readonly IProcessedAction[] | undefine
     const playFrom = (row: number) => {
         unlock();
         goTo(row);
+        setTake((count) => count + 1);
         setIsPlaying(true);
     };
 
@@ -96,7 +100,7 @@ export function useStoryAutoplay(actions: readonly IProcessedAction[] | undefine
     };
 
     const stop = () => {
-        setResumeIndex(ended ? -1 : index);
+        if (isOpen) setResumeIndex(ended ? -1 : index);
         close();
     };
 
@@ -126,7 +130,6 @@ export function useStoryAutoplay(actions: readonly IProcessedAction[] | undefine
         }
     }
 
-    const isOpen = index >= 0;
     useEffect(() => {
         if (!isOpen) return;
         return claimStorySlot("reader", () => {
@@ -134,7 +137,11 @@ export function useStoryAutoplay(actions: readonly IProcessedAction[] | undefine
             close();
         });
     }, [isOpen, index, ended, close]);
-    useEffect(() => (isPlaying ? claimStorySlot("voice", pause) : undefined), [isPlaying, pause]);
+    useEffect(() => {
+        if (!isPlaying) return;
+        const releases = [claimStorySlot("voice", pause), claimStorySlot("autoplay", pause)];
+        return () => releases.forEach((release) => release());
+    }, [isPlaying, pause]);
 
     useEffect(() => {
         const action = actions?.[index];
@@ -148,7 +155,11 @@ export function useStoryAutoplay(actions: readonly IProcessedAction[] | undefine
                 setEnded(true);
                 return;
             }
-            goTo(index + 1);
+            lineRef.current = -1;
+            setProgress(0);
+            setEnded(false);
+            // closed since (another reader began): it stays closed
+            setIndex((at) => (at === index ? index + 1 : at));
         };
         /** Goes on after a breath; once, whichever of a clip's events come. */
         const finish = (after: number) => {
@@ -215,7 +226,7 @@ export function useStoryAutoplay(actions: readonly IProcessedAction[] | undefine
 
         timer = setTimeout(advance, SKIP_MS);
         return () => clearTimeout(timer);
-    }, [isPlaying, index, actions, goTo]);
+    }, [isPlaying, index, actions, take]);
 
     useEffect(() => () => {
         voiceRef.current?.pause();

@@ -9,9 +9,12 @@ import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { isStoryLine, useStoryAutoplay } from "@/hooks/useStoryAutoplay";
 import { useStoryTarget } from "@/hooks/useStoryTarget";
-import { claimStorySlot, stopStoryAudio } from "@/lib/story-exclusive";
+import { claimStorySlot, isStorySlotTaken, stopStoryAudio } from "@/lib/story-exclusive";
 import { IProcessedScenarioData, SnippetAction, type StoryTranslationSource } from "@/types/story";
 import type { SsePlayerNode } from "@/lib/sseWeb/player";
+
+/** The bar that --bottom-bar-height was set for: with two readers one opens before the other has closed. */
+let reservedFor: HTMLElement | null = null;
 
 // How many actions ahead of the active line we preload assets for in autoplay mode.
 const PRELOAD_AHEAD = 6;
@@ -77,7 +80,11 @@ export function StoryReader({
         setActiveBgUrl(url);
         releaseBackdropRef.current = claimStorySlot("backdrop", dropBackdrop);
     }, [dropBackdrop]);
-    useEffect(() => () => releaseBackdropRef.current?.(), []);
+    useEffect(() => () => {
+        releaseBackdropRef.current?.();
+        releaseBackdropRef.current = null;
+        activeBgUrlRef.current = null;
+    }, []);
 
     // Tracks asset URLs already preloaded during autoplay, to avoid duplicate fetches.
     const preloadedUrlsRef = useRef<Set<string>>(new Set());
@@ -183,6 +190,8 @@ export function StoryReader({
         if (isPlaying || !immersionMode || bgList.length === 0) return;
 
         const handleScroll = () => {
+            // another reader is playing: the page shows its scene
+            if (isStorySlotTaken("autoplay")) return;
             const viewportMiddle = window.innerHeight / 2;
             const box = rootRef.current?.getBoundingClientRect();
             if (!box || box.top > viewportMiddle || box.bottom < viewportMiddle) return;
@@ -210,6 +219,7 @@ export function StoryReader({
         if (!isBarShown || !bar) return;
         const root = document.documentElement;
         const reserve = () => {
+            reservedFor = bar;
             const inTheWay = bar.getBoundingClientRect().right > window.innerWidth - 80;
             root.style.setProperty("--bottom-bar-height", inTheWay ? `${bar.offsetHeight + 8}px` : "0px");
         };
@@ -220,6 +230,8 @@ export function StoryReader({
         return () => {
             observer.disconnect();
             window.removeEventListener("resize", reserve);
+            if (reservedFor !== bar) return;
+            reservedFor = null;
             root.style.removeProperty("--bottom-bar-height");
         };
     }, [isBarShown]);

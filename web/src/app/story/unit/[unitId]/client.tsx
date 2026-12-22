@@ -100,8 +100,12 @@ export default function StoryUnitDetailClient() {
             focusAfterUnlockRef.current = scenarioId;
             const newUnlocked = { ...unlockedStories, [scenarioId]: true };
             setUnlockedStories(newUnlocked);
-            localStorage.setItem("moesekai_unlocked_stories", JSON.stringify(newUnlocked));
             setUnlockingId(null);
+            try {
+                localStorage.setItem("moesekai_unlocked_stories", JSON.stringify(newUnlocked));
+            } catch {
+                // no room, or not allowed: unlocked for this visit
+            }
         }, 850);
     };
 
