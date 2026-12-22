@@ -488,7 +488,7 @@ function Costume3dContent() {
                 blocked={stageMessage !== null}
             />
             {stageMessage && (
-                <div className="absolute inset-x-3 top-3">
+                <div className="absolute inset-x-3 top-3 z-20">
                     <Banner tone="warning" action={catalogState.error || costumeState.error ? retry : undefined}>{stageMessage}</Banner>
                 </div>
             )}
