@@ -73,6 +73,7 @@ export default function AnnouncementSection() {
                 if (cache[activeServer] && Date.now() - cache[activeServer].timestamp < CACHE_DURATION) {
                     if (isMounted) {
                         setAnnouncements(cache[activeServer].items);
+                        setError(null);
                         setIsLoading(false);
                     }
                     return;
@@ -204,9 +205,7 @@ export default function AnnouncementSection() {
                                         <div className="-mb-2 flex flex-wrap items-center gap-1.5 px-4 pt-4 sm:hidden">
                                             <span className={`rounded-md3-sm px-2 py-0.5 type-label-s ${getInformationTagTone(item.informationTag)}`}>{tagLabel}</span>
                                             <span className={`rounded-md3-sm px-2 py-0.5 type-label-s ring-1 ${getInformationStatusTone(status)}`}>{statusLabel}</span>
-                                            {item.platform !== "all" && (
-                                                <span className="rounded-md3-sm bg-surface-container-high px-2 py-0.5 type-label-s text-on-surface-variant">{platformLabel}</span>
-                                            )}
+                                            <span className="rounded-md3-sm bg-surface-container-high px-2 py-0.5 type-label-s text-on-surface-variant">{platformLabel}</span>
                                             <span className="ml-auto type-label-s font-mono text-on-surface-variant">#{item.id}</span>
                                         </div>
                                     )}

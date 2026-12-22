@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import BaseFilters, { FilterButton, FilterSection } from "@/components/common/BaseFilters";
 import { TranslatedText } from "@/components/common/TranslatedText";
@@ -174,9 +175,7 @@ function InformationCard({
                     <div className="-mb-2 flex flex-wrap items-center gap-1.5 px-4 pt-4 sm:hidden">
                         <span className={cn("rounded-full px-2.5 py-1 type-label-s", getTagToneClass(item.informationTag))}>{tagLabel}</span>
                         <span className={cn("rounded-full px-2.5 py-1 type-label-s", getStatusToneClass(status))}>{statusLabel}</span>
-                        {item.platform !== "all" && (
-                            <span className="rounded-full bg-surface-container-high px-2.5 py-1 type-label-s text-on-surface-variant">{platformLabel}</span>
-                        )}
+                        <span className="rounded-full bg-surface-container-high px-2.5 py-1 type-label-s text-on-surface-variant">{platformLabel}</span>
                         <span className="ml-auto type-label-s font-mono text-on-surface-variant">#{item.id}</span>
                     </div>
                 )}
@@ -286,6 +285,8 @@ export default function InformationClient() {
         setSortOrder(oneOf<SortOrder>("sortOrder", ["asc", "desc"], "desc"));
         setFiltersInitialized(true);
     }, []);
+    // The menu's link to this very page empties the address but not the filters: written again then.
+    const address = useSearchParams().toString();
     useEffect(() => {
         if (!filtersInitialized) return;
         const params = new URLSearchParams(window.location.search);
@@ -300,7 +301,7 @@ export default function InformationClient() {
         write("sortBy", sortBy, "displayOrder");
         write("sortOrder", sortOrder, "desc");
         replaceCurrentUrlSearchParams(params);
-    }, [filtersInitialized, searchQuery, tagFilter, typeFilter, statusFilter, sortBy, sortOrder]);
+    }, [address, filtersInitialized, searchQuery, tagFilter, typeFilter, statusFilter, sortBy, sortOrder]);
 
     const loadInformation = useCallback(async (targetServer: InformationServer) => {
         // Only the latest load may touch the list: a slower answer for the server shown before

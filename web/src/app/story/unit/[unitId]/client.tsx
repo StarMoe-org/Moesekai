@@ -6,7 +6,7 @@ import { mdAcUnit, mdArrowBack, mdLock } from "@/components/md3/icons";
 import MainLayout from "@/components/MainLayout";
 import { fetchMasterData } from "@/lib/fetch";
 import { localizePathForBrowser } from "@/lib/localized-path";
-import { startNavigation } from "@/lib/nav-pending";
+import { getPendingPath, startNavigation } from "@/lib/nav-pending";
 import { getUnitStoryEpisodeImageUrl } from "@/lib/assets";
 import { useTheme } from "@/contexts/ThemeContext";
 import { IUnitProfile } from "@/types/types";
@@ -85,28 +85,33 @@ export default function StoryUnitDetailClient() {
     useEffect(() => () => clearTimeout(unlockTimerRef.current), []);
 
     const unlockAndOpen = (event: React.MouseEvent, scenarioId: string, href: string) => {
-        const newUnlocked = { ...unlockedStories, [scenarioId]: true };
-        const unlock = () => {
-            setUnlockedStories(newUnlocked);
-            setUnlockingId(null);
-            try {
-                localStorage.setItem("moesekai_unlocked_stories", JSON.stringify(newUnlocked));
-            } catch {
-                // no room, or not allowed: unlocked for this visit
-            }
-        };
         // another tab, or a window: the link does that by itself
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
-            unlock();
+        const opensElsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
+        if (!opensElsewhere) {
+            event.preventDefault();
+            if (unlockingId) return;
+        }
+        // Saved at the press: whoever leaves during the animation has unlocked it all the same.
+        try {
+            const saved = JSON.parse(localStorage.getItem("moesekai_unlocked_stories") ?? "{}");
+            localStorage.setItem("moesekai_unlocked_stories", JSON.stringify({ ...saved, [scenarioId]: true }));
+        } catch {
+            // no room, or not allowed: unlocked for this visit
+        }
+        const showUnlocked = () => setUnlockedStories((current) => ({ ...current, [scenarioId]: true }));
+        if (opensElsewhere) {
+            showUnlocked();
             return;
         }
-        event.preventDefault();
-        if (unlockingId) return;
         setUnlockingId(scenarioId);
         navigator.vibrate?.([80, 50, 100]);
         const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const pendingBefore = getPendingPath();
         unlockTimerRef.current = setTimeout(() => {
-            unlock();
+            showUnlocked();
+            setUnlockingId(null);
+            // pressed something else in the meantime: that page is on its way
+            if (getPendingPath() !== pendingBefore) return;
             const target = localizePathForBrowser(href);
             startNavigation(target);
             router.push(target);
@@ -288,6 +293,8 @@ export default function StoryUnitDetailClient() {
                                             {...(isLocked ? {
                                                 "aria-label": `${ep.episodeNoLabel} ${ep.title} ${t("page.story.reader.lockedEpisode")}`,
                                                 onClickCapture: (event: React.MouseEvent) => unlockAndOpen(event, ep.scenarioId, href),
+                                                // the middle button, which opens a tab, is not a click
+                                                onAuxClick: (event: React.MouseEvent) => { if (event.button === 1) unlockAndOpen(event, ep.scenarioId, href); },
                                             } : {})}
                                         >
                                             {CardContent}

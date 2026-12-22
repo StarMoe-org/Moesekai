@@ -51,6 +51,8 @@ export default function HeroCarousel() {
     const { t: translateMasterText } = useTranslation();
     const [slides, setSlides] = useState<Slide[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
+    // Loaded again with fewer slides (spoilers turned off, say): back to the first.
+    if (slides.length > 0 && currentIndex >= slides.length) setCurrentIndex(0);
     const [isLoading, setIsLoading] = useState(true);
     const [isPaused, setIsPaused] = useState(false);
     const reducedMotion = useReducedMotion();

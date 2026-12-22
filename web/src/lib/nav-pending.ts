@@ -31,6 +31,11 @@ export function endNavigation(): void {
     set(null);
 }
 
+/** The same as `usePendingPath`, for an event handler. */
+export function getPendingPath(): string | null {
+    return pendingPath;
+}
+
 /** Path of the page on its way (without the locale), or null. */
 export function usePendingPath(): string | null {
     return useSyncExternalStore(

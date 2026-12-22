@@ -72,9 +72,9 @@ export default function ReorderList({ items, onMove, hidden, onToggle, className
                     </span>
                 );
                 return (
+                    // The outer box is at its new place at once, which is what gets scrolled to.
+                    <div key={item.id} data-reorder-id={item.id}>
                     <motion.div
-                        key={item.id}
-                        data-reorder-id={item.id}
                         // rows trade places in sight, or it is hard to tell which one moved
                         layout={reduced ? false : "position"}
                         transition={md3SpatialFast}
@@ -94,6 +94,7 @@ export default function ReorderList({ items, onMove, hidden, onToggle, className
                         {moveButton(item, index, "up", -1, mdKeyboardArrowUp, t("common.action.moveUp"), index === 0)}
                         {moveButton(item, index, "down", 1, mdKeyboardArrowDown, t("common.action.moveDown"), index === items.length - 1)}
                     </motion.div>
+                    </div>
                 );
             })}
             <p role="status" className="sr-only">{announcement}</p>
