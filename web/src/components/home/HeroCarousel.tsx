@@ -6,6 +6,7 @@ import { IEventInfo, getEventStatus, EVENT_STATUS_DISPLAY } from "@/types/events
 import { IGachaInfo, ICardInfo, CHAR_COLORS } from "@/types/types";
 import { useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
+import { formatRemainingTime } from "@/lib/remaining-time";
 import {
     getEventBannerUrl,
     getEventLogoUrl,
@@ -16,7 +17,8 @@ import {
 import { getTodayBirthdays, isVirtualSinger, type UpcomingBirthday } from "@/lib/birthdays";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTranslation } from "@/contexts/TranslationContext";
-import { Icon, IconButton } from "@/components/md3";
+import { useReducedMotion } from "framer-motion";
+import { ErrorState, Icon, IconButton } from "@/components/md3";
 import { mdBolt, mdChevronLeft, mdChevronRight } from "@/components/md3/icons";
 
 // ─── Slide type definitions ───
@@ -51,6 +53,10 @@ export default function HeroCarousel() {
     const [currentIndex, setCurrentIndex] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
     const [isPaused, setIsPaused] = useState(false);
+    const reducedMotion = useReducedMotion();
+    const [loadFailed, setLoadFailed] = useState(false);
+    /** Counts the loads: a retry is another one. */
+    const [attempt, setAttempt] = useState(0);
     const [now, setNow] = useState(() => Date.now());
 
     // Touch handling
@@ -95,6 +101,7 @@ export default function HeroCarousel() {
         async function fetchData() {
             try {
                 setIsLoading(true);
+                setLoadFailed(false);
                 // The event slide (the page's LCP) needs only events.json; show it as
                 // soon as that small file is in, and add the gacha and birthday slides
                 // when the much larger gachas.json and cards.json arrive.
@@ -163,21 +170,24 @@ export default function HeroCarousel() {
                 setSlides(builtSlides);
             } catch (err) {
                 console.error("HeroCarousel: Failed to fetch data", err);
+                setLoadFailed(true);
             } finally {
                 setIsLoading(false);
             }
         }
         fetchData();
-    }, [isShowSpoiler]);
+    }, [isShowSpoiler, attempt]);
 
-    // Auto-play
+    // Auto-play: every slide, chosen by hand or not, has its full time. Nobody watches a hidden
+    // page, and a visitor who asked for less motion moves on by themselves.
     useEffect(() => {
-        if (slides.length <= 1 || isPaused) return;
+        if (slides.length <= 1 || isPaused || reducedMotion) return;
         const timer = setInterval(() => {
+            if (document.hidden) return;
             setCurrentIndex(prev => (prev + 1) % slides.length);
         }, AUTO_PLAY_INTERVAL);
         return () => clearInterval(timer);
-    }, [slides.length, isPaused]);
+    }, [slides.length, isPaused, reducedMotion, currentIndex]);
 
     const goTo = useCallback((index: number) => {
         setCurrentIndex(index);
@@ -245,20 +255,24 @@ export default function HeroCarousel() {
         minute: "2-digit",
     });
 
-    // Format remaining time
-    const formatRemaining = (endTs: number) => {
-        const diff = endTs - now;
-        if (diff <= 0) return t("page.home.hero.ended");
-        const days = Math.floor(diff / 86400000);
-        const hours = Math.floor((diff % 86400000) / 3600000);
-        if (days > 0) return t("page.home.hero.remainingDaysHours", { days, hours });
-        const minutes = Math.floor((diff % 3600000) / 60000);
-        return t("page.home.hero.remainingHoursMinutes", { hours, minutes });
-    };
+    const formatRemaining = (endTs: number) => formatRemainingTime(endTs, now, t);
 
     if (isLoading) {
         return (
             <div className="w-full h-[180px] lg:h-[260px] rounded-md3-xl animate-pulse bg-surface-container-high" />
+        );
+    }
+
+    if (slides.length === 0 && loadFailed) {
+        return (
+            <div className="flex h-[180px] w-full items-center rounded-md3-xl border border-outline-variant/70 bg-surface-card p-4 lg:h-[260px]">
+                <ErrorState
+                    title={t("common.state.loadingFailed")}
+                    retryLabel={t("common.action.retry")}
+                    onRetry={() => setAttempt((count) => count + 1)}
+                    className="w-full"
+                />
+            </div>
         );
     }
 
@@ -368,20 +382,25 @@ export default function HeroCarousel() {
 
             {/* Dot Indicators (MD3: primary active pill, outline-variant inactive) */}
             {slides.length > 1 && (
-                <div className="mt-3 flex justify-center gap-1.5">
+                // the dots stay as small as they are; what takes the finger around them does not
+                <div className="-mb-3 flex justify-center">
                     {slides.map((_, index) => (
                         <button
                             key={index}
                             type="button"
                             onClick={() => goTo(index)}
                             aria-current={index === currentIndex ? "true" : undefined}
-                            className={`focus-ring h-2 rounded-full cursor-pointer transition-[width,background-color] duration-300 ease-md3-spatial-fast ${
-                                index === currentIndex
-                                    ? "w-6 bg-primary"
-                                    : "w-2 bg-outline-variant hover:bg-outline"
-                            }`}
+                            className="focus-ring group/dot flex h-8 min-w-6 cursor-pointer items-center justify-center rounded-full px-1"
                             aria-label={t("page.home.hero.goToSlide", { index: index + 1 })}
-                        />
+                        >
+                            <span
+                                className={`h-2 rounded-full transition-[width,background-color] duration-300 ease-md3-spatial-fast ${
+                                    index === currentIndex
+                                        ? "w-6 bg-primary"
+                                        : "w-2 bg-outline-variant group-hover/dot:bg-outline"
+                                }`}
+                            />
+                        </button>
                     ))}
                 </div>
             )}
@@ -497,8 +516,11 @@ function EventSlideContent({
 
                 {/* Progress percentage */}
                 {status === "ongoing" && (
-                    <div className="type-display-s type-emphasized text-white/90 select-none ml-4 shrink-0 drop-shadow-sm">
-                        {Math.floor(progressPercent)}<span className="type-title-l ml-0.5">%</span>
+                    <div className="ml-4 shrink-0 text-right">
+                        <div className="whitespace-nowrap type-label-l text-white/80">{formatRemainingTime(event.aggregateAt, now, t)}</div>
+                        <div className="type-display-s type-emphasized text-white/90 select-none drop-shadow-sm">
+                            {Math.floor(progressPercent)}<span className="type-title-l ml-0.5">%</span>
+                        </div>
                     </div>
                 )}
             </div>

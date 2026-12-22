@@ -3,7 +3,6 @@ import React, { useState, useEffect } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
-import { useTranslation } from "@/contexts/TranslationContext";
 import {
     type InformationItem,
     type InformationServer,
@@ -12,12 +11,11 @@ import {
     getInformationStatus,
     getInformationStatusTone,
     getInformationTagTone,
-    resolveInformationPath,
     normalizeInformationServer,
 } from "@/lib/information";
 import { TranslatedText } from "@/components/common/TranslatedText";
-import Modal from "@/components/common/Modal";
-import { Chip, EmptyState, ErrorState, Icon, LoadingIndicator } from "@/components/md3";
+import AnnouncementModal from "@/components/information/AnnouncementModal";
+import { Chip, EmptyState, ErrorState, Icon } from "@/components/md3";
 import { mdArticle, mdSchedule } from "@/components/md3/icons";
 
 const SERVERS: { id: InformationServer; labelKey: string }[] = [
@@ -45,59 +43,6 @@ function BannerPlaceholder() {
     );
 }
 
-function AnnouncementModal({
-    item,
-    server,
-    onClose,
-}: {
-    item: InformationItem | null;
-    server: InformationServer;
-    onClose: () => void;
-}) {
-    const { t } = useI18n();
-    const { t: translateGameData } = useTranslation();
-    const [loadedFrameUrl, setLoadedFrameUrl] = useState<string | null>(null);
-    const frameUrl = item ? resolveInformationPath(server, item) : "";
-    const isFrameLoaded = frameUrl !== "" && loadedFrameUrl === frameUrl;
-    const translatedTitle = item ? translateGameData("information", "title", item.title) : null;
-    const modalTitle = item
-        ? translatedTitle ? `${item.title} / ${translatedTitle}` : item.title
-        : t("page.information.latestAnnouncements");
-
-    return (
-        <Modal
-            isOpen={!!item}
-            onClose={onClose}
-            title={modalTitle}
-            size="xl"
-        >
-            {frameUrl ? (
-                <div className="relative h-[72vh] min-h-[28rem] overflow-hidden rounded-md3-lg border border-outline-variant bg-surface-container-lowest">
-                    {!isFrameLoaded && (
-                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface-container-lowest type-body-m text-on-surface-variant">
-                            <LoadingIndicator size={40} />
-                            <span>{t("page.information.loadingAnnouncement")}</span>
-                        </div>
-                    )}
-                    <iframe
-                        key={frameUrl}
-                        src={frameUrl}
-                        title={modalTitle}
-                        className="h-full w-full bg-white"
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onLoad={() => setLoadedFrameUrl(frameUrl)}
-                    />
-                </div>
-            ) : (
-                <div className="rounded-md3-lg border border-dashed border-outline-variant bg-surface-container p-8 text-center type-body-m text-on-surface-variant">
-                    {t("page.information.emptyAnnouncementUrl")}
-                </div>
-            )}
-        </Modal>
-    );
-}
-
 export default function AnnouncementSection() {
     const { t, formatDate } = useI18n();
     const { serverSource, hasHydratedThemeSettings } = useTheme();
@@ -106,6 +51,8 @@ export default function AnnouncementSection() {
     const [announcements, setAnnouncements] = useState<InformationItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    /** Counts the loads: a retry is another one. */
+    const [attempt, setAttempt] = useState(0);
     const [selectedItem, setSelectedItem] = useState<InformationItem | null>(null);
     const [imageFailures, setImageFailures] = useState<Record<number, boolean>>({});
 
@@ -172,7 +119,7 @@ export default function AnnouncementSection() {
         return () => {
             isMounted = false;
         };
-    }, [activeServer, hasHydratedThemeSettings, t]);
+    }, [activeServer, hasHydratedThemeSettings, attempt, t]);
 
     const formatInfoDate = (timestamp?: number | null) => {
         if (!timestamp) return t("page.information.noEndAt");
@@ -211,7 +158,7 @@ export default function AnnouncementSection() {
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {Array.from({ length: 3 }).map((_, i) => (
                         <div key={i} className="overflow-hidden rounded-md3-lg bg-surface-card border border-outline-variant/70">
-                            <div className="aspect-[16/7] animate-pulse bg-surface-container-high" />
+                            <div className="hidden aspect-[16/7] animate-pulse bg-surface-container-high sm:block" />
                             <div className="space-y-3 p-4">
                                 <div className="h-4 w-20 animate-pulse rounded-full bg-surface-container-highest" />
                                 <div className="h-4 w-5/6 animate-pulse rounded-full bg-surface-container-highest" />
@@ -223,9 +170,8 @@ export default function AnnouncementSection() {
             ) : error ? (
                 <ErrorState
                     title={t("page.home.announcements.loadFailedTitle")}
-                    message={error}
                     retryLabel={t("common.action.retry")}
-                    onRetry={() => setActiveServer(activeServer)}
+                    onRetry={() => setAttempt((count) => count + 1)}
                 />
             ) : announcements.length === 0 ? (
                 <EmptyState
@@ -253,7 +199,18 @@ export default function AnnouncementSection() {
                                 className="group state-layer focus-ring block h-full w-full cursor-pointer rounded-md3-lg text-left"
                             >
                                 <article className="flex h-full flex-col overflow-hidden rounded-md3-lg bg-surface-card text-on-surface shadow-elev-1 transition-shadow duration-200 ease-md3-standard group-hover:shadow-elev-2">
-                                    <div className="relative aspect-[16/7] overflow-hidden bg-surface-container-high">
+                                    {/* Most announcements have no banner: on a phone their marks stand above the title instead of on an empty one. */}
+                                    {!bannerUrl && (
+                                        <div className="-mb-2 flex flex-wrap items-center gap-1.5 px-4 pt-4 sm:hidden">
+                                            <span className={`rounded-md3-sm px-2 py-0.5 type-label-s ${getInformationTagTone(item.informationTag)}`}>{tagLabel}</span>
+                                            <span className={`rounded-md3-sm px-2 py-0.5 type-label-s ring-1 ${getInformationStatusTone(status)}`}>{statusLabel}</span>
+                                            {item.platform !== "all" && (
+                                                <span className="rounded-md3-sm bg-surface-container-high px-2 py-0.5 type-label-s text-on-surface-variant">{platformLabel}</span>
+                                            )}
+                                            <span className="ml-auto type-label-s font-mono text-on-surface-variant">#{item.id}</span>
+                                        </div>
+                                    )}
+                                    <div className={`relative aspect-[16/7] overflow-hidden bg-surface-container-high ${bannerUrl ? "" : "hidden sm:block"}`}>
                                         {hasBanner ? (
                                             <img
                                                 src={bannerUrl}
@@ -284,7 +241,7 @@ export default function AnnouncementSection() {
                                     </div>
 
                                     <div className="flex flex-1 flex-col p-4">
-                                        <h3 className="min-h-[2.75rem] type-title-m text-on-surface transition-colors group-hover:text-primary">
+                                        <h3 className="type-title-m sm:min-h-[2.75rem] text-on-surface transition-colors group-hover:text-primary">
                                             <TranslatedText
                                                 original={item.title}
                                                 category="information"

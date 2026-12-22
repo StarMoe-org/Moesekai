@@ -39,6 +39,7 @@ import {
 import { BACKGROUND_ANIMATION_BUDGET_STORAGE_KEY } from "@/lib/backgroundAnimation";
 import { isRouteLocale, routeLocaleToUiLocale, SUPPORTED_ROUTE_LOCALES } from "@/lib/locale-routing";
 import { buildGoogleTagBootstrapScript } from "@/lib/googleTag";
+import { HOME_LAYOUT_CSS_SOURCE, HOME_LAYOUT_STYLE_ID } from "@/lib/home-layout";
 import { serializeJsonLd } from "@/lib/json-ld";
 
 const ROUTE_LOCALE_HEADER = "x-moesekai-route-locale";
@@ -140,6 +141,20 @@ export default async function RootLayout({
           var cardsView = new URLSearchParams(window.location.search).get('view') || localStorage.getItem('cards_view_mode_desktop');
           if (cardsView === 'grid' || cardsView === 'table' || cardsView === 'list') {
             document.documentElement.dataset.cardsView = 'grid';
+          }
+        } catch (e) {}
+      }
+
+      // The home page in the visitor's own order from the first paint; the page removes this
+      // once it has rendered that order itself.
+      if (!pageSegment) {
+        try {
+          var homeLayoutCss = (${HOME_LAYOUT_CSS_SOURCE})(localStorage);
+          if (homeLayoutCss) {
+            var homeLayoutStyle = document.createElement('style');
+            homeLayoutStyle.id = '${HOME_LAYOUT_STYLE_ID}';
+            homeLayoutStyle.textContent = homeLayoutCss;
+            document.head.appendChild(homeLayoutStyle);
           }
         } catch (e) {}
       }

@@ -26,6 +26,8 @@ export const zhTWCommon = {
         close: "關閉",
         moveUp: "上移",
         moveDown: "下移",
+        moveToTop: "置頂",
+        movedTo: "{item} 已移至第 {position} 位，共 {total} 位",
         cancel: "取消",
         confirm: "確認",
         save: "儲存",
