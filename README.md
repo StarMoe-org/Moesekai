@@ -36,6 +36,7 @@ sekai-calculator 采用 **LGPL-2.1** 开源协议。
 - **KAFU** — © Musical Isotope — [官方条款](https://musical-isotope.kamitsubaki.jp/terms/)
 - **Gekiyaku** — © KAMITSUBAKI STUDIO / Musical Isotope — [官方条款](https://musical-isotope.kamitsubaki.jp/terms/)
 - **SEKAI** — © Musical Isotope — [官方条款](https://musical-isotope.kamitsubaki.jp/terms/)
+- **Tohoku Kiritan / 東北きりたん** — 尚未制作头像，当前保留文字回退头像
 - **Zundamon / ずんだもん** — © 東北ずん子・ずんだもんプロジェクト — [官方指南](https://zunko.jp/guideline.html)
 - **Kaai Yuki** — © AH-Software Co. Ltd. — [官方角色页](https://www.ah-soft.com/vocaloid/kaaiyuki/)
 - **Adachi Rei** — © m1namo — [官方页面](https://adachirei.com/)
@@ -46,7 +47,7 @@ sekai-calculator 采用 **LGPL-2.1** 开源协议。
 - **Kotonoha Aoi / 琴葉葵** — © AHS Co. Ltd. — [官方页面](https://www.ah-soft.com/voiceroid/kotonoha/)
 - **Kotonoha Akane / 琴葉茜** — © AHS Co. Ltd. — [官方页面](https://www.ah-soft.com/voiceroid/kotonoha/)
 
-以上已列出的身份均已使用对应公开素材裁切为歌词页头像；`Nenerobo` 因暂未找到可确认的独立官方头像素材，仍保留文字回退。
+除 `Nenerobo`（暂未找到可确认的独立官方头像素材）和 `Tohoku Kiritan`（尚未制作头像）仍保留文字回退外，以上已列出的身份均已使用对应公开素材裁切为歌词页头像。
 
 头像只做裁切、缩放和页面显示用途，不代表本项目拥有上述角色或素材的版权。
 
