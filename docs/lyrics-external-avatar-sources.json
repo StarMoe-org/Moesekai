@@ -84,6 +84,12 @@
       "processing": "crop-and-resize-only"
     },
     {
+      "sourceId": "外部歌唱者-10",
+      "numericId": 1010,
+      "name": "Tohoku Kiritan",
+      "assetStatus": "fallback"
+    },
+    {
       "sourceId": "外部歌唱者-11",
       "numericId": 1011,
       "name": "Zundamon",
