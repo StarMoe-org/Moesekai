@@ -91586,9 +91586,10 @@
   "uid": "VBS-202512-31.01",
   "title": {
    "jp": "ヤンキーボーイ・ヤンキーガール",
-   "en": "Yankee Boy, Yankee Girl",
+   "en": "Yankee Boy Yankee Girl",
    "kr": "ヤンキーボーイ・ヤンキーガール",
    "tw": "ヤンキーボーイ・ヤンキーガール",
+   "cn": "ヤンキーボーイ・ヤンキーガール",
    "romaji": "Yankee Boy, Yankee Girl"
   },
   "aliases": [
@@ -91664,8 +91665,10 @@
   },
   "sekaiIds": {
    "jp": 586,
+   "en": 586,
    "tw": 586,
-   "kr": 586
+   "kr": 586,
+   "cn": 586
   },
   "credits": {
    "lyricist": [
@@ -91704,10 +91707,10 @@
    "original": 1362441600000,
    "inGame": {
     "jp": 1767160800000,
-    "en": null,
+    "en": 1798758000000,
     "tw": 1798786800000,
     "kr": 1798783200000,
-    "cn": null
+    "cn": 1798786800000
    }
   },
   "flags": {
@@ -94486,6 +94489,7 @@
   },
   "sekaiIds": {
    "jp": 610,
+   "en": 610,
    "tw": 610,
    "kr": 610,
    "cn": 610
@@ -94531,7 +94535,7 @@
    "original": 1780012800000,
    "inGame": {
     "jp": 1767013500000,
-    "en": null,
+    "en": 1798614300000,
     "tw": 1798553100000,
     "kr": 1798549500000,
     "cn": 1798553100000
@@ -98616,13 +98620,15 @@
   "uid": "LN-202601-05.01",
   "title": {
    "jp": "君が飛び降りるのならば",
-   "en": "If You’re Gonna Jump",
+   "en": "In Case You're Gonna Jump",
    "kr": "君が飛び降りるのならば",
+   "cn": "君が飛び降りるのならば",
    "romaji": "Kimi ga Tobioriru no Nara"
   },
   "aliases": [
    "Hang",
    "Hàng",
+   "If You’re Gonna Jump",
    "Phi",
    "Quan",
    "Quân",
@@ -98724,7 +98730,9 @@
   },
   "sekaiIds": {
    "jp": 641,
-   "kr": 641
+   "en": 641,
+   "kr": 641,
+   "cn": 641
   },
   "credits": {
    "lyricist": [
@@ -98763,10 +98771,10 @@
    "original": 1512172800000,
    "inGame": {
     "jp": 1767592800000,
-    "en": null,
+    "en": 1799190000000,
     "tw": null,
     "kr": 1799042400000,
-    "cn": null
+    "cn": 1799046000000
    }
   },
   "flags": {
@@ -100925,13 +100933,14 @@
   "uid": "VS-202601-02.01",
   "title": {
    "jp": "上弦の月",
-   "en": "Crescent Moon",
+   "en": "JOGEN NO TSUKI",
    "kr": "上弦の月",
    "tw": "上弦の月",
    "cn": "上弦の月",
    "romaji": "Jougen no Tsuki"
   },
   "aliases": [
+   "Crescent Moon",
    "Nguyet",
    "Nguyệt",
    "Thuong Huyen",
@@ -100997,6 +101006,7 @@
   },
   "sekaiIds": {
    "jp": 658,
+   "en": 658,
    "tw": 658,
    "kr": 658,
    "cn": 658
@@ -101036,7 +101046,7 @@
    "original": 1362528000000,
    "inGame": {
     "jp": 1767333600000,
-    "en": null,
+    "en": 1798930800000,
     "tw": 1798700400000,
     "kr": 1798696800000,
     "cn": 1798700400000
@@ -105304,6 +105314,7 @@
    "jp": "惑星ループ",
    "en": "Planet Loop",
    "kr": "惑星ループ",
+   "cn": "惑星ループ",
    "romaji": "Wakusei Loop"
   },
   "aliases": [
@@ -105424,7 +105435,9 @@
   },
   "sekaiIds": {
    "jp": 690,
-   "kr": 690
+   "en": 690,
+   "kr": 690,
+   "cn": 690
   },
   "credits": {
    "lyricist": [
@@ -105467,10 +105480,10 @@
    "original": 1477440000000,
    "inGame": {
     "jp": 1767420000000,
-    "en": null,
+    "en": 1799017200000,
     "tw": null,
     "kr": 1798956000000,
-    "cn": null
+    "cn": 1798959600000
    }
   },
   "audioOffsetSec": 9,
@@ -105656,6 +105669,7 @@
   },
   "sekaiIds": {
    "jp": 692,
+   "en": 692,
    "tw": 692,
    "kr": 692,
    "cn": 692
@@ -105697,7 +105711,7 @@
    "original": 1533427200000,
    "inGame": {
     "jp": 1767074400000,
-    "en": null,
+    "en": 1798671600000,
     "tw": 1797577200000,
     "kr": 1796364000000,
     "cn": 1797577200000
@@ -105711,6 +105725,7 @@
    "jp": "erase or zero",
    "en": "erase or zero",
    "kr": "erase or zero",
+   "cn": "erase or zero",
    "romaji": "erase or zero"
   },
   "groupId": "mmj",
@@ -105789,7 +105804,8 @@
   },
   "sekaiIds": {
    "jp": 693,
-   "kr": 693
+   "kr": 693,
+   "cn": 693
   },
   "credits": {
    "lyricist": [
@@ -105835,7 +105851,7 @@
     "en": null,
     "tw": null,
     "kr": 1798869600000,
-    "cn": null
+    "cn": 1798873200000
    }
   },
   "audioOffsetSec": 9,
@@ -106094,6 +106110,7 @@
   },
   "sekaiIds": {
    "jp": 696,
+   "en": 696,
    "tw": 696,
    "kr": 696,
    "cn": 696
@@ -106138,7 +106155,7 @@
    "original": 1758844800000,
    "inGame": {
     "jp": 1766383200000,
-    "en": null,
+    "en": 1797980400000,
     "tw": 1796367600000,
     "kr": 1795500000000,
     "cn": 1796454000000
@@ -106151,6 +106168,7 @@
   "title": {
    "jp": "Internet Junk Junkie",
    "en": "Internet Junk Junkie",
+   "cn": "Internet Junk Junkie",
    "romaji": "Internet Junk Junkie"
   },
   "groupId": "vs",
@@ -106201,7 +106219,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 697
+   "jp": 697,
+   "cn": 697
   },
   "credits": {
    "lyricist": [
@@ -106243,7 +106262,7 @@
     "en": null,
     "tw": null,
     "kr": null,
-    "cn": null
+    "cn": 1799478000000
    }
   },
   "audioOffsetSec": 9
@@ -106252,11 +106271,13 @@
   "uid": "N25-202601-06.01",
   "title": {
    "jp": "鎖の少女-Re Alive-",
-   "en": "Chain Girl -Re Alive-",
+   "en": "Chain Girl-Re Alive-",
    "kr": "鎖の少女-Re Alive-",
+   "cn": "鎖の少女-Re Alive-",
    "romaji": "Kusari no Shoujo -Re Alive-"
   },
   "aliases": [
+   "Chain Girl -Re Alive-",
    "Thieu Nu",
    "Thiểu Nữ",
    "Toa",
@@ -106337,7 +106358,9 @@
   },
   "sekaiIds": {
    "jp": 698,
-   "kr": 698
+   "en": 698,
+   "kr": 698,
+   "cn": 698
   },
   "credits": {
    "lyricist": [
@@ -106376,10 +106399,10 @@
    "original": 1577750400000,
    "inGame": {
     "jp": 1767679200000,
-    "en": null,
+    "en": 1799276400000,
     "tw": null,
     "kr": 1799128800000,
-    "cn": null
+    "cn": 1799132400000
    }
   },
   "flags": {
@@ -106610,6 +106633,7 @@
   },
   "sekaiIds": {
    "jp": 700,
+   "en": 700,
    "tw": 700,
    "kr": 700,
    "cn": 700
@@ -106651,7 +106675,7 @@
    "original": 1645747200000,
    "inGame": {
     "jp": 1767247200000,
-    "en": null,
+    "en": 1798844400000,
     "tw": 1798095600000,
     "kr": 1798092000000,
     "cn": 1798095600000
@@ -106976,6 +107000,7 @@
    "jp": "黒塗り世界宛て書簡",
    "en": "Letter to the Black World",
    "kr": "黒塗り世界宛て書簡",
+   "cn": "黒塗り世界宛て書簡",
    "romaji": "Kuronuri Sekai Ate Shokan"
   },
   "aliases": [
@@ -107044,7 +107069,9 @@
   },
   "sekaiIds": {
    "jp": 704,
-   "kr": 704
+   "en": 704,
+   "kr": 704,
+   "cn": 704
   },
   "credits": {
    "lyricist": [
@@ -107083,10 +107110,10 @@
    "original": 1648684800000,
    "inGame": {
     "jp": 1767506400000,
-    "en": null,
+    "en": 1799103600000,
     "tw": null,
     "kr": 1799733600000,
-    "cn": null
+    "cn": 1799910000000
    }
   },
   "flags": {
@@ -108816,6 +108843,7 @@
   "title": {
    "jp": "幕を下ろそう、パレードへ",
    "en": "Lower the curtain, onto the parade",
+   "cn": "幕を下ろそう、パレードへ",
    "romaji": "Maku o Orosou, Parade e"
   },
   "aliases": [
@@ -108878,7 +108906,8 @@
    }
   },
   "sekaiIds": {
-   "jp": 718
+   "jp": 718,
+   "cn": 718
   },
   "credits": {
    "lyricist": [
@@ -108928,7 +108957,7 @@
     "en": null,
     "tw": null,
     "kr": null,
-    "cn": null
+    "cn": 1801292400000
    }
   },
   "audioOffsetSec": 7.767099857330322,
@@ -109049,6 +109078,7 @@
    "jp": "アリア",
    "en": "Aria",
    "kr": "アリア",
+   "cn": "アリア",
    "romaji": "Aria"
   },
   "aliases": [
@@ -109096,7 +109126,8 @@
   },
   "sekaiIds": {
    "jp": 720,
-   "kr": 720
+   "kr": 720,
+   "cn": 720
   },
   "credits": {
    "lyricist": [
@@ -109138,7 +109169,7 @@
     "en": null,
     "tw": null,
     "kr": 1801288800000,
-    "cn": null
+    "cn": 1800946800000
    }
   },
   "audioOffsetSec": 8.864999771118164
@@ -111027,6 +111058,11 @@
   "groupId": "wxs",
   "versions": {
    "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
     "audio": [
      "vs_0735_01"
     ],
@@ -111423,6 +111459,11 @@
   "groupId": "special",
   "versions": {
    "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
     "audio": [
      "vs_0739_01"
     ],
@@ -115885,6 +115926,101 @@
   "audioOffsetSec": 8.993300437927246
  },
  {
+  "uid": "VS-202612-21.01",
+  "title": {
+   "jp": "キラー（REMIX）",
+   "en": "KILLER",
+   "romaji": "KILLER"
+  },
+  "aliases": [
+   "kirā ( REMIX )",
+   "kirā ( remix )",
+   "kirā(REMIX)",
+   "kirā(remix)",
+   "キラー"
+  ],
+  "groupId": "vs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
+    "audio": [
+     "vs_0778_01"
+    ],
+    "jacket": "jacket_s_778",
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=L6afm5zRaxA",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 1041991,
+     "utaitedb": null
+    }
+   }
+  },
+  "sekaiIds": {
+   "jp": 778
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_10057"
+   ],
+   "composer": [
+    "vdb_10057"
+   ],
+   "arranger": [
+    "vdb_85"
+   ],
+   "illustrators": [
+    "vdb_85"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 9,
+    "notes": 421
+   },
+   "normal": {
+    "level": 15,
+    "notes": 505
+   },
+   "hard": {
+    "level": 24,
+    "notes": 1096
+   },
+   "expert": {
+    "level": 28,
+    "notes": 1612
+   },
+   "master": {
+    "level": 33,
+    "notes": 1570
+   },
+   "append": {
+    "level": 35,
+    "notes": 1970
+   }
+  },
+  "dates": {
+   "original": 1790985600000,
+   "inGame": {
+    "jp": 1797832800000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 9
+ },
+ {
   "uid": "VS-202611-06.01",
   "title": {
    "jp": "プシ",
@@ -119501,13 +119637,19 @@
      "se_0841_01"
     ],
     "jacket": "jacket_s_841",
+    "dbIds": {
+     "vocadb": 1080123,
+     "utaitedb": null
+    }
+   },
+   "cd": {
     "media": [
      {
       "url": "https://www.youtube.com/watch?v=j2J-ftC2hxo",
       "provider": "youtube",
-      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク",
+      "pvType": "Original",
       "title": "ダンサーインザバニー / ワンダーランズ×ショウタイム × KAITO",
-      "pvType": "Original"
+      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
      }
     ],
     "dbIds": {
@@ -123934,6 +124076,110 @@
    }
   },
   "audioOffsetSec": 9
+ },
+ {
+  "uid": "VS-202612-25.01",
+  "title": {
+   "jp": "Radiant Revival",
+   "en": "Radiant Revival",
+   "romaji": "Radiant Revival"
+  },
+  "aliases": [
+   "Radiant Revival!"
+  ],
+  "groupId": "vs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
+    "audio": [
+     "vs_0843_01"
+    ],
+    "jacket": "jacket_s_843",
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=qHU3hf1b8NY",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.bilibili.com/video/114662389581298",
+      "provider": "bilibili",
+      "pvType": "Original",
+      "title": "【Digital Stars 2025】 Radiant Revival / Jamie Paige feat. Hatsune Miku",
+      "author": "初音未来_Crypton"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/so45096694",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "Radiant Revival / Jamie Paige feat. Hatsune Miku"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=aoD1ViXjmW8",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "Radiant Revival (feat. Hatsune Miku)",
+      "author": "Jamie Paige - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 799048,
+     "utaitedb": null
+    }
+   }
+  },
+  "sekaiIds": {
+   "en": 843
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_23155"
+   ],
+   "composer": [
+    "vdb_23155"
+   ],
+   "arranger": [
+    "vdb_23155"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 7,
+    "notes": 167
+   },
+   "normal": {
+    "level": 12,
+    "notes": 257
+   },
+   "hard": {
+    "level": 17,
+    "notes": 428
+   },
+   "expert": {
+    "level": 23,
+    "notes": 631
+   },
+   "master": {
+    "level": 27,
+    "notes": 775
+   }
+  },
+  "dates": {
+   "original": 1749513600000,
+   "inGame": {
+    "jp": null,
+    "en": 1798239600000,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 7.570000171661377
  },
  {
   "uid": "VS-202401-06.01",
