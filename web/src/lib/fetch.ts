@@ -215,8 +215,8 @@ async function requestMasterData<T>(
     // Determine query parameters
     const params = new URLSearchParams();
 
-    // 1. Version param (persistence enforcement)
-    const localVersion = getLocalVersion();
+    // 1. Version param (persistence enforcement; only valid for the active region)
+    const localVersion = isCustomServer ? null : getLocalVersion();
     if (localVersion) {
         params.append("v", localVersion);
     }
@@ -382,8 +382,9 @@ export async function fetchMasterDataForServer<T>(server: "cn" | "jp" | "tw" | "
         return [] as unknown as T;
     }
 
-    // Add version param to avoid stale browser/CDN cache
-    const localVersion = getLocalVersion();
+    // Add version param only when targeting the active region so another region's
+    // dataVersion is never attached to this server's URL.
+    const localVersion = server === getCurrentServer() ? getLocalVersion() : null;
     const query = localVersion ? `?v=${encodeURIComponent(localVersion)}` : "";
 
     const file = patchFileForPath(path);

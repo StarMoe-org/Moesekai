@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { MOE_LOGO_URL } from "@/lib/assets";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { STORY_STUDIO_DESKTOP_URL } from "@/lib/story-studio-links";
 import ExternalLink from "@/components/ExternalLink";
 import { Button, Dialog, Icon, buttonClassName, cn } from "@/components/md3";
@@ -291,21 +291,7 @@ export default function ReleaseNotesModal({
             <section className="rounded-md3-lg border border-outline-variant/60 bg-primary-container/55 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                        <span
-                            className="block h-7 w-[4.75rem] shrink-0 bg-primary"
-                            style={{
-                                maskImage: `url(${MOE_LOGO_URL})`,
-                                maskSize: "contain",
-                                maskPosition: "left center",
-                                maskRepeat: "no-repeat",
-                                WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                                WebkitMaskSize: "contain",
-                                WebkitMaskPosition: "left center",
-                                WebkitMaskRepeat: "no-repeat",
-                            }}
-                            role="img"
-                            aria-label="MoeSekai"
-                        />
+                        <BrandLogo variant="wordmark" className="h-6 shrink-0" />
                         <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 type-label-m text-on-primary">
                             <Icon path={mdWandStars} size={15} />
                             {t("common.releaseNotes.v2_2.badge")}

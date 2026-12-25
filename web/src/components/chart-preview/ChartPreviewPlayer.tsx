@@ -1773,7 +1773,7 @@ export default function ChartPreviewPlayer({
                                 <div className={`flex flex-col items-center ${isCompactControls ? "gap-3 p-4" : "gap-4 p-6"}`}>
                                     {previewState !== "error" ? (
                                         <div
-                                            className={`chart-preview-logo-fill ${isCompactControls ? "h-10 w-40" : "h-14 w-56 sm:h-16 sm:w-64"}`}
+                                            className={`chart-preview-logo-fill ${isCompactControls ? "h-10 w-48" : "h-14 w-[17.5rem] sm:h-16 sm:w-80"}`}
                                             style={{
                                                 backgroundImage:
                                                     "linear-gradient(to right, var(--md-sys-color-primary-container) 33%, var(--md-sys-color-primary) 33%, rgba(255,255,255,0.15) 66%, var(--md-sys-color-primary-container) 66%)",

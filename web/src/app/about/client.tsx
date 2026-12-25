@@ -1,12 +1,12 @@
 "use client";
 
 import React from "react";
-import Image from "next/image";
 import Link from "@/components/LocalizedLink";
 import ExternalLink from "@/components/ExternalLink";
 import MainLayout from "@/components/MainLayout";
 import { useI18n } from "@/contexts/I18nContext";
 import { LEGACY_SPONSORS, LEGACY_SPONSOR_ANONYMOUS_COUNT, SPECIAL_THANKS, TEAM_GROUPS, memberLink } from "@/lib/community-lists";
+import { FantasyBubbleLogo } from "@/components/brand/BrandLogo";
 import { Divider, Icon, PageContainer, PageHeader, Surface, buttonClassName, cn } from "@/components/md3";
 import { mdArrowForward, mdFavoriteFill, mdGavel, mdPolicy } from "@/components/md3/icons";
 
@@ -80,41 +80,46 @@ export default function AboutClient() {
                         </div>
                     </Surface>
 
-                    <ExternalLink
-                        href="https://github.com/StarMoe-org"
-                        target="_blank"
-                        className="group/org state-layer focus-ring flex cursor-pointer flex-col items-center justify-center rounded-md3-xl bg-inverse-surface p-6 text-center text-inverse-on-surface transition-shadow hover:shadow-elev-2"
-                    >
-                        <p className="mb-4 w-full text-left type-label-l opacity-80">{t("page.about.organization.label")}</p>
-                        <div className="relative mb-4 h-24 w-24 overflow-hidden rounded-full border-4 border-inverse-on-surface/10">
-                            <Image
-                                src="https://github.com/StarMoe-org.png"
-                                alt={t("page.about.organization.avatarAlt")}
-                                fill
-                                className="object-cover"
-                            />
+                    <div className="flex flex-col items-center justify-center rounded-md3-xl bg-inverse-surface p-6 text-center text-inverse-on-surface">
+                        <p className="mb-6 w-full text-left type-label-l opacity-80">{t("page.about.organization.label")}</p>
+                        <div className="flex min-h-20 items-center justify-center">
+                            <FantasyBubbleLogo forceDark className="h-14" alt={t("page.about.organization.avatarAlt")} />
                         </div>
-                        <div className="relative mb-1 flex h-10 w-36 select-none items-center justify-center">
-                            <div
-                                className="h-8 w-full bg-inverse-primary"
-                                style={{
-                                    maskImage: "url(/starmoe.svg)",
-                                    maskSize: "contain",
-                                    maskPosition: "center",
-                                    maskRepeat: "no-repeat",
-                                    WebkitMaskImage: "url(/starmoe.svg)",
-                                    WebkitMaskSize: "contain",
-                                    WebkitMaskPosition: "center",
-                                    WebkitMaskRepeat: "no-repeat",
-                                }}
-                            />
-                        </div>
-                        <h3 className="type-headline-s transition-colors group-hover/org:text-inverse-primary">StarMoe</h3>
-                        <p className="mt-1 type-label-l text-inverse-primary">{t("page.about.organization.description")}</p>
+                        <h3 className="mt-4 type-headline-s">Fantasy bubble</h3>
+                        <p className="mt-2 flex items-center gap-2 type-label-l text-inverse-primary">
+                            <span>{t("layout.footer.by")}</span>
+                            <ExternalLink
+                                href="https://star.moe"
+                                target="_blank"
+                                className="inline-flex items-center gap-1.5 rounded-md3-xs transition-opacity hover:opacity-80 focus-ring"
+                            >
+                                <span
+                                    aria-hidden="true"
+                                    className="h-4 w-12 bg-current"
+                                    style={{
+                                        maskImage: "url(/starmoe.svg)",
+                                        maskSize: "contain",
+                                        maskPosition: "center",
+                                        maskRepeat: "no-repeat",
+                                        WebkitMaskImage: "url(/starmoe.svg)",
+                                        WebkitMaskSize: "contain",
+                                        WebkitMaskPosition: "center",
+                                        WebkitMaskRepeat: "no-repeat",
+                                    }}
+                                />
+                                <span>StarMoe</span>
+                            </ExternalLink>
+                        </p>
                         <div className="mt-6 flex flex-col items-center gap-1 type-body-s opacity-60">
-                            <span>&quot;Soul by HelloWorld&quot;</span>
+                            <ExternalLink
+                                href="https://github.com/StarMoe-org"
+                                target="_blank"
+                                className="rounded-md3-xs underline decoration-dotted underline-offset-4 hover:opacity-100 focus-ring"
+                            >
+                                StarMoe-org
+                            </ExternalLink>
                         </div>
-                    </ExternalLink>
+                    </div>
 
                     <Surface tone="card" className={panelCls}>
                         <p className={panelTitleCls}>{t("page.about.techStack.title")}</p>

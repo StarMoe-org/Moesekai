@@ -547,7 +547,7 @@ export default function GachaStage3d({ request, open, onClose, onAgain, againLab
                 {!preparing && (phase === "tap" || phase === "intro" || phase === "reveal") && (
                     <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute bottom-2.5 right-3 h-6 w-[6.25rem] select-none bg-primary-container opacity-85 sm:bottom-3.5 sm:right-4 sm:h-7 sm:w-28"
+                        className="pointer-events-none absolute bottom-2.5 right-3 h-6 w-[7.5rem] select-none bg-primary-container opacity-85 sm:bottom-3.5 sm:right-4 sm:h-7 sm:w-[8.75rem]"
                         style={{
                             maskImage: `url(${MOE_LOGO_URL})`,
                             maskSize: "contain",

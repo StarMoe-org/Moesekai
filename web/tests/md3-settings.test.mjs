@@ -66,6 +66,7 @@ const mocks = {
     "@/contexts/MasterDataContext": { useMasterData: () => ({ cloudVersion: "1", localVersion: "1", forceRefreshData: noop }) },
     "@/hooks/useMediaQuery": { useMediaQuery: () => wide },
     "@/lib/assets": { MOE_LOGO_URL: "/logo.svg", getCharacterIconUrl: (id) => `/characters/${id}.png` },
+    "@/components/brand/BrandLogo": { BrandLogo: ({ alt }) => h("img", { alt: alt || "Moesekai" }) },
     "@/lib/ads": { ADS_SETTINGS_VISIBLE: false },
     "@/types/types": { UNIT_DATA: [{ id: "vs", charIds: [21, 22] }], UNIT_ID_LABEL_KEYS: { vs: "unit.vs" } },
     "@/lib/i18n": { getCharacterName: (_t, id) => `Character ${id}`, SUPPORTED_UI_LOCALES: ["en-US", "ja-JP"], UI_LOCALE_LABELS: { "en-US": "English", "ja-JP": "日本語" } },
@@ -342,6 +343,19 @@ test("settings: five tabs, plain language labels and stable server codes remain 
     assert.match(document.querySelector('[role="dialog"]').textContent, /settings.refresh.idle/);
     await click([...document.querySelectorAll('[role="tab"]')].find((node) => node.textContent.includes("settings.sections.content")));
     assert.match(document.querySelector('[role="dialog"]').textContent, /settings.translation.label/);
+    await click([...document.querySelectorAll('[role="tab"]')].find((node) => node.textContent.includes("settings.sections.experimental")));
+    const experimentalText = document.querySelector('[role="dialog"]').textContent;
+    assert.doesNotMatch(experimentalText, /settings\.experimental\.notice/);
+    for (const key of [
+        "settings.experimental.costume3d.unrestrictedLabel",
+        "settings.experimental.costume3d.unrestrictedDescription",
+        "settings.experimental.storyLive2d.antialiasingLabel",
+        "settings.experimental.storyLive2d.antialiasingDescription",
+        "settings.experimental.storyLive2d.highFpsLabel",
+        "settings.experimental.storyLive2d.highFpsDescription",
+    ]) {
+        assert.ok(experimentalText.includes(key), `experimental tab renders ${key}`);
+    }
 });
 
 test("navigation: compact sizes, touch target, active state and keyboard index survive", async () => {

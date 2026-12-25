@@ -44,7 +44,8 @@ import {
 const SITE_BASE_URL = getCanonicalOrigin();
 const DETAIL_BREADCRUMB_SCRIPT_PREFIX = "detail-breadcrumb";
 const PAGE_BREADCRUMB_SCRIPT_PREFIX = "page-breadcrumb";
-const DEFAULT_ICON_URL = "/data/icon/icon.jpg";
+const DEFAULT_OG_IMAGE_URL = "/data/icon/icon.jpg";
+const DEFAULT_ICON_URL = "/icon.png";
 export const SEO_ROUTE_LOCALE_HEADER = "x-moesekai-route-locale";
 
 export function getSiteBaseUrl(): string {
@@ -107,7 +108,7 @@ export function buildLocalizedMetadata({
     description,
     keywords,
     path = "/",
-    images = [DEFAULT_ICON_URL],
+    images = [DEFAULT_OG_IMAGE_URL],
     twitterCard = "summary",
     type = "website",
     robots,
@@ -137,7 +138,7 @@ export function buildLocalizedMetadata({
             canonical,
             languages,
         },
-        icons: { icon: DEFAULT_ICON_URL, apple: "/apple-touch-icon.png" },
+        icons: { icon: [{ url: DEFAULT_ICON_URL, type: "image/png" }], shortcut: [DEFAULT_ICON_URL], apple: "/apple-touch-icon.png" },
         appleWebApp: { title: "Moesekai", capable: false },
         openGraph: {
             title: titleText,

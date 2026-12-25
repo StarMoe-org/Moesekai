@@ -325,13 +325,11 @@ export const zhTWPagePrimary = {
             settingsHint: "提示：您可以隨時在頁面右上角的設定圖標（⚙️）中修改這些設定。",
         },
         home: {
-            formerName: "（原 Snowy SekaiViewer）",
             sections: {
                 latest: "最新",
                 shortcuts: "捷徑",
                 dynamics: "公告",
                 friends: "友鏈",
-                specialThanks: "鳴謝",
                 upcomingBirthdays: "即將到來的生日/紀念日",
             },
             tabs: {
@@ -438,8 +436,6 @@ export const zhTWPagePrimary = {
                 bilibiliTitle: "Moesekai情報局",
                 bilibiliDescription: "Bilibili 動態與劇情中文翻譯",
             },
-            specialThanksPrefix: "Special Thanks:",
-            specialThanksHaruki: "Haruki（希凪）",
         },
         about: {
             title: "關於 Moesekai",
@@ -453,9 +449,8 @@ export const zhTWPagePrimary = {
                 supportSuffix: "，這就是對開發者最大的支援。",
             },
             organization: {
-                label: "Organization",
-                avatarAlt: "StarMoe 組織頭像",
-                description: "A small developer group",
+                label: "開發團隊",
+                avatarAlt: "Fantasy bubble 標誌",
             },
             techStack: {
                 title: "Tech Stack",
@@ -518,14 +513,17 @@ export const zhTWPagePrimary = {
             },
             sponsors: {
                 title: "贊助者名單",
-                afdianHint: "透過愛發電 / Ko-fi 贊助後，你的暱稱會自動出現在這裡（愛發電每小時更新，Ko-fi 即時更新）。",
+                afdianHint: "近 30 天內在愛發電 / Ko-fi 贊助過會顯示在下方，更早的紀錄收在「歷史贊助者」中（愛發電每小時更新，Ko-fi 即時更新）。",
                 loading: "正在載入贊助者名單…",
                 notConfigured: "贊助者名單尚未設定，暫時顯示下方歷史名單。",
                 loadFailed: "贊助者名單載入失敗，請稍後再來看看。",
                 empty: "目前還沒有贊助者，來成為第一個吧！",
-                count: "共 {count} 位贊助者",
-                legacyTitle: "歷史贊助者（曾經贊助過）",
-                legacyDescription: "在愛發電開通前透過其他方式支持過我們的朋友們",
+                count: "近期贊助（30 天內）· {count} 位",
+                recentEmpty: "近 30 天內暫無新的贊助紀錄",
+                legacyTitle: "歷史贊助者（30 天前）",
+                legacyCount: "{count} 人",
+                legacyDescription: "30 天前透過愛發電 / Ko-fi 贊助的紀錄，以及愛發電開通前支持過我們的朋友",
+                earlyManualTitle: "早期手動紀錄",
             },
         },
         changelog: {

@@ -11,7 +11,7 @@ import LatestMusicTab from "@/components/home/LatestMusicTab";
 import UpcomingLiveTab from "@/components/home/UpcomingLiveTab";
 import AnnouncementSection from "@/components/home/AnnouncementSection";
 import BirthdaySection from "@/components/home/BirthdaySection";
-import { MOE_LOGO_URL } from "@/lib/assets";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { MOESEKAI_BILIBILI_SPACE_URL } from "@/lib/team-links";
 import { useI18n } from "@/contexts/I18nContext";
 import ReorderList from "@/components/common/ReorderList";
@@ -303,24 +303,9 @@ export default function Home() {
         {/* ─── Logo (compact inline) ─── */}
         <div className="flex flex-col items-center gap-1 animate-fade-in-up">
           <h1 className="flex items-center gap-2">
-            <div
-              className="h-10 w-40 sm:h-12 sm:w-48 bg-primary-container"
-              style={{
-                maskImage: `url(${MOE_LOGO_URL})`,
-                maskSize: "contain",
-                maskPosition: "center",
-                maskRepeat: "no-repeat",
-                WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                WebkitMaskSize: "contain",
-                WebkitMaskPosition: "center",
-                WebkitMaskRepeat: "no-repeat",
-              }}
-              role="img"
-              aria-label="Moesekai"
-            />
+            <BrandLogo variant="full" className="h-14 sm:h-16" alt="Moesekai" />
             <span className="sr-only">Moesekai</span>
           </h1>
-          <span className="type-label-m text-on-surface-variant">{t("page.home.formerName")}</span>
         </div>
 
         {/* ─── Hero Carousel ─── */}
@@ -573,21 +558,6 @@ export default function Home() {
                 <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2" />
               </div>
             </ExternalLink>
-          </div>
-        </div>
-
-        {/* ─── Credits ─── */}
-        <div className="w-full max-w-5xl pt-6 border-t border-outline-variant">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-            <h2 className="type-title-s text-on-surface-variant">{t("page.home.sections.specialThanks")}</h2>
-            <div className="flex flex-wrap gap-x-2 gap-y-1 justify-center type-body-m">
-              <span className="text-on-surface-variant">{t("page.home.specialThanksPrefix")}</span>
-              <ExternalLink href="https://github.com/MejiroRina" target="_blank" className="font-bold text-on-surface-variant hover:text-primary transition-colors">{t("page.home.specialThanksHaruki")}</ExternalLink>
-              <span className="text-outline-variant">|</span>
-              <ExternalLink href="https://sekai.best" target="_blank" className="font-bold text-on-surface-variant hover:text-primary transition-colors">Sekai.best</ExternalLink>
-              <span className="text-outline-variant">|</span>
-              <ExternalLink href="https://github.com/watagashi-uni" target="_blank" className="font-bold text-on-surface-variant hover:text-primary transition-colors">Uni</ExternalLink>
-            </div>
           </div>
         </div>
 

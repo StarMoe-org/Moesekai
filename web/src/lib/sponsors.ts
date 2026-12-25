@@ -11,7 +11,20 @@ export interface PublicSponsor {
     avatar: string;
     amount: string;
     plan: string;
+    /** Unix seconds of the most recent known payment (0 when unknown). */
+    lastPayTime: number;
     source: "afdian" | "kofi";
+}
+
+export const RECENT_SPONSOR_WINDOW_DAYS = 30;
+export const RECENT_SPONSOR_WINDOW_MS = RECENT_SPONSOR_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000;
+
+/** A sponsor is "recent" when their latest known payment falls within the last 30 days. */
+export function isRecentSponsor(lastPayTime: number, nowMs: number): boolean {
+    if (!Number.isFinite(lastPayTime) || lastPayTime <= 0) return false;
+    const lastPayMs = lastPayTime * 1000;
+    return lastPayMs <= nowMs + CLOCK_SKEW_ALLOWANCE_MS && nowMs - lastPayMs <= RECENT_SPONSOR_WINDOW_MS;
 }
 
 export interface SponsorsResponse {
@@ -34,6 +47,7 @@ export function mergeSponsors(afdian: AfdianSponsorsResult, kofi: KofiSupporter[
             avatar: sponsor.avatar,
             amount: sponsor.amount,
             plan: sponsor.plan,
+            lastPayTime: sponsor.lastPayTime || 0,
             source: "afdian" as const,
         })),
         ...kofi.map((supporter) => ({
@@ -41,6 +55,7 @@ export function mergeSponsors(afdian: AfdianSponsorsResult, kofi: KofiSupporter[
             avatar: "",
             amount: supporter.amount,
             plan: "",
+            lastPayTime: supporter.lastPayTime || 0,
             source: "kofi" as const,
         })),
     ];

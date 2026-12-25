@@ -393,7 +393,7 @@ export default function MysekaiScenePreview({
                     <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-scrim/32">
                         <div className="w-[min(460px,calc(100%-2rem))] rounded-md3-xl bg-inverse-surface p-6 text-center text-inverse-on-surface shadow-elev-3">
                             <div
-                                className="mx-auto h-14 w-56 bg-primary-container sm:h-16 sm:w-64"
+                                className="mx-auto h-14 w-[17.5rem] bg-primary-container sm:h-16 sm:w-80"
                                 style={{
                                     maskImage: `url(${MOE_LOGO_URL})`,
                                     maskSize: "contain",

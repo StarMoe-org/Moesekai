@@ -8,7 +8,7 @@ import SettingsPanel, { type SettingsTab } from "./SettingsPanel";
 import CommandPalette from "./CommandPalette";
 import NotificationBell from "./community/NotificationBell";
 import { getPrimaryShortcutLabel } from "@/lib/shortcuts";
-import { MOE_LOGO_URL } from "@/lib/assets";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import Breadcrumb from "./Breadcrumb";
 import { useI18n } from "@/contexts/I18nContext";
 import { stripRouteLocale } from "@/lib/localized-path";
@@ -82,20 +82,8 @@ export default function MainNavbar({
                 <div className="glass flex h-12 min-w-0 items-center gap-1 rounded-full pl-1 pr-2 sm:pr-4">
                     <IconButton icon={mdMenu} label={t("layout.nav.menu")} title={`${t("layout.nav.menu")} (${sidebarShortcut})`} onClick={onMenuToggle} />
 
-                    <Link href="/" className="focus-ring flex shrink-0 items-center rounded-full px-1 py-2" title="Moesekai">
-                        <span
-                            className="block h-7 w-[4.5rem] bg-primary-container sm:h-8 sm:w-[5.5rem]"
-                            style={{
-                                maskImage: `url(${MOE_LOGO_URL})`,
-                                maskSize: "contain",
-                                maskPosition: "center",
-                                maskRepeat: "no-repeat",
-                                WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                                WebkitMaskSize: "contain",
-                                WebkitMaskPosition: "center",
-                                WebkitMaskRepeat: "no-repeat",
-                            }}
-                        />
+                    <Link href="/" className="focus-ring flex shrink-0 items-center rounded-full px-1.5 py-1.5" title="Moesekai">
+                        <BrandLogo variant="wordmark" className="h-7 sm:h-8" />
                     </Link>
 
                     <div className="ml-1 hidden min-w-0 items-center gap-1.5 overflow-visible sm:flex">

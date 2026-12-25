@@ -166,6 +166,14 @@ input[type="number"]::-webkit-outer-spin-button {
   display: none;
 }
 
+/* Brand logos swap their dark-background artwork via [data-theme], never dark: utilities. */
+:root[data-theme="dark"] .brand-logo-light {
+  display: none !important;
+}
+:root[data-theme="dark"] .brand-logo-dark {
+  display: block !important;
+}
+
 /* Brand pattern (BackgroundPattern.tsx): light shards over the wash, and three layers of
    shapes in the seed color and its opposite hue that drift as the page scrolls. Each layer
    is two stacked tiles moved by transform only, so it is painted once. */

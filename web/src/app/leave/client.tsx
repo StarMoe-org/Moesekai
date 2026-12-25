@@ -4,7 +4,7 @@ import React, { Suspense, useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { localizePathForBrowser } from '@/lib/localized-path';
 import { useI18n } from '@/contexts/I18nContext';
-import { MOE_LOGO_URL } from '@/lib/assets';
+import { BrandLogo } from '@/components/brand/BrandLogo';
 import { Button, Icon, LoadingState, Surface, buttonClassName } from '@/components/md3';
 import { mdHome, mdOpenInNew, mdWarningFill } from '@/components/md3/icons';
 
@@ -56,19 +56,7 @@ function LeavePageContent() {
 
                     {/* Logo Section */}
                     <div className="mb-8 flex items-center gap-2">
-                        <div
-                            className="h-9 w-[5.5rem] bg-primary-container"
-                            style={{
-                                maskImage: `url(${MOE_LOGO_URL})`,
-                                maskSize: "contain",
-                                maskPosition: "center",
-                                maskRepeat: "no-repeat",
-                                WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                                WebkitMaskSize: "contain",
-                                WebkitMaskPosition: "center",
-                                WebkitMaskRepeat: "no-repeat",
-                            }}
-                        />
+                        <BrandLogo variant="wordmark" className="h-7" />
                         <div className="ml-1 flex h-full items-center gap-1.5 border-l border-outline-variant pl-2">
                             <span className="type-label-l leading-none text-on-surface-variant">
                                 {t("page.leave.badge")}
