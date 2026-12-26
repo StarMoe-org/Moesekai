@@ -2679,6 +2679,12 @@
     "cn": 1633363200000
    }
   },
+  "flags": {
+   "sensitive": [
+    2821,
+    4573
+   ]
+  },
   "audioOffsetSec": 9,
   "rhythmGames": [
    "chunithm",
@@ -10686,7 +10692,7 @@
     "vdb_8"
    ],
    "animators": [
-    "Takashi Nemoto"
+    "vdb_204332"
    ]
   },
   "charts": {
@@ -79061,12 +79067,6 @@
      "an_0499_01",
      "an_0499_02"
     ]
-   },
-   "cd": {
-    "dbIds": {
-     "vocadb": -1,
-     "utaitedb": null
-    }
    }
   },
   "sekaiIds": {
@@ -106623,12 +106623,6 @@
     "audio": [
      "an_0700_02"
     ]
-   },
-   "cd": {
-    "dbIds": {
-     "vocadb": -1,
-     "utaitedb": null
-    }
    }
   },
   "sekaiIds": {
@@ -113472,7 +113466,7 @@
     ],
     "dbIds": {
      "vocadb": 999589,
-     "utaitedb": -1
+     "utaitedb": null
     }
    },
    "sekai": {
@@ -119182,6 +119176,125 @@
   "audioOffsetSec": 8.154999732971191
  },
  {
+  "uid": "VS-202612-26.01",
+  "title": {
+   "jp": "まるで二重振り子のセカイ！",
+   "en": "Like a World of Double Pendulums!",
+   "romaji": "Marude Nijuu Furiko no Sekai!"
+  },
+  "aliases": [
+   "Nhi Trong Chan",
+   "Nhị Trọng Chấn",
+   "The world is like a double pendulum!",
+   "Tu",
+   "Tử",
+   "er chong zhen",
+   "erchongzhen",
+   "marude ni jū furiko no sekai !",
+   "marude ni jū huriko no sekai !",
+   "marude nijuu huriko no sekai!",
+   "marudenijūfurikonosekai!",
+   "marudenijūhurikonosekai!",
+   "nhi trong chan",
+   "tu",
+   "二重振"
+  ],
+  "groupId": "vs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
+    "audio": [
+     "vs_0827_01"
+    ],
+    "jacket": "jacket_s_827",
+    "media": [
+     {
+      "url": "https://youtu.be/cgtz26WQaoY?si=mA7O88eNAKFR1L4v",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm45971905",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "まるで二重振り子のセカイ！ / 初音ミク",
+      "author": "霧四面体"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=07UQBb1LKG4",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "まるで二重振り子のセカイ！ (feat. 初音ミク)",
+      "author": "Kiri Shimentai - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 920632,
+     "utaitedb": null
+    }
+   }
+  },
+  "sekaiIds": {
+   "jp": 827
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_22802"
+   ],
+   "composer": [
+    "vdb_22802"
+   ],
+   "arranger": [
+    "vdb_22802"
+   ],
+   "illustrators": [
+    "vdb_22802"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 9,
+    "notes": 619
+   },
+   "normal": {
+    "level": 15,
+    "notes": 629
+   },
+   "hard": {
+    "level": 24,
+    "notes": 1009
+   },
+   "expert": {
+    "level": 31,
+    "notes": 1509
+   },
+   "master": {
+    "level": 34,
+    "notes": 1569
+   },
+   "append": {
+    "level": 37,
+    "notes": 1999
+   }
+  },
+  "dates": {
+   "original": 1771632000000,
+   "inGame": {
+    "jp": 1798264800000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 9
+ },
+ {
   "uid": "VBS-202611-02.01",
   "title": {
    "jp": "プレデター",
@@ -119705,6 +119818,97 @@
    }
   },
   "audioOffsetSec": 8.047599792480469
+ },
+ {
+  "uid": "VS-202612-29.01",
+  "title": {
+   "jp": "BOSS",
+   "en": "BOSS",
+   "romaji": "BOSS"
+  },
+  "groupId": "vs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_26"
+     ]
+    ],
+    "audio": [
+     "vs_0856_01"
+    ],
+    "jacket": "jacket_s_856",
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=IQsWxIdNGRI",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm44660540",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "BOSS/KAITO",
+      "author": "NIL"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 754490,
+     "utaitedb": null
+    }
+   }
+  },
+  "sekaiIds": {
+   "jp": 856
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_108766"
+   ],
+   "composer": [
+    "vdb_108766"
+   ],
+   "arranger": [
+    "vdb_108766"
+   ],
+   "illustrators": [
+    "vdb_94317"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 7,
+    "notes": 201
+   },
+   "normal": {
+    "level": 12,
+    "notes": 320
+   },
+   "hard": {
+    "level": 18,
+    "notes": 513
+   },
+   "expert": {
+    "level": 24,
+    "notes": 745
+   },
+   "master": {
+    "level": 30,
+    "notes": 790
+   }
+  },
+  "dates": {
+   "original": 1740096000000,
+   "inGame": {
+    "jp": 1798524000000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 9
  },
  {
   "uid": "VS-202503-30.01",
