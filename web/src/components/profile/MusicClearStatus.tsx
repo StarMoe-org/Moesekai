@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { fetchMasterDataForServer } from "@/lib/fetch";
 import type { ServerType } from "@/lib/account";
+import { fetchLimitedTimeMusicIds } from "@/lib/limited-time-music";
 import type { UserMusicResultsMap } from "@/lib/user-music-results";
 import {
     CLEAR_STATUS_DIFFICULTIES,
@@ -39,12 +40,14 @@ export default function MusicClearStatus({ server, status, results }: Props) {
         Promise.all([
             fetchMasterDataForServer<Array<{ id: number; publishedAt: number }>>(server, "musics.json"),
             fetchMasterDataForServer<Array<{ musicId: number; musicDifficulty: string }>>(server, "musicDifficulties.json"),
-        ]).then(([musics, difficulties]) => {
+            fetchLimitedTimeMusicIds(server),
+        ]).then(([musics, difficulties, limitedIds]) => {
             const now = Date.now();
-            const released = new Set(musics.filter((music) => music.publishedAt <= now).map((music) => music.id));
+            // `results` comes without the limited-time songs, so the totals leave them out too.
+            const counted = new Set(musics.filter((music) => music.publishedAt <= now && !limitedIds.has(music.id)).map((music) => music.id));
             const counts: Record<string, number> = {};
             for (const difficulty of difficulties) {
-                if (released.has(difficulty.musicId)) counts[difficulty.musicDifficulty] = (counts[difficulty.musicDifficulty] ?? 0) + 1;
+                if (counted.has(difficulty.musicId)) counts[difficulty.musicDifficulty] = (counts[difficulty.musicDifficulty] ?? 0) + 1;
             }
             if (!cancelled) setChartCounts(counts);
         }).catch(() => {
