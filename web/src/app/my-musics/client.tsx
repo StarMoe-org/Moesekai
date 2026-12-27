@@ -346,7 +346,7 @@ function MyMusicsContent() {
         return map;
     }, [musicDifficulties]);
 
-    // The songs this page lists and counts: released, and in the game for good.
+    // The songs this page lists, counts and rates: released, and in the game for good.
     const countedMusics = useMemo(() => {
         const now = Date.now();
         return allMusics.filter(m => m.publishedAt <= now && !limitedTimeIds.has(m.id));
@@ -502,7 +502,7 @@ function MyMusicsContent() {
         const allDiffs = ["easy", "normal", "hard", "expert", "master", "append"];
         const entries: Array<{ musicId: number; difficulty: string; constant: number; userConstant: number; playResult: PlayResult; title: string; assetbundleName: string }> = [];
 
-        for (const music of allMusics) {
+        for (const music of countedMusics) {
             for (const diff of allDiffs) {
                 const constant = songConstantsMap[music.id]?.[diff];
                 if (constant === undefined) continue;
@@ -540,7 +540,7 @@ function MyMusicsContent() {
             : 0;
 
         return { entries: top30, average };
-    }, [allMusics, userMusicResults, songConstantsMap]);
+    }, [countedMusics, userMusicResults, songConstantsMap]);
 
     // Displayed musics with level separators
     const displayedMusicsWithSeparators = useMemo(() => {

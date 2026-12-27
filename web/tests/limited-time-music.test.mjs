@@ -48,11 +48,12 @@ test("the results lose the limited-time songs and the account's own map is untou
   assert.equal(results.size, 2);
 });
 
-test("the list, its progress and the profile table count the same songs", () => {
+test("the list, its progress, Best30 and the profile table count the same songs", () => {
   const read = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
   const page = read("app/my-musics/client.tsx");
   assert.match(page, /let result = \[\.\.\.countedMusics\]/);
   assert.match(page, /for \(const music of countedMusics\) \{\s+if \(musicDifficultiesMap/);
+  assert.match(page, /for \(const music of countedMusics\) \{\s+for \(const diff of allDiffs\)/);
   assert.match(read("components/profile/MusicClearStatus.tsx"), /!limitedIds\.has\(music\.id\)/);
   assert.match(read("hooks/useProfileExtras.ts"), /excludeLimitedTimeMusics\(extras\.musicResults, limitedIds\)/);
 });
