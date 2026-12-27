@@ -10,10 +10,7 @@
    "romaji": "Tell Your World"
   },
   "aliases": [
-   "Google Chrome : Hatsune Miku (初音ミク)",
-   "Noi Voi The Gioi Cua Ban",
-   "Nói Với Thế Giới Của Bạn",
-   "noi voi the gioi cua ban"
+   "Google Chrome : Hatsune Miku (初音ミク)"
   ],
   "groupId": "vs",
   "versions": {
@@ -576,15 +573,13 @@
    "kr": "ヒバナ -Reloaded-",
    "tw": "ヒバナ -Reloaded-",
    "cn": "ヒバナ -Reloaded-",
-   "romaji": "HIBANA"
+   "romaji": "HIBANA",
+   "vi": "Tia lửa"
   },
   "aliases": [
    "SPARKS",
-   "Tia Lua -Reloaded-",
-   "Tia Lửa -Reloaded-",
    "hibana - Reloaded -",
    "hibana - reloaded -",
-   "tia lua -reloaded-",
    "ヒバナ",
    "火花",
    "불꽃"
@@ -1467,7 +1462,8 @@
    "kr": "Nostalogic",
    "tw": "Nostalogic",
    "cn": "Nostalogic",
-   "romaji": "Nostalogic"
+   "romaji": "Nostalogic",
+   "vi": "Nostalogic"
   },
   "groupId": "mmj",
   "versions": {
@@ -2029,7 +2025,8 @@
    "kr": "シャルル",
    "tw": "シャルル",
    "cn": "シャルル",
-   "romaji": "Charles"
+   "romaji": "Charles",
+   "vi": "Charles"
   },
   "aliases": [
    "sharuru",
@@ -2257,15 +2254,12 @@
   },
   "aliases": [
    "Dappo Rock, Rebellion Rock",
-   "Rock Phi Phap",
-   "Rock Phi Pháp",
    "Thoat Phap",
    "Thoát Pháp",
    "datsuhō rokku",
    "datsuhōrokku",
    "datuhō rokku",
    "datuhōrokku",
-   "rock phi phap",
    "thoat phap",
    "tuo fa",
    "tuofa",
@@ -2455,8 +2449,6 @@
    "romaji": "Inochi ni Kirawarete Iru."
   },
   "aliases": [
-   "Bi Su Song Ghet Bo",
-   "Bị Sự Sống Ghét Bỏ",
    "Hated By Life.",
    "Hated by Life Itself.",
    "Hiem",
@@ -2464,7 +2456,6 @@
    "Life hates us now.",
    "Menh",
    "Mệnh",
-   "bi su song ghet bo",
    "hiem",
    "inochi ni kirawa re te iru",
    "inochinikirawareteiru",
@@ -2705,11 +2696,8 @@
   },
   "aliases": [
    "Inferiority Superiority",
-   "Kem Coi Thi Da Sao",
-   "Kém Cỏi Thì Đã Sao",
    "Liet Dang Thuong Dang",
    "Liệt Đẳng Thượng Đẳng",
-   "kem coi thi da sao",
    "lie deng shang deng",
    "liedengshangdeng",
    "liet dang thuong dang",
@@ -2908,7 +2896,8 @@
    "kr": "Just Be Friends",
    "tw": "Just Be Friends",
    "cn": "Just Be Friends",
-   "romaji": "Just Be Friends"
+   "romaji": "Just Be Friends",
+   "vi": "Chúng ta chỉ là bạn"
   },
   "groupId": "vbs",
   "versions": {
@@ -3589,12 +3578,9 @@
   "aliases": [
    "Buriki's Dance",
    "Tin Plate Dance",
-   "Vu Dieu Nguoi Thiec",
-   "Vũ Điệu Người Thiếc",
    "buriki no dansu",
    "burikinodaeungseu",
    "burikinodansu",
-   "vu dieu nguoi thiec",
    "부리키노다응스"
   ],
   "groupId": "wxs",
@@ -3792,9 +3778,6 @@
    "romaji": "Sweet Magic"
   },
   "aliases": [
-   "Phep Thuat Ngot Ngao",
-   "Phép Thuật Ngọt Ngào",
-   "phep thuat ngot ngao",
    "suītomajikku",
    "suītomazikku",
    "스위트 매직"
@@ -4147,7 +4130,8 @@
    "kr": "Hand in Hand",
    "tw": "Hand in Hand",
    "cn": "Hand in Hand",
-   "romaji": "Hand in Hand"
+   "romaji": "Hand in Hand",
+   "vi": "Tay trong tay"
   },
   "aliases": [
    "Hand in Hand (Magical Mirai ver.)"
@@ -4530,7 +4514,8 @@
    "kr": "メルト",
    "tw": "メルト",
    "cn": "メルト",
-   "romaji": "Melt"
+   "romaji": "Melt",
+   "vi": "Tan chảy"
   },
   "aliases": [
    "meruto",
@@ -4741,14 +4726,13 @@
    "kr": "初音ミクの消失",
    "tw": "初音ミクの消失",
    "cn": "初音ミクの消失",
-   "romaji": "Hatsune Miku no Shoushitsu"
+   "romaji": "Hatsune Miku no Shoushitsu",
+   "vi": "Sự biến mất của Hatsune Miku"
   },
   "aliases": [
    "Hatsune Miku no Syoushitsu",
    "So Am",
-   "Su Bien Mat Cua Hatsune Miku",
    "Sơ Âm",
-   "Sự Biến Mất Của Hatsune Miku",
    "The Disappearance of Hatsune Miku",
    "Tieu That",
    "Tiêu Thất",
@@ -4760,7 +4744,6 @@
    "hatune miku no shōsitu",
    "hatunemikunoshōsitu",
    "so am",
-   "su bien mat cua hatsune miku",
    "tieu that",
    "xiao shi",
    "xiaoshi",
@@ -4859,7 +4842,8 @@
    "kr": "Blessing",
    "tw": "Blessing",
    "cn": "Blessing",
-   "romaji": "Blessing"
+   "romaji": "Blessing",
+   "vi": "Lời chúc"
   },
   "groupId": "vs",
   "versions": {
@@ -4964,7 +4948,8 @@
    "kr": "セカイはまだ始まってすらいない",
    "tw": "セカイはまだ始まってすらいない",
    "cn": "セカイはまだ始まってすらいない",
-   "romaji": "Sekai wa Mada Hajimatte Sura Inai"
+   "romaji": "Sekai wa Mada Hajimatte Sura Inai",
+   "vi": "Thế giới này nào đã thành hình?"
   },
   "aliases": [
    "The SEKAI Hasn’t Even Started Yet",
@@ -6046,7 +6031,8 @@
    "kr": "悔やむと書いてミライ",
    "tw": "悔やむと書いてミライ",
    "cn": "悔やむと書いてミライ",
-   "romaji": "Kuyamu to Kaite Mirai"
+   "romaji": "Kuyamu to Kaite Mirai",
+   "vi": "Viết nên tương lai bằng niềm hối tiếc"
   },
   "aliases": [
    "A Future Written as Regret",
@@ -6055,13 +6041,10 @@
    "Hối",
    "Thu",
    "Thư",
-   "Tuong Lai Viet Thanh Hoi Han",
-   "Tương Lai Viết Thành Hối Hận",
    "hoi",
    "kuyamu to kai te mirai",
    "kuyamutokaitemirai",
-   "thu",
-   "tuong lai viet thanh hoi han"
+   "thu"
   ],
   "groupId": "n25",
   "versions": {
@@ -6538,7 +6521,8 @@
    "kr": "ジャックポットサッドガール",
    "tw": "ジャックポットサッドガール",
    "cn": "ジャックポットサッドガール",
-   "romaji": "Jack Pot Sad Girl"
+   "romaji": "Jack Pot Sad Girl",
+   "vi": "Cô gái buồn trúng số độc đắc (?)"
   },
   "aliases": [
    "Jackpot Sad Girl",
@@ -6776,7 +6760,8 @@
    "kr": "needLe",
    "tw": "needLe",
    "cn": "needLe",
-   "romaji": "needLe"
+   "romaji": "needLe",
+   "vi": "needLe"
   },
   "groupId": "ln",
   "versions": {
@@ -7220,7 +7205,8 @@
    "kr": "ハロ／ハワユ",
    "tw": "ハロ／ハワユ",
    "cn": "ハロ／ハワユ",
-   "romaji": "Hello/How are you?"
+   "romaji": "Hello/How are you?",
+   "vi": "Chào cậu/Cậu thế nào rồi?"
   },
   "aliases": [
    "haro / hawayu",
@@ -7373,13 +7359,10 @@
    "Self-Inflicted Achromatic",
    "Self-Inflicted Colorless",
    "Tu Thuong Vo Sac",
-   "Tu Ton Thuong Vo Sac",
    "Tự Thương Vô Sắc",
-   "Tự Tổn Thương Vô Sắc",
    "ji kizu mushoku",
    "jikizumushoku",
    "tu thuong vo sac",
-   "tu ton thuong vo sac",
    "zi kizu mushoku",
    "zi shang wu se",
    "zikizumushoku",
@@ -7770,7 +7753,8 @@
    "kr": "フラジール",
    "tw": "フラジール",
    "cn": "フラジール",
-   "romaji": "Fragile"
+   "romaji": "Fragile",
+   "vi": "Dễ vỡ"
   },
   "aliases": [
    "furajīru",
@@ -8162,7 +8146,8 @@
    "kr": "ツギハギスタッカート",
    "tw": "ツギハギスタッカート",
    "cn": "ツギハギスタッカート",
-   "romaji": "Tsugihagi Staccato"
+   "romaji": "Tsugihagi Staccato",
+   "vi": "Chắp lại từng nhịp phách đã rơi"
   },
   "aliases": [
    "tsugihagisutakkāto",
@@ -8672,18 +8657,16 @@
    "kr": "独りんぼエンヴィー",
    "tw": "独りんぼエンヴィー",
    "cn": "独りんぼエンヴィー",
-   "romaji": "Hitorinbo Envy"
+   "romaji": "Hitorinbo Envy",
+   "vi": "Sự đố kỵ nhấn chìm trong nỗi cô đơn"
   },
   "aliases": [
    "Doc",
    "Solitary Envy",
    "Solitary Hide and Seek Envy",
-   "Su Do Ky Cua Ke Co Don",
-   "Sự Đố Kỵ Của Kẻ Cô Đơn",
    "doc",
    "doku rin bo envī",
    "dokurinboenvī",
-   "su do ky cua ke co don",
    "Độc"
   ],
   "groupId": "n25",
@@ -8919,15 +8902,13 @@
    "kr": "ウミユリ海底譚",
    "tw": "ウミユリ海底譚",
    "cn": "ウミユリ海底譚",
-   "romaji": "Umiyuri Kaitei Tan"
+   "romaji": "Umiyuri Kaitei Tan",
+   "vi": "Truyện kể của đoá huệ tây dưới lòng đại dương"
   },
   "aliases": [
-   "Hai Bach Hop Day Bien Dam",
    "Hai De Dam",
-   "Hải Bách Hợp Đáy Biển Đàm",
    "Hải Để Đàm",
    "Sea Lily Deep Sea Tale",
-   "hai bach hop day bien dam",
    "hai de dam",
    "hai di tan",
    "haiditan",
@@ -9144,13 +9125,11 @@
    "kr": "セカイ",
    "tw": "セカイ",
    "cn": "セカイ",
-   "romaji": "SEKAI"
+   "romaji": "SEKAI",
+   "vi": "SEKAI"
   },
   "aliases": [
-   "The Gioi",
-   "Thế Giới",
    "WORLD",
-   "the gioi",
    "세카이"
   ],
   "groupId": "special",
@@ -9333,9 +9312,6 @@
    "romaji": "Wah Wah World"
   },
   "aliases": [
-   "The Gioi Ron Ra",
-   "Thế Giới Rộn Rã",
-   "the gioi ron ra",
    "waawaawaarudo",
    "wāwāwārudo",
    "와아와아와아루도",
@@ -9710,13 +9686,10 @@
   },
   "aliases": [
    "Da Dot",
-   "Da Thoai Lua Doi",
-   "Dạ Thoại Lừa Dối",
    "Dạ Đốt",
    "Night Tales Deceive",
    "Night Talk Deceive",
    "da dot",
-   "da thoai lua doi",
    "ye duo",
    "yeduo",
    "夜咄"
@@ -10508,7 +10481,8 @@
    "kr": "恋愛裁判",
    "tw": "恋愛裁判",
    "cn": "恋愛裁判",
-   "romaji": "Ren'ai Saiban"
+   "romaji": "Ren'ai Saiban",
+   "vi": "Toà án tình yêu"
   },
   "aliases": [
    "Luyen Ai Tai Phan",
@@ -11167,7 +11141,8 @@
    "kr": "限りなく灰色へ",
    "tw": "限りなく灰色へ",
    "cn": "限りなく灰色へ",
-   "romaji": "Kagirinaku Haiiro e"
+   "romaji": "Kagirinaku Haiiro e",
+   "vi": "Ánh xám bạc gần nơi bàn tay"
   },
   "aliases": [
    "Han",
@@ -11392,7 +11367,8 @@
    "kr": "ドラマツルギー",
    "tw": "ドラマツルギー",
    "cn": "ドラマツルギー",
-   "romaji": "Dramaturgy"
+   "romaji": "Dramaturgy",
+   "vi": "Kịch nghệ"
   },
   "aliases": [
    "doramacheurugii",
@@ -11594,7 +11570,8 @@
    "kr": "乙女解剖",
    "tw": "乙女解剖",
    "cn": "乙女解剖",
-   "romaji": "Otome Kaibou"
+   "romaji": "Otome Kaibou",
+   "vi": "Giải phẫu thiếu nữ"
   },
   "aliases": [
    "At Nu Giai Phau",
@@ -11828,7 +11805,8 @@
    "kr": "青く駆けろ！",
    "tw": "青く駆けろ！",
    "cn": "青く駆けろ！",
-   "romaji": "Aoku Kakero!"
+   "romaji": "Aoku Kakero!",
+   "vi": "Chạy giữa trời xanh!"
   },
   "aliases": [
    "Aoku Kakero! (Marao Band Ver.)",
@@ -12011,7 +11989,8 @@
    "kr": "とても痛い痛がりたい",
    "tw": "とても痛い痛がりたい",
    "cn": "とても痛い痛がりたい",
-   "romaji": "Totemo Itai Itagaritai"
+   "romaji": "Totemo Itai Itagaritai",
+   "vi": "Nỗi đau chẳng thể tả xiết"
   },
   "aliases": [
    "Hurting for a Very Hurtful Pain",
@@ -12168,7 +12147,8 @@
    "kr": "威風堂々",
    "tw": "威風堂々",
    "cn": "威風堂々",
-   "romaji": "Ifuudoudou"
+   "romaji": "Ifuudoudou",
+   "vi": "Uy vũ đường đường"
   },
   "aliases": [
    "Pomp and Circumstance",
@@ -12436,7 +12416,8 @@
    "kr": "from Y to Y",
    "tw": "from Y to Y",
    "cn": "from Y to Y",
-   "romaji": "from Y to Y"
+   "romaji": "from Y to Y",
+   "vi": "Từ Y tới Y"
   },
   "groupId": "ln",
   "versions": {
@@ -12615,7 +12596,8 @@
    "kr": "霽れを待つ",
    "tw": "霽れを待つ",
    "cn": "霽れを待つ",
-   "romaji": "Hare o Matsu"
+   "romaji": "Hare o Matsu",
+   "vi": "Đợi chờ bầu trời trong xanh"
   },
   "aliases": [
    "Dai",
@@ -13270,7 +13252,8 @@
    "kr": "ECHO",
    "tw": "ECHO",
    "cn": "ECHO",
-   "romaji": "ECHO"
+   "romaji": "ECHO",
+   "vi": "Tiếng vọng"
   },
   "groupId": "vbs",
   "versions": {
@@ -13713,7 +13696,8 @@
    "kr": "幽霊東京",
    "tw": "幽霊東京",
    "cn": "幽霊東京",
-   "romaji": "Yuurei Tokyo"
+   "romaji": "Yuurei Tokyo",
+   "vi": "Bóng ma chốn Tokyo"
   },
   "aliases": [
    "you ling dong jing",
@@ -14400,17 +14384,15 @@
    "kr": "お気に召すまま",
    "tw": "お気に召すまま",
    "cn": "お気に召すまま",
-   "romaji": "Oki ni Mesu Mama"
+   "romaji": "Oki ni Mesu Mama",
+   "vi": "Tùy theo ý bạn"
   },
   "aliases": [
    "Okinimesumama",
    "Trieu",
    "Triệu",
-   "Tuy Theo Y Ban",
-   "Tùy Theo Ý Bạn",
    "okinimesumama",
    "trieu",
-   "tuy theo y ban",
    "마음에 드시는 대로"
   ],
   "groupId": "wxs",
@@ -14806,7 +14788,8 @@
    "kr": "愛されなくても君がいる",
    "tw": "愛されなくても君がいる",
    "cn": "愛されなくても君がいる",
-   "romaji": "Aisarenakute mo Kimi ga Iru"
+   "romaji": "Aisarenakute mo Kimi ga Iru",
+   "vi": "Vì cậu ở đây"
   },
   "aliases": [
    "Ai",
@@ -14953,7 +14936,8 @@
    "kr": "ヒビカセ",
    "tw": "ヒビカセ",
    "cn": "ヒビカセ",
-   "romaji": "Hibikase"
+   "romaji": "Hibikase",
+   "vi": "Vang vọng"
   },
   "aliases": [
    "Resonate",
@@ -15074,14 +15058,12 @@
    "jp": "千本桜",
    "en": "Senbonzakura",
    "tw": "千本桜",
-   "romaji": "Senbonzakura"
+   "romaji": "Senbonzakura",
+   "vi": "Ngàn cây hoa anh đào"
   },
   "aliases": [
    "A Thousand Cherry Blossoms",
-   "Nghin Cay Anh Dao",
-   "Nghìn Cây Anh Đào",
    "Thousand Cherry Trees",
-   "nghin cay anh dao",
    "qian ben ying",
    "qianbenying",
    "senbon sakura",
@@ -15216,7 +15198,8 @@
    "kr": "カトラリー",
    "tw": "カトラリー",
    "cn": "カトラリー",
-   "romaji": "cutlery"
+   "romaji": "cutlery",
+   "vi": "Dao nĩa"
   },
   "aliases": [
    "katorarii",
@@ -15421,7 +15404,8 @@
    "kr": "天使のクローバー",
    "tw": "天使のクローバー",
    "cn": "天使のクローバー",
-   "romaji": "Tenshi no Clover"
+   "romaji": "Tenshi no Clover",
+   "vi": "Cỏ bốn lá của thiên thần"
   },
   "aliases": [
    "Thien Su",
@@ -16665,7 +16649,8 @@
    "kr": "いかないで",
    "tw": "いかないで",
    "cn": "いかないで",
-   "romaji": "Ikanaide"
+   "romaji": "Ikanaide",
+   "vi": "Xin cậu đừng đi"
   },
   "aliases": [
    "Don't Go",
@@ -16854,7 +16839,8 @@
    "kr": "ロミオとシンデレラ",
    "tw": "ロミオとシンデレラ",
    "cn": "ロミオとシンデレラ",
-   "romaji": "Romeo to Cinderella"
+   "romaji": "Romeo to Cinderella",
+   "vi": "Romeo và nàng Lọ Lem"
   },
   "aliases": [
    "Romeo and Cinderella",
@@ -17118,7 +17104,8 @@
    "kr": "ポジティブ☆ダンスタイム",
    "tw": "ポジティブ☆ダンスタイム",
    "cn": "ポジティブ☆ダンスタイム",
-   "romaji": "Positive☆Dance Time"
+   "romaji": "Positive☆Dance Time",
+   "vi": "Tới giờ nhảy rồi!"
   },
   "aliases": [
    "Positive ☆ Dance Time",
@@ -17715,11 +17702,8 @@
   },
   "aliases": [
    "Bocca della Verita",
-   "Mieng Cua Su That",
-   "Miệng Của Sự Thật",
    "The Mouth of Truth",
-   "bokkaderaberita",
-   "mieng cua su that"
+   "bokkaderaberita"
   ],
   "groupId": "n25",
   "versions": {
@@ -17889,7 +17873,8 @@
    "kr": "シネマ",
    "tw": "シネマ",
    "cn": "シネマ",
-   "romaji": "Cinema"
+   "romaji": "Cinema",
+   "vi": "Rạp phim"
   },
   "aliases": [
    "shinema",
@@ -18114,11 +18099,8 @@
    "romaji": "TONDEMO-WONDERZ"
   },
   "aliases": [
-   "Ky Quan Khong Tuong",
-   "Kỳ Quan Không Tưởng",
    "Tondemo Wonderz",
    "Unthinkable Wonders",
-   "ky quan khong tuong",
    "toeungdemowaeungdaajeu",
    "tondemowandāzu",
    "토응데모와응다아즈",
@@ -18532,7 +18514,8 @@
    "kr": "ビターチョコデコレーション",
    "tw": "ビターチョコデコレーション",
    "cn": "ビターチョコデコレーション",
-   "romaji": "Bitter Choco Decoration"
+   "romaji": "Bitter Choco Decoration",
+   "vi": "Món đồ trang trí mang hương đắng"
   },
   "aliases": [
    "Bitter Chocolate Decoration",
@@ -18806,7 +18789,8 @@
    "kr": "フロムトーキョー",
    "tw": "フロムトーキョー",
    "cn": "フロムトーキョー",
-   "romaji": "From Tokyo"
+   "romaji": "From Tokyo",
+   "vi": "Từ Tokyo"
   },
   "aliases": [
    "furomutōkyō",
@@ -19046,7 +19030,8 @@
    "kr": "「１」",
    "tw": "「１」",
    "cn": "「１」",
-   "romaji": "\"1\""
+   "romaji": "\"1\"",
+   "vi": "1 (Một)"
   },
   "aliases": [
    "\"１\"",
@@ -19479,7 +19464,8 @@
    "kr": "テレキャスタービーボーイ",
    "tw": "テレキャスタービーボーイ",
    "cn": "テレキャスタービーボーイ",
-   "romaji": "Telecaster B-Boy"
+   "romaji": "Telecaster B-Boy",
+   "vi": "Telecaster b boy"
   },
   "aliases": [
    "terekyaseutaabiiboui",
@@ -19687,17 +19673,15 @@
    "kr": "六兆年と一夜物語",
    "tw": "六兆年と一夜物語",
    "cn": "六兆年と一夜物語",
-   "romaji": "Rokuchounen to Ichiya Monogatari"
+   "romaji": "Rokuchounen to Ichiya Monogatari",
+   "vi": "Từ 6 ngàn tỉ năm đến câu chuyện một đêm"
   },
   "aliases": [
    "A Tale of Six Trillion Years and a Night",
-   "Cau Chuyen 6 Nghin Ty Nam Va Mot Dem",
-   "Câu Chuyện 6 Nghìn Tỷ Năm Và Một Đêm",
    "Luc Trieu Nien",
    "Lục Triệu Niên",
    "Nhat Da Vat Ngu",
    "Nhất Dạ Vật Ngữ",
-   "cau chuyen 6 nghin ty nam va mot dem",
    "liu zhao nian",
    "liuzhaonian",
    "luc trieu nien",
@@ -20268,11 +20252,6 @@
    "cn": "KING",
    "romaji": "KING"
   },
-  "aliases": [
-   "Nha Vua",
-   "Nhà Vua",
-   "nha vua"
-  ],
   "groupId": "wxs",
   "versions": {
    "virtual": {
@@ -20486,15 +20465,13 @@
    "kr": "夜に駆ける",
    "tw": "夜に駆ける",
    "cn": "夜に駆ける",
-   "romaji": "Yoru ni Kakeru"
+   "romaji": "Yoru ni Kakeru",
+   "vi": "Hoà mình cùng màn đêm"
   },
   "aliases": [
-   "Chay Vao Man Dem",
-   "Chạy Vào Màn Đêm",
    "Da",
    "Dạ",
    "Racing into the Night",
-   "chay vao man dem",
    "da",
    "yorunikakeru"
   ],
@@ -20940,10 +20917,7 @@
    "romaji": "Gunjou Sanka"
   },
   "aliases": [
-   "Bai Ca Mau Xanh Lam",
-   "Bài Ca Màu Xanh Lam",
    "Ultramarine Hymn",
-   "bai ca mau xanh lam",
    "gunjō sanka",
    "gunjōsanka",
    "qun qing zan ge",
@@ -21242,16 +21216,14 @@
    "kr": "再生",
    "tw": "再生",
    "cn": "再生",
-   "romaji": "Saisei"
+   "romaji": "Saisei",
+   "vi": "Tái sinh"
   },
   "aliases": [
    "Resuscitation",
    "Tai Sanh",
-   "Tai Sinh",
    "Tái Sanh",
-   "Tái Sinh",
    "tai sanh",
-   "tai sinh",
    "zai sheng",
    "zaisheng",
    "재생"
@@ -21486,7 +21458,8 @@
    "kr": "トラフィック・ジャム",
    "tw": "トラフィック・ジャム",
    "cn": "トラフィック・ジャム",
-   "romaji": "Traffic Jam"
+   "romaji": "Traffic Jam",
+   "vi": "Kẹt xe"
   },
   "aliases": [
    "torafikku･jamu",
@@ -22494,7 +22467,8 @@
    "kr": "ray",
    "tw": "ray",
    "cn": "ray",
-   "romaji": "ray"
+   "romaji": "ray",
+   "vi": "Tia sáng"
   },
   "groupId": "ln",
   "versions": {
@@ -22646,12 +22620,9 @@
    "romaji": "Kanadetomosusora"
   },
   "aliases": [
-   "Bau Troi Tau Len Cung Em",
-   "Bầu Trời Tấu Lên Cùng Em",
    "Kanade Tomosu Sora",
    "Melody-lit Sky",
    "Music to Light the Sky",
-   "bau troi tau len cung em",
    "kanadetomoseusora",
    "카나데토모스소라"
   ],
@@ -23132,18 +23103,16 @@
    "kr": "だれかの心臓になれたなら",
    "tw": "だれかの心臓になれたなら",
    "cn": "だれかの心臓になれたなら",
-   "romaji": "Dareka no Shinzou ni Nareta Nara"
+   "romaji": "Dareka no Shinzou ni Nareta Nara",
+   "vi": "Tớ muốn bóng hình mình hiện diện trong tim cậu"
   },
   "aliases": [
-   "Gia Nhu Co The Tro Thanh Trai Tim Cua Ai Do",
-   "Giá Như Có Thể Trở Thành Trái Tim Của Ai Đó",
    "If I Could Become Someone's Heart",
    "dare ka no shinzō ni nare ta nara",
    "dare ka no sinzō ni nare ta nara",
    "dareka no sinzou ni nareta nara",
    "darekanoshinzōninaretanara",
    "darekanosinzōninaretanara",
-   "gia nhu co the tro thanh trai tim cua ai do",
    "xin zang",
    "xinzang",
    "心脏",
@@ -23620,7 +23589,8 @@
    "kr": "心拍数♯0822",
    "tw": "心拍数♯0822",
    "cn": "心拍数♯0822",
-   "romaji": "Shinpakusuu #0822"
+   "romaji": "Shinpakusuu #0822",
+   "vi": "Nhịp đập #0822"
   },
   "aliases": [
    "Heart Rate #0822",
@@ -24014,7 +23984,8 @@
    "kr": "マシュマリー",
    "tw": "マシュマリー",
    "cn": "マシュマリー",
-   "romaji": "Marshmary"
+   "romaji": "Marshmary",
+   "vi": "Marshmary"
   },
   "aliases": [
    "masfumarī",
@@ -24213,13 +24184,10 @@
   "aliases": [
    "Nonsense Literature",
    "Van Hoc",
-   "Van Hoc Vo Nghia",
    "Văn Học",
-   "Văn Học Vô Nghĩa",
    "nansensu bungaku",
    "nansensubungaku",
    "van hoc",
-   "van hoc vo nghia",
    "wen xue",
    "wenxue",
    "文学",
@@ -25900,15 +25868,12 @@
    "Girl Spirit",
    "Spirit Girl",
    "Thieu Nu",
-   "Thieu Nu Ray",
-   "Thiếu Nữ Ray",
    "Thiểu Nữ",
    "shao nü",
    "shaonü",
    "shōjo rei",
    "shōjorei",
    "thieu nu",
-   "thieu nu ray",
    "少女",
    "少女Rei",
    "소녀 레이"
@@ -26127,10 +26092,7 @@
    "romaji": "Villain"
   },
   "aliases": [
-   "Ke Phan Dien",
-   "Kẻ Phản Diện",
    "Villan",
-   "ke phan dien",
    "viran",
    "빌런"
   ],
@@ -26955,7 +26917,8 @@
    "kr": "いーあるふぁんくらぶ",
    "tw": "いーあるふぁんくらぶ",
    "cn": "いーあるふぁんくらぶ",
-   "romaji": "Yī Èr Fanclub"
+   "romaji": "Yī Èr Fanclub",
+   "vi": "Hội fan Wo Ai Ni"
   },
   "aliases": [
    "1, 2 Fanclub",
@@ -29502,7 +29465,8 @@
    "kr": "心予報",
    "tw": "心予報",
    "cn": "心予報",
-   "romaji": "Kokoro Yohou"
+   "romaji": "Kokoro Yohou",
+   "vi": "Dự báo con tim"
   },
   "aliases": [
    "Tam Du Bao",
@@ -29683,7 +29647,8 @@
    "kr": "ノマド",
    "tw": "ノマド",
    "cn": "ノマド",
-   "romaji": "Nomad"
+   "romaji": "Nomad",
+   "vi": "Du mục"
   },
   "aliases": [
    "nomado",
@@ -30056,7 +30021,8 @@
    "kr": "悪ノ召使",
    "tw": "悪ノ召使",
    "cn": "悪ノ召使",
-   "romaji": "Aku no Meshitsukai"
+   "romaji": "Aku no Meshitsukai",
+   "vi": "Đầy tớ của Ác quỷ"
   },
   "aliases": [
    "Ac",
@@ -31555,12 +31521,9 @@
    "romaji": "Ghost Rule"
   },
   "aliases": [
-   "Quy Tac Cua Bong Ma",
-   "Quy Tắc Của Bóng Ma",
    "gouseutoruuru",
    "gōsuto rūru",
    "gōsutorūru",
-   "quy tac cua bong ma",
    "幽灵法则",
    "고스트 룰",
    "고우스토루우루"
@@ -32410,7 +32373,8 @@
    "kr": "うっせぇわ",
    "tw": "うっせぇわ",
    "cn": "うっせぇわ",
-   "romaji": "Usseewa"
+   "romaji": "Usseewa",
+   "vi": "CÂM MIỆNG!!"
   },
   "aliases": [
    "Shut Up",
@@ -33432,17 +33396,15 @@
    "kr": "雨とペトラ",
    "tw": "雨とペトラ",
    "cn": "雨とペトラ",
-   "romaji": "Ame to Petra"
+   "romaji": "Ame to Petra",
+   "vi": "Cơn mưa và thành Pê tra"
   },
   "aliases": [
-   "Con Mua Va Petra",
-   "Cơn Mưa Và Petra",
    "Rain ＆ Petora",
    "Vu",
    "Vũ",
    "ame to pe tora",
    "ametopetora",
-   "con mua va petra",
    "vu",
    "雨与佩特拉"
   ],
@@ -33625,7 +33587,8 @@
    "kr": "イフ",
    "tw": "イフ",
    "cn": "イフ",
-   "romaji": "IF"
+   "romaji": "IF",
+   "vi": "Nếu như"
   },
   "aliases": [
    "ifu",
@@ -33858,7 +33821,8 @@
    "kr": "星空のメロディー",
    "tw": "星空のメロディー",
    "cn": "星空のメロディー",
-   "romaji": "Hoshizora no Melody"
+   "romaji": "Hoshizora no Melody",
+   "vi": "Âm hưởng trời sao"
   },
   "aliases": [
    "Tinh Khong",
@@ -34603,7 +34567,8 @@
    "kr": "ルカルカ★ナイトフィーバー",
    "tw": "ルカルカ★ナイトフィーバー",
    "cn": "ルカルカ★ナイトフィーバー",
-   "romaji": "Luka Luka★Night Fever"
+   "romaji": "Luka Luka★Night Fever",
+   "vi": "Luka Luka★Night Fever"
   },
   "aliases": [
    "ruka ruka ★ naito fībā",
@@ -35649,7 +35614,8 @@
    "kr": "千年の独奏歌",
    "tw": "千年の独奏歌",
    "cn": "千年の独奏歌",
-   "romaji": "Sennen no Dokusouka"
+   "romaji": "Sennen no Dokusouka",
+   "vi": "Khúc hát ngàn năm"
   },
   "aliases": [
    "A Thousand Years Solo",
@@ -36188,7 +36154,8 @@
    "kr": "ロストエンファウンド",
    "tw": "ロストエンファウンド",
    "cn": "ロストエンファウンド",
-   "romaji": "Lost and Found"
+   "romaji": "Lost and Found",
+   "vi": "Kiếm và tìm"
   },
   "aliases": [
    "rosutoenfaundo",
@@ -36470,7 +36437,8 @@
    "kr": "Goodbye",
    "tw": "Goodbye",
    "cn": "Goodbye",
-   "romaji": "Goodbye"
+   "romaji": "Goodbye",
+   "vi": "Tạm biệt"
   },
   "groupId": "vs",
   "versions": {
@@ -36898,7 +36866,8 @@
    "kr": "アイデンティティ",
    "tw": "アイデンティティ",
    "cn": "アイデンティティ",
-   "romaji": "Identity"
+   "romaji": "Identity",
+   "vi": "Bản sắc"
   },
   "aliases": [
    "aidenchichi",
@@ -37531,7 +37500,8 @@
    "kr": "Journey",
    "tw": "Journey",
    "cn": "Journey",
-   "romaji": "Journey"
+   "romaji": "Journey",
+   "vi": "Hành trình"
   },
   "groupId": "special",
   "versions": {
@@ -38591,7 +38561,8 @@
   "title": {
    "jp": "アサガオの散る頃に",
    "en": "When the Morning Glory Falls",
-   "romaji": "Asagao no Chiru Koro ni"
+   "romaji": "Asagao no Chiru Koro ni",
+   "vi": "Khi đoá triêu nhan lụi tàn trong ánh nắng"
   },
   "aliases": [
    "Khoanh",
@@ -39750,10 +39721,7 @@
    "romaji": "BUG"
   },
   "aliases": [
-   "Loi",
-   "Lỗi",
    "bagu",
-   "loi",
    "바구",
    "버그"
   ],
@@ -40388,7 +40356,8 @@
    "kr": "DREAM PLACE",
    "tw": "DREAM PLACE",
    "cn": "DREAM PLACE",
-   "romaji": "DREAM PLACE"
+   "romaji": "DREAM PLACE",
+   "vi": "NƠI HẰNG MƠ ƯỚC"
   },
   "groupId": "mmj",
   "versions": {
@@ -40892,7 +40861,8 @@
    "kr": "夜もすがら君想ふ",
    "tw": "夜もすがら君想ふ",
    "cn": "夜もすがら君想ふ",
-   "romaji": "Yomosugara Kimi Omou"
+   "romaji": "Yomosugara Kimi Omou",
+   "vi": "Suốt đêm dài, tớ nhớ về cậu"
   },
   "aliases": [
    "All Night Thinking of You",
@@ -41247,7 +41217,8 @@
    "kr": "てらてら",
    "tw": "てらてら",
    "cn": "てらてら",
-   "romaji": "Teratera"
+   "romaji": "Teratera",
+   "vi": "KHOE KHOANG"
   },
   "aliases": [
    "번질번질",
@@ -41448,7 +41419,8 @@
    "kr": "深海少女",
    "tw": "深海少女",
    "cn": "深海少女",
-   "romaji": "Shinkai Shoujo"
+   "romaji": "Shinkai Shoujo",
+   "vi": "Cô gái biển sâu"
   },
   "aliases": [
    "Deep Sea Girl",
@@ -41650,7 +41622,8 @@
    "kr": "the WALL",
    "tw": "the WALL",
    "cn": "the WALL",
-   "romaji": "the WALL"
+   "romaji": "the WALL",
+   "vi": "Bức tường"
   },
   "groupId": "ln",
   "versions": {
@@ -41852,10 +41825,7 @@
    "romaji": "Rabuka?"
   },
   "aliases": [
-   "Ca Nham Mang Xep?",
-   "Cá Nhám Mang Xếp?",
    "Is it Love?",
-   "ca nham mang xep?",
    "rabuka ?",
    "rabuka？",
    "라부카？",
@@ -42056,7 +42026,8 @@
    "kr": "星屑ユートピア",
    "tw": "星屑ユートピア",
    "cn": "星屑ユートピア",
-   "romaji": "Hoshikuzu Utopia"
+   "romaji": "Hoshikuzu Utopia",
+   "vi": "Lý Tưởng Giới đầy phép màu"
   },
   "aliases": [
    "Tinh Tiet",
@@ -42187,7 +42158,8 @@
    "kr": "帝国少女",
    "tw": "帝国少女",
    "cn": "帝国少女",
-   "romaji": "Teikoku Shoujo"
+   "romaji": "Teikoku Shoujo",
+   "vi": "Hoàng Nữ"
   },
   "aliases": [
    "De Quoc Thieu Nu",
@@ -42483,7 +42455,8 @@
    "kr": "パラソルサイダー",
    "tw": "パラソルサイダー",
    "cn": "パラソルサイダー",
-   "romaji": "Parasol Cider"
+   "romaji": "Parasol Cider",
+   "vi": "Soda táo dưới tán dù"
   },
   "aliases": [
    "parasoru saidā",
@@ -42793,7 +42766,8 @@
    "kr": "YY",
    "tw": "YY",
    "cn": "YY",
-   "romaji": "YY"
+   "romaji": "YY",
+   "vi": "YY"
   },
   "groupId": "vbs",
   "versions": {
@@ -42989,7 +42963,8 @@
    "kr": "仮死化",
    "tw": "仮死化",
    "cn": "仮死化",
-   "romaji": "Kashika"
+   "romaji": "Kashika",
+   "vi": "Ngủ đông (?)"
   },
   "aliases": [
    "Into Suspended Animation",
@@ -43214,9 +43189,6 @@
    "romaji": "Non-breath oblige"
   },
   "aliases": [
-   "Nghia Vu Khong Tho",
-   "Nghĩa Vụ Không Thở",
-   "nghia vu khong tho",
    "nonburesu･oburīju"
   ],
   "groupId": "n25",
@@ -43396,7 +43368,8 @@
    "kr": "ロンリーユニバース",
    "tw": "ロンリーユニバース",
    "cn": "ロンリーユニバース",
-   "romaji": "Lonely Universe"
+   "romaji": "Lonely Universe",
+   "vi": "Vũ trụ cô đơn"
   },
   "aliases": [
    "roeungriiyunibaaseu",
@@ -43577,7 +43550,8 @@
    "kr": "泥中に咲く",
    "tw": "泥中に咲く",
    "cn": "泥中に咲く",
-   "romaji": "Deichuu ni Saku"
+   "romaji": "Deichuu ni Saku",
+   "vi": "Đua nở giữa đống bùn lầy"
   },
   "aliases": [
    "Blooming in the Mud",
@@ -44227,7 +44201,8 @@
    "kr": "それでもいいんだよ",
    "tw": "それでもいいんだよ",
    "cn": "それでもいいんだよ",
-   "romaji": "Soredemo iin da yo"
+   "romaji": "Soredemo iin da yo",
+   "vi": "Dẫu thế, vẫn ổn mà"
   },
   "aliases": [
    "Even so, it's okay",
@@ -44650,13 +44625,11 @@
    "kr": "フォニイ",
    "tw": "フォニイ",
    "cn": "フォニイ",
-   "romaji": "phony"
+   "romaji": "phony",
+   "vi": "Giả tạo/dối gian"
   },
   "aliases": [
-   "Ke Gia Tao",
-   "Kẻ Giả Tạo",
-   "fonii",
-   "ke gia tao"
+   "fonii"
   ],
   "groupId": "n25",
   "versions": {
@@ -45031,7 +45004,8 @@
    "kr": "こちら、幸福安心委員会です。",
    "tw": "こちら、幸福安心委員会です。",
    "cn": "こちら、幸福安心委員会です。",
-   "romaji": "Kochira, Koufuku Anshin Iinkai Desu."
+   "romaji": "Kochira, Koufuku Anshin Iinkai Desu.",
+   "vi": "Đây là Ủy ban về hạnh phúc và sự an tâm (?)"
   },
   "aliases": [
    "Hanh Phuoc An Tam Uy Vien Hoi",
@@ -45335,7 +45309,8 @@
    "kr": "気まぐれメルシィ",
    "tw": "気まぐれメルシィ",
    "cn": "気まぐれメルシィ",
-   "romaji": "Kimagure Mercy"
+   "romaji": "Kimagure Mercy",
+   "vi": "Sự khoan dung tùy hứng (?)"
   },
   "aliases": [
    "Whimsical Mercy",
@@ -45505,7 +45480,8 @@
    "kr": "星空オーケストラ",
    "tw": "星空オーケストラ",
    "cn": "星空オーケストラ",
-   "romaji": "Hoshizora Orchestra"
+   "romaji": "Hoshizora Orchestra",
+   "vi": "Dàn nhạc trời sao"
   },
   "aliases": [
    "Starry Sky Orchestra",
@@ -46119,7 +46095,8 @@
    "kr": "Hello, Worker",
    "tw": "Hello, Worker",
    "cn": "Hello, Worker",
-   "romaji": "Hello, Worker"
+   "romaji": "Hello, Worker",
+   "vi": "Chào nhé, người đi làm"
   },
   "aliases": [
    "Hello,Woker"
@@ -46631,14 +46608,11 @@
    "Nhuoc",
    "Nhược",
    "Thien",
-   "Thien Nhuoc",
    "Thiên",
-   "Thiên Nhược",
    "nhuoc",
    "ten no jaku",
    "tennojaku",
    "thien",
-   "thien nhuoc",
    "천성의 약함"
   ],
   "groupId": "ln",
@@ -46847,7 +46821,8 @@
   "title": {
    "jp": "どんな結末がお望みだい？",
    "en": "What Sort of Ending Are You Wishing For?",
-   "romaji": "Donna Ketsumatsu ga Onozomi dai?"
+   "romaji": "Donna Ketsumatsu ga Onozomi dai?",
+   "vi": "Đâu là cái kết bạn hằng mong?"
   },
   "aliases": [
    "Ket Mat",
@@ -47469,7 +47444,8 @@
    "kr": "それがあなたの幸せとしても",
    "tw": "それがあなたの幸せとしても",
    "cn": "それがあなたの幸せとしても",
-   "romaji": "Sore ga Anata no Shiawase to Shite mo"
+   "romaji": "Sore ga Anata no Shiawase to Shite mo",
+   "vi": "Ngay cả khi, điều đó khiến cậu hạnh phúc..."
   },
   "aliases": [
    "Even If It's Your Happiness",
@@ -47927,7 +47903,8 @@
    "kr": "p.h.",
    "tw": "p.h.",
    "cn": "p.h.",
-   "romaji": "p.h."
+   "romaji": "p.h.",
+   "vi": "p.h."
   },
   "groupId": "vs",
   "versions": {
@@ -48404,10 +48381,10 @@
    "kr": "ザムザ",
    "tw": "ザムザ",
    "cn": "ザムザ",
-   "romaji": "Samsa"
+   "romaji": "Samsa",
+   "vi": "Vòng hồi luân"
   },
   "aliases": [
-   "Zamsa",
    "jamuja",
    "zamuza",
    "자무자",
@@ -49360,7 +49337,8 @@
    "kr": "1925",
    "tw": "1925",
    "cn": "1925",
-   "romaji": "1925"
+   "romaji": "1925",
+   "vi": "1925.0"
   },
   "aliases": [
    "1925 memorial track",
@@ -49520,7 +49498,8 @@
    "kr": "おこちゃま戦争",
    "tw": "おこちゃま戦争",
    "cn": "おこちゃま戦争",
-   "romaji": "Okochama Sensou"
+   "romaji": "Okochama Sensou",
+   "vi": "Cuộc cãi vã của đám trẻ con"
   },
   "aliases": [
    "Childish War",
@@ -50242,7 +50221,8 @@
    "kr": "夜明けと蛍",
    "tw": "夜明けと蛍",
    "cn": "夜明けと蛍",
-   "romaji": "Yoake to Hotaru"
+   "romaji": "Yoake to Hotaru",
+   "vi": "Bình minh và đom đóm (?)"
   },
   "aliases": [
    "Da Minh",
@@ -50364,7 +50344,8 @@
    "kr": "ココロ",
    "tw": "ココロ",
    "cn": "ココロ",
-   "romaji": "Kokoro"
+   "romaji": "Kokoro",
+   "vi": "Con tim"
   },
   "aliases": [
    "Heart",
@@ -50866,7 +50847,8 @@
    "kr": "ひつじがいっぴき",
    "tw": "ひつじがいっぴき",
    "cn": "ひつじがいっぴき",
-   "romaji": "Hitsuji ga Ippiki"
+   "romaji": "Hitsuji ga Ippiki",
+   "vi": "Một chú cừu"
   },
   "aliases": [
    "A Lone Sheep",
@@ -51312,7 +51294,8 @@
    "kr": "Decade",
    "tw": "Decade",
    "cn": "Decade",
-   "romaji": "Decade"
+   "romaji": "Decade",
+   "vi": "Thập kỷ"
   },
   "groupId": "vs",
   "versions": {
@@ -51433,7 +51416,8 @@
    "kr": "Booo!",
    "tw": "Booo!",
    "cn": "Booo!",
-   "romaji": "Booo!"
+   "romaji": "Booo!",
+   "vi": "Booo!"
   },
   "groupId": "mmj",
   "versions": {
@@ -51638,7 +51622,8 @@
    "kr": "アトラクトライト",
    "tw": "アトラクトライト",
    "cn": "アトラクトライト",
-   "romaji": "Attract Light"
+   "romaji": "Attract Light",
+   "vi": "Ánh sáng mê đắm"
   },
   "aliases": [
    "atorakutoraito",
@@ -52016,7 +52001,8 @@
    "kr": "快晴",
    "tw": "快晴",
    "cn": "快晴",
-   "romaji": "Kaisei"
+   "romaji": "Kaisei",
+   "vi": "Trời quang"
   },
   "aliases": [
    "Khoai Tinh",
@@ -52217,7 +52203,8 @@
    "kr": "箱庭のコラル",
    "tw": "箱庭のコラル",
    "cn": "箱庭のコラル",
-   "romaji": "Hakoniwa no Coral"
+   "romaji": "Hakoniwa no Coral",
+   "vi": "Cây san hô trong khu vườn nhỏ"
   },
   "aliases": [
    "Coral of the Miniature Garden",
@@ -52959,9 +52946,6 @@
   "aliases": [
    "Dark Hot Pot!!!!",
    "Night Stew!!!!",
-   "Noi Lau Bong Dem",
-   "Nồi Lẩu Bóng Đêm",
-   "noi lau bong dem",
    "yami nabe !!!!",
    "야미나베!!!!"
   ],
@@ -53455,7 +53439,8 @@
    "kr": "Mr. Showtime",
    "tw": "Mr. Showtime",
    "cn": "Mr. Showtime",
-   "romaji": "Mr. Showtime"
+   "romaji": "Mr. Showtime",
+   "vi": "Ông hoàng sân khấu"
   },
   "groupId": "wxs",
   "versions": {
@@ -54047,7 +54032,8 @@
    "kr": "METEOR",
    "tw": "METEOR",
    "cn": "METEOR",
-   "romaji": "METEOR"
+   "romaji": "METEOR",
+   "vi": "SAO BĂNG"
   },
   "aliases": [
    "ミーティア",
@@ -54177,7 +54163,8 @@
    "kr": "Where shall we go?",
    "tw": "Where shall we go?",
    "cn": "Where shall we go?",
-   "romaji": "Where shall we go?"
+   "romaji": "Where shall we go?",
+   "vi": "Mình đi đâu nhỉ"
   },
   "groupId": "vs",
   "versions": {
@@ -54297,7 +54284,8 @@
    "kr": "glow",
    "tw": "glow",
    "cn": "glow",
-   "romaji": "glow"
+   "romaji": "glow",
+   "vi": "toả sáng"
   },
   "groupId": "ln",
   "versions": {
@@ -54471,7 +54459,8 @@
    "kr": "とても素敵な六月でした",
    "tw": "とても素敵な六月でした",
    "cn": "とても素敵な六月でした",
-   "romaji": "Totemo Suteki na Rokugatsu Deshita"
+   "romaji": "Totemo Suteki na Rokugatsu Deshita",
+   "vi": "Tháng Sáu ấy tuyệt vời biết bao"
   },
   "aliases": [
    "It was a very beautiful June",
@@ -54905,7 +54894,8 @@
    "kr": "スノーマン",
    "tw": "スノーマン",
    "cn": "スノーマン",
-   "romaji": "Snowman"
+   "romaji": "Snowman",
+   "vi": "Người tuyết"
   },
   "aliases": [
    "seunoumaeung",
@@ -55204,7 +55194,8 @@
    "kr": "演劇",
    "tw": "演劇",
    "cn": "演劇",
-   "romaji": "Engeki"
+   "romaji": "Engeki",
+   "vi": "Kịch"
   },
   "aliases": [
    "Dien Kich",
@@ -56307,7 +56298,8 @@
    "kr": "命ばっかり",
    "tw": "命ばっかり",
    "cn": "命ばっかり",
-   "romaji": "Inochi Bakkari"
+   "romaji": "Inochi Bakkari",
+   "vi": "Đời là thế"
   },
   "aliases": [
    "Just Life",
@@ -56903,7 +56895,8 @@
    "kr": "白い雪のプリンセスは",
    "tw": "白い雪のプリンセスは",
    "cn": "白い雪のプリンセスは",
-   "romaji": "Shiroi Yuki no Princess wa"
+   "romaji": "Shiroi Yuki no Princess wa",
+   "vi": "Công chúa Bạch Tuyết chính là..."
   },
   "aliases": [
    "Bach",
@@ -57132,7 +57125,8 @@
    "kr": "リアライズ",
    "tw": "リアライズ",
    "cn": "リアライズ",
-   "romaji": "Realize"
+   "romaji": "Realize",
+   "vi": "Nhận ra"
   },
   "aliases": [
    "Realise",
@@ -57479,7 +57473,8 @@
    "kr": "心做し",
    "tw": "心做し",
    "cn": "心做し",
-   "romaji": "Kokoronashi"
+   "romaji": "Kokoronashi",
+   "vi": "Có lẽ..."
   },
   "aliases": [
    "Somehow",
@@ -58480,7 +58475,8 @@
    "kr": "恋は戦争",
    "tw": "恋は戦争",
    "cn": "恋は戦争",
-   "romaji": "Koi wa Sensou"
+   "romaji": "Koi wa Sensou",
+   "vi": "Tình yêu là chiến tranh"
   },
   "aliases": [
    "EAGER LOVE REVENGE",
@@ -58916,7 +58912,8 @@
    "kr": "すきなことだけでいいです",
    "tw": "すきなことだけでいいです",
    "cn": "すきなことだけでいいです",
-   "romaji": "Suki na Koto Dake de ii Desu"
+   "romaji": "Suki na Koto Dake de ii Desu",
+   "vi": "Những gì tôi muốn ắt là những gì tôi thích"
   },
   "aliases": [
    "All You Need Are The Things You Like",
@@ -59515,7 +59512,8 @@
    "kr": "天樂",
    "tw": "天樂",
    "cn": "天樂",
-   "romaji": "Tengaku"
+   "romaji": "Tengaku",
+   "vi": "Khúc nhạc thiên đường/Thiên khúc (?)"
   },
   "aliases": [
    "Music of Heaven",
@@ -59862,7 +59860,8 @@
    "kr": "チームメイト",
    "tw": "チームメイト",
    "cn": "チームメイト",
-   "romaji": "Teammate"
+   "romaji": "Teammate",
+   "vi": "Đồng đội"
   },
   "aliases": [
    "chiimumeito",
@@ -60037,7 +60036,8 @@
    "kr": "星を繋ぐ",
    "tw": "星を繋ぐ",
    "cn": "星を繋ぐ",
-   "romaji": "Hoshi o Tsunagu"
+   "romaji": "Hoshi o Tsunagu",
+   "vi": "Kết nối những vì sao"
   },
   "aliases": [
    "Connect the star",
@@ -60223,7 +60223,8 @@
    "kr": "我儘姫",
    "tw": "我儘姫",
    "cn": "我儘姫",
-   "romaji": "Wagamama Hime"
+   "romaji": "Wagamama Hime",
+   "vi": "Nàng công chúa ích kỷ"
   },
   "aliases": [
    "Spoiled princess",
@@ -60371,7 +60372,8 @@
    "kr": "悪役にキスシーンを",
    "tw": "悪役にキスシーンを",
    "cn": "悪役にキスシーンを",
-   "romaji": "Akuyaku ni Kiss Scene o"
+   "romaji": "Akuyaku ni Kiss Scene o",
+   "vi": "Cảnh hôn dành riêng cho kẻ phản diện"
   },
   "aliases": [
    "A Kiss Scene for The Villain",
@@ -61218,7 +61220,8 @@
    "kr": "purpose",
    "tw": "purpose",
    "cn": "purpose",
-   "romaji": "purpose"
+   "romaji": "purpose",
+   "vi": "Mục đích"
   },
   "groupId": "ln",
   "versions": {
@@ -61420,7 +61423,8 @@
    "kr": "トワイライトライト",
    "tw": "トワイライトライト",
    "cn": "トワイライトライト",
-   "romaji": "Twilight Light"
+   "romaji": "Twilight Light",
+   "vi": "Ánh chạng vạng"
   },
   "aliases": [
    "towairaitoraito",
@@ -61624,12 +61628,9 @@
   "aliases": [
    "Than",
    "Thần",
-   "Tua Nhu Than Linh",
-   "Tựa Như Thần Linh",
    "kami ppoi na",
    "kamippoina",
    "than",
-   "tua nhu than linh",
    "像神一样呐",
    "신 같네"
   ],
@@ -62124,8 +62125,6 @@
    "romaji": "Hatsune Miku no Gekishou"
   },
   "aliases": [
-   "Khuc Hat Kich Liet Cua Hatsune Miku",
-   "Khúc Hát Kịch Liệt Của Hatsune Miku",
    "Kich Xuong",
    "Kích Xướng",
    "Miku's Singing Passion",
@@ -62138,7 +62137,6 @@
    "hatune miku no gekishou",
    "ji chang",
    "jichang",
-   "khuc hat kich liet cua hatsune miku",
    "kich xuong",
    "so am",
    "初音",
@@ -62241,7 +62239,8 @@
    "kr": "Dear",
    "tw": "Dear",
    "cn": "Dear",
-   "romaji": "Dear"
+   "romaji": "Dear",
+   "vi": "Thân gửi"
   },
   "groupId": "vs",
   "versions": {
@@ -62337,7 +62336,8 @@
    "kr": "キュートなカノジョ",
    "tw": "キュートなカノジョ",
    "cn": "キュートなカノジョ",
-   "romaji": "Cute na Kanojo"
+   "romaji": "Cute na Kanojo",
+   "vi": "Phải chăng em là người con gái đáng yêu của anh?"
   },
   "aliases": [
    "Cute Girl",
@@ -62535,7 +62535,8 @@
    "kr": "春嵐",
    "tw": "春嵐",
    "cn": "春嵐",
-   "romaji": "Shunran"
+   "romaji": "Shunran",
+   "vi": "Bão xuân"
   },
   "aliases": [
    "Xuan Lam",
@@ -63112,7 +63113,8 @@
    "kr": "東京テディベア",
    "tw": "東京テディベア",
    "cn": "東京テディベア",
-   "romaji": "Tokyo Teddy Bear"
+   "romaji": "Tokyo Teddy Bear",
+   "vi": "Chú gấu bông xứ Tokyo"
   },
   "aliases": [
    "Dong Kinh",
@@ -63849,7 +63851,8 @@
    "kr": "我らステインバスターズ！",
    "tw": "我らステインバスターズ！",
    "cn": "我らステインバスターズ！",
-   "romaji": "Warera STAIN BUSTERS!"
+   "romaji": "Warera STAIN BUSTERS!",
+   "vi": "Chúng tôi là Biệt đội Đánh bay Vết ố!!"
   },
   "aliases": [
    "Nga",
@@ -64940,7 +64943,8 @@
    "kr": "初めての恋が終わる時",
    "tw": "初めての恋が終わる時",
    "cn": "初めての恋が終わる時",
-   "romaji": "Hajimete no Koi ga Owaru Toki"
+   "romaji": "Hajimete no Koi ga Owaru Toki",
+   "vi": "Khi tình đầu qua"
   },
   "aliases": [
    "Chung",
@@ -65211,7 +65215,8 @@
    "kr": "25時の情熱",
    "tw": "25時の情熱",
    "cn": "25時の情熱",
-   "romaji": "25ji no Jounetsu"
+   "romaji": "25ji no Jounetsu",
+   "vi": "Nhiệt huyết lúc 25 giờ"
   },
   "aliases": [
    "25 ji no jōnetsu",
@@ -65978,7 +65983,8 @@
    "kr": "さよならプリンセス",
    "tw": "さよならプリンセス",
    "cn": "さよならプリンセス",
-   "romaji": "Sayonara Princess"
+   "romaji": "Sayonara Princess",
+   "vi": "Tạm biệt công chúa"
   },
   "aliases": [
    "Goodbye Princess",
@@ -66157,7 +66163,8 @@
    "kr": "HERO",
    "tw": "HERO",
    "cn": "HERO",
-   "romaji": "HERO"
+   "romaji": "HERO",
+   "vi": "Anh hùng"
   },
   "groupId": "vs",
   "versions": {
@@ -66526,7 +66533,8 @@
    "kr": "くうになる",
    "tw": "くうになる",
    "cn": "くうになる",
-   "romaji": "Kuu ni Naru"
+   "romaji": "Kuu ni Naru",
+   "vi": "Trở nên trống rỗng"
   },
   "aliases": [
    "Becoming Empty",
@@ -66716,7 +66724,8 @@
    "kr": "金木犀",
    "tw": "金木犀",
    "cn": "金木犀",
-   "romaji": "Kinmokusei"
+   "romaji": "Kinmokusei",
+   "vi": "Hoa mộc tê"
   },
   "aliases": [
    "Kim Moc Te",
@@ -67327,7 +67336,8 @@
    "kr": "レグルス",
    "tw": "レグルス",
    "cn": "レグルス",
-   "romaji": "Regulus"
+   "romaji": "Regulus",
+   "vi": "Regulus"
   },
   "aliases": [
    "reguruseu",
@@ -68204,7 +68214,8 @@
    "kr": "はぐ",
    "tw": "はぐ",
    "cn": "はぐ",
-   "romaji": "Hug"
+   "romaji": "Hug",
+   "vi": "Cái ôm"
   },
   "aliases": [
    "hagu",
@@ -68709,7 +68720,8 @@
    "kr": "強風オールバック",
    "tw": "強風オールバック",
    "cn": "強風オールバック",
-   "romaji": "Kyoufuu All Back"
+   "romaji": "Kyoufuu All Back",
+   "vi": "Gió thổi long đầu"
   },
   "aliases": [
    "Cuong Phong",
@@ -69734,7 +69746,8 @@
    "kr": "ハイドアンド・シーク",
    "tw": "ハイドアンド・シーク",
    "cn": "ハイドアンド・シーク",
-   "romaji": "Hide and Seek"
+   "romaji": "Hide and Seek",
+   "vi": "Trò chơi trốn tìm"
   },
   "aliases": [
    "haidoando･shīku",
@@ -69894,7 +69907,8 @@
    "kr": "一千光年",
    "tw": "一千光年",
    "cn": "一千光年",
-   "romaji": "Issen Kounen"
+   "romaji": "Issen Kounen",
+   "vi": "Ngàn năm ánh sáng"
   },
   "aliases": [
    "A Thousand Light Years",
@@ -70566,7 +70580,8 @@
    "kr": "林檎売りの泡沫少女",
    "tw": "林檎売りの泡沫少女",
    "cn": "林檎売りの泡沫少女",
-   "romaji": "Ringo Uri no Utakata Shoujo"
+   "romaji": "Ringo Uri no Utakata Shoujo",
+   "vi": "Cô bé bán táo phù du"
   },
   "aliases": [
    "Phao Mat Thieu Nu",
@@ -72078,15 +72093,12 @@
    "romaji": "DOKUZU"
   },
   "aliases": [
-   "Ke Toi Te",
-   "Kẻ Tồi Tệ",
    "Scum",
    "Scum of the Earth",
    "Scumbag",
    "Tiet",
    "Tiết",
    "do kuzu",
-   "ke toi te",
    "tiet"
   ],
   "groupId": "n25",
@@ -72245,7 +72257,8 @@
    "kr": "幾望の月",
    "tw": "幾望の月",
    "cn": "幾望の月",
-   "romaji": "Kibou no Tsuki"
+   "romaji": "Kibou no Tsuki",
+   "vi": "Trăng gần tròn"
   },
   "aliases": [
    "An Almost Full Moon",
@@ -72427,7 +72440,8 @@
    "kr": "Supernova",
    "tw": "Supernova",
    "cn": "Supernova",
-   "romaji": "Supernova"
+   "romaji": "Supernova",
+   "vi": "Siêu tân tinh"
   },
   "aliases": [
    "スーパーノーヴァ"
@@ -72660,7 +72674,8 @@
    "kr": "抜錨",
    "tw": "抜錨",
    "cn": "抜錨",
-   "romaji": "Batsubyou"
+   "romaji": "Batsubyou",
+   "vi": "Nhổ neo"
   },
   "aliases": [
    "Anchor",
@@ -74482,7 +74497,8 @@
    "kr": "成敗いたAAAAAす！",
    "tw": "成敗いたAAAAAす！",
    "cn": "成敗いたAAAAAす！",
-   "romaji": "SEIBAIITAAAAASU!"
+   "romaji": "SEIBAIITAAAAASU!",
+   "vi": "TRỪNG PHẠAAAAT NGƯƠI!"
   },
   "aliases": [
    "I CAAAAAst Punishment Upon You!",
@@ -74844,7 +74860,8 @@
    "kr": "キラー",
    "tw": "キラー",
    "cn": "キラー",
-   "romaji": "KILLER"
+   "romaji": "KILLER",
+   "vi": "Một đòn chí mạng vào tim cậu (?)"
   },
   "aliases": [
    "kiraa",
@@ -75361,7 +75378,8 @@
    "kr": "モザイクロール (Reloaded)",
    "tw": "モザイクロール (Reloaded)",
    "cn": "モザイクロール (Reloaded)",
-   "romaji": "Mozaik Role (Reloaded)"
+   "romaji": "Mozaik Role (Reloaded)",
+   "vi": "Vai diễn mảnh ghép (Reloaded)"
   },
   "aliases": [
    "mozaiku rōru ( Reloaded )",
@@ -75603,7 +75621,8 @@
    "kr": "フューエル",
    "tw": "フューエル",
    "cn": "フューエル",
-   "romaji": "FUEL"
+   "romaji": "FUEL",
+   "vi": "Xăng"
   },
   "aliases": [
    "fyūeru",
@@ -79331,7 +79350,8 @@
    "kr": "Bad Apple!! feat.SEKAI",
    "tw": "Bad Apple!! feat.SEKAI",
    "cn": "Bad Apple!! feat.SEKAI",
-   "romaji": "Bad Apple!! feat.SEKAI"
+   "romaji": "Bad Apple!! feat.SEKAI",
+   "vi": "Bad Apple!!"
   },
   "aliases": [
    "Bad Apple!!"
@@ -79483,11 +79503,8 @@
    "kr": "Help me, ERINNNNNN!!",
    "tw": "Help me, ERINNNNNN!!",
    "cn": "Help me, ERINNNNNN!!",
-   "romaji": "Help me, ERINNNNNN!! (Game size)"
+   "romaji": "Help me, ERINNNNNN!!"
   },
-  "aliases": [
-   "help me, erinnnnnn!! (game shize)"
-  ],
   "groupId": "vs",
   "versions": {
    "virtual": {
@@ -79509,35 +79526,22 @@
     "mv": "8016",
     "media": [
      {
-      "url": "https://www.bilibili.com/video/114590046229416",
-      "provider": "bilibili",
-      "pvType": "Original",
-      "title": "《Help me, ERINNNNNN!!》2DMV公开 /初音未来×镜音铃×镜音连×巡音流歌×MEIKO×KAITO",
-      "author": "初音未来缤纷舞台"
-     },
-     {
-      "url": "https://www.nicovideo.jp/watch/so43751620",
-      "provider": "niconico",
-      "pvType": "Original",
-      "title": "Help me, ERINNNNNN!! / 初音ミク × 鏡音リン × 鏡音レン × 巡音ルカ × MEIKO × KAITO"
-     },
-     {
-      "url": "https://www.youtube.com/watch?v=wuVfqSYJoeU",
+      "url": "https://www.youtube.com/watch?v=Fde9ZtEac6w",
       "provider": "youtube",
       "pvType": "Original",
-      "title": "Help me, ERINNNNNN!! / 初音ミク × 鏡音リン × 鏡音レン × 巡音ルカ × MEIKO × KAITO",
-      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+      "title": "Help me, ERINNNNNN!!",
+      "author": "COOL&CREATE - Topic"
      },
      {
-      "url": "https://www.youtube.com/watch?v=dSaHvM2xIp0",
+      "url": "https://www.youtube.com/watch?v=Nt7_FIB8rIA",
       "provider": "youtube",
       "pvType": "Original",
-      "title": "Help me, ERINNNNNN!! (Game size)",
+      "title": "Help me, ERINNNNNN!!",
       "author": "COOL&CREATE - Topic"
      }
     ],
     "dbIds": {
-     "vocadb": 620270,
+     "vocadb": 617761,
      "utaitedb": null
     }
    }
@@ -79560,14 +79564,7 @@
     "vdb_13083",
     "vdb_123851"
    ],
-   "illustrators": [
-    "nda.",
-    "vdb_119043",
-    "すわ",
-    "西沢5㍉"
-   ],
    "animators": [
-    "vdb_141598",
     "vdb_494",
     "vdb_5658",
     "あまね"
@@ -82030,7 +82027,8 @@
    "kr": "透明エレジー",
    "tw": "透明エレジー",
    "cn": "透明エレジー",
-   "romaji": "Toumei Elegy"
+   "romaji": "Toumei Elegy",
+   "vi": "Khúc bi ca trong suốt"
   },
   "aliases": [
    "Thau Minh",
@@ -82198,7 +82196,8 @@
    "kr": "オーバーライド",
    "tw": "オーバーライド",
    "cn": "オーバーライド",
-   "romaji": "Override"
+   "romaji": "Override",
+   "vi": "Ghi đè"
   },
   "aliases": [
    "oubaaraido",
@@ -82370,7 +82369,8 @@
    "kr": "WAVE",
    "tw": "WAVE",
    "cn": "WAVE",
-   "romaji": "WAVE"
+   "romaji": "WAVE",
+   "vi": "SÓNG"
   },
   "groupId": "vbs",
   "versions": {
@@ -82675,7 +82675,8 @@
    "kr": "それでも僕らは歌うことをやめない",
    "tw": "それでも僕らは歌うことをやめない",
    "cn": "それでも僕らは歌うことをやめない",
-   "romaji": "Soredemo Bokura wa Utau Koto o Yamenai"
+   "romaji": "Soredemo Bokura wa Utau Koto o Yamenai",
+   "vi": "Dẫu vậy, tiếng hát cũng chúng ta vẫn sẽ không ngừng lại"
   },
   "aliases": [
    "Boc",
@@ -83176,7 +83177,8 @@
    "kr": "カルチャ",
    "tw": "カルチャ",
    "cn": "カルチャ",
-   "romaji": "culture"
+   "romaji": "culture",
+   "vi": "Văn hóa (?)"
   },
   "aliases": [
    "karucha",
@@ -85778,7 +85780,8 @@
    "kr": "終焉逃避行",
    "tw": "終焉逃避行",
    "cn": "終焉逃避行",
-   "romaji": "Shuuen Touhikou"
+   "romaji": "Shuuen Touhikou",
+   "vi": "Thoát khỏi sự diệt vong (?)"
   },
   "aliases": [
    "Blade",
@@ -85939,7 +85942,8 @@
    "kr": "ぼくのかみさま",
    "tw": "ぼくのかみさま",
    "cn": "ぼくのかみさま",
-   "romaji": "Boku no Kamisama"
+   "romaji": "Boku no Kamisama",
+   "vi": "Vị thần của tôi (?)"
   },
   "aliases": [
    "Boku no Kami-sama",
@@ -86120,7 +86124,8 @@
    "kr": "化けの花",
    "tw": "化けの花",
    "cn": "化けの花",
-   "romaji": "BAKENOHANA"
+   "romaji": "BAKENOHANA",
+   "vi": "Đóa hoa dị dạng"
   },
   "aliases": [
    "Bake no Hana",
@@ -87368,7 +87373,8 @@
    "kr": "花溺れ",
    "tw": "花溺れ",
    "cn": "花溺れ",
-   "romaji": "HANAOBORE"
+   "romaji": "HANAOBORE",
+   "vi": "Đắn chìm trong muôn ngàn hoa"
   },
   "aliases": [
    "Drowning in Flowers",
@@ -87888,7 +87894,8 @@
    "kr": "アイリッド",
    "tw": "アイリッド",
    "cn": "アイリッド",
-   "romaji": "EYELID"
+   "romaji": "EYELID",
+   "vi": "Mí mắt"
   },
   "aliases": [
    "airiddo",
@@ -89359,7 +89366,8 @@
    "kr": "飾って",
    "tw": "飾って",
    "cn": "飾って",
-   "romaji": "Kazatte"
+   "romaji": "Kazatte",
+   "vi": "Điểm xuyết"
   },
   "aliases": [
    "Decorate",
@@ -89982,7 +89990,8 @@
    "kr": "ファイアダンス",
    "tw": "ファイアダンス",
    "cn": "ファイアダンス",
-   "romaji": "Fire Dance"
+   "romaji": "Fire Dance",
+   "vi": "Vũ điệu của lửa"
   },
   "aliases": [
    "faia dansu",
@@ -91364,7 +91373,8 @@
    "kr": "ペンタトニック",
    "tw": "ペンタトニック",
    "cn": "ペンタトニック",
-   "romaji": "Pentatonic"
+   "romaji": "Pentatonic",
+   "vi": "Ngũ khúc"
   },
   "aliases": [
    "pentatonikku",
@@ -92106,7 +92116,8 @@
    "kr": "マンハッタン",
    "tw": "マンハッタン",
    "cn": "マンハッタン",
-   "romaji": "Manhattan"
+   "romaji": "Manhattan",
+   "vi": "Manhattan"
   },
   "aliases": [
    "맨해튼"
@@ -92878,7 +92889,8 @@
    "kr": "D/N/A",
    "tw": "D/N/A",
    "cn": "D/N/A",
-   "romaji": "D/N/A"
+   "romaji": "D/N/A",
+   "vi": "D/N/A"
   },
   "aliases": [
    "D/N/A - VOCALOID Version"
@@ -93032,7 +93044,8 @@
    "kr": "その絵の名前は",
    "tw": "その絵の名前は",
    "cn": "その絵の名前は",
-   "romaji": "Sono E no Namae wa"
+   "romaji": "Sono E no Namae wa",
+   "vi": "Bức họa ấy mang danh"
   },
   "aliases": [
    "Danh Tien",
@@ -93561,7 +93574,8 @@
    "kr": "ドレミファロンド",
    "tw": "ドレミファロンド",
    "cn": "ドレミファロンド",
-   "romaji": "DoReMiFa Rondo"
+   "romaji": "DoReMiFa Rondo",
+   "vi": "Hành khúc ĐỒ RÊ MI PHA"
   },
   "aliases": [
    "doremifarondo",
@@ -94394,7 +94408,8 @@
    "kr": "Polar Star",
    "tw": "Polar Star",
    "cn": "Polar Star",
-   "romaji": "Polar Star"
+   "romaji": "Polar Star",
+   "vi": "Ngôi sao chỉ lối"
   },
   "groupId": "mmj",
   "versions": {
@@ -96275,21 +96290,15 @@
     "jacket": "jacket_s_624",
     "media": [
      {
-      "url": "https://www.nicovideo.jp/watch/so44938748",
-      "provider": "niconico",
-      "pvType": "Original",
-      "title": "チルノのパーフェクトさんすう学園[ゲームサイズ ver.] / 初音ミク × 鏡音リン × 鏡音レン × 巡音ルカ × MEIKO × KAITO"
-     },
-     {
-      "url": "https://www.youtube.com/watch?v=PE0rxHzyxNs",
+      "url": "https://www.youtube.com/watch?v=Jtyuf3z3pfs",
       "provider": "youtube",
       "pvType": "Original",
-      "title": "チルノのパーフェクトさんすう学園[ゲームサイズ ver.] / 初音ミク × 鏡音リン × 鏡音レン × 巡音ルカ × MEIKO × KAITO",
-      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+      "title": "チルノのパーフェクトさんすう学園",
+      "author": "COOL&CREATE - Topic"
      }
     ],
     "dbIds": {
-     "vocadb": 781888,
+     "vocadb": 785186,
      "utaitedb": null
     }
    }
@@ -96314,11 +96323,6 @@
     "vdb_13083",
     "vdb_123851",
     "ARM (IOSYS)"
-   ],
-   "illustrators": [
-    "vdb_119043",
-    "すわ",
-    "西沢5㍉"
    ],
    "animators": [
     "vdb_5658"
@@ -96351,7 +96355,7 @@
    }
   },
   "dates": {
-   "original": 1746230400000,
+   "original": 1746316800000,
    "inGame": {
     "jp": 1746252000000,
     "en": 1777845600000,
@@ -96377,7 +96381,8 @@
    "kr": "このふざけた素晴らしき世界は、僕の為にある",
    "tw": "このふざけた素晴らしき世界は、僕の為にある",
    "cn": "このふざけた素晴らしき世界は、僕の為にある",
-   "romaji": "Kono Fuzaketa Subarashiki Sekai wa, Boku no Tame ni Aru"
+   "romaji": "Kono Fuzaketa Subarashiki Sekai wa, Boku no Tame ni Aru",
+   "vi": "Cái thế giới ngồ ngộ nghĩnh nghĩnh này ắt dành cho ta"
   },
   "aliases": [
    "Boc",
@@ -97081,7 +97086,8 @@
    "kr": "幸福刑",
    "tw": "幸福刑",
    "cn": "幸福刑",
-   "romaji": "Koufuku Kei"
+   "romaji": "Koufuku Kei",
+   "vi": "Hình phạt hạnh phúc"
   },
   "aliases": [
    "Hanh Phuoc Hinh",
@@ -98618,7 +98624,8 @@
    "en": "In Case You're Gonna Jump",
    "kr": "君が飛び降りるのならば",
    "cn": "君が飛び降りるのならば",
-   "romaji": "Kimi ga Tobioriru no Nara"
+   "romaji": "Kimi ga Tobioriru no Nara",
+   "vi": "Nếu cậu có muốn đi đâu"
   },
   "aliases": [
    "Hang",
@@ -98788,7 +98795,8 @@
    "kr": "このまんまでいこう",
    "tw": "このまんまでいこう",
    "cn": "このまんまでいこう",
-   "romaji": "Kono Manma de Ikou"
+   "romaji": "Kono Manma de Ikou",
+   "vi": "Cứ thế mà bước tiếp thôi"
   },
   "aliases": [
    "kono manma de ikō",
@@ -101057,7 +101065,8 @@
    "kr": "あなたの空が泣くのなら",
    "tw": "あなたの空が泣くのなら",
    "cn": "あなたの空が泣くのなら",
-   "romaji": "Anata no Sora ga Naku no Nara"
+   "romaji": "Anata no Sora ga Naku no Nara",
+   "vi": "Khi bầu trời nơi cậu đổ lệ"
   },
   "aliases": [
    "If Your Sky Cries",
@@ -101563,7 +101572,8 @@
    "kr": "告白",
    "tw": "告白",
    "cn": "告白",
-   "romaji": "Kokuhaku"
+   "romaji": "Kokuhaku",
+   "vi": "Lời thú nhận"
   },
   "aliases": [
    "Cao Bach",
@@ -103813,7 +103823,8 @@
   "title": {
    "jp": "Who?",
    "en": "Who?",
-   "romaji": "Who?"
+   "romaji": "Who?",
+   "vi": "Ai gọi đó?"
   },
   "groupId": "n25",
   "versions": {
@@ -105315,12 +105326,9 @@
   "aliases": [
    "Hoac Tinh",
    "Hoặc Tinh",
-   "Vong Lap Hanh Tinh",
-   "Vòng Lặp Hành Tinh",
    "hoac tinh",
    "huo xing",
    "huoxing",
-   "vong lap hanh tinh",
    "wakusei rūpu",
    "wakuseirūpu",
    "惑星",
@@ -109402,7 +109410,8 @@
    "jp": "ラヴィ",
    "en": "Lavie",
    "cn": "ラヴィ",
-   "romaji": "Lavie"
+   "romaji": "Lavie",
+   "vi": "Lavie"
   },
   "aliases": [
    "ravi"
@@ -109585,7 +109594,8 @@
    "en": "HAO",
    "tw": "ハオ",
    "cn": "ハオ",
-   "romaji": "HAO"
+   "romaji": "HAO",
+   "vi": "HAO"
   },
   "aliases": [
    "Hǎo",
@@ -110134,7 +110144,8 @@
    "jp": "LEMON MELON COOKIE",
    "en": "LEMON MELON COOKIE",
    "kr": "LEMON MELON COOKIE",
-   "romaji": "LEMON MELON COOKIE"
+   "romaji": "LEMON MELON COOKIE",
+   "vi": "LEMON MELON COOKIE"
   },
   "aliases": [
    "レモンメロンクッキー",
@@ -113418,7 +113429,8 @@
   "title": {
    "jp": "光",
    "en": "Light",
-   "romaji": "Hikari"
+   "romaji": "Hikari",
+   "vi": "Ánh sáng"
   },
   "aliases": [
    "Quang",
@@ -114327,7 +114339,8 @@
   "title": {
    "jp": "星を探して♭♭",
    "en": "Looking for the Stars ♭♭",
-   "romaji": "Hoshi o Sagashite ♭♭"
+   "romaji": "Hoshi o Sagashite ♭♭",
+   "vi": "Tìm kiếm những vì sao"
   },
   "aliases": [
    "Searching for the Stars ♭♭",
@@ -114474,7 +114487,8 @@
   "title": {
    "jp": "ハイドレンジア",
    "en": "HYdrangea",
-   "romaji": "HYdrangea"
+   "romaji": "HYdrangea",
+   "vi": "Cẩm tú cầu"
   },
   "aliases": [
    "haidoreeungjia",
@@ -114766,7 +114780,8 @@
   "title": {
    "jp": "レム",
    "en": "REM",
-   "romaji": "REM"
+   "romaji": "REM",
+   "vi": "REM"
   },
   "aliases": [
    "Rapid Eye Movement",
@@ -116500,7 +116515,8 @@
   "title": {
    "jp": "天秤、指先で触れて",
    "en": "A balance scale, Touch with my fingertips",
-   "romaji": "Tenbin, Yubisaki de Furete"
+   "romaji": "Tenbin, Yubisaki de Furete",
+   "vi": "Chạm nhẹ cán cân bằng đầu ngón tay"
   },
   "aliases": [
    "Chi Tien",
@@ -117862,7 +117878,8 @@
   "title": {
    "jp": "正解",
    "en": "Solution",
-   "romaji": "Seikai"
+   "romaji": "Seikai",
+   "vi": "Lời giải"
   },
   "aliases": [
    "Chanh Giai",
@@ -118526,7 +118543,8 @@
   "title": {
    "jp": "星、ときどき光",
    "en": "Star, with a Chance of Light",
-   "romaji": "Hoshi, Tokidoki Hikari"
+   "romaji": "Hoshi, Tokidoki Hikari",
+   "vi": "Những vì sao, đôi lúc tỏa sáng"
   },
   "aliases": [
    "Quang",
@@ -119294,7 +119312,8 @@
   "title": {
    "jp": "プレデター",
    "en": "Predator",
-   "romaji": "Predator"
+   "romaji": "Predator",
+   "vi": "Kẻ săn mồi"
   },
   "aliases": [
    "puredetaa",
@@ -125129,7 +125148,8 @@
    "jp": "우산",
    "en": "Umbrella",
    "kr": "우산",
-   "romaji": "Usan"
+   "romaji": "Usan",
+   "vi": "Chiếc ô"
   },
   "aliases": [
    "傘"
@@ -125232,7 +125252,8 @@
    "jp": "시미유쿠",
    "en": "SeeMiUKu",
    "kr": "시미유쿠",
-   "romaji": "Shimiyuku"
+   "romaji": "Shimiyuku",
+   "vi": "SeeMiUKu"
   },
   "aliases": [
    "simiyuku",
