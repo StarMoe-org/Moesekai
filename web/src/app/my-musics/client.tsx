@@ -11,6 +11,7 @@ import MyMusicFilters from "@/components/music/MyMusicFilters";
 import Best30ShareImage from "@/components/music/Best30ShareImage";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import { fetchMasterDataForServer } from "@/lib/fetch";
+import { fetchLimitedTimeMusicIds } from "@/lib/limited-time-music";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import { replaceAssetSourceRegion, useTheme } from "@/contexts/ThemeContext";
 import { getMusicJacketUrl, getCharacterIconUrl } from "@/lib/assets";
@@ -128,6 +129,7 @@ function MyMusicsContent() {
     const [allMusics, setAllMusics] = useState<Music[]>([]);
     const [musicDifficulties, setMusicDifficulties] = useState<MusicDifficulty[]>([]);
     const [musicTags, setMusicTags] = useState<IMusicTagInfo[]>([]);
+    const [limitedTimeIds, setLimitedTimeIds] = useState<ReadonlySet<number>>(new Set());
     const [userMusicResults, setUserMusicResults] = useState<Map<number, Record<string, PlayResult>>>(new Map());
     const [translations, setTranslations] = useState<TranslationData | null>(null);
     const [songConstantsMap, setSongConstantsMap] = useState<Record<number, Record<string, number>>>({});
@@ -248,11 +250,12 @@ function MyMusicsContent() {
             try {
                 const server = activeAccount!.server;
 
-                const [musicsData, categoriesData, difficultiesData, tagsData, translationsData] = await Promise.all([
+                const [musicsData, categoriesData, difficultiesData, tagsData, limitedIds, translationsData] = await Promise.all([
                     fetchMasterDataForServer<Music[]>(server, "musics.json"),
                     fetchMasterDataForServer<IMusicCategoryInfo[]>(server, "musicCategories.json").catch(() => [] as IMusicCategoryInfo[]),
                     fetchMasterDataForServer<MusicDifficulty[]>(server, "musicDifficulties.json"),
                     fetchMasterDataForServer<IMusicTagInfo[]>(server, "musicTags.json"),
+                    fetchLimitedTimeMusicIds(server),
                     loadTranslations(),
                 ]);
 
@@ -263,6 +266,7 @@ function MyMusicsContent() {
                 setAllMusics(normalizedMusicsData);
                 setMusicDifficulties(difficultiesData);
                 setMusicTags(tagsData);
+                setLimitedTimeIds(limitedIds);
                 setTranslations(translationsData);
 
                 // Fetch song constants (non-blocking)
@@ -342,13 +346,15 @@ function MyMusicsContent() {
         return map;
     }, [musicDifficulties]);
 
+    // The songs this page lists and counts: released, and in the game for good.
+    const countedMusics = useMemo(() => {
+        const now = Date.now();
+        return allMusics.filter(m => m.publishedAt <= now && !limitedTimeIds.has(m.id));
+    }, [allMusics, limitedTimeIds]);
+
     // Filter and sort
     const filteredMusics = useMemo(() => {
-        let result = [...allMusics];
-        const now = Date.now();
-
-        // Filter released only
-        result = result.filter(m => m.publishedAt <= now);
+        let result = [...countedMusics];
 
         // Tag filter
         if (selectedTag !== "all") {
@@ -454,7 +460,7 @@ function MyMusicsContent() {
 
         return result;
     }, [
-        allMusics,
+        countedMusics,
         musicTags,
         selectedTag,
         selectedCategories,
@@ -474,11 +480,9 @@ function MyMusicsContent() {
         if (userMusicResults.size === 0) return null;
 
         const diff = selectedDifficulty;
-        const now = Date.now();
         let ap = 0, fc = 0, clear = 0, total = 0;
 
-        for (const music of allMusics) {
-            if (music.publishedAt > now) continue;
+        for (const music of countedMusics) {
             if (musicDifficultiesMap[music.id]?.[diff] !== undefined) {
                 total++;
                 const rank = userMusicResults.get(music.id)?.[diff] || "";
@@ -489,7 +493,7 @@ function MyMusicsContent() {
         }
 
         return { ap, fc, clear, total };
-    }, [allMusics, selectedDifficulty, userMusicResults, musicDifficultiesMap]);
+    }, [countedMusics, selectedDifficulty, userMusicResults, musicDifficultiesMap]);
 
     // Best30 calculation
     const best30Data = useMemo(() => {
@@ -617,7 +621,7 @@ function MyMusicsContent() {
                 setSortOrder(newSortOrder);
             }}
             onReset={resetFilters}
-            totalMusics={allMusics.length}
+            totalMusics={countedMusics.length}
             filteredMusics={filteredMusics.length}
             hasUserData={userMusicResults.size > 0}
         />
@@ -633,7 +637,7 @@ function MyMusicsContent() {
         searchQuery,
         sortBy,
         sortOrder,
-        allMusics.length,
+        countedMusics.length,
         filteredMusics.length,
         userMusicResults.size,
     ]);

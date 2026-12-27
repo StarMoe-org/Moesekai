@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { fetchAccountGameData, type MoesekaiAccount } from "@/lib/account";
+import { excludeLimitedTimeMusics, fetchLimitedTimeMusicIds } from "@/lib/limited-time-music";
 import { parseUserMusicResults, type UserMusicResultsMap } from "@/lib/user-music-results";
 
 /** One equipped honor slot from userProfileHonors; seq 1 is the main honor. */
@@ -47,6 +48,7 @@ export interface ProfileExtras {
     cards: Map<number, ProfileCardState>;
     /** The frames the account attached, ascending by id; empty when it has none set. */
     playerFrames: ProfilePlayerFrame[];
+    /** Clear results for the tallies; `fetchProfileExtras` leaves limited-time songs out, as the game does. */
     musicResults: UserMusicResultsMap | null;
 }
 
@@ -70,8 +72,9 @@ export const PROFILE_CORE_KEYS = [
     "userCards",
     "userPlayerFrames",
 ];
+const MUSIC_KEYS = ["userMusics", "userMusicResults"];
 // Keys my-cards and my-musics already rely on, in case a public API rejects the profile ones.
-const FALLBACK_KEYS = ["userCards", "userMusics", "userMusicResults"];
+const FALLBACK_KEYS = ["userCards", ...MUSIC_KEYS];
 /**
  * Keys a deployment or a game server may legitimately not answer. moesekai-api allowlists `?key=`
  * and treats an entry it does not know as a 404 for the whole request, so these are dropped before
@@ -93,6 +96,16 @@ export async function fetchProfileExtras(
     account: MoesekaiAccount,
     keys: readonly string[] = PROFILE_EXTRAS_KEYS,
 ): Promise<ProfileExtras> {
+    const readsMusic = keys.some(key => MUSIC_KEYS.includes(key));
+    const [extras, limitedIds] = await Promise.all([
+        readProfileExtras(account, keys),
+        readsMusic ? fetchLimitedTimeMusicIds(account.server) : null,
+    ]);
+    if (!extras.musicResults || !limitedIds) return extras;
+    return { ...extras, musicResults: excludeLimitedTimeMusics(extras.musicResults, limitedIds) };
+}
+
+async function readProfileExtras(account: MoesekaiAccount, keys: readonly string[]): Promise<ProfileExtras> {
     let data: Record<string, unknown>;
     try {
         data = await fetchAccountGameData(account, [...keys]);

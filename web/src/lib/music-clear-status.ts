@@ -9,7 +9,8 @@
  * Haruki serves neither `userHonorMissions` nor `userMusicDifficultyClearCount` (both 404), so this
  * counts the account's own `userMusicResults` instead of reading a summary field. That read is
  * already collapsed to the best result per song and difficulty (`parseUserMusicResults`), so one
- * entry is counted per chart and a chart played many times is still counted once.
+ * entry is counted per chart and a chart played many times is still counted once. Callers pass the
+ * results without the limited-time songs (`limited-time-music.ts`), which the game does not count.
  */
 import type { MusicDifficultyType } from "@/types/music";
 import type { PlayResult, UserMusicResultsMap } from "./user-music-results";
