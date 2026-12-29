@@ -14,6 +14,8 @@
   { "path": "/comic/", "pageKey": "comic", "priority": 0.7, "changefreq": "weekly", "indexable": true },
   { "path": "/live/", "pageKey": "live", "priority": 0.7, "changefreq": "weekly", "indexable": true },
   { "path": "/character/", "pageKey": "character", "priority": 0.8, "changefreq": "weekly", "indexable": true },
+  { "path": "/chibi/", "pageKey": "chibi", "priority": 0.7, "changefreq": "weekly", "indexable": true },
+  { "path": "/backgrounds/", "pageKey": "backgrounds", "priority": 0.7, "changefreq": "weekly", "indexable": true },
   { "path": "/mysekai/interactions/", "pageKey": "mysekai_interactions", "priority": 0.7, "changefreq": "weekly", "indexable": true },
   { "path": "/mysekai/interactions/resources/", "pageKey": "mysekai_interaction_resources", "indexable": false, "excludeReason": "Local-only interaction resource management, no indexable public content." },
   { "path": "/mysekai/", "pageKey": "mysekai", "priority": 0.7, "changefreq": "weekly", "indexable": true },

@@ -494,6 +494,11 @@ export function getBackgroundImageUrl(bgName: string, source: AssetSourceType = 
     return buildImageAssetUrl(source, `scenario/background/${bgName}/${bgName}`);
 }
 
+/** The lossless PNG beside a story background's WebP. */
+export function getBackgroundPngUrl(bgName: string, source: AssetSourceType = "main-jp"): string {
+    return buildPngImageAssetUrl(source, `scenario/background/${bgName}/${bgName}`);
+}
+
 export function getStoryVoiceUrl(scenarioId: string, voiceId: string, source: AssetSourceType = "main-jp"): string {
     return buildAudioAssetUrl(source, `sound/scenario/voice/${scenarioId}/${voiceId}`);
 }
@@ -529,4 +534,46 @@ export function getUnitStoryEpisodeImageUrl(
     source: AssetSourceType = "main-jp"
 ): string {
     return buildImageAssetUrl(source, `story/episode_image/${chapterAssetbundleName}/${episodeAssetbundleName}`);
+}
+
+// ==================== Area SD (Chibi Spine 4.1) Asset URLs ====================
+
+const AREA_SD_SKELETON_PATHS: Record<"main" | "v2" | "mob", string> = {
+    main: "area_sd/base_model/sd_main.skel",
+    v2: "area_sd/v2_base_model/v2_sd_main.skel",
+    mob: "area_sd/base_model_mob/sd_mob.skel",
+};
+
+/** Canonical shared Spine 4.1 skeleton URL for an area_sd family (served from JP bucket). */
+export function getAreaSdSkeletonUrl(
+    family: "main" | "v2" | "mob",
+    source: AssetSourceType = "main-jp"
+): string {
+    return `${getAssetDomain(source)}/sekai-jp-assets/${AREA_SD_SKELETON_PATHS[family]}`;
+}
+
+/** Spine texture atlas descriptor (.atlas.txt) URL for a chibi model. */
+export function getAreaSdAtlasTextUrl(
+    modelName: string,
+    region: "jp" | "en" | "cn" = "jp",
+    source: AssetSourceType = "main-jp"
+): string {
+    return `${getAssetDomain(source)}/sekai-${region}-assets/area_sd/${modelName}/sekai_atlas.atlas.txt`;
+}
+
+/** Lossless PMA/straight-alpha sprite sheet (sekai_atlas.png) URL for a chibi model. */
+export function getAreaSdAtlasPngUrl(
+    modelName: string,
+    region: "jp" | "en" | "cn" = "jp",
+    source: AssetSourceType = "main-jp"
+): string {
+    return `${getAssetDomain(source)}/sekai-${region}-assets/area_sd/${modelName}/sekai_atlas.png`;
+}
+
+/** JSON directory listing endpoint for area_sd/ on a storage region. */
+export function getAreaSdDirectoryListingUrl(
+    region: "jp" | "en" | "cn" = "jp",
+    source: AssetSourceType = "main-jp"
+): string {
+    return `${getAssetDomain(source)}/storage/${region}/area_sd/`;
 }

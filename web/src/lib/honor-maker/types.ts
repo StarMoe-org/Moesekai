@@ -30,9 +30,7 @@ export type BondsViewType =
     | "reverse"
     | "unit_virtual_singer"
     | "unit_virtual_singer_reverse";
-export type DeckLayoutKind = "horizontal" | "profile_row" | "multilive_card" | "stacked";
-export type DeckThemeKind = "transparent" | "light_card" | "dark_card";
-export type WorkspaceTab = "bonds" | "custom" | "official" | "deck";
+export type WorkspaceTab = "bonds" | "custom";
 export type PreviewBackdrop = "checker" | "light" | "game" | "dark";
 
 export interface WordConfig {
@@ -178,32 +176,22 @@ export interface OfficialRenderConfig {
     scale_out: number;
 }
 
-export interface DeckSlotItem {
-    mode: "empty" | "bonds" | "custom" | "official";
-    label?: string;
-    bonds?: BondsRenderConfig;
-    custom?: CustomPlateRenderConfig;
-    official?: OfficialRenderConfig;
-}
-
-export interface DeckRenderConfig {
-    main: DeckSlotItem;
-    sub1: DeckSlotItem;
-    sub2: DeckSlotItem;
-    layout: DeckLayoutKind;
-    theme: DeckThemeKind;
-    player_name: string;
-    scale_out: number;
-}
-
 export interface SavedPreset {
     id: string;
     name: string;
     mode: "bonds" | "custom";
     createdAt: number;
+    updatedAt?: number;
     bonds?: BondsRenderConfig;
     custom?: CustomPlateRenderConfig;
 }
+
+/** One custom honor configuration independent of how it is stored or placed. */
+export type CustomHonorRecipe =
+    | { mode: "bonds"; config: BondsRenderConfig }
+    | { mode: "custom"; config: CustomPlateRenderConfig };
+
+
 
 export interface HonorMakerCharacterUnit {
     id: number;
@@ -269,38 +257,7 @@ export interface BlankStampEntry {
     color: string;
 }
 
-export type OfficialCategory =
-    | "all"
-    | "wl"
-    | "character"
-    | "bonds"
-    | "birthday"
-    | "event"
-    | "achievement"
-    | "rank_match";
 
-export interface OfficialCatalogItem {
-    profileHonorType: "normal" | "bonds";
-    honorId: number;
-    region: HonorRegion;
-    name: string;
-    groupName: string;
-    groupId: number;
-    honorType: string;
-    category: Exclude<OfficialCategory, "all">;
-    rarity: HonorRarity;
-    maxLevel: number;
-    defaultLevel: number;
-    hasSpecialFrame: boolean;
-    frameName: string | null;
-    isMedalDisplayed: boolean;
-    isFcap: boolean;
-    characterIds: number[];
-    bondsGroupId?: number;
-    unitId1?: number;
-    unitId2?: number;
-    supportsCharacterStyle: boolean;
-}
 
 export interface RemixDraft {
     targetTab: "bonds" | "custom";
@@ -505,16 +462,6 @@ export const DEFAULT_CUSTOM_CONFIG: CustomPlateRenderConfig = {
     word: { ...DEFAULT_SINGLE_WORD },
     word_above_frame: false,
     show_word_on_sub: false,
-    scale_out: 2,
-};
-
-export const DEFAULT_DECK_CONFIG: DeckRenderConfig = {
-    main: { mode: "empty" },
-    sub1: { mode: "empty" },
-    sub2: { mode: "empty" },
-    layout: "multilive_card",
-    theme: "light_card",
-    player_name: "Sekai Player",
     scale_out: 2,
 };
 

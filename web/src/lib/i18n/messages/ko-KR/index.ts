@@ -1,5 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
+import { backgroundsMessages } from "./backgrounds";
+import { chibiMessages } from "./chibi";
 import { costume3dMessages } from "./costume3d";
 import { honorMakerMessages } from "./honorMaker";
 import { mvMessages } from "./mv";
@@ -910,6 +912,8 @@ export const koKRMessages = {
                 musicMeta: "악곡 메타",
                 soundtrack: "게임 사운드트랙",
                 character: "캐릭터",
+                chibi: "에어리어 SD",
+                backgrounds: "배경",
                 costumes: "의상",
                 honors: "칭호",
                 sticker: "스탬프",
@@ -999,6 +1003,8 @@ export const koKRMessages = {
             musicMeta: "악곡 난이도와 데이터 분석 보기",
             soundtrack: "배경 음악을 위한 사운드트랙 플레이어",
             character: "캐릭터 상세 프로필 보기",
+            chibi: "인터랙티브 Spine 에어리어 SD 스테이지, 모션 미리보기 및 내보내기",
+            backgrounds: "모든 스토리 배경을 둘러보고 PNG 또는 WebP로 내려받기",
             costumes: "캐릭터 의상 목록 보기",
             honors: "칭호 도감 보기",
             sticker: "게임 내 스탬프 보기",
@@ -1352,6 +1358,8 @@ export const koKRMessages = {
             selectSearchLabel: "옵션 검색",
         },
         mysekaiWorkspace: mysekaiWorkspaceMessages,
+        chibi: chibiMessages,
+        backgrounds: backgroundsMessages,
         costume3d: costume3dMessages,
         honorMaker: honorMakerMessages,
         mv: mvMessages,
@@ -1695,6 +1703,7 @@ export const koKRMessages = {
                 latest: "최신",
                 shortcuts: "바로가기",
                 dynamics: "공지사항",
+                social: "소셜",
                 friends: "친구 사이트",
                 upcomingBirthdays: "다가오는 생일·기념일"
             },
@@ -1736,7 +1745,6 @@ export const koKRMessages = {
                 guessWho: "캐릭터 맞히기",
                 chartPreview: "채보",
                 bilibili: "PJSK 소식",
-                bilibiliBadge: "Bili",
             },
             hero: {
                 noContent: "아직 최신 콘텐츠가 없습니다",
@@ -1766,7 +1774,8 @@ export const koKRMessages = {
             currentEvent: {
                 loadFailedTitle: "이벤트를 불러오지 못했습니다",
                 noActiveEvent: "진행 중인 이벤트가 없습니다",
-                progress: "이벤트 진행도"
+                progress: "이벤트 진행도",
+                viewAll: "모든 이벤트 보기"
             },
             latestCards: {
                 loadFailedTitle: "카드를 불러오지 못했습니다",
@@ -1792,10 +1801,6 @@ export const koKRMessages = {
                 viewAll: "전체 공지사항 보기",
                 noData: "아직 공지사항이 없습니다",
                 loadFailedTitle: "공지사항을 불러오지 못했습니다",
-                bilibiliTitle: "Moesekai 정보국 · 번역 및 소식",
-                bilibiliBadge: "소식 / 번역",
-                bilibiliDescription: "Bilibili @Moesekai情报局을 팔로우하면 일본 서버 생방송 속보와 이벤트 스토리 번역 영상을 받아 볼 수 있습니다.",
-                bilibiliAction: "Bilibili로 이동",
             },
             friends: {
                 harukiTitle: "Haruki 툴박스",
@@ -2699,6 +2704,7 @@ export const koKRMessages = {
             relatedCardsTitle: "관련 카드",
             relatedCardsCount: "총 {count}장",
             viewLive2D: "Live2D 모델 보기",
+            viewChibi: "에어리어 SD 보기",
             genders: {
                 female: "여성",
                 male: "남성"
@@ -5130,6 +5136,11 @@ export const koKRMessages = {
                 noResult: "일치하는 칭호가 없습니다",
                 loadMore: "더 불러오기 ({loaded}/{total})",
                 swapWithMain: "메인 칭호와 교체",
+                customTitle: "내 커스텀 칭호",
+                makeCustom: "칭호 공방에서 만들기",
+                customEmpty: "커스텀 칭호가 아직 없습니다. 위의 '칭호 공방에서 만들기'를 눌러 제작하거나 아래 공식 칭호를 선택하세요.",
+                customUploadHint: "참고: 직접 업로드한 이미지가 포함된 칭호는 이 브라우저에서만 완전히 보이며, 공유 링크를 여는 다른 환경에서는 업로드 이미지가 생략됩니다.",
+                customApplied: "커스텀 칭호 \"{name}\"을(를) 장착했습니다.",
             },
             parts: {
                 title: "파츠",
@@ -5137,8 +5148,6 @@ export const koKRMessages = {
             },
             characters: {
                 title: "캐릭터",
-                hintCombination: "선택한 파츠에 캐릭터를 지정합니다",
-                hintSingle: "캐릭터를 선택하면 해당 캐릭터의 프레임으로 바뀝니다",
             },
             preview: {
                 title: "미리보기",

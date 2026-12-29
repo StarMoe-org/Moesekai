@@ -90,7 +90,11 @@ export function I18nProvider({ children, initialLocale = DEFAULT_UI_LOCALE, rout
     const [hydrated, setHydrated] = useState(false);
     // Suspends only while hydrating, until the catalog's chunk arrives; every
     // later locale change loads the new catalog before switching to it.
-    const messages = getLoadedCatalog(locale) ?? use(catalogForRender(locale));
+    // Always call `use` unconditionally on the cached promise: `loaded` fills in while
+    // a suspended render resumes, so short-circuiting with `??` would skip `use()` on the
+    // retry render and shift the Hook order.
+    const renderCatalog = use(catalogForRender(locale));
+    const messages = getLoadedCatalog(locale) ?? renderCatalog;
     // Set once the user picks a locale, so a late post-hydration correction
     // cannot override that choice.
     const userChoseLocale = useRef(false);

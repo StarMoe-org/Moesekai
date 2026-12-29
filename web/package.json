@@ -48,6 +48,7 @@
   },
   "dependencies": {
     "@empty-sekai/allium-deck-wasm": "0.1.0",
+    "@esotericsoftware/spine-pixi": "~4.1.56",
     "@fontsource-variable/roboto-flex": "^5.3.0",
     "@moesekai/story-agent": "^0.4.0",
     "@moesekai/story-core": "^0.4.0",
@@ -61,6 +62,7 @@
     "framer-motion": "^12.34.0",
     "next": "16.3.4",
     "pinyin-pro": "3.29.4",
+    "pixi.js": "^7.4.3",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",

@@ -400,6 +400,11 @@ export const zhTWPageSecondaryA = {
             noResult: "沒有符合的稱號",
             loadMore: "載入更多（{loaded}/{total}）",
             swapWithMain: "與主稱號交換",
+            customTitle: "我的自訂稱號",
+            makeCustom: "去稱號工坊製作",
+            customEmpty: "還沒有自訂稱號。點擊上方「去稱號工坊製作」，或在下方官方稱號列表中挑選。",
+            customUploadHint: "提示：含本機上傳圖片的稱號僅在本瀏覽器完整顯示；透過分享連結開啟的其他裝置將省略上傳貼圖。",
+            customApplied: "已裝入自訂稱號「{name}」。",
         },
         parts: {
             title: "部件",
@@ -407,8 +412,6 @@ export const zhTWPageSecondaryA = {
         },
         characters: {
             title: "角色",
-            hintCombination: "為目前部件選擇角色",
-            hintSingle: "選擇角色即切換該角色的邊框",
         },
         preview: {
             title: "預覽",

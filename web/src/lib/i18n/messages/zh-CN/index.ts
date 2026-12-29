@@ -1,5 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
+import { backgroundsMessages } from "./backgrounds";
+import { chibiMessages } from "./chibi";
 import { costume3dMessages } from "./costume3d";
 import { honorMakerMessages } from "./honorMaker";
 import { mvMessages } from "./mv";
@@ -912,6 +914,8 @@ export const zhCNMessages = {
                 musicMeta: "歌曲Meta",
                 soundtrack: "游戏原声带",
                 character: "角色",
+                chibi: "区域小人",
+                backgrounds: "背景",
                 costumes: "服装",
                 honors: "称号",
                 sticker: "贴纸",
@@ -1001,6 +1005,8 @@ export const zhCNMessages = {
             musicMeta: "查看歌曲难度与数据分析",
             soundtrack: "精致的背景音乐原声带播放器",
             character: "查看角色详细资料",
+            chibi: "交互式区域小人舞台与 Spine 动作预览、导出",
+            backgrounds: "浏览全部剧情背景，下载 PNG 或 WebP",
             costumes: "浏览角色服装一览",
             honors: "查看称号图鉴",
             sticker: "浏览游戏内贴纸",
@@ -1354,6 +1360,8 @@ export const zhCNMessages = {
             selectSearchLabel: "搜索选项",
         },
         mysekaiWorkspace: mysekaiWorkspaceMessages,
+        chibi: chibiMessages,
+        backgrounds: backgroundsMessages,
         costume3d: costume3dMessages,
         honorMaker: honorMakerMessages,
         mv: mvMessages,
@@ -1697,6 +1705,7 @@ export const zhCNMessages = {
                 latest: "最新",
                 shortcuts: "捷径",
                 dynamics: "公告",
+                social: "社媒",
                 friends: "友链",
                 upcomingBirthdays: "即将到来的生日/纪念日",
             },
@@ -1738,7 +1747,6 @@ export const zhCNMessages = {
                 guessWho: "猜角色",
                 chartPreview: "谱面",
                 bilibili: "情报局",
-                bilibiliBadge: "B站",
             },
             hero: {
                 noContent: "暂无最新内容",
@@ -1769,6 +1777,7 @@ export const zhCNMessages = {
                 loadFailedTitle: "加载活动失败",
                 noActiveEvent: "暂无进行中的活动",
                 progress: "活动进度",
+                viewAll: "查看全部活动",
             },
             latestCards: {
                 loadFailedTitle: "加载卡牌失败",
@@ -1794,10 +1803,6 @@ export const zhCNMessages = {
                 viewAll: "查看全部公告",
                 noData: "暂无公告",
                 loadFailedTitle: "获取公告失败",
-                bilibiliTitle: "Moesekai情报局 · 实时汉化与动态",
-                bilibiliBadge: "汉化/资讯速递",
-                bilibiliDescription: "关注 B站@Moesekai情报局，获取最新日服生放图文速报、活动剧情中字",
-                bilibiliAction: "前往 B 站空间",
             },
             friends: {
                 harukiTitle: "Haruki工具箱",
@@ -2701,6 +2706,7 @@ export const zhCNMessages = {
             relatedCardsTitle: "相关卡牌",
             relatedCardsCount: "共 {count} 张",
             viewLive2D: "查看 Live2D 模型",
+            viewChibi: "查看区域小人",
             genders: {
                 female: "女性",
                 male: "男性",
@@ -5108,6 +5114,11 @@ export const zhCNMessages = {
                 noResult: "没有匹配的称号",
                 loadMore: "加载更多（{loaded}/{total}）",
                     swapWithMain: "与主称号交换",
+                customTitle: "我的自定义称号",
+                makeCustom: "去称号工坊制作",
+                customEmpty: "还没有自定义称号。点击右上角「去称号工坊制作」，或在右侧官方称号列表中挑选。",
+                customUploadHint: "提示：含本地上传图片的称号仅在本浏览器完整显示；通过分享链接打开的其他设备将省略上传贴图。",
+                customApplied: "已装入自定义称号「{name}」。",
                         },
             parts: {
                 title: "部件",
@@ -5115,8 +5126,6 @@ export const zhCNMessages = {
             },
             characters: {
                 title: "角色",
-                hintCombination: "为当前部件选择角色",
-                hintSingle: "选择角色即切换该角色的边框",
             },
             preview: {
                 title: "预览",

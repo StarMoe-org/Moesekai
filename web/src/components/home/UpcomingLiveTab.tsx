@@ -1,8 +1,7 @@
 "use client";
 import { useState, useEffect, useMemo } from "react";
 import Link from "@/components/LocalizedLink";
-import { Button, ErrorState } from "@/components/md3";
-import { mdChevronRight } from "@/components/md3/icons";
+import { ErrorState } from "@/components/md3";
 import Image from "next/image";
 import {
     IVirtualLiveInfo,
@@ -185,12 +184,6 @@ export default function UpcomingLiveTab() {
                         </Link>
                     );
                 })}
-            </div>
-            {/* View All Link */}
-            <div className="mt-4 text-center">
-                <Button variant="text" trailingIcon={mdChevronRight} href="/live">
-                    {t("page.home.upcomingLive.viewAll")}
-                </Button>
             </div>
         </div>
     );

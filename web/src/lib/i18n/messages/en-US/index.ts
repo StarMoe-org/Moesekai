@@ -1,5 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
+import { backgroundsMessages } from "./backgrounds";
+import { chibiMessages } from "./chibi";
 import { costume3dMessages } from "./costume3d";
 import { honorMakerMessages } from "./honorMaker";
 import { mvMessages } from "./mv";
@@ -913,6 +915,8 @@ export const enUSMessages = {
                 musicMeta: "Music Meta",
                 soundtrack: "Soundtrack",
                 character: "Characters",
+                chibi: "Area Chibis",
+                backgrounds: "Backgrounds",
                 costumes: "Costumes",
                 honors: "Honors",
                 sticker: "Stickers",
@@ -1002,6 +1006,8 @@ export const enUSMessages = {
             musicMeta: "View difficulty and data analysis for songs",
             soundtrack: "A polished soundtrack player for background music",
             character: "View detailed character profiles",
+            chibi: "Interactive Spine area chibi stage, animations, and PNG/animation export",
+            backgrounds: "Browse every story background and download it as PNG or WebP",
             costumes: "Browse the costume catalog",
             honors: "View honor badges",
             sticker: "Browse in-game stickers",
@@ -1355,6 +1361,8 @@ export const enUSMessages = {
             selectSearchLabel: "Search options",
         },
         mysekaiWorkspace: mysekaiWorkspaceMessages,
+        chibi: chibiMessages,
+        backgrounds: backgroundsMessages,
         costume3d: costume3dMessages,
         honorMaker: honorMakerMessages,
         mv: mvMessages,
@@ -1698,6 +1706,7 @@ export const enUSMessages = {
                 latest: "Latest",
                 shortcuts: "Shortcuts",
                 dynamics: "Announcements",
+                social: "Social",
                 friends: "Friends",
                 upcomingBirthdays: "Upcoming Birthdays / Anniversaries",
             },
@@ -1739,7 +1748,6 @@ export const enUSMessages = {
                 guessWho: "Guess Who",
                 chartPreview: "Charts",
                 bilibili: "PJSK News",
-                bilibiliBadge: "Bili",
             },
             hero: {
                 noContent: "No latest content yet",
@@ -1770,6 +1778,7 @@ export const enUSMessages = {
                 loadFailedTitle: "Failed to load event",
                 noActiveEvent: "No active event right now",
                 progress: "Event progress",
+                viewAll: "View all events",
             },
             latestCards: {
                 loadFailedTitle: "Failed to load cards",
@@ -1795,10 +1804,6 @@ export const enUSMessages = {
                 viewAll: "View All Announcements",
                 noData: "No announcements available",
                 loadFailedTitle: "Failed to fetch announcements",
-                bilibiliTitle: "Moesekai Intelligence Bureau · News & Subtitles",
-                bilibiliBadge: "News / Subtitles",
-                bilibiliDescription: "Follow @Moesekai情报局 on Bilibili for JP stream summaries and translated event stories.",
-                bilibiliAction: "Visit Bilibili",
             },
             friends: {
                 harukiTitle: "Haruki Toolbox",
@@ -2702,6 +2707,7 @@ export const enUSMessages = {
             relatedCardsTitle: "Related Cards",
             relatedCardsCount: "{count} cards",
             viewLive2D: "View Live2D models",
+            viewChibi: "View Area Chibis",
             genders: {
                 female: "Female",
                 male: "Male",
@@ -5109,6 +5115,11 @@ export const enUSMessages = {
                 noResult: "No matching titles",
                 loadMore: "Load more ({loaded}/{total})",
                 swapWithMain: "Swap with the main title",
+                customTitle: "My Custom Honors",
+                makeCustom: "Create in Honor Maker",
+                customEmpty: "No custom honors yet. Click \"Create in Honor Maker\" above to make one, or pick an official honor below.",
+                customUploadHint: "Note: honors with uploaded images render in full only in this browser; recipients opening a shared link will see them without uploaded sprites.",
+                customApplied: "Equipped custom honor \"{name}\".",
             },
             parts: {
                 title: "Parts",
@@ -5116,8 +5127,6 @@ export const enUSMessages = {
             },
             characters: {
                 title: "Character",
-                hintCombination: "Sets the character of the active part",
-                hintSingle: "Picking a character switches to that character's frame",
             },
             preview: {
                 title: "Preview",

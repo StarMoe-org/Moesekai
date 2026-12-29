@@ -69,6 +69,16 @@ export const ZH_TW_SEO_PAGE_METADATA = {
         "瀏覽 Project SEKAI 角色資料、團體資訊、生日與角色詳情。",
         ["角色", "角色圖鑑", "團體", "生日"],
     ),
+    chibi: page(
+        "區域小人",
+        "線上預覽 Project SEKAI 區域小人 Spine 動畫，自由擺放多位角色、切換動作表情，並匯出透明 PNG、動圖與原始圖集。",
+        ["區域小人", "Q版小人", "SD小人", "Spine", "小人圖鑑"],
+    ),
+    backgrounds: page(
+        "劇情背景",
+        "依伺服器瀏覽 Project SEKAI 的全部劇情背景，依分類與名稱前綴篩選，並下載無損 PNG 或 WebP 原圖。",
+        ["劇情背景", "背景圖", "背景素材", "CG背景", "場景背景", "桌布"],
+    ),
     comic: page(
         "一格漫畫",
         "瀏覽 Project SEKAI 官方一格漫畫與中文翻譯。",
@@ -201,7 +211,7 @@ export const ZH_TW_SEO_PAGE_METADATA = {
     ),
     honor_maker: page(
         "稱號工坊",
-        "線上製作 Project SEKAI 羈絆稱號與單人角色稱號，支援專屬邊框混搭、CR180+ 推し勳章、官方稱號魔改、三稱號組合預覽與高解析 PNG 匯出。",
+        "線上製作 Project SEKAI 羈絆稱號與單人角色稱號，支援專屬邊框混搭、CR180+ 推し勳章與自訂文字配色，一鍵套用到玩家邊框預覽並匯出高解析 PNG。",
         ["稱號工坊", "稱號製作", "羈絆稱號", "自訂稱號"],
     ),
     realtime_ranking: page(

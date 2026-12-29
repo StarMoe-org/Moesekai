@@ -1,5 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
+import { backgroundsMessages } from "./backgrounds";
+import { chibiMessages } from "./chibi";
 import { costume3dMessages } from "./costume3d";
 import { honorMakerMessages } from "./honorMaker";
 import { mvMessages } from "./mv";
@@ -912,6 +914,8 @@ export const jaJPMessages = {
         musicMeta: '楽曲Meta',
         soundtrack: 'サウンドトラック',
         character: 'キャラクター',
+        chibi: 'エリアミニキャラ',
+        backgrounds: '背景',
         costumes: '衣装',
         honors: '称号',
         sticker: 'スタンプ',
@@ -1001,6 +1005,8 @@ export const jaJPMessages = {
       musicMeta: 'View difficulty and data analysis for songs',
       soundtrack: 'A polished soundtrack player for background music',
       character: 'View detailed character profiles',
+      chibi: 'インタラクティブな Spine エリアミニキャラステージ・モーション閲覧・書き出し',
+      backgrounds: 'ストーリー背景をすべて閲覧し、PNG / WebP でダウンロード',
       costumes: 'Browse the costume catalog',
       honors: 'View honor badges',
       sticker: 'Browse in-game stickers',
@@ -1354,6 +1360,8 @@ export const jaJPMessages = {
       selectSearchLabel: "選択肢を検索",
     },
       mysekaiWorkspace: mysekaiWorkspaceMessages,
+      chibi: chibiMessages,
+      backgrounds: backgroundsMessages,
       costume3d: costume3dMessages,
       honorMaker: honorMakerMessages,
       mv: mvMessages,
@@ -1697,6 +1705,7 @@ export const jaJPMessages = {
         latest: '最新',
         shortcuts: 'ショートカット',
         dynamics: 'お知らせ',
+        social: 'SNS',
         friends: '友達リンク',
         upcomingBirthdays: '近日の誕生日 / 記念日'
       },
@@ -1737,8 +1746,7 @@ export const jaJPMessages = {
         predictionPlanner: 'プランナー',
         guessWho: 'キャラクター当て',
         chartPreview: 'Charts',
-        bilibili: '情報局',
-        bilibiliBadge: 'B站'
+        bilibili: '情報局'
       },
       hero: {
         noContent: '最新コンテンツはまだありません',
@@ -1768,7 +1776,8 @@ export const jaJPMessages = {
       currentEvent: {
         loadFailedTitle: 'Failed to load event',
         noActiveEvent: 'No active event right now',
-        progress: 'イベントの進行状況'
+        progress: 'イベントの進行状況',
+        viewAll: 'すべてのイベントを見る'
       },
       latestCards: {
         loadFailedTitle: 'Failed to load cards',
@@ -1793,11 +1802,7 @@ export const jaJPMessages = {
       announcements: {
         viewAll: 'すべてのお知らせを見る',
         noData: 'お知らせはありません',
-        loadFailedTitle: 'お知らせの取得に失敗しました',
-        bilibiliTitle: 'Moesekai情報局 · 翻訳と速報',
-        bilibiliBadge: '情報・翻訳',
-        bilibiliDescription: 'Bilibili @Moesekai情报局 で最新の生放送速報、イベントストーリー中字翻訳をチェック',
-        bilibiliAction: 'Bilibiliへ移動'
+        loadFailedTitle: 'お知らせの取得に失敗しました'
       },
       friends: {
         harukiTitle: 'Haruki Toolbox',
@@ -2701,6 +2706,7 @@ export const jaJPMessages = {
       relatedCardsTitle: 'Related Cards',
       relatedCardsCount: '{count} cards',
       viewLive2D: 'Live2D モデルを見る',
+      viewChibi: 'エリアミニキャラを見る',
       genders: {
         female: '女性',
         male: '男性'
@@ -5132,6 +5138,11 @@ export const jaJPMessages = {
         noResult: '一致する称号がありません',
         loadMore: 'さらに読み込む（{loaded}/{total}）',
         swapWithMain: 'メイン称号と入れ替え',
+                customTitle: "マイカスタム称号",
+                makeCustom: "称号スタジオで作る",
+                customEmpty: "カスタム称号がまだありません。上の「称号スタジオで作る」から作成するか、下の公式称号を選んでください。",
+                customUploadHint: "※ ローカル画像を使った称号はこのブラウザでのみ完全に表示されます。共有リンクを開いた他の環境ではアップロード画像部分が省略されます。",
+                customApplied: "カスタム称号「{name}」をセットしました。",
       },
       parts: {
         title: 'パーツ',
@@ -5139,8 +5150,6 @@ export const jaJPMessages = {
       },
       characters: {
         title: 'キャラクター',
-        hintCombination: '選択中のパーツにキャラクターを設定します',
-        hintSingle: 'キャラクターを選ぶとそのキャラクターのフレームに切り替わります',
       },
       preview: {
         title: 'プレビュー',

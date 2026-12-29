@@ -1,29 +1,27 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import MainLayout from "@/components/MainLayout";
 import {
     Button,
     Dialog,
-    ErrorState,
     Icon,
+    ErrorState,
     IconButton,
     LoadingState,
     PageContainer,
     PageHeader,
     SectionCard,
     SegmentedButton,
-    Slider,
     Snackbar,
     Surface,
     Switch,
     TextField,
     cn,
 } from "@/components/md3";
-import { mdCheck, mdDownload, mdEdit, mdPerson, mdRestartAlt, mdShuffle, mdSwapHoriz, mdTune } from "@/components/md3/icons";
-import { FilterSection, getFilterChipStateClasses } from "@/components/common/BaseFilters";
-import SekaiCardThumbnail from "@/components/cards/SekaiCardThumbnail";
+import { mdCheck, mdDownload, mdEdit, mdPerson, mdRestartAlt, mdShuffle, mdSwapHoriz, mdTune, mdWandStars } from "@/components/md3/icons";
+import CardSelectorModal from "@/components/cards/CardSelectorModal";
 import { fetchProfileExtras, PROFILE_CORE_KEYS, type ProfileCardState } from "@/hooks/useProfileExtras";
 import { useCharacterHonorStyles } from "@/hooks/useCharacterHonorStyles";
 import { useStarMoeAccountSync } from "@/hooks/useStarMoeAccountSync";
@@ -38,11 +36,12 @@ import DegreeImage from "@/components/honor/DegreeImage";
 import BondsDegreeImage from "@/components/honor/BondsDegreeImage";
 import BondsHonorDetailDialog from "@/components/honor/BondsHonorDetailDialog";
 import HonorDetailDialog from "@/components/honor/HonorDetailDialog";
+import CustomHonorThumbnail from "@/components/honor-maker/CustomHonorThumbnail";
+import { NumberStepper } from "@/components/honor-maker/StudioControls";
 import { useI18n } from "@/contexts/I18nContext";
 import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import {
     getAssetBaseUrl,
-    getAttrIconUrl,
     getCardCutoutUrl,
     getCardThumbnailUrl,
     getCharacterIconUrl,
@@ -58,6 +57,24 @@ import {
     supportsHonorStyle,
 } from "@/lib/honor-art";
 import { composeBondsHonorCanvas, type BondsHonorArtImages } from "@/lib/bonds-honor-canvas";
+import {
+    renderBondsHonorLayered,
+    renderCustomPlateLayered,
+} from "@/lib/honor-maker/compositor";
+import { decodeCustomHonorsParam, encodeCustomHonorsParam } from "@/lib/honor-maker/share";
+import {
+    FRAME_RETURN_STORAGE_KEY,
+    loadSavedPresets,
+    recipeFromPreset,
+    recipeHasLocalUploadAssets,
+    savePresetsList,
+    sortPresetsByUpdatedAt,
+    upsertCustomHonorEntry,
+} from "@/lib/honor-maker/storage";
+import type {
+    CustomHonorRecipe,
+    SavedPreset,
+} from "@/lib/honor-maker/types";
 import {
     bondsHonorSlotId,
     bondsWordOf,
@@ -96,7 +113,7 @@ import {
     type PlayerFramePartId,
     type PlayerFrameSize,
 } from "@/lib/player-frame";
-import { CHAR_COLORS, ATTR_NAMES, UNIT_DATA, UNIT_ICON_FILES, UNIT_ID_LABEL_KEYS, getCardDefaultTrainedStatus, type CardAttribute, type CardRarityType, type ICardInfo } from "@/types/types";
+import { CHAR_COLORS, UNIT_DATA, getCardDefaultTrainedStatus } from "@/types/types";
 import type { IBondsHonor, IBondsHonorWord, IGameCharaUnit, IHonorGroup, IHonorInfo, IHonorMission } from "@/types/honor";
 import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
 import { textMatches } from "@/lib/search-match";
@@ -177,6 +194,10 @@ const FRAME_HIDDEN = "none";
 /** Character ids in masterdata order; every part can be any of them. */
 const CHARACTER_IDS: readonly number[] = UNIT_DATA.flatMap(unit => unit.charIds).sort((left, right) => left - right);
 
+function characterColor(characterId: number): string {
+    return CHAR_COLORS[String(characterId)] ?? "#8e8e9e";
+}
+
 const DEFAULT_PARTS: Record<PlayerFramePartId, number> = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 };
 
 /** The level the stand-in card shows; the real one comes from the player's account. */
@@ -187,14 +208,6 @@ const MAX_MASTER_RANK = 5;
 
 const RARITY_ORDER: Record<string, number> = { rarity_birthday: 5, rarity_4: 4, rarity_3: 3, rarity_2: 2, rarity_1: 1 };
 /** The card picker's rarity chips, highest first; the star count draws the client's own sprite. */
-const PICKER_RARITIES: readonly { type: CardRarityType; stars: number }[] = [
-    { type: "rarity_4", stars: 4 },
-    { type: "rarity_3", stars: 3 },
-    { type: "rarity_2", stars: 2 },
-    { type: "rarity_1", stars: 1 },
-    { type: "rarity_birthday", stars: 0 },
-];
-const PICKER_ATTRIBUTES: readonly CardAttribute[] = ["cool", "cute", "happy", "mysterious", "pure"];
 /** Honors the picker shows before the "load more" row; the whole list stays reachable. */
 const HONOR_PAGE_SIZE = 60;
 /**
@@ -212,6 +225,22 @@ interface HonorSlotStyle {
     /** A bonds plate's left/right order; the account can set `reverse`. */
     readonly bondsViewType: BondsHonorViewType;
 }
+/** A custom honor from the honor maker occupying one of the three honor slots. */
+interface PlacedCustomSlot {
+    recipe: CustomHonorRecipe;
+    name: string;
+    entryId: string | null;
+}
+
+function customSlotToRecipe(item: PlacedCustomSlot | null): CustomHonorRecipe | null {
+    return item ? item.recipe : null;
+}
+
+function presetToCustomSlot(preset: SavedPreset): PlacedCustomSlot | null {
+    const recipe = recipeFromPreset(preset);
+    return recipe ? { recipe, name: preset.name, entryId: preset.id } : null;
+}
+
 const EMPTY_HONOR_STYLE: HonorSlotStyle = {
     backgroundId: null,
     wordId: null,
@@ -268,10 +297,6 @@ function loadGameFont(fontUrl: string): Promise<string | null> {
 }
 
 /** The game's per-character colour, the one the client tiles the part grid with. */
-function characterColor(characterId: number): string {
-    return CHAR_COLORS[String(characterId)] ?? "#8e8e9e";
-}
-
 /**
  * Sprites are immutable per URL, so one module-level cache keeps a frame alive across tab
  * switches and remounts; a failed load is dropped so a retry can refetch it.
@@ -402,10 +427,6 @@ function parseHonorStyleParams(
 }
 
 /** Only 3★ and 4★ cards ship a second, post-training face; 1★/2★ and birthday cards have one. */
-function hasTrainedFace(card: Pick<CardRow, "cardRarityType">): boolean {
-    return card.cardRarityType === "rarity_4" || card.cardRarityType === "rarity_3";
-}
-
 /**
  * `userPlayerFrames[].partsLayout[].partPosition` as the part slot it names: the game writes
  * `part1` … `part6`, matching the six sprites of a combination frame.
@@ -706,6 +727,7 @@ function PlayerFramesContent() {
     const { t, formatNumber } = useI18n();
     const { assetSource } = useTheme();
     const searchParams = useSearchParams();
+    const router = useRouter();
     /** The game account the visitor is looking at; filling the preview from it is opt-in. */
     const viewedAccount = useViewedGameAccount();
     // Signed in, the accounts saved with the StarMoe pass are pulled back before this page is used.
@@ -732,14 +754,6 @@ function PlayerFramesContent() {
     const [selectedCardId, setSelectedCardId] = useState<number | null>(null);
     /** The in-game name printed on the preview once the visitor's own account has been applied. */
     const [playerName, setPlayerName] = useState<string | null>(null);
-    /** Which character's cards the picker lists; the choice itself can be any character's. */
-    const [pickerCharacterId, setPickerCharacterId] = useState<number | null>(null);
-    /** Units the picker's character row is narrowed to; empty means all 26 faces are listed. */
-    const [pickerUnitIds, setPickerUnitIds] = useState<string[]>([]);
-    /** The picker's own card filters; they only describe what the card grid lists. */
-    const [pickerRarities, setPickerRarities] = useState<string[]>([]);
-    const [pickerAttrs, setPickerAttrs] = useState<string[]>([]);
-    const [pickerQuery, setPickerQuery] = useState("");
     const [trained, setTrained] = useState(false);
     /** Whether the decorative frame is drawn over the card; off shows the bare card plate. */
     const [showFrame, setShowFrame] = useState(true);
@@ -766,6 +780,12 @@ function PlayerFramesContent() {
      */
     const [accountHonorIds, setAccountHonorIds] = useState<(number | null)[]>([null, null, null]);
     const [honorStyles, setHonorStyles] = useState<HonorSlotStyle[]>(newHonorStyles);
+    const [slotCustoms, setSlotCustoms] = useState<(PlacedCustomSlot | null)[]>([null, null, null]);
+    const [encodedCustomParam, setEncodedCustomParam] = useState<string | null>(null);
+    /** False until initial `cHonor` decode and pending slot encode finish, so URL sync never drops `cHonor`. */
+    const [customUrlSyncReady, setCustomUrlSyncReady] = useState(false);
+    /** Custom honor library shown inside the honor picker dialog (refreshed on each open). */
+    const [customLibrary, setCustomLibrary] = useState<SavedPreset[]>([]);
     const [honorPicked, setHonorPicked] = useState(false);
     /**
      * Which server each piece reads: the account's own, or the page's. A piece the visitor changes by
@@ -805,6 +825,12 @@ function PlayerFramesContent() {
     const preferredKind = useRef<PlayerFrameKind | null>(null);
     const preferredHonors = useRef<(number | null)[] | null>(null);
     const restoredFromUrl = useRef(false);
+    /** Captured on first render before any URL sync effect can erase handoff params. */
+    const handledHandoffSigRef = useRef<string | null>(null);
+    const initialEncodedCustomRef = useRef<string | null | undefined>(undefined);
+    if (initialEncodedCustomRef.current === undefined) {
+        initialEncodedCustomRef.current = searchParams.get("cHonor");
+    }
     /**
      * The character the auto-chosen card belongs to, resolved once. Picking parts (Part 1 included)
      * must not swap the card face under the user, so this is remembered instead of following the
@@ -1021,7 +1047,7 @@ function PlayerFramesContent() {
     const editable = kind === "combination";
     /** The character the frame belongs to; the card and the honor are chosen independently. */
     const frameCharacterId = editable ? partCharacter(parts, 1) : singleCharacterId;
-    const pickerCharacter = pickerCharacterId ?? frameCharacterId;
+
 
     /** The account's own asset region, for whatever only its server publishes. */
     const accountSource = useMemo(
@@ -1052,7 +1078,6 @@ function PlayerFramesContent() {
     const activeCard = useMemo(() => {
         const chosen = selectedCardId === null ? null : (cardIndex.byId.get(selectedCardId) ?? null);
         if (chosen) return chosen;
-        if (pickerCharacterId !== null) return cardIndex.byCharacter.get(pickerCharacterId)?.[0] ?? null;
         if (autoCardCharacterId.current === null) {
             const first = cardIndex.byCharacter.get(frameCharacterId)?.[0] ?? null;
             if (first) autoCardCharacterId.current = frameCharacterId;
@@ -1061,7 +1086,7 @@ function PlayerFramesContent() {
         return cardIndex.byCharacter.get(autoCardCharacterId.current)?.[0]
             ?? cardIndex.byCharacter.get(frameCharacterId)?.[0]
             ?? null;
-    }, [cardIndex, selectedCardId, pickerCharacterId, frameCharacterId]);
+    }, [cardIndex, selectedCardId, frameCharacterId]);
 
     /** Everything printed on the card follows the card, not the frame. */
     const cardCharacterId = activeCard?.characterId ?? frameCharacterId;
@@ -1084,6 +1109,8 @@ function PlayerFramesContent() {
             : null),
         [rawHonors, cardCharacterId],
     );
+
+
 
     /**
      * The number an FC/AP title prints on its scroll plate, exactly as the title encyclopedia resolves
@@ -1133,6 +1160,10 @@ function PlayerFramesContent() {
     }, [honorPicked, honorIds, honorLibrary, cardCharacterId]);
 
     const honorKey = effectiveHonorIds.map(id => id ?? 0).join("-");
+    const slotCustomsKey = useMemo(
+        () => JSON.stringify(slotCustoms.map(item => item ? item.recipe : null)),
+        [slotCustoms],
+    );
 
     /**
      * Each slot resolves on its own: the page's masterdata first, the account's for a title the page
@@ -1256,8 +1287,106 @@ function PlayerFramesContent() {
         if (trained) params.set("trained", "1");
         if (cardLevel !== PLACEHOLDER_LEVEL) params.set("level", String(cardLevel));
         if (masterRank !== PLACEHOLDER_MASTER_RANK) params.set("rank", String(masterRank));
+        // Custom honor placements live in `cHonor`; zero their official ids so no stale official badge leaks.
+        if (slotCustoms.some(item => item !== null)) {
+            params.set("honors", effectiveHonorIds.map((id, i) => (slotCustoms[i] ? 0 : (id ?? 0))).join(","));
+        }
+        if (!customUrlSyncReady) {
+            // Initial restore is still in flight: keep whatever `cHonor` is currently on the address bar.
+            const current = new URLSearchParams(window.location.search).get("cHonor");
+            if (current) params.set("cHonor", current);
+        } else if (encodedCustomParam) {
+            params.set("cHonor", encodedCustomParam);
+        }
+        // Keep handoff params until the consumption effect above has applied them to state.
+        const currentSearch = new URLSearchParams(window.location.search);
+        const pendingSlot = currentSearch.get("customSlot");
+        const pendingEntry = currentSearch.get("customEntry");
+        if (pendingSlot !== null && pendingEntry !== null
+            && handledHandoffSigRef.current !== `${pendingSlot}:${pendingEntry}`) {
+            params.set("customSlot", pendingSlot);
+            params.set("customEntry", pendingEntry);
+        }
         replaceCurrentUrlSearchParams(params);
-    }, [kind, orientation, partKey, singleCharacterId, activeFrame, effectiveHonorIds, honorStyles, selectedCardId, activeCard, trained, showFrame, cardLevel, masterRank]);
+    }, [kind, orientation, partKey, singleCharacterId, activeFrame, effectiveHonorIds, honorStyles, selectedCardId, activeCard, trained, showFrame, cardLevel, masterRank, slotCustoms, encodedCustomParam, customUrlSyncReady]);
+
+    // Restore custom honors from a shared link (`cHonor`) or from the honor-maker handoff (`customSlot` + `customEntry`).
+    useEffect(() => {
+        const encodedParam = initialEncodedCustomRef.current;
+        initialEncodedCustomRef.current = null;
+        if (!encodedParam) return;
+        let cancelled = false;
+
+        void (async () => {
+            if (encodedParam) {
+                const decoded = await decodeCustomHonorsParam(encodedParam);
+                if (cancelled) return;
+                if (decoded) {
+                    let library = loadSavedPresets();
+                    const enriched: (PlacedCustomSlot | null)[] = decoded.map(recipe => {
+                        if (!recipe) return null;
+                        const { list, entry } = upsertCustomHonorEntry(library, recipe);
+                        library = list;
+                        const fullRecipe = recipeFromPreset(entry) ?? recipe;
+                        return { recipe: fullRecipe, name: entry.name, entryId: entry.id };
+                    });
+                    savePresetsList(library);
+                    if (!cancelled) {
+                        setSlotCustoms(current => current.map((item, i) => enriched[i] ?? item));
+                        setHonorIds(current => current.map((id, i) => (decoded[i] ? null : id)));
+                        setHonorLevels(current => current.map((lv, i) => (decoded[i] ? null : lv)));
+                        setHonorStyles(current => current.map((st, i) => (decoded[i] ? EMPTY_HONOR_STYLE : st)));
+                        setAccountHonorIds(current => current.map((id, i) => (decoded[i] ? null : id)));
+                        if (decoded.some(Boolean)) setHonorPicked(true);
+                    }
+                }
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+        // Run only once on mount.
+    }, []);
+
+    // Consume honor-maker handoff (`customSlot` + `customEntry`), whether from a fresh load or an in-page push.
+    const customSlotParam = searchParams.get("customSlot");
+    const customEntryParam = searchParams.get("customEntry");
+    useEffect(() => {
+        if (customSlotParam === null || !customEntryParam) return;
+        const slotNum = Number(customSlotParam);
+        if (slotNum !== 0 && slotNum !== 1 && slotNum !== 2) return;
+        const sig = `${slotNum}:${customEntryParam}`;
+        if (handledHandoffSigRef.current === sig) return;
+        const preset = loadSavedPresets().find(item => item.id === customEntryParam);
+        if (!preset) return;
+        const placed = presetToCustomSlot(preset);
+        if (!placed) return;
+        handledHandoffSigRef.current = sig;
+        setSlotCustoms(current => current.map((item, i) => (i === slotNum ? placed : item)));
+        setHonorIds(current => current.map((id, i) => (i === slotNum ? null : id)));
+        setHonorLevels(current => current.map((lv, i) => (i === slotNum ? null : lv)));
+        setHonorStyles(current => current.map((st, i) => (i === slotNum ? EMPTY_HONOR_STYLE : st)));
+        setAccountHonorIds(current => current.map((id, i) => (i === slotNum ? null : id)));
+        setHonorPicked(true);
+        setFillNotice(t("page.playerFrames.honor.customApplied", { name: placed.name }));
+    }, [customSlotParam, customEntryParam, t]);
+
+    // Keep `encodedCustomParam` in sync with placed custom honors; the single URL sync effect writes it to the address bar.
+    useEffect(() => {
+        let cancelled = false;
+        const timer = window.setTimeout(async () => {
+            const encoded = await encodeCustomHonorsParam(slotCustoms.map(customSlotToRecipe));
+            if (cancelled) return;
+            setEncodedCustomParam(encoded);
+            setCustomUrlSyncReady(true);
+        }, 150);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [slotCustomsKey]);
 
     useEffect(() => {
         if (!family || !activeFrame) return;
@@ -1332,6 +1461,22 @@ function PlayerFramesContent() {
                         ? loadGameFont(`${getAssetBaseUrl(source)}/${GAME_FONT_PATH}`)
                         : Promise.resolve(null),
                     ...effectiveHonorIds.map(async (honorId, slot) => {
+                    const customSlot = slotCustoms[slot] ?? null;
+                    if (customSlot) {
+                        // Render custom plates with the same asset source the honor maker used,
+                        // so server-specific backgrounds/stamps never 404 on JP-only art.
+                        const slotKind = slot > 0 ? "sub" : "main";
+                        const res = customSlot.recipe.mode === "bonds"
+                            ? await renderBondsHonorLayered(
+                                { ...customSlot.recipe.config, slot: slotKind, scale_out: 2 },
+                                assetSource,
+                            )
+                            : await renderCustomPlateLayered(
+                                { ...customSlot.recipe.config, slot: slotKind, scale_out: 2 },
+                                assetSource,
+                            );
+                        return { background: res.finalCanvas, frame: null } as PlayerFrameHonorArt;
+                    }
                     const slotLibrary = honorLibraryForSlot(slot);
                     const slotHonorSource = honorSourceForSlot(slot);
                     const honor = honorId === null ? null : (slotLibrary?.byId.get(honorId) ?? null);
@@ -1537,6 +1682,7 @@ function PlayerFramesContent() {
         parts,
         singleCharacterId,
         source,
+        assetSource,
         honorSource,
         honorLibraryForSlot,
         honorSourceForSlot,
@@ -1552,6 +1698,8 @@ function PlayerFramesContent() {
         honorKey,
         honorStyles,
         honorLevels,
+        slotCustoms,
+        slotCustomsKey,
         accountClearStatus,
         accountHonorIds,
         cardLevel,
@@ -1624,7 +1772,9 @@ function PlayerFramesContent() {
         const nextIds = [...effectiveHonorIds];
         const nextStyles = [...honorStyles];
         const nextLevels = [...honorLevels];
+        const nextCustoms = [...slotCustoms];
         for (const [slot] of randomSlots) {
+            nextCustoms[slot] = null;
             const candidates = pool.filter(honor => !usedPlates.has(honorPlateKey(honorLibrary, honor)));
             const honor = pickOne(candidates.length > 0 ? candidates : pool);
             if (!honor) continue;
@@ -1639,8 +1789,9 @@ function PlayerFramesContent() {
         setHonorIds(nextIds);
         setHonorStyles(nextStyles);
         setHonorLevels(nextLevels);
+        setSlotCustoms(nextCustoms);
         setHonorPicked(true);
-    }, [randomTargets, editable, cardIndex, honorLibrary, effectiveHonorIds, honorStyles, honorLevels, honorSlotHonors, honorLibraryForSlot]);
+    }, [randomTargets, editable, cardIndex, honorLibrary, effectiveHonorIds, honorStyles, honorLevels, honorSlotHonors, honorLibraryForSlot, slotCustoms]);
 
     const reset = useCallback(() => {
         setParts({ ...DEFAULT_PARTS });
@@ -1652,6 +1803,7 @@ function PlayerFramesContent() {
         setHonorIds([null, null, null]);
         setHonorLevels([null, null, null]);
         setHonorStyles(newHonorStyles());
+        setSlotCustoms([null, null, null]);
         setHonorPicked(false);
         // The in-game name read from the account stays: only reading an account again replaces it.
     }, []);
@@ -1749,6 +1901,7 @@ function PlayerFramesContent() {
                 }
                 setHonorLevels(nextLevels);
                 setHonorStyles(nextStyles);
+                setSlotCustoms([null, null, null]);
                 // The tally an FC/AP title prints, plus which title it belongs to (see `accountHonorIds`).
                 // Null when the read brought no results: an empty table would print "0" instead of
                 // staying blank.
@@ -1826,6 +1979,7 @@ function PlayerFramesContent() {
             const previousGroupId = honorSlotHonors[slot]?.groupId ?? null;
             const nextGroupId = honorId === null ? null : (honorLibrary?.byId.get(honorId)?.groupId ?? null);
             // Start from what the preview shows, so the slots the user did not touch keep their value.
+            setSlotCustoms(current => current.map((item, index) => (index === slot ? null : item)));
             setHonorIds(() => {
                 const next = [...effectiveHonorIds];
                 next[slot] = honorId;
@@ -1864,12 +2018,58 @@ function PlayerFramesContent() {
         [honorPickerSlot, effectiveHonorIds, honorSlotHonors, honorLibrary, honorLibraryForSlot, openHonorDetail],
     );
 
+    const chooseCustomHonor = useCallback(
+        (preset: SavedPreset) => {
+            if (honorPickerSlot === null) return;
+            const placed = presetToCustomSlot(preset);
+            if (!placed) return;
+            const slot = honorPickerSlot;
+            setSlotCustoms(current => current.map((item, index) => (index === slot ? placed : item)));
+            setHonorIds(current => current.map((id, index) => (index === slot ? null : id)));
+            setHonorLevels(current => current.map((lv, index) => (index === slot ? null : lv)));
+            setHonorStyles(current => current.map((st, index) => (index === slot ? EMPTY_HONOR_STYLE : st)));
+            setAccountHonorIds(current => current.map((id, index) => (index === slot ? null : id)));
+            setHonorPicked(true);
+            setHonorPickerSlot(null);
+            setLastHonorStep("list");
+            setFillNotice(t("page.playerFrames.honor.customApplied", { name: placed.name }));
+        },
+        [honorPickerSlot, t],
+    );
+
+    const goToMakerFromPicker = useCallback(() => {
+        if (honorPickerSlot === null || typeof window === "undefined") return;
+        const slot = honorPickerSlot;
+        const params = new URLSearchParams(window.location.search);
+        params.delete("customSlot");
+        params.delete("customEntry");
+        const makerParams = new URLSearchParams();
+        makerParams.set("from", "player-frames");
+        makerParams.set("slot", String(slot));
+        const query = params.toString();
+        makerParams.set("return", `${window.location.pathname}${query ? `?${query}` : ""}`);
+        const currentCustom = slotCustoms[slot];
+        if (currentCustom?.entryId) {
+            makerParams.set("edit", currentCustom.entryId);
+        }
+        try {
+            sessionStorage.setItem(
+                FRAME_RETURN_STORAGE_KEY,
+                `${window.location.pathname}${window.location.search}`,
+            );
+        } catch {
+            // Ignore sessionStorage failures
+        }
+        setHonorPickerSlot(null);
+        router.push(`/honor-maker?${makerParams.toString()}`);
+    }, [honorPickerSlot, slotCustoms, router]);
+
     /**
      * Opens the slot's title step. When the visitor last left off in the detail dialog and this slot's
      * title still has a level to pick, that dialog opens straight away instead of the list.
      */
     const openHonorPicker = useCallback((slot: number) => {
-        if (lastHonorStep === "detail" && honorLevelSteps(honorSlotHonors[slot])) {
+        if (lastHonorStep === "detail" && !slotCustoms[slot] && honorLevelSteps(honorSlotHonors[slot])) {
             openHonorDetail(slot);
             return;
         }
@@ -1877,7 +2077,7 @@ function PlayerFramesContent() {
         setHonorType("all");
         setHonorLimit(HONOR_PAGE_SIZE);
         setHonorPickerSlot(slot);
-    }, [lastHonorStep, honorSlotHonors, openHonorDetail]);
+    }, [lastHonorStep, honorSlotHonors, openHonorDetail, slotCustoms]);
 
     const download = useCallback(async () => {
         if (!preview || isExporting) return;
@@ -2024,75 +2224,23 @@ function PlayerFramesContent() {
      * editable here instead of being frozen at the sample values the preview used to hardcode.
      */
     const cardNumberControls = (
-        <div className="mt-3 flex flex-col gap-1">
-            <div className="flex items-baseline justify-between type-label-m text-on-surface-variant">
-                <span>{t("page.playerFrames.card.levelLabel")}</span>
-                <span className="type-label-l text-on-surface">{formatNumber(cardLevel)}</span>
-            </div>
-            <Slider
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <NumberStepper
+                label={t("page.playerFrames.card.levelLabel")}
                 value={cardLevel}
-                onValueChange={setCardLevel}
                 min={1}
                 max={MAX_CARD_LEVEL}
-                step={1}
-                aria-label={t("page.playerFrames.card.levelLabel")}
+                onChange={setCardLevel}
             />
-            <div className="flex items-baseline justify-between type-label-m text-on-surface-variant">
-                <span>{t("page.playerFrames.card.masterRank")}</span>
-                <span className="type-label-l text-on-surface">{formatNumber(masterRank)}</span>
-            </div>
-            <Slider
+            <NumberStepper
+                label={t("page.playerFrames.card.masterRank")}
                 value={masterRank}
-                onValueChange={setMasterRank}
                 min={1}
                 max={MAX_MASTER_RANK}
-                step={1}
-                aria-label={t("page.playerFrames.card.masterRank")}
+                onChange={setMasterRank}
             />
         </div>
     );
-
-    // The picker browses every character's cards; the frame's character is only the default.
-    const cardOptions = cards.get(pickerCharacter) ?? [];
-
-    /** The picker's character row lists the chosen units, or all 26 faces while none is chosen. */
-    const pickerCharacterIds = pickerUnitIds.length === 0
-        ? CHARACTER_IDS
-        : UNIT_DATA.filter(unit => pickerUnitIds.includes(unit.id)).flatMap(unit => unit.charIds);
-
-    const togglePickerUnit = (unitId: string) => {
-        setPickerUnitIds(current => (current.includes(unitId)
-            ? current.filter(id => id !== unitId)
-            : [...current, unitId]));
-    };
-
-    const togglePickerValue = (current: string[], setCurrent: (next: string[]) => void, value: string) => {
-        setCurrent(current.includes(value) ? current.filter(item => item !== value) : [...current, value]);
-    };
-
-    /**
-     * The card grid under the filters: this character's cards, narrowed by rarity, attribute and
-     * search. With "after training" chosen only 3★/4★ cards stay listed, since they are the only
-     * ones that have a trained face at all.
-     */
-    const pickerCards = cardOptions.filter(card => {
-        if (trained && !hasTrainedFace(card)) return false;
-        if (pickerRarities.length > 0 && !pickerRarities.includes(card.cardRarityType ?? "")) return false;
-        if (pickerAttrs.length > 0 && !pickerAttrs.includes(card.attr ?? "")) return false;
-        const query = pickerQuery.trim().toLowerCase();
-        return query === "" || textMatches((card.prefix ?? ""), query);
-    });
-
-    /** Whether the reset row is worth showing: any of the picker's own filters is set. */
-    const pickerFiltersActive =
-        pickerUnitIds.length > 0 || pickerRarities.length > 0 || pickerAttrs.length > 0 || pickerQuery.trim() !== "";
-
-    const resetPickerFilters = () => {
-        setPickerRarities([]);
-        setPickerAttrs([]);
-        setPickerQuery("");
-        setPickerUnitIds([]);
-    };
 
     /** The honor families actually present in this server's masterdata, biggest first. */
     const honorTypeOptions = useMemo(() => {
@@ -2241,6 +2389,12 @@ function PlayerFramesContent() {
      */
     const honorPickerSub = (honorPickerSlot ?? 0) > 0;
 
+    useEffect(() => {
+        if (honorPickerSlot !== null) {
+            setCustomLibrary(sortPresetsByUpdatedAt(loadSavedPresets()));
+        }
+    }, [honorPickerSlot]);
+
     /** The label of one row of the randomise scope panel. */
     const randomTargetLabel = (target: RandomTarget): string => {
         if (target === "frame") return t("page.playerFrames.random.frame");
@@ -2278,6 +2432,7 @@ function PlayerFramesContent() {
         setHonorIds(() => swap(effectiveHonorIds));
         setHonorLevels(current => swap(current));
         setHonorStyles(current => swap(current));
+        setSlotCustoms(current => swap(current));
         setHonorPicked(true);
     }, [effectiveHonorIds]);
 
@@ -2301,7 +2456,17 @@ function PlayerFramesContent() {
                                     ? t("page.playerFrames.honor.slotMain")
                                     : t("page.playerFrames.honor.slotSub", { index: formatNumber(slot) })}
                             </span>
-                            {honor ? (
+                            {slotCustoms[slot] ? (
+                                <div className="min-w-0 flex-1">
+                                    <CustomHonorThumbnail
+                                        mode={slotCustoms[slot]!.recipe.mode}
+                                        bonds={slotCustoms[slot]!.recipe.mode === "bonds" ? slotCustoms[slot]!.recipe.config : undefined}
+                                        custom={slotCustoms[slot]!.recipe.mode === "custom" ? slotCustoms[slot]!.recipe.config : undefined}
+                                        sub={sub}
+                                        alt={slotCustoms[slot]!.name}
+                                    />
+                                </div>
+                            ) : honor ? (
                                 <HonorThumb
                                     honor={honor}
                                     honorGroup={group}
@@ -2330,7 +2495,7 @@ function PlayerFramesContent() {
                                 size="s"
                                 variant="standard"
                                 label={t("page.playerFrames.honor.swapWithMain")}
-                                disabled={!honor}
+                                disabled={!honor && !slotCustoms[slot]}
                                 onClick={() => swapHonorSlots(0, slot)}
                             />
                         )}
@@ -2527,55 +2692,48 @@ function PlayerFramesContent() {
                             )}
                         </SectionCard>
 
-                        <SectionCard title={t("page.playerFrames.characters.title")} bodyClassName="pt-0">
-                            {partTabs}
-                            <div className={cn("mb-2 type-label-l text-on-surface-variant", editable ? "mt-3" : "mt-1")}>
-                                {t(
-                                    editable
-                                        ? "page.playerFrames.characters.hintCombination"
-                                        : "page.playerFrames.characters.hintSingle",
-                                )}
-                            </div>
-                            {/* Small tiles: the face is all that has to be recognised, so they stay
-                                ~46px and the 26 characters fit in a couple of rows. */}
-                            <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1.5">
-                                {CHARACTER_IDS.map(characterId => {
-                                    const selected = selectedCharacterId === characterId;
-                                    const name = characterName(characterId);
-                                    return (
-                                        <button
-                                            key={characterId}
-                                            type="button"
-                                            aria-pressed={selected}
-                                            aria-label={name}
-                                            title={name}
-                                            onClick={() => setCharacter(characterId)}
-                                            className={cn(
-                                                // The client's part grid: a rounded tile in the character's own colour
-                                                // with the face in a white-ringed circle at its top-left corner.
-                                                "state-layer focus-ring relative aspect-square rounded-md3-sm",
-                                                selected && "ring-2 ring-primary ring-offset-2 ring-offset-surface",
-                                            )}
-                                            style={{ backgroundColor: characterColor(characterId) }}
-                                        >
-                                            <span className="absolute top-[8%] left-[8%] block h-[46%] w-[46%] overflow-hidden rounded-full ring-1 ring-white/80">
-                                                <img
-                                                    src={getCharacterIconUrl(characterId)}
-                                                    alt=""
-                                                    loading="lazy"
-                                                    className="h-full w-full object-cover"
-                                                />
+                        <SectionCard title={t("page.playerFrames.characters.title")}>
+                        {partTabs}
+                        {/* Eight per row on wide screens: auto-fill only would spread the 26 faces
+                            over two very long rows, so the block is kept roughly square instead. */}
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1.5 xl:grid-cols-8">
+                            {CHARACTER_IDS.map(characterId => {
+                                const selected = selectedCharacterId === characterId;
+                                const name = characterName(characterId);
+                                return (
+                                    <button
+                                        key={characterId}
+                                        type="button"
+                                        aria-pressed={selected}
+                                        aria-label={name}
+                                        title={name}
+                                        onClick={() => setCharacter(characterId)}
+                                        className={cn(
+                                            // The client's part grid: a rounded tile in the character's own colour
+                                            // with the face in a white-ringed circle at its top-left corner.
+                                            "state-layer focus-ring relative aspect-square rounded-md3-sm",
+                                            selected && "ring-2 ring-primary ring-offset-2 ring-offset-surface",
+                                        )}
+                                        style={{ backgroundColor: characterColor(characterId) }}
+                                    >
+                                        <span className="absolute top-[8%] left-[8%] block h-[46%] w-[46%] overflow-hidden rounded-full ring-1 ring-white/80">
+                                            <img
+                                                src={getCharacterIconUrl(characterId)}
+                                                alt=""
+                                                loading="lazy"
+                                                className="h-full w-full object-cover"
+                                            />
+                                        </span>
+                                        {selected && (
+                                            <span className="absolute right-1 bottom-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-on-primary">
+                                                <Icon path={mdCheck} size={12} />
                                             </span>
-                                            {selected && (
-                                                <span className="absolute right-1 bottom-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-on-primary">
-                                                    <Icon path={mdCheck} size={12} />
-                                                </span>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </SectionCard>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </SectionCard>
                         </div>
 
                         <div className="flex min-w-0 flex-col gap-4">
@@ -2775,17 +2933,10 @@ function PlayerFramesContent() {
 
                     <SectionCard
                         title={t("page.playerFrames.characters.title")}
-                        bodyClassName="pt-0"
+                       
                         className="xl:col-start-3 xl:row-span-2 xl:row-start-1"
                     >
                         {partTabs}
-                        <div className={cn("mb-2 type-label-l text-on-surface-variant", editable ? "mt-3" : "mt-1")}>
-                            {t(
-                                editable
-                                    ? "page.playerFrames.characters.hintCombination"
-                                    : "page.playerFrames.characters.hintSingle",
-                            )}
-                        </div>
                         {/* Eight per row on wide screens: auto-fill only would spread the 26 faces
                             over two very long rows, so the block is kept roughly square instead. */}
                         <div className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1.5 xl:grid-cols-8">
@@ -2838,215 +2989,21 @@ function PlayerFramesContent() {
                 )
             )}
 
-            <Dialog
+            <CardSelectorModal
                 isOpen={cardPickerOpen}
                 onClose={() => setCardPickerOpen(false)}
                 title={t("page.playerFrames.card.pick")}
-                supportingText={characterName(pickerCharacter)}
-                size="xl"
-                // These pickers are transient UI, not a navigable state: a history round trip would
-                // restore the URL snapshot and undo the page's own query-param sync.
-                syncHistory={false}
-            >
-                {/* Search and the trained/untrained switch share a row: "after training" both draws
-                    the trained face and hides the cards that never had one. */}
-                <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <TextField
-                        value={pickerQuery}
-                        onValueChange={setPickerQuery}
-                        placeholder={t("page.playerFrames.card.searchPlaceholder")}
-                        className="w-full sm:max-w-xs"
-                    />
-                    <SegmentedButton
-                        value={trained ? "trained" : "untrained"}
-                        onValueChange={value => setTrained(value === "trained")}
-                        options={[
-                            { value: "untrained", label: t("page.playerFrames.card.untrained") },
-                            { value: "trained", label: t("page.playerFrames.card.trained") },
-                        ]}
-                    />
-                    {pickerFiltersActive && (
-                        <button
-                            type="button"
-                            onClick={resetPickerFilters}
-                            className="state-layer focus-ring h-8 shrink-0 cursor-pointer rounded-full px-3 type-label-l text-primary sm:ml-auto"
-                        >
-                            {t("common.filter.reset")}
-                        </button>
-                    )}
-                </div>
-                {/* Same filter language as the cards page. Units, rarity and attribute share the top
-                    row — together they fit the dialog's width — and the 26 character faces keep a
-                    row of their own under them, narrowed by the units above. */}
-                <div className="mb-4 space-y-4">
-                    <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
-                    <FilterSection label={t("common.filter.unit")}>
-                        <div className="flex flex-wrap gap-2">
-                            {UNIT_DATA.map(unit => {
-                                const selected = pickerUnitIds.includes(unit.id);
-                                const unitLabel = t(UNIT_ID_LABEL_KEYS[unit.id] ?? `common.units.${unit.id}`);
-                                return (
-                                    <button
-                                        key={unit.id}
-                                        type="button"
-                                        aria-pressed={selected}
-                                        aria-label={unitLabel}
-                                        title={unitLabel}
-                                        onClick={() => togglePickerUnit(unit.id)}
-                                        className={cn(
-                                            "state-layer focus-ring cursor-pointer rounded-md3-md border p-1.5 transition-[background-color,border-radius] duration-200 ease-md3-standard",
-                                            selected
-                                                ? "rounded-md3-lg border-transparent bg-secondary-container ring-2 ring-primary"
-                                                : "border-transparent bg-surface-container-high",
-                                        )}
-                                    >
-                                        <img
-                                            src={`/data/icon/${UNIT_ICON_FILES[unit.id]}`}
-                                            alt=""
-                                            loading="lazy"
-                                            className="block h-8 w-8 object-contain"
-                                        />
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </FilterSection>
-                    <FilterSection label={t("common.filter.rarity")}>
-                        <div className="flex flex-wrap gap-2">
-                            {PICKER_RARITIES.map(({ type, stars }) => {
-                                const selected = pickerRarities.includes(type);
-                                const label = stars === 0 ? t("page.playerFrames.card.birthday") : `${stars}★`;
-                                return (
-                                    <button
-                                        key={type}
-                                        type="button"
-                                        aria-pressed={selected}
-                                        aria-label={label}
-                                        title={label}
-                                        onClick={() => togglePickerValue(pickerRarities, setPickerRarities, type)}
-                                        className={`h-9 !gap-0.5 !px-2.5 ${getFilterChipStateClasses(selected)}`}
-                                    >
-                                        {stars === 0 ? (
-                                            <img
-                                                src="/data/icon/birthday.webp"
-                                                alt=""
-                                                loading="lazy"
-                                                className="block h-4 w-4 object-contain"
-                                            />
-                                        ) : (
-                                            Array.from({ length: stars }).map((_star, index) => (
-                                                <img
-                                                    key={index}
-                                                    src="/data/icon/star.webp"
-                                                    alt=""
-                                                    loading="lazy"
-                                                    className="block h-3 w-3 object-contain"
-                                                />
-                                            ))
-                                        )}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </FilterSection>
-                    <FilterSection label={t("common.filter.attribute")}>
-                        <div className="flex flex-wrap gap-2">
-                            {PICKER_ATTRIBUTES.map(attr => (
-                                <button
-                                    key={attr}
-                                    type="button"
-                                    aria-pressed={pickerAttrs.includes(attr)}
-                                    aria-label={ATTR_NAMES[attr]}
-                                    title={ATTR_NAMES[attr]}
-                                    onClick={() => togglePickerValue(pickerAttrs, setPickerAttrs, attr)}
-                                    className={`!p-1.5 ${getFilterChipStateClasses(pickerAttrs.includes(attr))}`}
-                                >
-                                    <img
-                                        src={getAttrIconUrl(attr, source)}
-                                        alt=""
-                                        loading="lazy"
-                                        className="block h-6 w-6 object-contain"
-                                    />
-                                </button>
-                            ))}
-                        </div>
-                    </FilterSection>
-                    </div>
-                    <FilterSection label={t("common.filter.character")}>
-                        <div className="flex flex-wrap gap-2">
-                            {pickerCharacterIds.map(characterId => {
-                                const selected = pickerCharacter === characterId;
-                                const name = characterName(characterId);
-                                return (
-                                    <button
-                                        key={characterId}
-                                        type="button"
-                                        aria-pressed={selected}
-                                        aria-label={name}
-                                        title={name}
-                                        onClick={() => setPickerCharacterId(characterId)}
-                                        className={cn(
-                                            "focus-ring relative cursor-pointer rounded-full p-0.5 transition-[background-color,box-shadow,opacity] duration-200 ease-md3-standard",
-                                            selected
-                                                ? "z-10 bg-secondary-container ring-2 ring-primary"
-                                                : "opacity-80 ring-2 ring-transparent hover:opacity-100 hover:ring-outline-variant",
-                                        )}
-                                    >
-                                        <span className="block h-10 w-10 overflow-hidden rounded-full bg-surface-container-highest">
-                                            <img
-                                                src={getCharacterIconUrl(characterId)}
-                                                alt=""
-                                                loading="lazy"
-                                                className="h-full w-full object-cover"
-                                            />
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </FilterSection>
-                </div>
-                {cardOptions.length === 0 ? (
-                    <p className="type-body-m text-on-surface-variant">{t("page.playerFrames.card.empty")}</p>
-                ) : pickerCards.length === 0 ? (
-                    <p className="type-body-m text-on-surface-variant">{t("page.playerFrames.card.noResult")}</p>
-                ) : (
-                    // Card art renders at the client's own 156px thumbnail size: a 6-column grid in the
-                    // wide dialog keeps each face at that size instead of stretching a small one.
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
-                        {pickerCards.map(card => {
-                            const selected = activeCard?.id === card.id;
-                            return (
-                                <button
-                                    key={card.id}
-                                    type="button"
-                                    aria-pressed={selected}
-                                    onClick={() => {
-                                        setSelectedCardId(card.id);
-                                        // Chosen by hand: the card alone follows the page's server, and
-                                        // the titles the account sent stay as they are.
-                                        setCardPickerOpen(false);
-                                    }}
-                                    className={cn(
-                                        "state-layer focus-ring rounded-md3-md",
-                                        selected && "ring-2 ring-primary",
-                                    )}
-                                >
-                                    <SekaiCardThumbnail
-                                        card={card as unknown as ICardInfo}
-                                        trained={getCardDefaultTrainedStatus(card) || (trained && hasTrainedFace(card))}
-                                        assetSource={source}
-                                        className="w-full"
-                                    />
-                                    <span className="block truncate px-1 py-0.5 type-label-s text-on-surface-variant">
-                                        {card.prefix}
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                )}
-            </Dialog>
+                cards={Array.from(cardById.values()) as unknown as import('@/types/types').ICardInfo[]}
+                server={server}
+                assetSource={source}
+                selectedCardIds={selectedCardId !== null ? [selectedCardId] : (activeCard ? [activeCard.id] : [])}
+                hideSelectAll
+                trainedOverride={trained}
+                onTrainedThumbnailChange={setTrained}
+                onSelectCard={(card) => {
+                    setSelectedCardId(card.id);
+                }}
+            />
 
             <Dialog
                 isOpen={honorPickerSlot !== null}
@@ -3060,6 +3017,72 @@ function PlayerFramesContent() {
                     </Button>
                 }
             >
+                <div className="mb-4 space-y-3 rounded-md3-lg border border-outline-variant bg-surface-container-low p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="type-title-s text-on-surface">
+                            {t("page.playerFrames.honor.customTitle")}
+                        </span>
+                        <Button
+                            size="xs"
+                            variant="tonal"
+                            icon={mdWandStars}
+                            onClick={goToMakerFromPicker}
+                        >
+                            {t("page.playerFrames.honor.makeCustom")}
+                        </Button>
+                    </div>
+                    {customLibrary.length === 0 ? (
+                        <p className="type-body-s text-on-surface-variant">
+                            {t("page.playerFrames.honor.customEmpty")}
+                        </p>
+                    ) : (
+                        <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                            {customLibrary.map(preset => {
+                                const selected = honorPickerSlot !== null
+                                    && slotCustoms[honorPickerSlot]?.entryId === preset.id;
+                                return (
+                                    <button
+                                        key={preset.id}
+                                        type="button"
+                                        aria-pressed={selected}
+                                        onClick={() => chooseCustomHonor(preset)}
+                                        className={cn(
+                                            "state-layer focus-ring space-y-1.5 rounded-md3-md border p-2 text-left",
+                                            selected
+                                                ? "border-primary bg-primary-container/40"
+                                                : "border-outline-variant bg-surface-container",
+                                        )}
+                                    >
+                                        <CustomHonorThumbnail
+                                            mode={preset.mode}
+                                            bonds={preset.bonds}
+                                            custom={preset.custom}
+                                            sub={honorPickerSub}
+                                            alt={preset.name}
+                                        />
+                                        <div className="flex items-center justify-between gap-1.5">
+                                            <span className="min-w-0 flex-1 truncate type-body-s text-on-surface">
+                                                {preset.name}
+                                            </span>
+                                            <span className="shrink-0 rounded-full bg-surface-container-highest px-1.5 type-label-s text-on-surface-variant">
+                                                {t(`page.honorMaker.tabs.${preset.mode}`)}
+                                            </span>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+                    {customLibrary.some(preset => {
+                        const recipe = recipeFromPreset(preset);
+                        return recipe ? recipeHasLocalUploadAssets(recipe) : false;
+                    }) && (
+                        <p className="type-label-s text-on-surface-variant">
+                            {t("page.playerFrames.honor.customUploadHint")}
+                        </p>
+                    )}
+                </div>
+
                 <TextField
                     value={honorQuery}
                     onValueChange={value => {

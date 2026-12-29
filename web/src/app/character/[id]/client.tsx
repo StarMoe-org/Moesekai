@@ -33,7 +33,7 @@ import DetailPageAdCard from "@/components/DetailPageAdCard";
 import DetailPager from "@/components/common/DetailPager";
 import { formatCharacterDisplayName } from "@/lib/character-name";
 import { Button, EmptyState, Icon, LoadingState, PageContainer, SectionCard, SegmentedButton, Surface } from "@/components/md3";
-import { mdArrowBack, mdBadge, mdFace, mdPerson, mdPlayingCards, mdZoomIn } from "@/components/md3/icons";
+import { mdArrowBack, mdBadge, mdEmojiPeople, mdFace, mdPerson, mdPlayingCards, mdZoomIn } from "@/components/md3/icons";
 import { live2dCharacterHref } from "@moesekai/story-core";
 
 // Derive unit field → icon filename from centralized maps
@@ -226,9 +226,12 @@ export default function CharacterDetailClient() {
                             <Icon path={mdZoomIn} size={16} />
                             {t("page.character.clickExpand")}
                         </div>
-                        <div className="flex justify-center px-3 pb-3">
+                        <div className="flex flex-wrap justify-center gap-2 px-3 pb-3">
                             <Button variant="tonal" icon={mdFace} href={live2dCharacterHref(character.id)}>
                                 {t("page.character.viewLive2D")}
+                            </Button>
+                            <Button variant="tonal" icon={mdEmojiPeople} href={`/chibi?character=${character.id}`}>
+                                {t("page.character.viewChibi")}
                             </Button>
                         </div>
                     </Surface>

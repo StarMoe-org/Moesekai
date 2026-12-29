@@ -1,7 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { Button, ErrorState } from "@/components/md3";
-import { mdChevronRight } from "@/components/md3/icons";
+import { ErrorState } from "@/components/md3";
 import { ICardInfo } from "@/types/types";
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
@@ -75,20 +74,12 @@ export default function LatestCardsTab() {
     }
 
     return (
-        <div>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-                {cards.map((card) => {
-                    const now = Date.now();
-                    const isSpoiler = (card.releaseAt || card.archivePublishedAt || 0) > now;
-                    return <CardItem key={card.id} card={card} isSpoiler={isSpoiler} />;
-                })}
-            </div>
-            {/* View All Link */}
-            <div className="mt-4 text-center">
-                <Button variant="text" trailingIcon={mdChevronRight} href="/cards">
-                    {t("page.home.latestCards.viewAll")}
-                </Button>
-            </div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+            {cards.map((card) => {
+                const now = Date.now();
+                const isSpoiler = (card.releaseAt || card.archivePublishedAt || 0) > now;
+                return <CardItem key={card.id} card={card} isSpoiler={isSpoiler} />;
+            })}
         </div>
     );
 }

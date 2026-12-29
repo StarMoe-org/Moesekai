@@ -50,6 +50,9 @@ interface CardFiltersProps {
     onSortChange: (sortBy: string, sortOrder: "asc" | "desc") => void;
 
     // Extra sort options (e.g. for my-cards page)
+    /** Optional controlled trained/untrained thumbnail state. */
+    trainedThumbnailValue?: boolean;
+    onTrainedThumbnailChange?: (next: boolean) => void;
     extraSortOptions?: { id: string; label: string }[];
 
     // Advanced-search syntax help panel (rendered via the "?" button)
@@ -101,6 +104,8 @@ export default function CardFilters({
     sortOrder,
     onSortChange,
     extraSortOptions,
+    trainedThumbnailValue,
+    onTrainedThumbnailChange,
     searchHelp,
     onReset,
     totalCards,
@@ -254,8 +259,12 @@ export default function CardFilters({
             <FilterSection label={t("page.cards.thumbnailSection")}>
                 <SegmentedButton
                     aria-label={t("page.cards.thumbnailSection")}
-                    value={useTrainedThumbnail ? "trained" : "normal"}
-                    onValueChange={(value) => setUseTrainedThumbnail(value === "trained")}
+                    value={(trainedThumbnailValue ?? useTrainedThumbnail) ? "trained" : "normal"}
+                    onValueChange={(value) => {
+                        const next = value === "trained";
+                        if (onTrainedThumbnailChange) onTrainedThumbnailChange(next);
+                        else setUseTrainedThumbnail(next);
+                    }}
                     options={[
                         { value: "normal", label: t("page.cards.beforeTrained") },
                         { value: "trained", label: t("page.cards.afterTrained") },

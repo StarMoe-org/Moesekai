@@ -11,7 +11,6 @@ import type {
 } from "@/types/honor";
 import {
     CHARACTER_UNIT_DEFAULT_UNITS,
-    HONOR_FCAP_MISSION_IDS,
     UNIT_META,
     characterUnitToBaseId,
     characterUnitToUnit,
@@ -21,10 +20,7 @@ import {
 import type {
     BondsWordEntry,
     HonorMakerCharacterUnit,
-    HonorRarity,
     HonorRegion,
-    OfficialCatalogItem,
-    OfficialCategory,
     SingleHonorBackgroundEntry,
     SingleHonorWordEntry,
     SpecialFrameEntry,
@@ -44,7 +40,6 @@ export interface HonorMakerRegionMaster {
     gameCharacterUnits: IGameCharaUnit[];
     unitById: Map<number, IGameCharaUnit>;
     specialFrames: SpecialFrameEntry[];
-    catalogItems: OfficialCatalogItem[];
 }
 
 export interface HonorMakerJpStyleMaster {
@@ -58,38 +53,6 @@ export interface HonorMakerJpStyleMaster {
 
 const regionMasterCache = new Map<HonorRegion, Promise<HonorMakerRegionMaster>>();
 let jpStyleCache: Promise<HonorMakerJpStyleMaster> | null = null;
-
-const BIRTHDAY_TITLE_RE = /^HAPPY\s+(BIRTHDAY|ANNIVERSARY)/i;
-
-function normalizeRarity(raw?: string): HonorRarity {
-    if (raw === "low" || raw === "middle" || raw === "high" || raw === "highest") return raw;
-    return "low";
-}
-
-function classifyNormalHonor(honor: IHonorInfo, group?: IHonorGroup): Exclude<OfficialCategory, "all"> {
-    const gtype = group?.honorType ?? "";
-    const frameName = group?.frameName ?? "";
-    const assetName = honor.assetbundleName ?? honor.levels?.[0]?.assetbundleName ?? "";
-    const title = honor.name ?? "";
-
-    if (gtype === "rank_match") return "rank_match";
-    if (gtype === "birthday" || BIRTHDAY_TITLE_RE.test(title) || frameName.startsWith("honor_frame_birthday")) {
-        return "birthday";
-    }
-    if (
-        gtype === "world_link"
-        || frameName.includes("wl_")
-        || assetName.includes("wl_")
-        || (gtype === "event" && frameName.startsWith("event_"))
-    ) {
-        return "wl";
-    }
-    if (gtype === "character") return "character";
-    if (gtype === "event" || gtype === "limitevent" || gtype === "limitevent_v2" || gtype === "sekai_echo") {
-        return "event";
-    }
-    return "achievement";
-}
 
 function classifySpecialFrame(frameName: string, gtype: string): SpecialFrameEntry["category"] {
     if (frameName.startsWith("honor_frame_birthday") || gtype === "birthday") return "birthday";
@@ -237,76 +200,6 @@ export async function loadRegionHonorMaster(region: HonorRegion): Promise<HonorM
         }
         const specialFrames = Array.from(frameMap.values()).sort((a, b) => b.groupId - a.groupId);
 
-        // Unified official catalog
-        const catalogItems: OfficialCatalogItem[] = [];
-        for (const h of honors) {
-            const group = honorGroupById.get(h.groupId);
-            const category = classifyNormalHonor(h, group);
-            const rarity = normalizeRarity(h.honorRarity ?? h.levels?.[h.levels.length - 1]?.honorRarity);
-            const levels = h.levels ?? [];
-            const maxLevel = levels.length > 0 ? Math.max(...levels.map((l) => l.level)) : 1;
-            const isChar = group?.honorType === "character" && h.groupId >= 1 && h.groupId <= 26;
-            const characterIds: number[] = [];
-            if (isChar) {
-                characterIds.push(h.groupId);
-            } else if (group?.honorType === "birthday" && h.groupId >= 1 && h.groupId <= 26) {
-                characterIds.push(h.groupId);
-            }
-
-            catalogItems.push({
-                profileHonorType: "normal",
-                honorId: h.id,
-                region,
-                name: h.name,
-                groupName: group?.name ?? "",
-                groupId: h.groupId,
-                honorType: group?.honorType ?? "normal",
-                category,
-                rarity,
-                maxLevel,
-                defaultLevel: isChar && rarity === "highest" && maxLevel >= 11 ? 11 : maxLevel,
-                hasSpecialFrame: Boolean(group?.frameName),
-                frameName: group?.frameName ?? null,
-                isMedalDisplayed: Boolean(group?.isMedalDisplayed),
-                isFcap: Boolean(HONOR_FCAP_MISSION_IDS[h.id]),
-                characterIds,
-                supportsCharacterStyle: isChar && rarity === "highest",
-            });
-        }
-
-        for (const bh of bondsHonors) {
-            const c1 = characterUnitToBaseId(bh.gameCharacterUnitId1);
-            const c2 = characterUnitToBaseId(bh.gameCharacterUnitId2);
-            const rarity = normalizeRarity(bh.honorRarity);
-            const levels = bh.levels ?? [];
-            const maxLevel = levels.length > 0 ? Math.max(...levels.map((l) => l.level)) : 10;
-            catalogItems.push({
-                profileHonorType: "bonds",
-                honorId: bh.id,
-                region,
-                name: bh.name,
-                groupName: "",
-                groupId: bh.bondsGroupId,
-                honorType: "bonds",
-                category: "bonds",
-                rarity,
-                maxLevel,
-                defaultLevel: Math.min(maxLevel, 5),
-                hasSpecialFrame: false,
-                frameName: null,
-                isMedalDisplayed: false,
-                isFcap: false,
-                characterIds: [c1, c2],
-                bondsGroupId: bh.bondsGroupId,
-                unitId1: bh.gameCharacterUnitId1,
-                unitId2: bh.gameCharacterUnitId2,
-                supportsCharacterStyle: false,
-            });
-        }
-
-        // Default descending order by ID within category
-        catalogItems.sort((a, b) => b.honorId - a.honorId);
-
         // Do not poison the region cache if every core masterdata table failed to load.
         if (honors.length === 0 && bondsHonors.length === 0) {
             regionMasterCache.delete(region);
@@ -326,7 +219,6 @@ export async function loadRegionHonorMaster(region: HonorRegion): Promise<HonorM
             gameCharacterUnits,
             unitById,
             specialFrames,
-            catalogItems,
         };
     })().catch((err) => {
         regionMasterCache.delete(region);

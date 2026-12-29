@@ -458,6 +458,48 @@ export const SEO_PAGE_METADATA = {
       "ja-JP": ["キャラクター", "キャラクター図鑑", "ユニット", "誕生日"],
     },
   ),
+  chibi: definePage(
+    "/chibi",
+    {
+      "zh-CN": "区域小人",
+      "en-US": "Area Chibis",
+      "ja-JP": "エリアミニキャラ",
+      "ko-KR": "에어리어 SD",
+    },
+    {
+      "zh-CN": "在线预览 Project SEKAI 区域小人 Spine 动画，自由摆放多位角色、切换动作表情，并导出透明 PNG、动图及原始图集。",
+      "en-US": "Interactive Project SEKAI Area Chibis Spine viewer: pose multiple chibis, preview animations, and export transparent PNGs, animations, or raw sprite atlases.",
+      "ja-JP": "Project SEKAI のエリアミニキャラ（Spine）をインタラクティブに閲覧・配置し、モーション再生や透過 PNG・アニメーション・元アトラスの書き出しができます。",
+      "ko-KR": "Project SEKAI 에어리어 SD(Spine) 캐릭터를 스테이지에 배치하고 모션을 미리보며 투명 PNG, 애니메이션, 원본 아틀라스를 내보낼 수 있습니다.",
+    },
+    {
+      "zh-CN": ["区域小人", "Q版小人", "SD小人", "Spine", "小人图鉴", "动图导出"],
+      "en-US": ["area chibis", "chibi", "sd character", "spine viewer", "chibi maker", "sprite atlas"],
+      "ja-JP": ["エリアミニキャラ", "ちびキャラ", "ミニキャラ", "SDキャラ", "Spine"],
+      "ko-KR": ["에어리어 SD", "SD 캐릭터", "치비", "Spine"],
+    },
+  ),
+  backgrounds: definePage(
+    "/backgrounds",
+    {
+      "zh-CN": "剧情背景",
+      "en-US": "Story Backgrounds",
+      "ja-JP": "ストーリー背景",
+      "ko-KR": "스토리 배경",
+    },
+    {
+      "zh-CN": "按服务器浏览 Project SEKAI 的全部剧情背景，按分类与名称前缀筛选，并下载无损 PNG 或 WebP 原图。",
+      "en-US": "Browse every Project SEKAI story background by server, filter by category and name prefix, and download the lossless PNG or WebP originals.",
+      "ja-JP": "Project SEKAI のストーリー背景をサーバー別にすべて閲覧し、カテゴリや接頭辞で絞り込み、ロスレス PNG と WebP をダウンロードできます。",
+      "ko-KR": "Project SEKAI의 모든 스토리 배경을 서버별로 둘러보고 분류와 이름 접두사로 필터링하며 무손실 PNG와 WebP 원본을 내려받을 수 있습니다.",
+    },
+    {
+      "zh-CN": ["剧情背景", "背景图", "背景素材", "CG背景", "场景背景", "壁纸"],
+      "en-US": ["story backgrounds", "background images", "scenario backgrounds", "wallpapers", "cg backgrounds"],
+      "ja-JP": ["ストーリー背景", "背景画像", "背景素材", "壁紙", "CG背景"],
+      "ko-KR": ["스토리 배경", "배경 이미지", "배경 소재", "월페이퍼"],
+    },
+  ),
   comic: definePage(
     "/comic",
     { "zh-CN": "一格漫画", "en-US": "Comic Database", "ja-JP": "1コマ漫画" },
@@ -1004,11 +1046,11 @@ export const SEO_PAGE_METADATA = {
       "ko-KR": "칭호 공방",
     },
     {
-      "zh-CN": "在线制作 Project SEKAI 羁绊称号与单人角色称号，支持专属边框混搭、CR180+ 推し勋章、官方称号魔改、三称号组合展示以及高清 PNG 导出。",
-      "en-US": "Create custom Project SEKAI bonds and character honors online with special frames, CR180+ oshi medals, official title remixing, 3-title deck previews, and high-res PNG exports.",
-      "ja-JP": "Project SEKAI のキズナ称号やキャラクター称号をブラウザ上で高精度に作成。専用フレーム、CR180+ 推しメダル、公式称号リミックス、3称号セットプレビュー、高解像度 PNG 書き出しに対応しています。",
-      "ko-KR": "Project SEKAI 인연 칭호와 캐릭터 칭호를 온라인으로 제작하고 전용 프레임, CR180+ 오시 메달, 공식 칭호 리믹스, 3칭호 조합 미리보기 및 고해상도 PNG 내보내기를 지원합니다.",
-    },
+      "zh-CN": "在线制作 Project SEKAI 羁绊称号与单人角色称号，支持专属边框混搭、CR180+ 推し勋章与自定义文字配色，一键应用到玩家边框预览并导出高清 PNG。",
+      "en-US": "Create custom Project SEKAI bonds and character honors online with special frames, CR180+ oshi medals and custom word colors. Apply them directly to the player frame preview or export high-res PNGs.",
+      "ja-JP": "Project SEKAI のキズナ称号・キャラクター称号をブラウザで高精度に作成。専用フレームや CR180+ 推しメダルに対応し、フレームプレビューへワンクリック適用や高解像度 PNG 書き出しに対応しています。",
+      "ko-KR": "프로젝트 세카이 인연 칭호와 캐릭터 칭호를 온라인에서 고정밀로 제작하세요. 전용 프레임, CR180+ 오시 메달을 지원하며 플레이어 프레임 미리보기에 원클릭 적용 및 고해상도 PNG 저장이 가능합니다.",
+},
     {
       "zh-CN": ["称号工坊", "称号制作", "羁绊称号", "自定义称号", "单人称号", "推し勋章"],
       "en-US": ["honor maker", "title maker", "bonds honor", "custom title", "pjsk honor"],
@@ -1020,7 +1062,7 @@ export const SEO_PAGE_METADATA = {
     "/player-frames",
     { "zh-CN": "边框预览", "en-US": "Player Frame Preview", "ja-JP": "プレイヤーフレームプレビュー" },
     {
-      "zh-CN": "在线预览 Project SEKAI 玩家边框：WL3 组合边框可为六个部件分别选择角色，WL2 角色边框每个角色一套，实时合成竖版个人资料卡与横版好友栏效果并导出 PNG。",
+      "zh-CN": "在线预览 Project SEKAI 玩家边框：WL3 组合边框可为六个部件分别选择角色，WL2 角色边框每个角色一套，支持导入称号工坊的自定义称号，实时合成竖版个人资料卡与横版好友栏效果并导出 PNG。",
       "en-US": "Preview Project SEKAI player frames online: the WL3 combination frame lets you pick a character for each of its six parts, WL2 ships one fixed frame per character, and both compose into a portrait profile card and a friend-list cell that export as PNG.",
       "ja-JP": "Project SEKAI のプレイヤーフレームをオンラインでプレビュー。WL3 の組み合わせフレームは6つのパーツごとにキャラクターを選べ、WL2 はキャラクターごとに1種類。縦長プロフィールカードと横長フレンド欄の合成結果を確認し、PNG で書き出せます。",
       "ko-KR": "Project SEKAI 플레이어 프레임을 온라인에서 미리보기하세요. WL3 조합 프레임은 6개 파츠마다 캐릭터를 선택할 수 있고 WL2 는 캐릭터당 한 가지이며, 세로형 프로필 카드와 가로형 프렌드 목록으로 합성해 PNG로 저장할 수 있습니다.",

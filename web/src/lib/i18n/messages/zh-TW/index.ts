@@ -1,5 +1,7 @@
 import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
+import { backgroundsMessages } from "./backgrounds";
+import { chibiMessages } from "./chibi";
 import { costume3dMessages } from "./costume3d";
 import { honorMakerMessages } from "./honorMaker";
 import { mvMessages } from "./mv";
@@ -31,6 +33,8 @@ export const zhTWMessages = {
     shortcuts: zhTWShortcuts,
     page: {
         mysekaiWorkspace: mysekaiWorkspaceMessages,
+        chibi: chibiMessages,
+        backgrounds: backgroundsMessages,
         costume3d: costume3dMessages,
         honorMaker: honorMakerMessages,
         mv: mvMessages,

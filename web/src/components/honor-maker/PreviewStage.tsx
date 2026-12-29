@@ -4,14 +4,13 @@ import React, { useEffect, useRef, useState } from "react";
 import {
     Button,
     Card,
-    Chip,
     CircularProgress,
-    SegmentedButton,
+    Dialog,
 } from "@/components/md3";
 import {
-    mdBookmarkAdd,
-    mdCheck,
     mdDownload,
+    mdOpenInNew,
+    mdTune,
 } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -20,6 +19,7 @@ import {
     renderCustomPlateLayered,
 } from "@/lib/honor-maker/compositor";
 import { sanitizeFileStem } from "@/lib/honor-maker/storage";
+import { ChoiceGroup } from "./StudioControls";
 import type {
     BondsRenderConfig,
     CustomPlateRenderConfig,
@@ -33,22 +33,25 @@ interface PreviewStageProps {
     bondsConfig?: BondsRenderConfig;
     customConfig?: CustomPlateRenderConfig;
     plateName: string;
-    onEquipSlot: (slot: "main" | "sub1" | "sub2") => void;
-    onSavePreset: () => void;
+    /** Target slot on the player-frame preview when arriving from that page (0|1|2), else null. */
+    frameTargetSlot: number | null;
+    onApplyToFrame: (targetSlot: number) => void;
+    onBackToFrame: () => void;
+    onOpenAdvanced: () => void;
     onNotify: (msg: string) => void;
 }
 
 const ZOOM_OPTIONS = [
-    { value: "0.8", scale: 0.8, label: "0.8\u00d7" },
-    { value: "1", scale: 1, label: "1\u00d7" },
-    { value: "1.45", scale: 1.45, label: "1.5\u00d7" },
-    { value: "2", scale: 2, label: "2\u00d7" },
+    { value: "0.8", scale: 0.8, label: "0.8×" },
+    { value: "1", scale: 1, label: "1×" },
+    { value: "1.45", scale: 1.45, label: "1.5×" },
+    { value: "2", scale: 2, label: "2×" },
 ] as const;
 
 const EXPORT_SCALES = [
-    { value: "1", label: "1\u00d7" },
-    { value: "2", label: "2\u00d7" },
-    { value: "4", label: "4\u00d7" },
+    { value: "1", label: "1×" },
+    { value: "2", label: "2×" },
+    { value: "4", label: "4×" },
 ] as const;
 
 function getBackdropStyle(backdrop: PreviewBackdrop): React.CSSProperties {
@@ -82,13 +85,21 @@ function getBackdropStyle(backdrop: PreviewBackdrop): React.CSSProperties {
     };
 }
 
+function slotLabel(t: (key: string) => string, slot: number): string {
+    if (slot === 0) return t("page.honorMaker.preview.slots.main");
+    if (slot === 1) return t("page.honorMaker.preview.slots.sub1");
+    return t("page.honorMaker.preview.slots.sub2");
+}
+
 export default function PreviewStage({
     mode,
     bondsConfig,
     customConfig,
     plateName,
-    onEquipSlot,
-    onSavePreset,
+    frameTargetSlot,
+    onApplyToFrame,
+    onBackToFrame,
+    onOpenAdvanced,
     onNotify,
 }: PreviewStageProps) {
     const { t } = useI18n();
@@ -100,7 +111,7 @@ export default function PreviewStage({
     const [subUrl, setSubUrl] = useState<string | null>(null);
     const [rendering, setRendering] = useState<boolean>(false);
     const [exporting, setExporting] = useState<string | null>(null);
-    const [equippedFlash, setEquippedFlash] = useState<"main" | "sub1" | "sub2" | null>(null);
+    const [slotDialogOpen, setSlotDialogOpen] = useState(false);
     const renderSeqRef = useRef(0);
     const mainUrlRef = useRef<string | null>(null);
     const subUrlRef = useRef<string | null>(null);
@@ -166,14 +177,6 @@ export default function PreviewStage({
         };
     }, []);
 
-    const handleEquip = (slot: "main" | "sub1" | "sub2") => {
-        onEquipSlot(slot);
-        setEquippedFlash(slot);
-        window.setTimeout(() => {
-            setEquippedFlash((curr) => (curr === slot ? null : curr));
-        }, 1300);
-    };
-
     const renderForExport = async (slot: SlotKind) => {
         if (mode === "bonds" && bondsConfig) {
             return renderBondsHonorLayered({ ...bondsConfig, slot, scale_out: exportScale }, assetSource);
@@ -206,19 +209,9 @@ export default function PreviewStage({
                     <h2 className="type-title-m text-on-surface">{t("page.honorMaker.preview.title")}</h2>
                     {rendering && <CircularProgress size={16} />}
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                    {(["checker", "light", "game", "dark"] as const).map((bg) => (
-                        <Chip
-                            key={bg}
-                            variant="filter"
-                            selected={backdrop === bg}
-                            onClick={() => setBackdrop(bg)}
-                            className="h-7 px-2.5 type-label-s"
-                        >
-                            {t(`page.honorMaker.preview.backdrops.${bg}`)}
-                        </Chip>
-                    ))}
-                </div>
+                <Button size="xs" variant="filled" color="primary" icon={mdTune} onClick={onOpenAdvanced}>
+                    {t("page.honorMaker.advanced.title")}
+                </Button>
             </div>
 
             {/* Live Stage */}
@@ -227,7 +220,7 @@ export default function PreviewStage({
                 style={getBackdropStyle(backdrop)}
             >
                 <div className="flex flex-col items-center gap-1.5">
-                    <span className="rounded-full bg-surface-container-highest/85 px-2.5 py-0.5 type-label-s text-on-surface-variant">
+                    <span className="type-label-s text-on-surface-variant">
                         {t("page.honorMaker.preview.mainLabel")} (380×80)
                     </span>
                     <div
@@ -253,7 +246,7 @@ export default function PreviewStage({
                 </div>
 
                 <div className="flex flex-col items-center gap-1.5">
-                    <span className="rounded-full bg-surface-container-highest/85 px-2.5 py-0.5 type-label-s text-on-surface-variant">
+                    <span className="type-label-s text-on-surface-variant">
                         {t("page.honorMaker.preview.subLabel")} (180×80)
                     </span>
                     <div
@@ -279,63 +272,68 @@ export default function PreviewStage({
                 </div>
             </div>
 
-            {/* View Zoom */}
-            <div className="flex items-center justify-between gap-3">
-                <span className="type-label-m text-on-surface-variant">{t("page.honorMaker.preview.viewZoom")}</span>
-                <SegmentedButton
-                    density={-2}
-                    className="w-auto"
-                    value={zoomKey}
-                    onValueChange={setZoomKey}
-                    options={ZOOM_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
-                />
-            </div>
-
-            {/* Equip to Deck + Save Preset */}
-            <div className="space-y-2 border-t border-outline-variant pt-3">
-                <span className="block type-label-m text-on-surface-variant">
-                    {t("page.honorMaker.preview.equipToDeck")}
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                    {(["main", "sub1", "sub2"] as const).map((slot) => {
-                        const flashed = equippedFlash === slot;
-                        return (
-                            <Button
-                                key={slot}
-                                size="xs"
-                                variant={flashed ? "filled" : "tonal"}
-                                color={flashed ? "tertiary" : "secondary"}
-                                icon={flashed ? mdCheck : undefined}
-                                onClick={() => handleEquip(slot)}
-                                className="w-full"
-                            >
-                                {t(`page.honorMaker.preview.slots.${slot}`)}
-                            </Button>
-                        );
-                    })}
-                </div>
-                <Button
+            <div className="space-y-2.5">
+                <ChoiceGroup<PreviewBackdrop>
                     size="xs"
-                    variant="outlined"
-                    icon={mdBookmarkAdd}
-                    onClick={onSavePreset}
-                    className="w-full"
-                >
-                    {t("page.honorMaker.preview.savePreset")}
-                </Button>
+                    value={backdrop}
+                    onChange={setBackdrop}
+                    options={(["checker", "light", "game", "dark"] as const).map((bg) => ({
+                        value: bg,
+                        label: t(`page.honorMaker.preview.backdrops.${bg}`),
+                    }))}
+                />
+                <div className="flex items-center justify-between gap-3">
+                    <span className="type-label-s text-on-surface-variant">
+                        {t("page.honorMaker.preview.viewZoom")}
+                    </span>
+                    <ChoiceGroup<string>
+                        size="xs"
+                        value={zoomKey}
+                        onChange={setZoomKey}
+                        options={ZOOM_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+                    />
+                </div>
             </div>
 
-            {/* Export Controls */}
+            <div className="space-y-2 border-t border-outline-variant pt-3">
+                <Button
+                    variant="filled"
+                    size="s"
+                    icon={mdOpenInNew}
+                    fullWidth
+                    onClick={() => {
+                        if (frameTargetSlot !== null) {
+                            onApplyToFrame(frameTargetSlot);
+                        } else {
+                            setSlotDialogOpen(true);
+                        }
+                    }}
+                >
+                    {frameTargetSlot !== null
+                        ? t("page.honorMaker.preview.applyToFrameSlot", { slot: slotLabel(t, frameTargetSlot) })
+                        : t("page.honorMaker.preview.applyToFrame")}
+                </Button>
+                {frameTargetSlot !== null && (
+                    <Button
+                        variant="text"
+                        size="xs"
+                        fullWidth
+                        onClick={onBackToFrame}
+                    >
+                        {t("page.honorMaker.preview.backToFrame")}
+                    </Button>
+                )}
+            </div>
+
             <div className="space-y-2.5 border-t border-outline-variant pt-3">
                 <div className="flex items-center justify-between gap-3">
                     <span className="type-label-m text-on-surface-variant">
                         {t("page.honorMaker.preview.exportScale")}
                     </span>
-                    <SegmentedButton
-                        density={-2}
-                        className="w-auto"
+                    <ChoiceGroup<string>
+                        size="xs"
                         value={exportScaleKey}
-                        onValueChange={setExportScaleKey}
+                        onChange={setExportScaleKey}
                         options={EXPORT_SCALES.map((item) => ({ value: item.value, label: item.label }))}
                     />
                 </div>
@@ -343,11 +341,11 @@ export default function PreviewStage({
                 <div className="grid grid-cols-2 gap-2">
                     <Button
                         size="s"
-                        variant="filled"
+                        variant="tonal"
                         icon={mdDownload}
                         disabled={exporting !== null}
                         onClick={() => void handleDownloadPng("main")}
-                        className="w-full"
+                        fullWidth
                     >
                         {t("page.honorMaker.preview.exportMain")}
                     </Button>
@@ -357,12 +355,42 @@ export default function PreviewStage({
                         icon={mdDownload}
                         disabled={exporting !== null}
                         onClick={() => void handleDownloadPng("sub")}
-                        className="w-full"
+                        fullWidth
                     >
                         {t("page.honorMaker.preview.exportSub")}
                     </Button>
                 </div>
             </div>
+
+            {/* Slot picker dialog for standalone entry */}
+            <Dialog
+                isOpen={slotDialogOpen}
+                onClose={() => setSlotDialogOpen(false)}
+                title={t("page.honorMaker.preview.chooseTargetSlot")}
+                supportingText={t("page.honorMaker.preview.chooseTargetSlotDesc")}
+                size="sm"
+                syncHistory={false}
+                actions={
+                    <Button variant="text" onClick={() => setSlotDialogOpen(false)}>
+                        {t("common.action.cancel")}
+                    </Button>
+                }
+            >
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {[0, 1, 2].map((slot) => (
+                        <Button
+                            key={slot}
+                            variant={slot === 0 ? "filled" : "tonal"}
+                            onClick={() => {
+                                setSlotDialogOpen(false);
+                                onApplyToFrame(slot);
+                            }}
+                        >
+                            {slotLabel(t, slot)}
+                        </Button>
+                    ))}
+                </div>
+            </Dialog>
         </Card>
     );
 }

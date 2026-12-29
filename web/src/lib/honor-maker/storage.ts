@@ -5,11 +5,13 @@ import {
     DEFAULT_SINGLE_WORD,
     cloneConfig,
     type BondsRenderConfig,
+    type CustomHonorRecipe,
     type CustomPlateRenderConfig,
     type SavedPreset,
 } from "./types.ts";
 
 const PRESETS_STORAGE_KEY = "moesekai_honor_maker_presets_v1";
+export const FRAME_RETURN_STORAGE_KEY = "moesekai_honor_maker_return_url";
 const UPLOAD_DB_NAME = "moesekai-honor-maker-uploads";
 const UPLOAD_STORE_NAME = "images";
 const MAX_UPLOAD_EDGE = 1600;
@@ -166,7 +168,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function normalizeBondsPresetConfig(raw: unknown): BondsRenderConfig | null {
+export function normalizeBondsPresetConfig(raw: unknown): BondsRenderConfig | null {
     if (!isPlainObject(raw)) return null;
     const base = cloneConfig(DEFAULT_BONDS_CONFIG);
     return {
@@ -187,7 +189,7 @@ function normalizeBondsPresetConfig(raw: unknown): BondsRenderConfig | null {
     };
 }
 
-function normalizeCustomPresetConfig(raw: unknown): CustomPlateRenderConfig | null {
+export function normalizeCustomPresetConfig(raw: unknown): CustomPlateRenderConfig | null {
     if (!isPlainObject(raw)) return null;
     const base = cloneConfig(DEFAULT_CUSTOM_CONFIG);
     return {
@@ -224,6 +226,10 @@ export function normalizeSavedPreset(raw: unknown): SavedPreset | null {
         typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt)
             ? raw.createdAt
             : Date.now();
+    const updatedAt =
+        typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt)
+            ? raw.updatedAt
+            : createdAt;
 
     if (raw.mode === "bonds") {
         const bonds = normalizeBondsPresetConfig(raw.bonds);
@@ -233,6 +239,7 @@ export function normalizeSavedPreset(raw: unknown): SavedPreset | null {
             name: raw.name.trim().slice(0, 64),
             mode: "bonds",
             createdAt,
+            updatedAt,
             bonds,
         };
     }
@@ -244,6 +251,7 @@ export function normalizeSavedPreset(raw: unknown): SavedPreset | null {
         name: raw.name.trim().slice(0, 64),
         mode: "custom",
         createdAt,
+        updatedAt,
         custom,
     };
 }
@@ -276,6 +284,90 @@ export function savePresetsList(presets: readonly SavedPreset[]): void {
     } catch {
         // Ignore storage quota errors.
     }
+}
+
+export const CUSTOM_HONOR_LIBRARY_LIMIT = 30;
+
+/** Strips per-output settings (`slot`, `scale_out`) so equal designs share one library entry. */
+export function canonicalizeHonorConfig<T extends BondsRenderConfig | CustomPlateRenderConfig>(
+    config: T,
+): T {
+    return { ...config, slot: "main", scale_out: 2 };
+}
+
+export function recipeFromPreset(preset: SavedPreset): CustomHonorRecipe | null {
+    if (preset.mode === "bonds" && preset.bonds) {
+        return { mode: "bonds", config: canonicalizeHonorConfig(preset.bonds) };
+    }
+    if (preset.mode === "custom" && preset.custom) {
+        return { mode: "custom", config: canonicalizeHonorConfig(preset.custom) };
+    }
+    return null;
+}
+
+export function computeCustomHonorFingerprint(recipe: CustomHonorRecipe): string {
+    const config = canonicalizeHonorConfig(recipe.config);
+    return `${recipe.mode}:${JSON.stringify(config)}`;
+}
+
+/**
+ * Adds or refreshes a custom-honor recipe in the shared local library.
+ * Recipes with identical design content reuse the existing id and move to the front.
+ */
+export function upsertCustomHonorEntry(
+    list: readonly SavedPreset[],
+    recipe: CustomHonorRecipe,
+    options?: { name?: string; max?: number },
+): { list: SavedPreset[]; entry: SavedPreset } {
+    const normalized = recipe.mode === "bonds"
+        ? normalizeBondsPresetConfig(recipe.config) ?? cloneConfig(DEFAULT_BONDS_CONFIG)
+        : normalizeCustomPresetConfig(recipe.config) ?? cloneConfig(DEFAULT_CUSTOM_CONFIG);
+    const canonical = canonicalizeHonorConfig(normalized);
+    const fingerprint = computeCustomHonorFingerprint({ mode: recipe.mode, config: canonical } as CustomHonorRecipe);
+
+    const existing = list.find((item) => {
+        const r = recipeFromPreset(item);
+        return r !== null && computeCustomHonorFingerprint(r) === fingerprint;
+    });
+
+    const now = Date.now();
+    const fallbackName = canonical.word.text.trim()
+        || (recipe.mode === "bonds" ? "bonds_honor" : "custom_honor");
+    const name = (options?.name?.trim() || existing?.name || fallbackName).slice(0, 64);
+    const max = Math.max(1, options?.max ?? CUSTOM_HONOR_LIBRARY_LIMIT);
+
+    const entry: SavedPreset = existing
+        ? { ...existing, name, updatedAt: now }
+        : {
+            id: `custom-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+            name,
+            mode: recipe.mode,
+            createdAt: now,
+            updatedAt: now,
+        };
+    if (recipe.mode === "bonds") entry.bonds = canonical as BondsRenderConfig;
+    else entry.custom = canonical as CustomPlateRenderConfig;
+
+    const rest = list.filter((item) => item.id !== entry.id);
+    return { list: [entry, ...rest].slice(0, max), entry };
+}
+
+export function sortPresetsByUpdatedAt(presets: readonly SavedPreset[]): SavedPreset[] {
+    return [...presets].sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt));
+}
+
+/** True when the recipe references user-uploaded images stored only in this browser's IndexedDB. */
+export function recipeHasLocalUploadAssets(recipe: CustomHonorRecipe): boolean {
+    if (recipe.mode === "bonds") {
+        const { left, right } = recipe.config;
+        return Boolean(left.upload_id || left.bg_upload_id || right.upload_id || right.bg_upload_id);
+    }
+    const c = recipe.config;
+    return Boolean(
+        c.bg_upload_id
+        || c.sprite.upload_id
+        || c.secondary_sprite.upload_id,
+    );
 }
 
 export function sanitizeFileStem(name: string, fallback = "custom_honor"): string {

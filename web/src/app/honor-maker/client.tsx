@@ -1,29 +1,13 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import MainLayout from "@/components/MainLayout";
-import {
-    Badge,
-    Button,
-    Dialog,
-    PageContainer,
-    PageHeader,
-    Snackbar,
-    Tabs,
-    TextField,
-} from "@/components/md3";
-import {
-    mdHandshake,
-    mdPhotoLibrary,
-    mdStyle,
-    mdViewCarousel,
-    mdWandStars,
-} from "@/components/md3/icons";
+import { PageContainer, PageHeader, Snackbar, Tabs } from "@/components/md3";
+import { mdHandshake, mdStyle } from "@/components/md3/icons";
+import AdvancedSettingsDialog from "@/components/honor-maker/AdvancedSettingsDialog";
 import BondsStudio from "@/components/honor-maker/BondsStudio";
 import CustomPlateStudio from "@/components/honor-maker/CustomPlateStudio";
-import DeckShowcase from "@/components/honor-maker/DeckShowcase";
-import OfficialCatalog from "@/components/honor-maker/OfficialCatalog";
 import PreviewStage from "@/components/honor-maker/PreviewStage";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -31,19 +15,24 @@ import { getCurrentServer } from "@/lib/fetch";
 import { buildRemixDraftFromMaster } from "@/lib/honor-maker/compositor";
 import { ensureFontLoaded } from "@/lib/honor-maker/fonts";
 import { loadJpStyleMaster, loadRegionHonorMaster } from "@/lib/honor-maker/master";
-import { loadSavedPresets, savePresetsList } from "@/lib/honor-maker/storage";
+import {
+    canonicalizeHonorConfig,
+    FRAME_RETURN_STORAGE_KEY,
+    loadSavedPresets,
+    recipeFromPreset,
+    savePresetsList,
+    upsertCustomHonorEntry,
+} from "@/lib/honor-maker/storage";
 import {
     DEFAULT_BONDS_CONFIG,
     DEFAULT_CUSTOM_CONFIG,
-    DEFAULT_DECK_CONFIG,
     cloneConfig,
     type BondsRenderConfig,
     type BondsViewType,
     type CustomPlateRenderConfig,
-    type DeckRenderConfig,
+    type CustomHonorRecipe,
     type HonorRegion,
     type OfficialRenderConfig,
-    type RemixDraft,
     type SavedPreset,
     type SpecialFrameEntry,
     type WorkspaceTab,
@@ -51,10 +40,7 @@ import {
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 
 function parseTabParam(raw: string | null): WorkspaceTab {
-    if (raw === "bonds" || raw === "custom" || raw === "official" || raw === "deck") {
-        return raw;
-    }
-    return "bonds";
+    return raw === "custom" ? "custom" : "bonds";
 }
 
 function parseRegionParam(raw: string | null, fallback: HonorRegion): HonorRegion {
@@ -64,11 +50,22 @@ function parseRegionParam(raw: string | null, fallback: HonorRegion): HonorRegio
     return fallback;
 }
 
+function parseSlotParam(raw: string | null): number | null {
+    if (raw === null) return null;
+    const value = Number(raw);
+    return value === 0 || value === 1 || value === 2 ? value : null;
+}
+
+function cleanParam(params: URLSearchParams, key: string): void {
+    params.delete(key);
+}
+
 function HonorMakerContent() {
     const { t } = useI18n();
     const { assetSource } = useTheme();
+    const router = useRouter();
     const searchParams = useSearchParams();
-    const [defaultRegion, setDefaultRegion] = useState<HonorRegion>("cn");
+    const [, setDefaultRegion] = useState<HonorRegion>("cn");
 
     const [activeTab, setActiveTab] = useState<WorkspaceTab>(() =>
         parseTabParam(searchParams.get("tab")),
@@ -79,18 +76,25 @@ function HonorMakerContent() {
     const [customConfig, setCustomConfig] = useState<CustomPlateRenderConfig>(() =>
         cloneConfig(DEFAULT_CUSTOM_CONFIG),
     );
-    const [deckConfig, setDeckConfig] = useState<DeckRenderConfig>(() =>
-        cloneConfig(DEFAULT_DECK_CONFIG),
-    );
     const [specialFrames, setSpecialFrames] = useState<SpecialFrameEntry[]>([]);
     const [presets, setPresets] = useState<SavedPreset[]>([]);
-    const [saveDialogOpen, setSaveDialogOpen] = useState(false);
-    const [presetNameInput, setPresetNameInput] = useState("");
+    const [advancedOpen, setAdvancedOpen] = useState(false);
     const [toastMsg, setToastMsg] = useState<string | null>(null);
     const remixHandledRef = useRef<string | null>(null);
+    const editHandledRef = useRef<string | null>(null);
+    const returnCapturedRef = useRef(false);
+
+    const [frameTargetSlot] = useState<number | null>(() =>
+        searchParams.get("from") === "player-frames" ? (parseSlotParam(searchParams.get("slot")) ?? 0) : null,
+    );
 
     const notify = useCallback((msg: string) => {
         setToastMsg(msg);
+    }, []);
+
+    const updatePresets = useCallback((next: SavedPreset[]) => {
+        setPresets(next);
+        savePresetsList(next);
     }, []);
 
     // Sync client server preference + saved presets + JP special frame catalog + warm default Rodin EB font
@@ -120,6 +124,51 @@ function HonorMakerContent() {
         else params.set("tab", nextTab);
         replaceCurrentUrlSearchParams(params);
     }, []);
+
+    // Capture return URL coming from player-frames (query `return` or sessionStorage from before navigation)
+    useEffect(() => {
+        if (returnCapturedRef.current) return;
+        if (searchParams.get("from") !== "player-frames") return;
+        returnCapturedRef.current = true;
+        const explicitReturn = searchParams.get("return");
+        if (explicitReturn && explicitReturn.startsWith("/player-frames")) {
+            try {
+                sessionStorage.setItem(FRAME_RETURN_STORAGE_KEY, explicitReturn);
+            } catch {
+                // Ignore sessionStorage errors
+            }
+        }
+    }, [searchParams]);
+
+    // Handle ?edit=<presetId> deep-link to edit an existing custom honor from the local library
+    useEffect(() => {
+        const editId = searchParams.get("edit");
+        if (!editId || editHandledRef.current === editId) return;
+        editHandledRef.current = editId;
+        const target = loadSavedPresets().find((item) => item.id === editId);
+        if (!target) return;
+        let cancelled = false;
+        void Promise.resolve().then(() => {
+            if (cancelled) return;
+            if (target.mode === "bonds" && target.bonds) {
+                setBondsConfig(cloneConfig(target.bonds));
+            } else if (target.mode === "custom" && target.custom) {
+                setCustomConfig(cloneConfig(target.custom));
+            } else {
+                return;
+            }
+            setActiveTab(target.mode);
+            const params = new URLSearchParams(window.location.search);
+            cleanParam(params, "edit");
+            if (target.mode === "bonds") params.delete("tab");
+            else params.set("tab", target.mode);
+            replaceCurrentUrlSearchParams(params);
+            notify(t("page.honorMaker.toast.presetLoaded", { name: target.name }));
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [searchParams, notify, t]);
 
     // Handle deep-link remix from /honors detail dialogs (?remix=normal|bonds&id=...&region=...)
     useEffect(() => {
@@ -167,26 +216,35 @@ function HonorMakerContent() {
             ([master, jpStyles]) => {
                 if (cancelled) return;
                 const draft = buildRemixDraftFromMaster(req, master, jpStyles);
-                if (!draft) return;
-                if (draft.targetTab === "bonds" && draft.bonds) {
-                    setBondsConfig(draft.bonds);
-                    handleTabChange("bonds");
-                } else if (draft.targetTab === "custom" && draft.custom) {
-                    setCustomConfig(draft.custom);
-                    handleTabChange("custom");
+                if (!draft) {
+                    notify(t("page.honorMaker.errors.remixFailed"));
+                    return;
                 }
+                const targetTab: WorkspaceTab = draft.targetTab;
+                if (targetTab === "bonds" && draft.bonds) {
+                    setBondsConfig(draft.bonds);
+                } else if (targetTab === "custom" && draft.custom) {
+                    setCustomConfig(draft.custom);
+                } else {
+                    return;
+                }
+                setActiveTab(targetTab);
                 notify(t("page.honorMaker.toast.remixLoaded", { name: draft.label }));
                 if (typeof window !== "undefined") {
                     const params = new URLSearchParams(window.location.search);
-                    params.delete("remix");
-                    params.delete("id");
-                    params.delete("region");
-                    params.delete("level");
-                    params.delete("bgId");
-                    params.delete("wordId");
-                    params.delete("bondsWordId");
-                    params.delete("view");
-                    params.delete("fcap");
+                    [
+                        "remix",
+                        "id",
+                        "region",
+                        "level",
+                        "bgId",
+                        "wordId",
+                        "bondsWordId",
+                        "view",
+                        "fcap",
+                    ].forEach((key) => cleanParam(params, key));
+                    if (targetTab === "bonds") params.delete("tab");
+                    else params.set("tab", targetTab);
                     replaceCurrentUrlSearchParams(params);
                 }
             },
@@ -196,12 +254,6 @@ function HonorMakerContent() {
         };
     }, [searchParams, handleTabChange, notify, t]);
 
-    const equippedCount = useMemo(() => {
-        return [deckConfig.main, deckConfig.sub1, deckConfig.sub2].filter(
-            (item) => item.mode !== "empty",
-        ).length;
-    }, [deckConfig]);
-
     const currentPlateName = useMemo(() => {
         if (activeTab === "bonds") {
             return bondsConfig.word.text.trim() || "bonds_honor";
@@ -209,102 +261,78 @@ function HonorMakerContent() {
         return customConfig.word.text.trim() || "custom_honor";
     }, [activeTab, bondsConfig.word.text, customConfig.word.text]);
 
-    const handleEquipFromEditor = (slot: "main" | "sub1" | "sub2") => {
-        if (activeTab === "bonds") {
-            setDeckConfig((prev) => ({
-                ...prev,
-                [slot]: {
-                    mode: "bonds",
-                    label: bondsConfig.word.text.trim() || t("page.honorMaker.tabs.bonds"),
-                    bonds: cloneConfig(bondsConfig),
-                },
-            }));
+    const handleLoadPreset = useCallback((preset: SavedPreset) => {
+        const recipe = recipeFromPreset(preset);
+        if (!recipe) return;
+        if (recipe.mode === "bonds") {
+            setBondsConfig(cloneConfig(recipe.config));
+            handleTabChange("bonds");
         } else {
-            setDeckConfig((prev) => ({
-                ...prev,
-                [slot]: {
-                    mode: "custom",
-                    label: customConfig.word.text.trim() || t("page.honorMaker.tabs.custom"),
-                    custom: cloneConfig(customConfig),
-                },
-            }));
-        }
-        notify(t("page.honorMaker.toast.equippedSlot"));
-    };
-
-    const handleEquipOfficial = (
-        slot: "main" | "sub1" | "sub2",
-        official: OfficialRenderConfig,
-        label: string,
-    ) => {
-        setDeckConfig((prev) => ({
-            ...prev,
-            [slot]: {
-                mode: "official",
-                label,
-                official: cloneConfig(official),
-            },
-        }));
-    };
-
-    const handleRemix = (draft: RemixDraft) => {
-        if (draft.targetTab === "bonds" && draft.bonds) {
-            setBondsConfig(draft.bonds);
-            handleTabChange("bonds");
-        } else if (draft.targetTab === "custom" && draft.custom) {
-            setCustomConfig(draft.custom);
+            setCustomConfig(cloneConfig(recipe.config));
             handleTabChange("custom");
         }
-        notify(t("page.honorMaker.toast.remixLoaded", { name: draft.label }));
-    };
-
-    const openSavePresetDialog = () => {
-        setPresetNameInput(currentPlateName);
-        setSaveDialogOpen(true);
-    };
-
-    const confirmSavePreset = () => {
-        const name = presetNameInput.trim() || currentPlateName;
-        const mode: "bonds" | "custom" = activeTab === "bonds" ? "bonds" : "custom";
-        const nextPreset: SavedPreset = {
-            id: `preset-${Date.now().toString(36)}`,
-            name,
-            mode,
-            createdAt: Date.now(),
-            bonds: mode === "bonds" ? cloneConfig(bondsConfig) : undefined,
-            custom: mode === "custom" ? cloneConfig(customConfig) : undefined,
-        };
-        const updated = [nextPreset, ...presets];
-        setPresets(updated);
-        savePresetsList(updated);
-        setSaveDialogOpen(false);
-        notify(t("page.honorMaker.toast.presetSaved"));
-    };
-
-    const handleLoadPreset = (preset: SavedPreset) => {
-        if (preset.mode === "bonds" && preset.bonds) {
-            setBondsConfig(cloneConfig(preset.bonds));
-            handleTabChange("bonds");
-        } else if (preset.mode === "custom" && preset.custom) {
-            setCustomConfig(cloneConfig(preset.custom));
-            handleTabChange("custom");
-        }
+        setAdvancedOpen(false);
         notify(t("page.honorMaker.toast.presetLoaded", { name: preset.name }));
-    };
+    }, [handleTabChange, notify, t]);
 
-    const handleDeletePreset = (id: string) => {
-        const updated = presets.filter((p) => p.id !== id);
-        setPresets(updated);
-        savePresetsList(updated);
-        notify(t("page.honorMaker.toast.presetDeleted"));
-    };
+    const handleSaveCurrentAsPreset = useCallback((name: string) => {
+        const recipe: CustomHonorRecipe = activeTab === "bonds"
+            ? { mode: "bonds", config: bondsConfig }
+            : { mode: "custom", config: customConfig };
+        const next = upsertCustomHonorEntry(presets, recipe, { name }).list;
+        updatePresets(next);
+        notify(t("page.honorMaker.toast.presetSaved"));
+    }, [activeTab, bondsConfig, customConfig, presets, updatePresets, notify, t]);
 
-    const handleImportPresetsJson = (incoming: SavedPreset[]) => {
-        const merged = [...incoming, ...presets];
-        const deduped = Array.from(new Map(merged.map((item) => [item.id, item])).values());
-        setPresets(deduped);
-        savePresetsList(deduped);
-    };
+    const handleApplyToFrame = useCallback((targetSlot: number) => {
+        const recipe: CustomHonorRecipe = activeTab === "bonds"
+            ? { mode: "bonds", config: canonicalizeHonorConfig(bondsConfig) }
+            : { mode: "custom", config: canonicalizeHonorConfig(customConfig) };
+        const defaultName = recipe.config.word.text.trim()
+            || (recipe.mode === "bonds"
+                ? t("page.honorMaker.tabs.bonds")
+                : t("page.honorMaker.tabs.custom"));
+        const { list, entry } = upsertCustomHonorEntry(
+            loadSavedPresets(),
+            recipe,
+            { name: defaultName },
+        );
+        updatePresets(list);
+
+        let returnUrl: string | null = null;
+        try {
+            const stored = sessionStorage.getItem(FRAME_RETURN_STORAGE_KEY);
+            if (stored && stored.startsWith("/player-frames")) returnUrl = stored;
+        } catch {
+            // Ignore sessionStorage errors
+        }
+        if (!returnUrl) returnUrl = "/player-frames";
+
+        const target = new URL(returnUrl, window.location.origin);
+        target.searchParams.set("customSlot", String(targetSlot));
+        target.searchParams.set("customEntry", entry.id);
+
+        try {
+            sessionStorage.removeItem(FRAME_RETURN_STORAGE_KEY);
+        } catch {
+            // Ignore sessionStorage errors
+        }
+        router.push(`${target.pathname}${target.search}`);
+    }, [activeTab, bondsConfig, customConfig, router, updatePresets, t]);
+
+    const handleBackToFrame = useCallback(() => {
+        let target = "/player-frames";
+        try {
+            const stored = sessionStorage.getItem(FRAME_RETURN_STORAGE_KEY);
+            if (stored && stored.startsWith("/player-frames")) {
+                target = stored;
+                sessionStorage.removeItem(FRAME_RETURN_STORAGE_KEY);
+            }
+        } catch {
+            // Ignore sessionStorage errors
+        }
+        router.push(target);
+    }, [router]);
 
     return (
         <MainLayout>
@@ -320,7 +348,6 @@ function HonorMakerContent() {
                     <Tabs<WorkspaceTab>
                         value={activeTab}
                         onValueChange={handleTabChange}
-                        scrollable
                         aria-label={t("page.honorMaker.header.title")}
                         items={[
                             {
@@ -333,33 +360,21 @@ function HonorMakerContent() {
                                 label: t("page.honorMaker.tabs.custom"),
                                 icon: mdStyle,
                             },
-                            {
-                                value: "official",
-                                label: t("page.honorMaker.tabs.official"),
-                                icon: mdPhotoLibrary,
-                            },
-                            {
-                                value: "deck",
-                                label: t("page.honorMaker.tabs.deck"),
-                                icon: mdViewCarousel,
-                                badge:
-                                    equippedCount > 0 ? (
-                                        <Badge value={`${equippedCount}/3`} />
-                                    ) : undefined,
-                            },
                         ]}
                     />
                 </div>
 
-                {activeTab === "bonds" && (
+                {activeTab === "bonds" ? (
                     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                         <div className="lg:col-span-5">
                             <PreviewStage
                                 mode="bonds"
                                 bondsConfig={bondsConfig}
                                 plateName={currentPlateName}
-                                onEquipSlot={handleEquipFromEditor}
-                                onSavePreset={openSavePresetDialog}
+                                frameTargetSlot={frameTargetSlot}
+                                onApplyToFrame={handleApplyToFrame}
+                                onBackToFrame={handleBackToFrame}
+                                onOpenAdvanced={() => setAdvancedOpen(true)}
                                 onNotify={notify}
                             />
                         </div>
@@ -372,17 +387,17 @@ function HonorMakerContent() {
                             />
                         </div>
                     </div>
-                )}
-
-                {activeTab === "custom" && (
+                ) : (
                     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                         <div className="lg:col-span-5">
                             <PreviewStage
                                 mode="custom"
                                 customConfig={customConfig}
                                 plateName={currentPlateName}
-                                onEquipSlot={handleEquipFromEditor}
-                                onSavePreset={openSavePresetDialog}
+                                frameTargetSlot={frameTargetSlot}
+                                onApplyToFrame={handleApplyToFrame}
+                                onBackToFrame={handleBackToFrame}
+                                onOpenAdvanced={() => setAdvancedOpen(true)}
                                 onNotify={notify}
                             />
                         </div>
@@ -396,53 +411,22 @@ function HonorMakerContent() {
                         </div>
                     </div>
                 )}
-
-                {activeTab === "official" && (
-                    <OfficialCatalog
-                        defaultRegion={defaultRegion}
-                        onRemix={handleRemix}
-                        onEquipOfficial={handleEquipOfficial}
-                        onNotify={notify}
-                    />
-                )}
-
-                {activeTab === "deck" && (
-                    <DeckShowcase
-                        deck={deckConfig}
-                        onChangeDeck={setDeckConfig}
-                        presets={presets}
-                        onLoadPreset={handleLoadPreset}
-                        onDeletePreset={handleDeletePreset}
-                        onImportPresetsJson={handleImportPresetsJson}
-                        onNotify={notify}
-                    />
-                )}
             </PageContainer>
 
-            <Dialog
-                isOpen={saveDialogOpen}
-                onClose={() => setSaveDialogOpen(false)}
-                title={t("page.honorMaker.preview.savePreset")}
-                size="sm"
-                actions={
-                    <>
-                        <Button variant="text" onClick={() => setSaveDialogOpen(false)}>
-                            {t("common.action.cancel")}
-                        </Button>
-                        <Button variant="filled" icon={mdWandStars} onClick={confirmSavePreset}>
-                            {t("page.honorMaker.preview.confirmSavePreset")}
-                        </Button>
-                    </>
-                }
-            >
-                <TextField
-                    label={t("page.honorMaker.preview.presetNameLabel")}
-                    value={presetNameInput}
-                    maxLength={64}
-                    onValueChange={setPresetNameInput}
-                    autoFocus
-                />
-            </Dialog>
+            <AdvancedSettingsDialog
+                isOpen={advancedOpen}
+                onClose={() => setAdvancedOpen(false)}
+                mode={activeTab}
+                bondsConfig={bondsConfig}
+                onChangeBonds={setBondsConfig}
+                customConfig={customConfig}
+                onChangeCustom={setCustomConfig}
+                presets={presets}
+                onPresetsChange={updatePresets}
+                onLoadPreset={handleLoadPreset}
+                onSaveCurrentAsPreset={handleSaveCurrentAsPreset}
+                onNotify={notify}
+            />
 
             <Snackbar
                 open={toastMsg !== null}

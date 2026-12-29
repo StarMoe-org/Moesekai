@@ -44,6 +44,9 @@ export interface CardSelectorModalProps {
     maxSelectCount?: number;
     /** Hide the "select all filtered" shortcut (e.g. per-card overrides where bulk-add is meaningless). */
     hideSelectAll?: boolean;
+    /** Optional explicit trained/untrained thumbnail state overriding the global useTrainedThumbnail setting. */
+    trainedOverride?: boolean;
+    onTrainedThumbnailChange?: (next: boolean) => void;
     selectionLabel?: string;
     onToggleCardSelect?: (card: ICardInfo) => void;
     onSelectCards?: (cards: ICardInfo[]) => void;
@@ -64,6 +67,8 @@ export default function CardSelectorModal({
     selectedCardIds,
     maxSelectCount,
     hideSelectAll = false,
+    trainedOverride,
+    onTrainedThumbnailChange,
     selectionLabel,
     onToggleCardSelect,
     onSelectCards,
@@ -393,8 +398,10 @@ export default function CardSelectorModal({
                         setSortOrder(order);
                     }}
                     onReset={handleReset}
+                    trainedThumbnailValue={trainedOverride}
+                    onTrainedThumbnailChange={onTrainedThumbnailChange}
                     totalCards={cards.length}
-                    filteredCards={filteredPool.length}
+filteredCards={filteredPool.length}
                 />
 
                 {/* Selection Status & Select All / Clear Bar */}
@@ -448,7 +455,7 @@ export default function CardSelectorModal({
                     {filteredPool.slice(0, shown).map((item) => {
                         const showTrained =
                             getCardDefaultTrainedStatus(item.card) ||
-                            (useTrainedThumbnail &&
+                            ((trainedOverride ?? useTrainedThumbnail) &&
                                 isTrainableCard(item.card) &&
                                 item.card.cardRarityType !== "rarity_birthday");
                         const characterName = getCharacterName(t, item.card.characterId);

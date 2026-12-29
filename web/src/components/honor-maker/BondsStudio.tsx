@@ -1,25 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
     Button,
-    Chip,
-    Icon,
     SectionCard,
-    SegmentedButton,
-    Slider,
     Switch,
-    cn,
 } from "@/components/md3";
-import {
-    mdKeyboardArrowDown,
-    mdKeyboardArrowUp,
-    mdSearch,
-    mdSwapHoriz,
-    mdUpload,
-} from "@/components/md3/icons";
+import { mdSwapHoriz } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
-import { getCharacterIconUrl } from "@/lib/assets";
 import { getBlankStampUrl } from "@/lib/honor-maker/blank-stamp";
 import {
     UNIT_META,
@@ -39,12 +27,12 @@ import type {
     FrameKind,
     HonorRarity,
     SpecialFrameEntry,
-    SplitMode,
 } from "@/lib/honor-maker/types";
 import { getCharacterName } from "@/lib/i18n";
 import CharacterPicker from "./CharacterPicker";
 import SpecialFrameModal from "./SpecialFrameModal";
 import StampPickerModal from "./StampPickerModal";
+import { CharacterTrigger, ChoiceGroup, FieldLabel, NumberStepper } from "./StudioControls";
 import WordControls from "./WordControls";
 
 interface BondsStudioProps {
@@ -55,6 +43,16 @@ interface BondsStudioProps {
 }
 
 const RARITIES: readonly HonorRarity[] = ["low", "middle", "high", "highest"];
+
+export function characterShortLabel(t: (key: string) => string, unitId: number): string {
+    const cid = characterUnitToBaseId(unitId);
+    const base = VIRTUAL_SINGER_ROMAJI[cid] ?? getCharacterName(t, cid, "short");
+    if (unitId >= 27) {
+        const u = UNIT_META[characterUnitToUnit(unitId)]?.short ?? "";
+        return `${base} (${u})`;
+    }
+    return base;
+}
 
 export default function BondsStudio({
     config,
@@ -120,15 +118,7 @@ export default function BondsStudio({
         });
     };
 
-    const charLabel = (unitId: number) => {
-        const cid = characterUnitToBaseId(unitId);
-        const base = VIRTUAL_SINGER_ROMAJI[cid] ?? getCharacterName(t, cid, "short");
-        if (unitId >= 27) {
-            const u = UNIT_META[characterUnitToUnit(unitId)]?.short ?? "";
-            return `${base} (${u})`;
-        }
-        return base;
-    };
+    const charLabel = (unitId: number) => characterShortLabel(t, unitId);
 
     return (
         <div className="space-y-4">
@@ -136,64 +126,29 @@ export default function BondsStudio({
             <SectionCard
                 title={t("page.honorMaker.bonds.sectionCharacters")}
                 actions={
-                    <Button size="xs" variant="tonal" icon={mdSwapHoriz} onClick={swapSides}>
+                    <Button size="xs" variant="outlined" icon={mdSwapHoriz} onClick={swapSides}>
                         {t("page.honorMaker.bonds.swapSides")}
                     </Button>
                 }
             >
-                <div className="space-y-4">
-                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                        {(["left", "right"] as const).map((sideKey) => (
-                            <BondsSideEditor
-                                key={sideKey}
-                                sideKey={sideKey}
-                                side={config[sideKey]}
-                                charLabel={charLabel}
-                                onPatch={(p) => patchSide(sideKey, p)}
-                                onPickAvatar={() =>
-                                    setPickerTarget({ side: sideKey, purpose: "avatar" })
-                                }
-                                onPickStamp={() => setStampSideTarget(sideKey)}
-                                onPickBgChar={() =>
-                                    setPickerTarget({ side: sideKey, purpose: "bg" })
-                                }
-                                onNotify={onNotify}
-                            />
-                        ))}
-                    </div>
-
-                    {/* Split seam controls */}
-                    <div className="space-y-3 rounded-md3-md border border-outline-variant bg-surface-container-low p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="type-label-m text-on-surface-variant">
-                                {t("page.honorMaker.bonds.splitMode")}
-                            </span>
-                            <SegmentedButton<SplitMode>
-                                density={-2}
-                                className="w-auto"
-                                value={config.split_mode}
-                                onValueChange={(v) => patch({ split_mode: v })}
-                                options={[
-                                    { value: "sharp", label: t("page.honorMaker.bonds.splits.sharp") },
-                                    { value: "diagonal", label: t("page.honorMaker.bonds.splits.diagonal") },
-                                    { value: "soft", label: t("page.honorMaker.bonds.splits.soft") },
-                                ]}
-                            />
-                        </div>
-                        <div>
-                            <div className="flex justify-between type-label-s text-on-surface-variant">
-                                <span>{t("page.honorMaker.bonds.splitPosition")}</span>
-                                <span>{Math.round(config.split_position * 100)}%</span>
-                            </div>
-                            <Slider
-                                min={0.25}
-                                max={0.75}
-                                step={0.01}
-                                value={config.split_position}
-                                onValueChange={(v) => patch({ split_position: Math.round(v * 100) / 100 })}
-                            />
-                        </div>
-                    </div>
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                    {(["left", "right"] as const).map((sideKey) => (
+                        <BondsSideEditor
+                            key={sideKey}
+                            sideKey={sideKey}
+                            side={config[sideKey]}
+                            charLabel={charLabel}
+                            onPatch={(p) => patchSide(sideKey, p)}
+                            onPickAvatar={() =>
+                                setPickerTarget({ side: sideKey, purpose: "avatar" })
+                            }
+                            onPickStamp={() => setStampSideTarget(sideKey)}
+                            onPickBgChar={() =>
+                                setPickerTarget({ side: sideKey, purpose: "bg" })
+                            }
+                            onNotify={onNotify}
+                        />
+                    ))}
                 </div>
             </SectionCard>
 
@@ -203,9 +158,7 @@ export default function BondsStudio({
                     word={config.word}
                     rarity={config.rarity}
                     onChange={(word) => patch({ word })}
-                    showSubToggle
-                    showWordOnSub={config.show_word_on_sub}
-                    onShowWordOnSubChange={(v) => patch({ show_word_on_sub: v })}
+                    variant="basic"
                     bondsQuickWords={visiblePairWords}
                     defaultModalKind="bonds"
                     defaultModalCharId={
@@ -223,40 +176,26 @@ export default function BondsStudio({
                 />
             </SectionCard>
 
-            {/* Section 3: Rarity, Special Frame & Level Stars */}
+            {/* Section 3: Rarity, Frame & Level Stars */}
             <SectionCard title={t("page.honorMaker.bonds.sectionFrame")}>
                 <div className="space-y-4">
-                    <div className="space-y-1.5">
-                        <span className="block type-label-m text-on-surface-variant">
-                            {t("page.honorMaker.common.rarityLabel")}
-                        </span>
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {RARITIES.map((r) => (
-                                <button
-                                    key={r}
-                                    type="button"
-                                    onClick={() => patch({ rarity: r })}
-                                    className={cn(
-                                        "state-layer focus-ring rounded-md3-md border px-3 py-2 text-center type-label-l transition-colors",
-                                        config.rarity === r
-                                            ? "border-primary bg-primary-container text-on-primary-container"
-                                            : "border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container",
-                                    )}
-                                >
-                                    {t(`page.honorMaker.rarities.${r}`)}
-                                </button>
-                            ))}
-                        </div>
+                    <div>
+                        <FieldLabel>{t("page.honorMaker.common.rarityLabel")}</FieldLabel>
+                        <ChoiceGroup<HonorRarity>
+                            value={config.rarity}
+                            onChange={(rarity) => patch({ rarity })}
+                            options={RARITIES.map((r) => ({
+                                value: r,
+                                label: t(`page.honorMaker.rarities.${r}`),
+                            }))}
+                        />
                     </div>
 
-                    <div className="space-y-2">
-                        <span className="block type-label-m text-on-surface-variant">
-                            {t("page.honorMaker.common.frameKindLabel")}
-                        </span>
-                        <SegmentedButton<FrameKind>
-                            density={-1}
+                    <div>
+                        <FieldLabel>{t("page.honorMaker.common.frameKindLabel")}</FieldLabel>
+                        <ChoiceGroup<FrameKind>
                             value={config.frame_kind}
-                            onValueChange={(v) => {
+                            onChange={(v) => {
                                 patch({ frame_kind: v });
                                 if (v === "special") setFrameModalOpen(true);
                             }}
@@ -268,14 +207,13 @@ export default function BondsStudio({
                             ]}
                         />
                         {config.frame_kind === "special" && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md3-md border border-outline-variant bg-surface-container-low px-3 py-2">
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md3-md bg-surface-container-low px-3 py-2">
                                 <span className="truncate type-body-s text-on-surface-variant">
                                     {config.special_frame_name || t("page.honorMaker.frames.unselected")}
                                 </span>
                                 <Button
                                     size="xs"
                                     variant="tonal"
-                                    icon={mdSearch}
                                     onClick={() => setFrameModalOpen(true)}
                                 >
                                     {t("page.honorMaker.frames.chooseSpecial")}
@@ -284,29 +222,20 @@ export default function BondsStudio({
                         )}
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="space-y-3 rounded-md3-md bg-surface-container-low p-3">
                         <Switch
                             checked={config.show_stars}
                             onCheckedChange={(v) => patch({ show_stars: v })}
                             label={t("page.honorMaker.bonds.showStars")}
                         />
                         {config.show_stars && (
-                            <div className="flex flex-wrap gap-1.5">
-                                {Array.from({ length: 11 }, (_, lv) => (
-                                    <Chip
-                                        key={lv}
-                                        variant="filter"
-                                        selected={config.level === lv}
-                                        onClick={() => patch({ level: lv })}
-                                        className={cn(
-                                            "h-8 min-w-9 justify-center px-2.5 type-label-m",
-                                            lv > 5 && config.level !== lv && "border-tertiary/50 text-tertiary",
-                                        )}
-                                    >
-                                        {lv === 0 ? "0" : `Lv.${lv}`}
-                                    </Chip>
-                                ))}
-                            </div>
+                            <NumberStepper
+                                label={t("page.honorMaker.levelLabel")}
+                                value={config.level}
+                                min={0}
+                                max={10}
+                                onChange={(level) => patch({ level })}
+                            />
                         )}
                     </div>
                 </div>
@@ -408,19 +337,12 @@ function BondsSideEditor({
     onNotify,
 }: BondsSideEditorProps) {
     const { t } = useI18n();
-    const [fineOpen, setFineOpen] = useState(false);
-    const avatarInputRef = useRef<HTMLInputElement>(null);
-    const bgInputRef = useRef<HTMLInputElement>(null);
+    const avatarInputRef = React.useRef<HTMLInputElement>(null);
+    const bgInputRef = React.useRef<HTMLInputElement>(null);
 
     const avatarCid = characterUnitToBaseId(side.character_unit_id);
     const bgCid = side.bg_character_id ?? avatarCid;
     const activeStampPath = side.blank_stamp_path || getDefaultBlankStampPath(bgCid);
-    const hasTransformChanges =
-        side.scale !== 1
-        || side.offset_x !== 0
-        || side.offset_y !== 0
-        || side.flip_x
-        || !side.clip_center;
 
     const handleUpload = async (
         e: React.ChangeEvent<HTMLInputElement>,
@@ -438,16 +360,6 @@ function BondsSideEditor({
         }
     };
 
-    const sourceTypes: readonly BondsSideConfig["source_type"][] = useMemo(
-        () => ["character", "blank_stamp", "upload", "none"],
-        [],
-    );
-
-    const bgTypes: readonly BondsBgType[] = useMemo(
-        () => ["character", "solid", "gradient", "auto_avatar", "upload"],
-        [],
-    );
-
     const handleSourceChange = (nextSource: BondsSideConfig["source_type"]) => {
         if (nextSource === "blank_stamp") {
             onPatch({
@@ -461,86 +373,58 @@ function BondsSideEditor({
     };
 
     return (
-        <div className="space-y-3 rounded-md3-md border border-outline-variant bg-surface-container-low p-3">
-            <div className="flex items-center justify-between">
-                <span className="type-title-s text-on-surface">
-                    {t(`page.honorMaker.bonds.sides.${sideKey}`)}
-                </span>
+        <div className="space-y-3 rounded-md3-md border border-outline-variant bg-surface-container-low p-3.5">
+            <div className="type-title-s text-on-surface">
+                {t(`page.honorMaker.bonds.sides.${sideKey}`)}
             </div>
 
-            <div className="flex flex-wrap gap-1">
-                {sourceTypes.map((st) => (
-                    <Chip
-                        key={st}
-                        variant="filter"
-                        selected={side.source_type === st}
-                        onClick={() => handleSourceChange(st)}
-                        className="h-7 px-2.5 type-label-s"
-                    >
-                        {t(`page.honorMaker.bonds.sources.${st}`)}
-                    </Chip>
-                ))}
-            </div>
+            <ChoiceGroup<BondsSideConfig["source_type"]>
+                size="xs"
+                value={side.source_type}
+                onChange={handleSourceChange}
+                label={t(`page.honorMaker.bonds.sides.${sideKey}`)}
+                options={(["character", "blank_stamp", "upload", "none"] as const).map((st) => ({
+                    value: st,
+                    label: t(`page.honorMaker.bonds.sources.${st}`),
+                }))}
+            />
 
             {side.source_type === "character" && (
-                <button
-                    type="button"
+                <CharacterTrigger
+                    characterId={avatarCid}
+                    label={charLabel(side.character_unit_id)}
+                    actionLabel={t("page.honorMaker.common.change")}
                     onClick={onPickAvatar}
-                    className="state-layer focus-ring flex w-full items-center gap-2.5 rounded-md3-md border border-outline-variant bg-surface-container p-2 text-left"
-                >
-                    <img
-                        src={getCharacterIconUrl(avatarCid)}
-                        alt={charLabel(side.character_unit_id)}
-                        className="size-9 rounded-full object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                        <div className="truncate type-label-l text-on-surface">
-                            {charLabel(side.character_unit_id)}
-                        </div>
-                        <div className="type-label-s text-on-surface-variant">
-                            {t("page.honorMaker.bonds.clickToChangeChar")}
-                        </div>
-                    </div>
-                </button>
+                />
             )}
 
             {side.source_type === "blank_stamp" && (
-                <div className="space-y-2">
-                    <button
-                        type="button"
-                        onClick={onPickStamp}
-                        className="state-layer focus-ring flex w-full items-center gap-2.5 rounded-md3-md border border-outline-variant bg-surface-container p-2 text-left"
-                    >
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-md3-sm bg-surface-container-highest/60 p-0.5">
-                            <img
-                                src={getBlankStampUrl(activeStampPath)}
-                                alt={activeStampPath}
-                                className="max-h-9 max-w-9 object-contain"
-                            />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                            <div className="truncate type-label-l text-on-surface">
-                                {activeStampPath}
-                            </div>
-                            <div className="type-label-s text-on-surface-variant">
-                                {t("page.honorMaker.bonds.clickToChangeStamp")}
-                            </div>
-                        </div>
-                    </button>
-                    <Switch
-                        checked={side.strip_white_outline ?? true}
-                        onCheckedChange={(v) => onPatch({ strip_white_outline: v })}
-                        label={t("page.honorMaker.custom.stripWhiteOutline")}
-                    />
-                </div>
+                <button
+                    type="button"
+                    onClick={onPickStamp}
+                    className="state-layer focus-ring flex w-full items-center gap-3 rounded-md3-md border border-outline-variant bg-surface-container p-2.5 text-left hover:bg-surface-container-high"
+                >
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-md3-sm bg-surface-container-highest/60 p-0.5">
+                        <img
+                            src={getBlankStampUrl(activeStampPath)}
+                            alt={activeStampPath}
+                            className="max-h-9 max-w-9 object-contain"
+                        />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate type-label-l text-on-surface">
+                        {charLabel(side.character_unit_id)}
+                    </span>
+                    <span className="shrink-0 rounded-md3-sm bg-secondary-container px-2.5 py-1 type-label-s text-on-secondary-container">
+                        {t("page.honorMaker.common.change")}
+                    </span>
+                </button>
             )}
 
             {side.source_type === "upload" && (
-                <div className="space-y-2">
+                <div>
                     <Button
-                        size="xs"
-                        variant="tonal"
-                        icon={mdUpload}
+                        size="s"
+                        variant="outlined"
                         className="w-full"
                         onClick={() => avatarInputRef.current?.click()}
                     >
@@ -555,58 +439,34 @@ function BondsSideEditor({
                         onChange={(e) => void handleUpload(e, "upload_id")}
                         className="hidden"
                     />
-                    <div className="flex flex-wrap gap-3">
-                        <Switch
-                            checked={side.circle_crop}
-                            onCheckedChange={(v) => onPatch({ circle_crop: v })}
-                            label={t("page.honorMaker.common.circleCrop")}
-                        />
-                        {!side.circle_crop && (
-                            <>
-                                <Switch
-                                    checked={side.auto_trim}
-                                    onCheckedChange={(v) => onPatch({ auto_trim: v })}
-                                    label={t("page.honorMaker.common.autoTrim")}
-                                />
-                                <Switch
-                                    checked={Boolean(side.strip_white_outline)}
-                                    onCheckedChange={(v) => onPatch({ strip_white_outline: v })}
-                                    label={t("page.honorMaker.custom.stripWhiteOutline")}
-                                />
-                            </>
-                        )}
-                    </div>
                 </div>
             )}
 
             {/* Side background */}
-            <div className="space-y-2 border-t border-outline-variant pt-2.5">
-                <span className="block type-label-s text-on-surface-variant">
-                    {t("page.honorMaker.bonds.sideBgLabel")}
-                </span>
-                <div className="flex flex-wrap gap-1">
-                    {bgTypes.map((bt) => (
-                        <Chip
-                            key={bt}
-                            variant="filter"
-                            selected={side.bg_type === bt}
-                            onClick={() => onPatch({ bg_type: bt })}
-                            className="h-7 px-2.5 type-label-s"
-                        >
-                            {t(`page.honorMaker.bonds.bgTypes.${bt}`)}
-                        </Chip>
-                    ))}
-                </div>
+            <div className="space-y-2.5 border-t border-outline-variant pt-3">
+                <FieldLabel>{t("page.honorMaker.bonds.sideBgLabel")}</FieldLabel>
+                <ChoiceGroup<BondsBgType>
+                    size="xs"
+                    value={side.bg_type}
+                    onChange={(bt) => onPatch({ bg_type: bt })}
+                    options={(["character", "solid", "gradient", "auto_avatar", "upload"] as const).map((bt) => ({
+                        value: bt,
+                        label: t(`page.honorMaker.bonds.bgTypes.${bt}`),
+                    }))}
+                />
 
                 {side.bg_type === "character" && (
-                    <Button size="xs" variant="outlined" onClick={onPickBgChar} className="w-full">
-                        {t("page.honorMaker.bonds.bgCharacterBtn", { name: charLabel(bgCid) })}
-                    </Button>
+                    <CharacterTrigger
+                        characterId={bgCid}
+                        label={charLabel(bgCid)}
+                        actionLabel={t("page.honorMaker.common.change")}
+                        onClick={onPickBgChar}
+                    />
                 )}
 
                 {(side.bg_type === "solid" || side.bg_type === "gradient") && (
-                    <div className="flex flex-wrap items-center gap-3">
-                        <label className="flex items-center gap-1.5 type-label-s text-on-surface">
+                    <div className="flex flex-wrap items-center gap-4">
+                        <label className="flex items-center gap-1.5 type-label-m text-on-surface">
                             <input
                                 type="color"
                                 value={side.bg_color}
@@ -616,7 +476,7 @@ function BondsSideEditor({
                             {t("page.honorMaker.common.primaryColor")}
                         </label>
                         {side.bg_type === "gradient" && (
-                            <label className="flex items-center gap-1.5 type-label-s text-on-surface">
+                            <label className="flex items-center gap-1.5 type-label-m text-on-surface">
                                 <input
                                     type="color"
                                     value={side.bg_color_2}
@@ -634,7 +494,6 @@ function BondsSideEditor({
                         <Button
                             size="xs"
                             variant="outlined"
-                            icon={mdUpload}
                             className="w-full"
                             onClick={() => bgInputRef.current?.click()}
                         >
@@ -651,109 +510,7 @@ function BondsSideEditor({
                         />
                     </div>
                 )}
-
-                {side.bg_type !== "character" && (
-                    <div>
-                        <div className="flex justify-between type-label-s text-on-surface-variant">
-                            <span>{t("page.honorMaker.common.textureOpacity")}</span>
-                            <span>{Math.round(side.bg_texture_opacity * 100)}%</span>
-                        </div>
-                        <Slider
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={side.bg_texture_opacity}
-                            onValueChange={(v) => onPatch({ bg_texture_opacity: v })}
-                        />
-                    </div>
-                )}
             </div>
-
-            {/* Collapsible transform controls */}
-            {side.source_type !== "none" && (
-                <div className="border-t border-outline-variant pt-2">
-                    <button
-                        type="button"
-                        onClick={() => setFineOpen((v) => !v)}
-                        className="state-layer flex w-full items-center justify-between rounded-md3-sm px-1.5 py-1 type-label-m text-on-surface-variant"
-                    >
-                        <span>{t("page.honorMaker.bonds.positionFineTune")}</span>
-                        <Icon path={fineOpen ? mdKeyboardArrowUp : mdKeyboardArrowDown} size={18} />
-                    </button>
-                    {fineOpen && (
-                        <div className="mt-2 space-y-2.5">
-                            <div>
-                                <div className="flex justify-between type-label-s text-on-surface-variant">
-                                    <span>{t("page.honorMaker.common.scale")}</span>
-                                    <span>{side.scale.toFixed(2)}×</span>
-                                </div>
-                                <Slider
-                                    min={0.4}
-                                    max={2.2}
-                                    step={0.05}
-                                    value={side.scale}
-                                    onValueChange={(v) => onPatch({ scale: Math.round(v * 100) / 100 })}
-                                />
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                    <div className="flex justify-between type-label-s text-on-surface-variant">
-                                        <span>X</span>
-                                        <span>{side.offset_x}</span>
-                                    </div>
-                                    <Slider
-                                        min={-120}
-                                        max={120}
-                                        step={1}
-                                        value={side.offset_x}
-                                        onValueChange={(v) => onPatch({ offset_x: v })}
-                                    />
-                                </div>
-                                <div>
-                                    <div className="flex justify-between type-label-s text-on-surface-variant">
-                                        <span>Y</span>
-                                        <span>{side.offset_y}</span>
-                                    </div>
-                                    <Slider
-                                        min={-60}
-                                        max={60}
-                                        step={1}
-                                        value={side.offset_y}
-                                        onValueChange={(v) => onPatch({ offset_y: v })}
-                                    />
-                                </div>
-                            </div>
-                            <Switch
-                                checked={side.flip_x}
-                                onCheckedChange={(v) => onPatch({ flip_x: v })}
-                                label={t("page.honorMaker.common.flipX")}
-                            />
-                            <Switch
-                                checked={side.clip_center}
-                                onCheckedChange={(v) => onPatch({ clip_center: v })}
-                                label={t("page.honorMaker.bonds.clipCenter")}
-                            />
-                            {hasTransformChanges && (
-                                <Button
-                                    size="xs"
-                                    variant="text"
-                                    onClick={() =>
-                                        onPatch({
-                                            scale: 1,
-                                            offset_x: 0,
-                                            offset_y: 0,
-                                            flip_x: false,
-                                            clip_center: true,
-                                        })
-                                    }
-                                >
-                                    {t("page.honorMaker.bonds.resetTransform")}
-                                </Button>
-                            )}
-                        </div>
-                    )}
-                </div>
-            )}
         </div>
     );
 }
