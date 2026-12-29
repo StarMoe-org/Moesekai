@@ -1,3 +1,4 @@
+import { setAudioSession } from '../audio-session.ts'
 import type { TransportState } from './types'
 
 type Listener = () => void
@@ -95,6 +96,7 @@ export class AudioTransport {
 
   async unlock() {
     const context = this.getOrCreateAudioContext()
+    setAudioSession('playback')
     await context.resume()
     if (this.pendingGestureStart) {
       this.pendingGestureStart = false
@@ -108,6 +110,7 @@ export class AudioTransport {
       return true
     }
 
+    setAudioSession('playback')
     if (this.audioBuffer) {
       const context = this.getOrCreateAudioContext()
       if (context.state !== 'running') {
@@ -141,6 +144,24 @@ export class AudioTransport {
     this.pendingGestureStart = false
     this.state = 'paused'
     this.emit()
+  }
+
+  /** Stops playback, drops the decoded audio and closes the audio context; nobody is told. */
+  dispose() {
+    this.listeners.clear()
+    this.stopSource()
+    this.gainNode?.disconnect()
+    this.gainNode = null
+    this.audioBuffer = null
+    this.pendingGestureStart = false
+    this.baseTimeSec = 0
+    this.state = 'idle'
+    const context = this.audioContext
+    this.audioContext = null
+    if (context && context.state !== 'closed') {
+      void context.close().catch(() => {})
+      setAudioSession('auto')
+    }
   }
 
   seek(timeSec: number) {

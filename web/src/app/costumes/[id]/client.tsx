@@ -334,8 +334,8 @@ export default function CostumeDetailClient() {
                                     }
 
                                     return (
-                                        <div key={item.id} className="group relative flex aspect-square items-center justify-center bg-surface-container p-2">
-                                            <div className="relative h-full w-full">
+                                        <div key={item.id} className="group relative aspect-square bg-surface-container">
+                                            <div className="absolute inset-2">
                                                 <Image
                                                     src={getCostumeThumbnailUrl(assetName, assetSource)}
                                                     alt={item.id}

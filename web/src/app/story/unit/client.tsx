@@ -4,7 +4,6 @@ import MainLayout from "@/components/MainLayout";
 import { fetchMasterData } from "@/lib/fetch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { IUnitProfile } from "@/types/types";
-import { useSimpleScrollRestore } from "@/hooks/useSimpleScrollRestore";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
 import { useI18n } from "@/contexts/I18nContext";
 import { Card, ErrorState, LoadingState, PageContainer } from "@/components/md3";
@@ -38,7 +37,6 @@ export default function StoryUnitListClient() {
     const [units, setUnits] = useState<{ profile: IUnitProfile; story: IUnitStory }[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    useSimpleScrollRestore("story_unit", !isLoading);
 
     useEffect(() => {
         async function load() {

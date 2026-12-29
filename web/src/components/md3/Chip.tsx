@@ -44,7 +44,7 @@ export function chipClassName({
             ? "bg-primary-container text-on-primary-container border border-transparent"
             : elevated
               ? "bg-surface-container-low text-on-surface-variant shadow-elev-1 border border-transparent"
-              : "border border-outline-variant bg-transparent text-on-surface-variant",
+              : "border border-outline-variant bg-surface-card text-on-surface-variant",
         disabled && "md3-disabled",
     );
 }

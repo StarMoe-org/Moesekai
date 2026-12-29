@@ -141,7 +141,10 @@ export function QuickFilterProvider({ children }: { children: React.ReactNode })
 
     // When the user has not expressed an explicit preference in this session,
     // auto-open on wide screens ("isDocked"). Explicit preference always wins.
-    const isOpen = userPreference !== null ? userPreference : isDocked;
+    // That preference is about the docked pane beside the content. Below `xlarge` the sheet covers
+    // the page, so it only opens when asked and never stays open for the next page.
+    const [isSheetOpen, setIsSheetOpen] = useState(false);
+    const isOpen = isDocked ? userPreference ?? true : isSheetOpen;
 
     const registerFilters = useCallback((title: string, content: React.ReactNode) => {
         setFilterTitle(title);
@@ -151,19 +154,19 @@ export function QuickFilterProvider({ children }: { children: React.ReactNode })
     const unregisterFilters = useCallback(() => {
         setFilterContent(null);
         setFilterTitle(defaultFilterTitle);
+        setIsSheetOpen(false);
     }, [defaultFilterTitle]);
 
-    const open = useCallback(() => {
-        writeSessionPreference(true);
-    }, []);
+    const setOpen = useCallback((next: boolean) => {
+        if (isDocked) writeSessionPreference(next);
+        else setIsSheetOpen(next);
+    }, [isDocked]);
 
-    const close = useCallback(() => {
-        writeSessionPreference(false);
-    }, []);
+    const open = useCallback(() => setOpen(true), [setOpen]);
 
-    const toggle = useCallback(() => {
-        writeSessionPreference(!isOpen);
-    }, [isOpen]);
+    const close = useCallback(() => setOpen(false), [setOpen]);
+
+    const toggle = useCallback(() => setOpen(!isOpen), [setOpen, isOpen]);
 
     const hasFilters = filterContent !== null;
 
@@ -230,7 +233,7 @@ export function useQuickFilterContext() {
  * pages rendered their own inline filter panel.)
  *
  * @param title  Drawer title
- * @param content  The filter JSX to show inside the filter drawer
+ * @param content  The filter JSX to show inside the filter drawer; null while there is nothing to filter
  * @param deps  Dependency array — content is re-registered when deps change
  */
 export function useQuickFilter(title: string, content: React.ReactNode, deps: React.DependencyList = []) {

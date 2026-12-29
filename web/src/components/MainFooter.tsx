@@ -4,7 +4,7 @@ import Link from "@/components/LocalizedLink";
 import { useI18n } from "@/contexts/I18nContext";
 import ExternalLink from "@/components/ExternalLink";
 import { NAV_ITEM_LABEL_KEYS } from "@/lib/navigation";
-import { MOE_LOGO_URL } from "@/lib/assets";
+import { BrandLogo, FantasyBubbleLogo } from "@/components/brand/BrandLogo";
 import { MOESEKAI_BILIBILI_SPACE_URL, MOESEKAI_QQ_GROUP_ID, MOESEKAI_QQ_GROUP_URL, STARMOE_DISCORD_URL } from "@/lib/team-links";
 import { Icon } from "@/components/md3";
 import { mdBugReport, mdEdit, mdMail } from "@/components/md3/icons";
@@ -34,19 +34,7 @@ export default function MainFooter({ onOpenReleaseNotes }: MainFooterProps) {
                     {/* Column 1: Brand & Description */}
                     <div className="lg:col-span-4 space-y-3">
                         <Link href="/" className="focus-ring inline-block rounded-md3-sm" title="MoeSekai">
-                            <div
-                                className="h-9 w-[6.2rem] bg-primary-container sm:h-10 sm:w-[7.2rem]"
-                                style={{
-                                    maskImage: `url(${MOE_LOGO_URL})`,
-                                    maskSize: "contain",
-                                    maskPosition: "left center",
-                                    maskRepeat: "no-repeat",
-                                    WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                                    WebkitMaskSize: "contain",
-                                    WebkitMaskPosition: "left center",
-                                    WebkitMaskRepeat: "no-repeat",
-                                }}
-                            />
+                            <BrandLogo variant="full" className="h-11 sm:h-12" />
                         </Link>
                         <p className="type-label-s uppercase tracking-widest text-on-surface-variant">
                             PROJECT SEKAI VIEWER
@@ -200,8 +188,11 @@ export default function MainFooter({ onOpenReleaseNotes }: MainFooterProps) {
                 {/* Bottom Section: Copyright & Disclaimer */}
                 <div className="flex flex-col items-start justify-between gap-4 type-body-s text-on-surface-variant md:flex-row md:items-center">
                     <div className="space-y-1">
-                        <p>
-                            © {new Date().getFullYear()} MoeSekai. {t("layout.footer.generatedBy")}{" "}
+                        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                            <span>© {new Date().getFullYear()} MoeSekai.</span>
+                            <span>{t("layout.footer.developedBy")}</span>
+                            <FantasyBubbleLogo className="h-3.5" />
+                            <span>{t("layout.footer.by")}</span>
                             <ExternalLink href="https://star.moe" className="inline-flex items-center gap-1 type-label-m text-on-surface-variant transition-colors hover:text-primary">
                                 <span
                                     className="h-3.5 w-12 bg-current"
@@ -217,7 +208,7 @@ export default function MainFooter({ onOpenReleaseNotes }: MainFooterProps) {
                                     }}
                                 />
                                 StarMoe
-                            </ExternalLink>.
+                            </ExternalLink>
                         </p>
                         <p className="type-label-s uppercase tracking-wider text-outline">
                             {t("layout.footer.nonProfit")}

@@ -22,6 +22,8 @@ import {
     SeriesPoint,
 } from "@/types/realtime-ranking-next";
 import { entryKey, getTierRanks, sanitizeRecentChanges } from "../_lib/board-utils";
+import { pollWhileVisible } from "@/lib/poll-visible";
+import { hourlyGrowth, type TimePair } from "@/lib/time-series";
 import { useRealtimeRankingLine } from "@/lib/realtime-ranking-line";
 
 const DETAIL_POLL_INTERVAL = 10_000;
@@ -202,22 +204,18 @@ export function useUserDetail({ region, userId, worldLinkCharacterId }: UseUserD
             for (const e of snapshot?.entries ?? []) scoreByRank.set(e.rank, e.score);
 
             const selfScore = self?.score ?? null;
-            const nowMs = Date.now();
+            const nowMs = snapshot?.updatedAt ?? Date.now();
             const tierGradient: TierGradientItem[] = GRADIENT_TIERS.map((tier) => {
                 const points = tierSeries[String(tier)] ?? [];
                 const lastSeries = points.length > 0 ? points[points.length - 1].s : null;
                 // Prefer the live snapshot score (full TOP100); fall back to the last series point.
                 const score = scoreByRank.get(tier) ?? lastSeries;
 
-                let speed1h: number | null = null;
-                if (points.length >= 2) {
-                    const cutoff = nowMs - 3_600_000;
-                    const recent = points.filter((p) => p.t >= cutoff);
-                    const ref = recent.length >= 2 ? recent : points;
-                    if (ref.length >= 2) {
-                        speed1h = ref[ref.length - 1].s - ref[0].s;
-                    }
-                }
+                // The hour up to the snapshot, not the whole series: a tier with few points used to show its
+                // growth since the event began as its hourly speed.
+                const pairs = points.map((p): TimePair => [p.t, p.s]);
+                if (score != null && (pairs.length === 0 || nowMs > pairs[pairs.length - 1][0])) pairs.push([nowMs, score]);
+                const speed1h = hourlyGrowth(pairs);
 
                 return {
                     tier,
@@ -296,10 +294,10 @@ export function useUserDetail({ region, userId, worldLinkCharacterId }: UseUserD
     useEffect(() => {
         freshRetryCountRef.current = 0;
         void load(false);
-        const timer = window.setInterval(() => void load(true), DETAIL_POLL_INTERVAL);
+        const stopPolling = pollWhileVisible(() => void load(true), DETAIL_POLL_INTERVAL);
         return () => {
             requestIdRef.current += 1;
-            window.clearInterval(timer);
+            stopPolling();
             if (retryTimerRef.current != null) {
                 window.clearTimeout(retryTimerRef.current);
                 retryTimerRef.current = null;

@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useLayoutEffect, Suspense } from "react";
 import Link from "@/components/LocalizedLink";
 import SetupGuide from "@/components/home/SetupGuide";
 import MainLayout from "@/components/MainLayout";
@@ -11,10 +11,17 @@ import LatestMusicTab from "@/components/home/LatestMusicTab";
 import UpcomingLiveTab from "@/components/home/UpcomingLiveTab";
 import AnnouncementSection from "@/components/home/AnnouncementSection";
 import BirthdaySection from "@/components/home/BirthdaySection";
-import { MOE_LOGO_URL } from "@/lib/assets";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { MOESEKAI_BILIBILI_SPACE_URL } from "@/lib/team-links";
 import { useI18n } from "@/contexts/I18nContext";
 import ReorderList from "@/components/common/ReorderList";
+import {
+  HOME_LAYOUT_STORAGE_KEY,
+  HOME_LAYOUT_STYLE_ID,
+  HOME_SECTION_IDS,
+  HOME_SHORTCUTS_STORAGE_KEY,
+  HOME_SHORTCUT_IDS,
+} from "@/lib/home-layout";
 import { keepKnownIds, mergeSavedOrder, moveListItem, sameOrder } from "@/lib/ordered-preferences";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { getMotionTransition } from "@/lib/motion";
@@ -47,7 +54,7 @@ import {
   mdVerified,
 } from "@/components/md3/icons";
 
-type HomeSectionId = "event" | "cards" | "music" | "live";
+type HomeSectionId = (typeof HOME_SECTION_IDS)[number];
 
 type HomeSectionConfig = {
   id: HomeSectionId;
@@ -61,7 +68,6 @@ const HOME_SECTIONS: HomeSectionConfig[] = [
   { id: "music", labelKey: "page.home.tabs.music", icon: mdMusicNote },
   { id: "live", labelKey: "page.home.tabs.live", icon: mdLiveTv },
 ];
-const HOME_LAYOUT_STORAGE_KEY = "home_dynamic_sections";
 
 function getInitialHomeLayout(): { order: HomeSectionId[]; hidden: HomeSectionId[] } {
   const sectionIds = HOME_SECTIONS.map((section) => section.id);
@@ -102,9 +108,9 @@ function BilibiliIcon({ className }: { className?: string }) {
 }
 
 // Shortcut definitions with icons
-type HomeShortcut = { id: string; href: string; labelKey: string; subLabel: string; icon?: string; isExternal?: boolean; badgeKey?: string };
+type HomeShortcut = { id: (typeof HOME_SHORTCUT_IDS)[number]; href: string; labelKey: string; subLabel: string; icon?: string; isExternal?: boolean; badgeKey?: string };
 
-// Default shortcuts in their default order; people can hide and reorder them.
+// Default shortcuts in their default order (HOME_SHORTCUT_IDS); people can hide and reorder them.
 const SHORTCUTS: HomeShortcut[] = [
   { id: "deckRecommend", href: "/deck-recommend", labelKey: "page.home.shortcuts.deckRecommend", subLabel: "DECK", icon: mdAssignmentTurnedIn },
   { id: "deckComparator", href: "/deck-comparator", labelKey: "page.home.shortcuts.deckComparator", subLabel: "COMPARE", icon: mdCompareArrows },
@@ -134,8 +140,7 @@ const SHORTCUTS: HomeShortcut[] = [
     badgeKey: "page.home.shortcuts.bilibiliBadge",
   },
 ];
-const SHORTCUT_IDS = SHORTCUTS.map((shortcut) => shortcut.id);
-const HOME_SHORTCUTS_STORAGE_KEY = "home_shortcuts";
+const SHORTCUT_IDS: string[] = [...HOME_SHORTCUT_IDS];
 
 function getInitialShortcutLayout(): { order: string[]; hidden: string[] } {
   const fallback = { order: SHORTCUT_IDS, hidden: [] as string[] };
@@ -195,6 +200,10 @@ export default function Home() {
     });
     return () => cancelAnimationFrame(frame);
   }, []);
+  // The order the first paint had from the layout script is now the page's own.
+  useLayoutEffect(() => {
+    if (layoutReady) document.getElementById(HOME_LAYOUT_STYLE_ID)?.remove();
+  }, [layoutReady]);
   const [isHomeCustomizeOpen, setIsHomeCustomizeOpen] = useState(false);
   const [isShortcutCustomizeOpen, setIsShortcutCustomizeOpen] = useState(false);
   const orderedShortcuts = shortcutOrder.flatMap((id) => SHORTCUTS.filter((shortcut) => shortcut.id === id));
@@ -248,7 +257,7 @@ export default function Home() {
   }, [showSettingsHint]);
 
   return (
-    <MainLayout showLoader={true}>
+    <MainLayout>
       {showSetup && (
         <SetupGuide
           onComplete={(showHint) => {
@@ -294,24 +303,9 @@ export default function Home() {
         {/* ─── Logo (compact inline) ─── */}
         <div className="flex flex-col items-center gap-1 animate-fade-in-up">
           <h1 className="flex items-center gap-2">
-            <div
-              className="h-10 w-40 sm:h-12 sm:w-48 bg-primary-container"
-              style={{
-                maskImage: `url(${MOE_LOGO_URL})`,
-                maskSize: "contain",
-                maskPosition: "center",
-                maskRepeat: "no-repeat",
-                WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                WebkitMaskSize: "contain",
-                WebkitMaskPosition: "center",
-                WebkitMaskRepeat: "no-repeat",
-              }}
-              role="img"
-              aria-label="Moesekai"
-            />
+            <BrandLogo variant="full" className="h-14 sm:h-16" alt="Moesekai" />
             <span className="sr-only">Moesekai</span>
           </h1>
-          <span className="type-label-m text-on-surface-variant">{t("page.home.formerName")}</span>
         </div>
 
         {/* ─── Hero Carousel ─── */}
@@ -351,14 +345,14 @@ export default function Home() {
 
               if (shortcut.isExternal) {
                 return (
-                  <ExternalLink key={shortcut.id} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
+                  <ExternalLink key={shortcut.id} data-shortcut={shortcut.id} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
                     {content}
                   </ExternalLink>
                 );
               }
 
               return (
-                <Link key={shortcut.id} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
+                <Link key={shortcut.id} data-shortcut={shortcut.id} href={shortcut.href} className="group state-layer focus-ring block rounded-md3-lg">
                   {content}
                 </Link>
               );
@@ -371,7 +365,6 @@ export default function Home() {
           onClose={() => setIsShortcutCustomizeOpen(false)}
           title={t("page.home.shortcutsCustomize.title")}
           size="sm"
-          syncHistory={false}
           actions={
             <>
               <Button
@@ -411,12 +404,12 @@ export default function Home() {
           </SectionHeading>
 
           <Suspense fallback={<TabLoading />}>
-            <div className="space-y-6 text-left">
+            <div className="flex flex-col gap-6 text-left">
               {homeOrder.filter((id) => !hiddenHomeSections.includes(id)).map((id) => {
                 const section = HOME_SECTIONS.find((item) => item.id === id);
                 if (!section) return null;
                 return (
-                  <section key={id} aria-labelledby={`home-section-${id}`}>
+                  <section key={id} data-home-section={id} aria-labelledby={`home-section-${id}`}>
                     <div className="mb-3 flex items-center gap-2">
                       <Icon path={section.icon} size={20} className="text-primary" />
                       <h3 id={`home-section-${id}`} className="type-title-m text-on-surface">{t(section.labelKey)}</h3>
@@ -434,7 +427,6 @@ export default function Home() {
           onClose={() => setIsHomeCustomizeOpen(false)}
           title={t("page.home.customize.title")}
           size="sm"
-          syncHistory={false}
         >
           <p className="mb-4 type-body-m text-on-surface-variant">{t("page.home.customize.description")}</p>
           <ReorderList
@@ -566,21 +558,6 @@ export default function Home() {
                 <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2" />
               </div>
             </ExternalLink>
-          </div>
-        </div>
-
-        {/* ─── Credits ─── */}
-        <div className="w-full max-w-5xl pt-6 border-t border-outline-variant">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-            <h2 className="type-title-s text-on-surface-variant">{t("page.home.sections.specialThanks")}</h2>
-            <div className="flex flex-wrap gap-x-2 gap-y-1 justify-center type-body-m">
-              <span className="text-on-surface-variant">{t("page.home.specialThanksPrefix")}</span>
-              <ExternalLink href="https://github.com/MejiroRina" target="_blank" className="font-bold text-on-surface-variant hover:text-primary transition-colors">{t("page.home.specialThanksHaruki")}</ExternalLink>
-              <span className="text-outline-variant">|</span>
-              <ExternalLink href="https://sekai.best" target="_blank" className="font-bold text-on-surface-variant hover:text-primary transition-colors">Sekai.best</ExternalLink>
-              <span className="text-outline-variant">|</span>
-              <ExternalLink href="https://github.com/watagashi-uni" target="_blank" className="font-bold text-on-surface-variant hover:text-primary transition-colors">Uni</ExternalLink>
-            </div>
           </div>
         </div>
 

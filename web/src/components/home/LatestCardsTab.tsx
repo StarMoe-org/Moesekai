@@ -14,6 +14,8 @@ export default function LatestCardsTab() {
     const [cards, setCards] = useState<ICardInfo[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    /** Counts the loads: a retry is another one. */
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         async function fetchData() {
@@ -39,7 +41,7 @@ export default function LatestCardsTab() {
             }
         }
         fetchData();
-    }, [isShowSpoiler, t]);
+    }, [isShowSpoiler, t, attempt]);
 
     if (isLoading) {
         return (
@@ -56,7 +58,11 @@ export default function LatestCardsTab() {
 
     if (error) {
         return (
-            <ErrorState title={t("page.home.latestCards.loadFailedTitle")} message={error} />
+            <ErrorState
+                title={t("page.home.latestCards.loadFailedTitle")}
+                retryLabel={t("common.action.retry")}
+                onRetry={() => setAttempt((count) => count + 1)}
+            />
         );
     }
 

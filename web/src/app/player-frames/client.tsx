@@ -76,7 +76,7 @@ import {
 import { countClearStatus, honorMissionCountFromTable, type ClearStatusTable } from "@/lib/music-clear-status";
 import { fetchMasterData, fetchMasterDataForServer, getCurrentServer, type ServerSourceType } from "@/lib/fetch";
 import { getCharacterName } from "@/lib/i18n";
-import { canvasToPngBlob, saveImageBlob } from "@/lib/imageActions";
+import { canvasToPngBlob, saveBlob } from "@/lib/imageActions";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import {
     PLAYER_FRAME_PART_COUNT,
@@ -99,6 +99,7 @@ import {
 import { CHAR_COLORS, ATTR_NAMES, UNIT_DATA, UNIT_ICON_FILES, UNIT_ID_LABEL_KEYS, getCardDefaultTrainedStatus, type CardAttribute, type CardRarityType, type ICardInfo } from "@/types/types";
 import type { IBondsHonor, IBondsHonorWord, IGameCharaUnit, IHonorGroup, IHonorInfo, IHonorMission } from "@/types/honor";
 import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
+import { textMatches } from "@/lib/search-match";
 
 /** A sprite plus the natural size the composition needs. */
 interface Sprite extends PlayerFrameSize {
@@ -833,6 +834,20 @@ function PlayerFramesContent() {
             });
         return () => {
             cancelled = true;
+        };
+    }, []);
+
+    /** Whether the preview has been scrolled past. */
+    const [isStageAbove, setIsStageAbove] = useState(false);
+    const stageRef = useRef<HTMLDivElement | null>(null);
+    const watchStage = useCallback((stage: HTMLDivElement | null) => {
+        stageRef.current = stage;
+        if (!stage) return;
+        const observer = new IntersectionObserver(([entry]) => setIsStageAbove(!entry.isIntersecting && entry.boundingClientRect.top < 0));
+        observer.observe(stage);
+        return () => {
+            observer.disconnect();
+            stageRef.current = null;
         };
     }, []);
 
@@ -1914,7 +1929,7 @@ function PlayerFramesContent() {
 
             if (selectedCardId !== null) nameParts.push(`card-${selectedCardId}`);
             if (effectiveTrained) nameParts.push("trained");
-            await saveImageBlob(blob, `player-frame-${nameParts.join("-")}.png`);
+            await saveBlob(blob, `player-frame-${nameParts.join("-")}.png`);
         } finally {
             setIsExporting(false);
         }
@@ -2065,7 +2080,7 @@ function PlayerFramesContent() {
         if (pickerRarities.length > 0 && !pickerRarities.includes(card.cardRarityType ?? "")) return false;
         if (pickerAttrs.length > 0 && !pickerAttrs.includes(card.attr ?? "")) return false;
         const query = pickerQuery.trim().toLowerCase();
-        return query === "" || (card.prefix ?? "").toLowerCase().includes(query);
+        return query === "" || textMatches((card.prefix ?? ""), query);
     });
 
     /** Whether the reset row is worth showing: any of the picker's own filters is set. */
@@ -2179,9 +2194,9 @@ function PlayerFramesContent() {
             const bondsWords = bondsWordsOf(honorLibrary, honor);
             if (
                 query &&
-                !honorName(honor).toLowerCase().includes(query) &&
-                !(group?.name ?? "").toLowerCase().includes(query) &&
-                !bondsWords.some(word => (word.name ?? "").toLowerCase().includes(query))
+                !textMatches(honorName(honor), query) &&
+                !textMatches((group?.name ?? ""), query) &&
+                !bondsWords.some(word => textMatches((word.name ?? ""), query))
             ) {
                 continue;
             }
@@ -2421,6 +2436,25 @@ function PlayerFramesContent() {
                 />
             )}
 
+            {/* On a narrow page the choices are far below the preview: a small one goes along. */}
+            {preview && isStageAbove && (
+                <button
+                    type="button"
+                    aria-label={t("page.playerFrames.preview.title")}
+                    title={t("page.playerFrames.preview.title")}
+                    onClick={() => stageRef.current?.scrollIntoView({
+                        block: "center",
+                        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+                    })}
+                    className={cn(
+                        "glass state-layer focus-ring fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-40 rounded-md3-lg p-1.5 transition-opacity duration-200 starting:opacity-0 xl:hidden",
+                        orientation === "vertical" ? "w-24" : "w-[min(62vw,20rem)]",
+                    )}
+                >
+                    <FrameCanvas preview={preview} showFrame={showFrame} label="" />
+                </button>
+            )}
+
             {!preview && status !== "error" && <LoadingState label={t("page.playerFrames.loading")} />}
 
             {preview && (
@@ -2455,7 +2489,7 @@ function PlayerFramesContent() {
                     >
                         {/* The stage sizes itself to the content: the portrait card keeps a card-like
                             width, the very wide friend row uses every pixel the column gives it. */}
-                        <div className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
+                        <div ref={watchStage} className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
                             <FrameCanvas
                                 preview={preview}
                                 showFrame={showFrame}
@@ -2639,7 +2673,7 @@ function PlayerFramesContent() {
                 >
                     {/* The stage sizes itself to the content: the portrait card keeps a card-like
                         width, the very wide friend row uses every pixel the column gives it. */}
-                    <div className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
+                    <div ref={watchStage} className="flex min-h-0 w-full flex-1 items-center justify-center py-1">
                         <FrameCanvas
                             preview={preview}
                             showFrame={showFrame}

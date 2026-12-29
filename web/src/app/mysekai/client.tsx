@@ -5,6 +5,7 @@ import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import MainLayout from "@/components/MainLayout";
 import DatabaseTable from "@/components/cards/DatabaseTable";
 import ViewToggle, { type ListViewMode } from "@/components/cards/ViewToggle";
+import { resolveListView, saveListView } from "@/lib/list-view";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import BaseFilters, { FilterButton, FilterSection } from "@/components/common/BaseFilters";
 import CharacterFilter from "@/components/common/CharacterFilter";
@@ -26,7 +27,9 @@ import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getMysekaiGenreDisplayName, getMysekaiTagDisplayName } from "@/lib/mysekai-i18n";
+import { textMatches } from "@/lib/search-match";
 
 function MysekaiContent() {
     const searchParams = useSearchParams();
@@ -49,6 +52,10 @@ function MysekaiContent() {
     // Filter states
     const [searchQuery, setSearchQuery] = useState("");
     const [view, setView] = useState<ListViewMode>("grid");
+    const handleViewChange = (next: ListViewMode) => {
+        setView(next);
+        saveListView("mysekai", next);
+    };
     const [selectedGenre, setSelectedGenre] = useState<number | null>(null);
     const [selectedSubGenre, setSelectedSubGenre] = useState<number | null>(null);
     const [selectedTag, setSelectedTag] = useState<number | null>(null);
@@ -64,7 +71,7 @@ function MysekaiContent() {
         storageKey: "mysekai",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedGenre, selectedSubGenre, selectedTag, selectedCharacters, selectedUnitIds, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Storage key
@@ -81,7 +88,7 @@ function MysekaiContent() {
         const sort = searchParams.get("sortBy");
         const order = searchParams.get("sortOrder");
         const viewParam = searchParams.get("view");
-        if (viewParam) setView(viewParam === "table" || viewParam === "list" ? "table" : "grid");
+        setView(resolveListView("mysekai", viewParam));
 
         // If URL has params, use them
         const hasUrlParams = genre || subGenre || tag || chars || units || search || sort || order || viewParam;
@@ -228,10 +235,10 @@ function MysekaiContent() {
             const query = searchQuery.toLowerCase();
             result = result.filter(f => {
                 // Match by Japanese name
-                if (f.name.toLowerCase().includes(query)) return true;
+                if (textMatches(f.name, query)) return true;
                 // Match by Chinese name translation
                 const chineseName = translations?.mysekai?.fixtureName?.[f.name];
-                if (chineseName && chineseName.toLowerCase().includes(query)) return true;
+                if (chineseName && textMatches(chineseName, query)) return true;
                 return false;
             });
         }
@@ -398,6 +405,7 @@ function MysekaiContent() {
                 title={t("page.mysekai.title")}
                 highlight={t("page.mysekai.titleHighlight")}
                 description={t("page.mysekai.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} />}
             />
 
             {sourceRegion && <div className="mb-6"><InteractionEntryLink region={sourceRegion} /></div>}
@@ -416,10 +424,9 @@ function MysekaiContent() {
                 useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 {isLoading || dataSource !== sourceRegion ? (
-                    <LoadingState />
+                    <LoadingState reserveViewport />
                 ) : (
                     <>
-                        <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={setView} /></div>
                         {view === "table" ? <DatabaseTable rows={displayedFixtures.map(fixture => ({
                             id: fixture.id,
                             href: mysekaiDatabaseHref(dataSource ?? serverSource, fixture.id, serverSource),
@@ -477,7 +484,7 @@ function MysekaiContent() {
 
                         {/* Empty State */}
                         {!isLoading && filteredFixtures.length === 0 && (
-                            <EmptyState title={t("page.mysekai.noResult")} />
+                            <EmptyState title={t("page.mysekai.noResult")} action={<ResetFiltersButton />} />
                         )}
                     </>
                 )}
@@ -491,7 +498,7 @@ export default function MysekaiClient() {
 
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState label={t("page.mysekai.loadingFallback")} />}>
+            <Suspense fallback={<LoadingState reserveViewport label={t("page.mysekai.loadingFallback")} />}>
                 <MysekaiContent />
             </Suspense>
         </MainLayout>

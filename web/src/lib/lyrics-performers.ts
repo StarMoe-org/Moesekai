@@ -20,6 +20,7 @@ export const EXTERNAL_LYRICS_PERFORMERS = [
     { id: 1007, sourceId: "外部歌唱者-07", name: "KAFU", color: "#8A8A91", avatarUrl: "/images/lyrics-performers/kafu.webp" },
     { id: 1008, sourceId: "外部歌唱者-08", name: "Gekiyaku", color: "#A66D87", avatarUrl: "/images/lyrics-performers/gekiyaku.webp" },
     { id: 1009, sourceId: "外部歌唱者-09", name: "SEKAI", color: "#4A89A8", avatarUrl: "/images/lyrics-performers/sekai.webp" },
+    { id: 1010, sourceId: "外部歌唱者-10", name: "Tohoku Kiritan", color: "#A83529" },
     { id: 1011, sourceId: "外部歌唱者-11", name: "Zundamon", color: "#78AF54", avatarUrl: "/images/lyrics-performers/zundamon.webp" },
     { id: 1012, sourceId: "外部歌唱者-12", name: "Kaai Yuki", color: "#4F5A4B", avatarUrl: "/images/lyrics-performers/yuki.webp" },
     { id: 1013, sourceId: "外部歌唱者-13", name: "Adachi Rei", color: "#E56E1B", avatarUrl: "/images/lyrics-performers/adachi-rei.webp" },

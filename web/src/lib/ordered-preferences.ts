@@ -27,12 +27,12 @@ export function mergeSavedOrder<T extends string>(saved: unknown, defaults: read
     return [...kept, ...defaults.filter((id) => !placed.has(id))];
 }
 
-/** A copy of the list with the entry at `index` swapped with its neighbour. */
-export function moveListItem<T>(list: readonly T[], index: number, offset: -1 | 1): T[] {
+/** A copy of the list with the entry at `index` moved by `offset` places; the entries it passes close up. */
+export function moveListItem<T>(list: readonly T[], index: number, offset: number): T[] {
     const next = [...list];
     const target = index + offset;
     if (index < 0 || index >= next.length || target < 0 || target >= next.length) return next;
-    [next[index], next[target]] = [next[target], next[index]];
+    next.splice(target, 0, ...next.splice(index, 1));
     return next;
 }
 

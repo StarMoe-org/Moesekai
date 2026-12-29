@@ -47,10 +47,10 @@ export default function SidebarCustomizeDialog({ isOpen, onClose }: SidebarCusto
     const selectedGroup = groups.find((group) => group.id === selectedGroupId) ?? groups[0];
     const groupLabel = (id: string) => t(SIDEBAR_GROUP_LABEL_KEYS[id] ?? id);
 
-    const moveGroup = (index: number, offset: -1 | 1) => {
+    const moveGroup = (index: number, offset: number) => {
         saveOrder({ ...order, groups: moveListItem(groups.map((group) => group.id), index, offset) });
     };
-    const moveItem = (index: number, offset: -1 | 1) => {
+    const moveItem = (index: number, offset: number) => {
         if (!selectedGroup) return;
         saveOrder({
             ...order,

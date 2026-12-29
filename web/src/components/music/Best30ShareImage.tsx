@@ -4,6 +4,7 @@ import React, { useState, useCallback, useRef, useEffect } from "react";
 import QRCode from "qrcode";
 import { useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
 import Modal from "@/components/common/Modal";
 import { Button, IconButton, LinearProgress, LoadingIndicator } from "@/components/md3";
 import { mdCheck, mdContentCopy, mdDownload, mdRefresh } from "@/components/md3/icons";
@@ -515,6 +516,7 @@ export default function Best30ShareImage({
     onClose,
 }: Best30ShareImageProps) {
     const { t } = useI18n();
+    const { notify, notice } = useNotice();
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [isGenerating, setIsGenerating] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -663,9 +665,9 @@ export default function Best30ShareImage({
                 setCopied(false);
             }, 1800);
         } catch {
-            alert(t("page.best30Share.copyFailed"));
+            notify(t("page.best30Share.copyFailed"));
         }
-    }, [t]);
+    }, [notify, t]);
 
     const headerActions = (
         <>
@@ -733,6 +735,7 @@ export default function Best30ShareImage({
                     </div>
                 </div>
             </div>
+            {notice}
         </Modal>
     );
 }

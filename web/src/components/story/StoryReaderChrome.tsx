@@ -111,9 +111,14 @@ export function StoryReaderHeader({
 export function StoryEpisodeNav({
     prev,
     next,
+    prevLabel,
+    nextLabel,
 }: {
     prev?: { href: string; title: React.ReactNode } | null;
     next?: { href: string; title: React.ReactNode } | null;
+    /** What the neighbours are called where they are not episodes. */
+    prevLabel?: string;
+    nextLabel?: string;
 }) {
     const { t } = useI18n();
     return (
@@ -122,7 +127,7 @@ export function StoryEpisodeNav({
                 <Card href={prev.href} variant="filled" className="flex max-w-[45%] items-center gap-2.5 px-4 py-3 text-on-surface">
                     <Icon path={mdChevronLeft} className="text-primary" />
                     <div className="min-w-0 text-left">
-                        <div className="type-label-s text-on-surface-variant">{t("page.story.navigation.previousEpisode")}</div>
+                        <div className="type-label-s text-on-surface-variant">{prevLabel ?? t("page.story.navigation.previousEpisode")}</div>
                         <div className="truncate type-title-s">{prev.title}</div>
                     </div>
                 </Card>
@@ -132,7 +137,7 @@ export function StoryEpisodeNav({
             {next ? (
                 <Card href={next.href} variant="filled" className="flex max-w-[45%] items-center justify-end gap-2.5 px-4 py-3 text-right text-on-surface">
                     <div className="min-w-0 text-right">
-                        <div className="type-label-s text-on-surface-variant">{t("page.story.navigation.nextEpisode")}</div>
+                        <div className="type-label-s text-on-surface-variant">{nextLabel ?? t("page.story.navigation.nextEpisode")}</div>
                         <div className="truncate type-title-s">{next.title}</div>
                     </div>
                     <Icon path={mdChevronRight} className="text-primary" />

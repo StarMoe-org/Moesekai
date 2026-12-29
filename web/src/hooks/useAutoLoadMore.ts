@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { isRouteScrollRestoring, onRouteScrollRestored } from "@/lib/route-scroll";
 
 const AUTO_LOAD_MORE_STORAGE_KEY = "auto-load-more";
 const DEFAULT_ROOT_MARGIN = "320px 0px";
@@ -145,6 +146,8 @@ export function useAutoLoadMore<T extends HTMLElement = HTMLDivElement>({
 
         const triggerLoadMore = () => {
             if (cancelled || triggeredCountRef.current === itemCount) return;
+            // Coming back to a list: it already has the items it had, and is on its way to their place.
+            if (isRouteScrollRestoring()) return;
             triggeredCountRef.current = itemCount;
             onLoadMoreRef.current();
         };
@@ -197,7 +200,9 @@ export function useAutoLoadMore<T extends HTMLElement = HTMLDivElement>({
             const scrollTarget = root ?? window;
             scrollTarget.addEventListener("scroll", handleScrollOrResize, { passive: true });
             window.addEventListener("resize", handleScrollOrResize, { passive: true });
+            const removeRestoredListener = onRouteScrollRestored(handleScrollOrResize);
             removeListeners = () => {
+                removeRestoredListener();
                 scrollTarget.removeEventListener("scroll", handleScrollOrResize);
                 window.removeEventListener("resize", handleScrollOrResize);
             };

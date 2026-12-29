@@ -122,6 +122,6 @@ export function ServerRegionLabel({ server, size = 20, className = "", label }: 
     const displayLabel = server === "tw" && typeof label === "string" && label.trim().toUpperCase() === "TW" ? getServerDisplayCode(server) : label;
     return <span className={`inline-flex min-w-0 items-center gap-1.5 align-middle ${className}`}>
         <ServerRegionIcon server={server} size={size} decorative />
-        <span className="min-w-0">{displayLabel ?? t(SERVER_LABEL_KEYS[server])}</span>
+        <span className="min-w-0 truncate">{displayLabel ?? t(SERVER_LABEL_KEYS[server])}</span>
     </span>;
 }

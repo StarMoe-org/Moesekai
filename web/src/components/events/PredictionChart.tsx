@@ -1,8 +1,22 @@
 "use client";
 import React, { useMemo } from 'react';
-import ReactECharts from 'echarts-for-react';
 import { useI18n } from '@/contexts/I18nContext';
+import { toTimePairs, valueAt, type TimePair } from '@/lib/time-series';
 import { RankChart } from '@/types/prediction';
+import {
+    ACTUAL_COLOR,
+    PREDICTED_COLOR,
+    SLIDER_ROOM,
+    fadeFill,
+    formatChartTime,
+    timeAxis,
+    timeZoom,
+    tooltipBase,
+    tooltipHtml,
+    valueAxis,
+    type TooltipRow,
+} from './chartOptions';
+import TimeChart from './TimeChart';
 import { useMd3ChartColors } from './useMd3ChartColors';
 
 interface PredictionChartProps {
@@ -19,167 +33,92 @@ export default function PredictionChart({ data, height, className, showPredictio
     const showPrediction = showPredictionAtAllRanks || data.Rank <= 10000;
     const actualScoreLabel = t("page.prediction.chart.actualScore");
     const predictedScoreLabel = t("page.prediction.chart.predictedScore");
+    const nowLabel = t("page.prediction.chart.now");
+    const { HistoryPoints, PredictPoints, PredictedScoreP10: p10, PredictedScoreP90: p90 } = data;
 
     const option = useMemo(() => {
-        const formatTime = (isoString: string) => {
-            const date = new Date(isoString);
-            return `${(date.getMonth() + 1).toString().padStart(2, '0')}/${date.getDate().toString().padStart(2, '0')} ${date.getHours().toString().padStart(2, '0')}:00`;
-        };
-
-        // Combine history and future prediction timestamps chronologically
-        const timeMap = new Map<string, { history: number | null; predict: number | null }>();
-
-        data.HistoryPoints.forEach(p => {
-            const tKey = formatTime(p.t);
-            timeMap.set(tKey, { history: p.y, predict: null });
-        });
-
-        // If prediction points exist, merge them
-        if (data.PredictPoints && data.PredictPoints.length > 0) {
-            if (data.HistoryPoints.length > 0) {
-                const lastHistory = data.HistoryPoints[data.HistoryPoints.length - 1];
-                const lastKey = formatTime(lastHistory.t);
-                const existing = timeMap.get(lastKey) || { history: lastHistory.y, predict: null };
-                existing.predict = lastHistory.y;
-                timeMap.set(lastKey, existing);
-            }
-
-            data.PredictPoints.forEach(p => {
-                const tKey = formatTime(p.t);
-                const existing = timeMap.get(tKey) || { history: null, predict: null };
-                existing.predict = p.y;
-                timeMap.set(tKey, existing);
-            });
-        }
-
-        const allTimes = Array.from(timeMap.keys());
-        const historyScores = allTimes.map(t => timeMap.get(t)?.history ?? null);
-        const predictScores = allTimes.map(t => timeMap.get(t)?.predict ?? null);
+        const history = toTimePairs(HistoryPoints);
+        const last = history[history.length - 1] as TimePair | undefined;
+        // The forecast continues the actual line from its last sample.
+        const forecast = showPrediction ? toTimePairs(PredictPoints).filter(([time]) => !last || time > last[0]) : [];
+        const predicted = last && forecast.length > 0 ? [last, ...forecast] : forecast;
+        const end = predicted[predicted.length - 1] as TimePair | undefined;
 
         return {
             tooltip: {
-                trigger: 'axis',
-                backgroundColor: c.surfaceContainerHigh,
-                borderColor: c.outlineVariant,
-                borderWidth: 1,
-                textStyle: { color: c.onSurface },
-                formatter: (params: { seriesName: string; value: number | null; axisValue: string }[]) => {
-                    let result = `<div style="font-weight: 600; margin-bottom: 4px;">${params[0]?.axisValue}</div>`;
-                    params.forEach(p => {
-                        if (p.value == null) return;
-                        const color = p.seriesName === actualScoreLabel ? '#33CCBB' : '#f59e0b';
-                        result += `<div style="display: flex; align-items: center; gap: 6px;">
-              <span style="width: 8px; height: 8px; border-radius: 50%; background: ${color};"></span>
-              <span>${p.seriesName}: ${typeof p.value === "number" ? formatNumber(p.value) : '-'}</span>
-            </div>`;
-                    });
-                    return result;
-                }
+                ...tooltipBase(c),
+                formatter: (params: { axisValue: number }[]) => {
+                    const time = params[0]?.axisValue;
+                    if (time == null) return "";
+                    const rows: TooltipRow[] = [];
+                    const actual = valueAt(history, time);
+                    const expected = actual == null ? valueAt(predicted, time) : null;
+                    if (actual != null) {
+                        rows.push({ name: actualScoreLabel, value: formatNumber(Math.round(actual)), color: ACTUAL_COLOR });
+                    } else if (expected != null) {
+                        rows.push({ name: predictedScoreLabel, value: formatNumber(Math.round(expected)), color: PREDICTED_COLOR, dashed: true });
+                    }
+                    return tooltipHtml(c, formatChartTime(time), rows);
+                },
             },
             legend: {
                 data: showPrediction ? [actualScoreLabel, predictedScoreLabel] : [actualScoreLabel],
                 top: 0,
-                textStyle: { color: c.onSurfaceVariant }
+                itemWidth: 18,
+                textStyle: { color: c.onSurfaceVariant },
             },
-            grid: {
-                left: '3%',
-                right: '4%',
-                bottom: '3%',
-                top: '12%',
-                containLabel: true
-            },
-            xAxis: {
-                type: 'category',
-                data: allTimes,
-                axisLine: { lineStyle: { color: c.outlineVariant } },
-                axisLabel: {
-                    color: c.onSurfaceVariant,
-                    rotate: 45,
-                    fontSize: 10
-                },
-                axisTick: { show: false }
-            },
-            yAxis: {
-                type: 'value',
-                axisLine: { show: false },
-                axisTick: { show: false },
-                splitLine: { lineStyle: { color: c.outlineVariant, type: 'dashed' } },
-                axisLabel: {
-                    color: c.onSurfaceVariant,
-                    formatter: (value: number) => {
-                        if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
-                        if (value >= 1000) return `${(value / 1000).toFixed(0)}K`;
-                        return formatNumber(value);
-                    }
-                }
-            },
-            dataZoom: [
-                {
-                    type: 'inside',
-                    start: 0,
-                    end: 100
-                },
-                {
-                    type: 'slider',
-                    start: 0,
-                    end: 100,
-                    height: 20,
-                    bottom: 0,
-                    borderColor: c.outlineVariant,
-                    backgroundColor: c.surfaceContainer,
-                    fillerColor: 'rgba(51, 204, 187, 0.1)',
-                    handleStyle: { color: '#33CCBB' }
-                }
-            ],
+            grid: { left: 8, right: 12, top: 48, bottom: SLIDER_ROOM, containLabel: true },
+            xAxis: timeAxis(c),
+            yAxis: valueAxis(c),
+            dataZoom: timeZoom(c),
             series: [
                 {
                     name: actualScoreLabel,
                     type: 'line',
-                    data: historyScores,
-                    connectNulls: false,
-                    smooth: true,
+                    data: history,
                     symbol: 'none',
-                    lineStyle: { color: '#33CCBB', width: 2 },
-                    areaStyle: {
-                        color: {
-                            type: 'linear',
-                            x: 0, y: 0, x2: 0, y2: 1,
-                            colorStops: [
-                                { offset: 0, color: 'rgba(51, 204, 187, 0.3)' },
-                                { offset: 1, color: 'rgba(51, 204, 187, 0)' }
-                            ]
-                        }
-                    }
+                    lineStyle: { color: ACTUAL_COLOR, width: 2 },
+                    itemStyle: { color: ACTUAL_COLOR },
+                    areaStyle: fadeFill(ACTUAL_COLOR, 0.3),
+                    // Where the actual scores stop and the forecast begins.
+                    markLine: last && forecast.length > 0 ? {
+                        silent: true,
+                        symbol: 'none',
+                        animation: false,
+                        lineStyle: { color: c.outline, type: [3, 3], width: 1 },
+                        label: { formatter: nowLabel, position: 'end', color: c.onSurfaceVariant, fontSize: 11 },
+                        data: [{ xAxis: last[0] }],
+                    } : undefined,
                 },
                 ...(showPrediction ? [{
                     name: predictedScoreLabel,
-                    type: 'line' as const,
-                    data: predictScores,
-                    connectNulls: true,
-                    smooth: true,
+                    type: 'line',
+                    data: predicted,
                     symbol: 'none',
-                    lineStyle: { color: '#f59e0b', width: 2, type: 'dashed' as const },
-                    areaStyle: {
-                        color: {
-                            type: 'linear',
-                            x: 0, y: 0, x2: 0, y2: 1,
-                            colorStops: [
-                                { offset: 0, color: 'rgba(245, 158, 11, 0.15)' },
-                                { offset: 1, color: 'rgba(245, 158, 11, 0)' }
-                            ]
-                        }
-                    }
-                }] : [])
-            ]
+                    lineStyle: { color: PREDICTED_COLOR, width: 2, type: 'dashed' },
+                    itemStyle: { color: PREDICTED_COLOR },
+                    areaStyle: fadeFill(PREDICTED_COLOR, 0.15),
+                }] : []),
+                // The 80% range is known for the final score only, so it is one upright bar at the end point. A line of
+                // its own rather than a mark, so that the value axis reaches its upper end.
+                ...(end && p10 != null && p90 != null && p90 > p10 ? [{
+                    type: 'line',
+                    data: [[end[0], p10], [end[0], p90]],
+                    symbol: 'none',
+                    silent: true,
+                    lineStyle: { color: PREDICTED_COLOR, width: 6, opacity: 0.45, cap: 'round' },
+                    itemStyle: { color: PREDICTED_COLOR },
+                }] : []),
+            ],
         };
-    }, [actualScoreLabel, c, data, formatNumber, predictedScoreLabel, showPrediction]);
+    }, [HistoryPoints, PredictPoints, actualScoreLabel, c, formatNumber, nowLabel, p10, p90, predictedScoreLabel, showPrediction]);
 
     return (
         <div
             className={`w-full bg-surface-container-low text-on-surface rounded-md3-xl p-4 flex flex-col ${className || ''}`}
             style={height ? { height: `${height}px` } : undefined}
         >
-            <div className="flex-none flex items-center justify-between mb-4">
+            <div className="flex-none flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-4">
                 <div className="flex items-center gap-3">
                     <span className="type-headline-s text-primary">T{data.Rank}</span>
                     <div className="type-body-m">
@@ -193,21 +132,16 @@ export default function PredictionChart({ data, height, className, showPredictio
                         <div className="type-title-m tabular-nums text-amber-500">
                             {data.PredictedScore > 0 ? formatNumber(data.PredictedScore) : '-'}
                         </div>
-                        {data.PredictedScoreP10 != null && data.PredictedScoreP90 != null && (
-                            <div className="type-label-s text-on-surface-variant font-mono">
-                                80% CI: {formatNumber(data.PredictedScoreP10)} ~ {formatNumber(data.PredictedScoreP90)}
-                            </div>
-                        )}
+                    </div>
+                )}
+                {showPrediction && p10 != null && p90 != null && (
+                    <div className="basis-full text-right type-label-s tabular-nums text-on-surface-variant">
+                        80% CI: {formatNumber(p10)} ~ {formatNumber(p90)}
                     </div>
                 )}
             </div>
             <div className="flex-1 min-h-0">
-                <ReactECharts
-                    option={option}
-                    style={{ height: '100%', width: '100%' }}
-                    opts={{ renderer: 'svg' }}
-                    notMerge={true}
-                />
+                <TimeChart option={option} label={t("page.prediction.chart.detailTitle", { rank: data.Rank })} />
             </div>
         </div>
     );

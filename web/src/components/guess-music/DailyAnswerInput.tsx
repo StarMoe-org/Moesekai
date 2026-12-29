@@ -84,7 +84,9 @@ export default function DailyAnswerInput({ songs, excludeIds, disabled, onPick, 
                 }}
                 onKeyDown={onKeyDown}
                 clearable
-                disabled={disabled}
+                // Not disabled between two guesses: an iPhone would close the keyboard and keep it closed.
+                readOnly={disabled}
+                aria-busy={disabled}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}

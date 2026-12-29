@@ -8,7 +8,7 @@ import { getAreaItemThumbnailUrl, getAttrIconUrl, getCharacterIconUrl, getMateri
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { getCharacterName } from "@/lib/i18n";
-import { Button, Chip, LoadingState, SectionCard, cn } from "@/components/md3";
+import { Button, Chip, Collapse, LoadingState, SectionCard, cn } from "@/components/md3";
 import { mdConstruction } from "@/components/md3/icons";
 import type { ServerType, UserArea, UserGamedata, UserMaterial } from "@/lib/account";
 
@@ -506,8 +506,8 @@ export default function AreaItemUpgradeMaterials({
                                                 </Button>
                                             </div>
 
-                                            {expanded && (
-                                                <div className="space-y-2 pt-1">
+                                            <Collapse open={expanded} className="-mt-2">{() => (
+                                                <div className="space-y-2 pt-3">
                                                     {lvRows.map((row) => (
                                                         <div key={row.level} className="rounded-md3-md bg-surface-container-high px-2.5 py-2">
                                                             <div className="flex items-center justify-between mb-2">
@@ -562,7 +562,7 @@ export default function AreaItemUpgradeMaterials({
                                                         </div>
                                                     ))}
                                                 </div>
-                                            )}
+                                            )}</Collapse>
                                         </>
                                     )}
                                 </div>

@@ -11,6 +11,7 @@ import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { IActionSet, IEventStory, buildEventRawUnitMap, rawUnitToFilterId, buildEventBannerCharMap } from "@/lib/eventUnit";
 import { buildEventBonusAttrsMap, matchesBonusAttrFilter } from "@/lib/eventBonus";
+import { textMatches } from "@/lib/search-match";
 
 // ---------------------------------------------------------------------------
 // Hook config & return type
@@ -105,7 +106,7 @@ export function useEventListData({ storageKey }: UseEventListDataConfig): UseEve
         storageKey,
         defaultDisplayCount: 12,
         increment: 12,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTypes, selectedEventUnits, selectedCharacters, selectedUnitIds, selectedBannerChars, selectedBannerUnitIds, selectedBonusAttr, searchQuery, sortBy, sortOrder]) : null,
     });
 
     const STORAGE_KEY = `${storageKey}_filters`;
@@ -315,9 +316,9 @@ export function useEventListData({ storageKey }: UseEventListDataConfig): UseEve
             const qNum = parseInt(q, 10);
             result = result.filter(e => {
                 if (e.id === qNum) return true;
-                if (e.name.toLowerCase().includes(q)) return true;
+                if (textMatches(e.name, q)) return true;
                 const cn = translations?.events?.name?.[e.name];
-                if (cn && cn.toLowerCase().includes(q)) return true;
+                if (cn && textMatches(cn, q)) return true;
                 return false;
             });
         }

@@ -128,6 +128,8 @@ export function SegmentedButton<T extends string>(props: SegmentedButtonProps<T>
                         onClick={() => toggle(opt.value)}
                         className={cn(
                             "state-layer focus-ring relative flex min-w-0 items-center justify-center gap-1.5 rounded-md3-sm type-label-l",
+                            // The track's padding belongs to the segment too: a finger has its whole height.
+                            "after:absolute after:-inset-y-1 after:inset-x-0",
                             iconOnly ? "w-10 flex-none" : "flex-1 px-3",
                             "cursor-pointer transition-colors duration-150 ease-md3-standard",
                             selected ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant hover:text-on-surface",

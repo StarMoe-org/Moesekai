@@ -18,6 +18,8 @@ export default function LatestMusicTab() {
     const [musics, setMusics] = useState<IMusicInfo[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    /** Counts the loads: a retry is another one. */
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         async function fetchData() {
@@ -42,7 +44,7 @@ export default function LatestMusicTab() {
             }
         }
         fetchData();
-    }, [isShowSpoiler, t]);
+    }, [isShowSpoiler, t, attempt]);
 
     if (isLoading) {
         return (
@@ -59,7 +61,11 @@ export default function LatestMusicTab() {
 
     if (error) {
         return (
-            <ErrorState title={t("page.home.latestMusic.loadFailedTitle")} message={error} />
+            <ErrorState
+                title={t("page.home.latestMusic.loadFailedTitle")}
+                retryLabel={t("common.action.retry")}
+                onRetry={() => setAttempt((count) => count + 1)}
+            />
         );
     }
 

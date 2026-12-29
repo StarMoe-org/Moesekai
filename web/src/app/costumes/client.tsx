@@ -7,9 +7,11 @@ import MainLayout from "@/components/MainLayout";
 import CostumeFilters from "@/components/costumes/CostumeFilters";
 import DatabaseTable from "@/components/cards/DatabaseTable";
 import ViewToggle, { type ListViewMode } from "@/components/cards/ViewToggle";
+import { resolveListView, saveListView } from "@/lib/list-view";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getCostumeThumbnailUrl } from "@/lib/assets";
 import {
     ICostumeInfo,
@@ -23,6 +25,7 @@ import { TranslatedText } from "@/components/common/TranslatedText";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
 
 // ... imports remain the same
 
@@ -48,6 +51,10 @@ function CostumesContent() {
     // Filter states
     const [searchQuery, setSearchQuery] = useState("");
     const [view, setView] = useState<ListViewMode>("grid");
+    const handleViewChange = (next: ListViewMode) => {
+        setView(next);
+        saveListView("costumes", next);
+    };
     const [selectedPartTypes, setSelectedPartTypes] = useState<string[]>([]);
     const [selectedSources, setSelectedSources] = useState<string[]>([]);
     const [selectedRarities, setSelectedRarities] = useState<string[]>([]);
@@ -65,7 +72,7 @@ function CostumesContent() {
         storageKey: "costumes",
         defaultDisplayCount: 48,
         increment: 48,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedPartTypes, selectedSources, selectedRarities, selectedGenders, selectedCharacters, selectedUnitIds, searchQuery, sortBy, sortOrder, onlyRelatedCardCostumes]) : null,
     });
 
     // Storage key
@@ -85,6 +92,7 @@ function CostumesContent() {
         const related = searchParams.get("related"); // New param
         const viewParam = searchParams.get("view");
 
+        setView(resolveListView("costumes", viewParam));
         const hasUrlParams = partTypes || sources || rarities || genders || chars || units || search || sort || order || related || viewParam;
 
         if (hasUrlParams) {
@@ -98,7 +106,6 @@ function CostumesContent() {
             if (sort) setSortBy(sort);
             if (order) setSortOrder(order as "asc" | "desc");
             if (related) setOnlyRelatedCardCostumes(related === "true");
-            if (viewParam) setView(viewParam === "table" || viewParam === "list" ? "table" : "grid");
         } else {
             try {
                 const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -195,9 +202,9 @@ function CostumesContent() {
             const query = searchQuery.toLowerCase();
             result = result.filter(c => {
                 const translatedName = t("costumes", "name", c.name);
-                return c.name.toLowerCase().includes(query) ||
-                    c.designer.toLowerCase().includes(query) ||
-                    (translatedName && translatedName.toLowerCase().includes(query));
+                return textMatches(c.name, query) ||
+                    textMatches(c.designer, query) ||
+                    (translatedName && textMatches(translatedName, query));
             });
         }
 
@@ -339,6 +346,7 @@ function CostumesContent() {
                 title={tI18n("page.costumes.title")}
                 highlight={tI18n("page.costumes.titleHighlight")}
                 description={tI18n("page.costumes.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} />}
             />
 
             {/* Error State */}
@@ -350,10 +358,9 @@ function CostumesContent() {
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 {isLoading ? (
-                    <LoadingState />
+                    <LoadingState reserveViewport />
                 ) : (
                     <>
-                        <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={setView} /></div>
                         {view === "table" ? <DatabaseTable rows={displayedGroups.map(costume => {
                             const part = costume.parts.body?.[0] ?? costume.parts.hair?.[0] ?? costume.parts.head?.[0] ?? Object.values(costume.parts).flat()[0];
                             return {
@@ -447,7 +454,7 @@ function CostumesContent() {
 
                         {/* Empty State */}
                         {!isLoading && filteredCostumes.length === 0 && (
-                            <EmptyState title={tI18n("page.costumes.noResult")} />
+                            <EmptyState title={tI18n("page.costumes.noResult")} action={<ResetFiltersButton />} />
                         )}
                     </>
                 )}
@@ -467,5 +474,5 @@ export default function CostumesClient() {
 
 function CostumesLoadingFallback() {
     const { t } = useI18n();
-    return <LoadingState className="min-h-[50vh]" label={t("page.costumes.loadingFallback")} />;
+    return <LoadingState reserveViewport className="min-h-[50vh]" label={t("page.costumes.loadingFallback")} />;
 }

@@ -28,7 +28,7 @@ import {
     type ScoreControlResult,
     type SmartRoutePlan,
 } from "@/lib/score-control/score-control-calculator";
-import { Banner, Button, CircularProgress, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
+import { Banner, Button, CircularProgress, Collapse, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
 import { mdAllInclusive, mdCalculate, mdCheckCircle, mdInfo, mdKeyboardArrowDown, mdListAlt, mdRoute, mdSettings, mdStop, mdStyle, mdTune } from "@/components/md3/icons";
 import "./score-control.css";
 
@@ -1015,11 +1015,12 @@ export default function ScoreControlClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="numeric"
                                 value={targetPT}
                                 onChange={(e) => setTargetPT(Number(e.target.value))}
                                 placeholder="698"
                                 min={1}
-                                className="sc-number-input h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
+                                className="h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
                             />
                             <p className="mt-1 text-xs text-on-surface-variant">
                                 {t("page.scoreControl.targetPtHint")}
@@ -1031,12 +1032,13 @@ export default function ScoreControlClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="decimal"
                                 value={minBonus}
                                 onChange={(e) => setMinBonus(Number(e.target.value))}
                                 placeholder="5"
                                 min={0}
                                 max={435}
-                                className="sc-number-input h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
+                                className="h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
                             />
                             <p className="mt-1 text-xs text-on-surface-variant">
                                 {t("page.scoreControl.minBonusHint")}
@@ -1048,12 +1050,13 @@ export default function ScoreControlClient() {
                             </label>
                             <input
                                 type="number"
+                                inputMode="decimal"
                                 value={maxBonus}
                                 onChange={(e) => setMaxBonus(Number(e.target.value))}
                                 placeholder="200"
                                 min={0}
                                 max={435}
-                                className="sc-number-input h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
+                                className="h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
                             />
                             <p className="mt-1 text-xs text-on-surface-variant">
                                 {t("page.scoreControl.maxBonusHint")}
@@ -1234,20 +1237,30 @@ export default function ScoreControlClient() {
                                                                     )}
                                                                 </div>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={!cfg.disable} onChange={(e) => updateDbCardConfig(rk.key, 'disable', !e.target.checked)} className="dr-checkbox" />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.disable")}`} checked={!cfg.disable} onChange={(e) => updateDbCardConfig(rk.key, 'disable', !e.target.checked)} className="dr-checkbox" />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.rankMax} onChange={(e) => updateDbCardConfig(rk.key, 'rankMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.maxLevel")}`} checked={cfg.rankMax} onChange={(e) => updateDbCardConfig(rk.key, 'rankMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.episodeRead} onChange={(e) => updateDbCardConfig(rk.key, 'episodeRead', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.episodes")}`} checked={cfg.episodeRead} onChange={(e) => updateDbCardConfig(rk.key, 'episodeRead', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.masterMax} onChange={(e) => updateDbCardConfig(rk.key, 'masterMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.maxMaster")}`} checked={cfg.masterMax} onChange={(e) => updateDbCardConfig(rk.key, 'masterMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
-                                                            <td className="py-2 px-2 text-center">
-                                                                <input type="checkbox" checked={cfg.skillMax} onChange={(e) => updateDbCardConfig(rk.key, 'skillMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                            <td className="p-0">
+                                                                <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                                    <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${rk.key}`)} ${t("page.scoreControl.cardConfigHeaders.maxSkill")}`} checked={cfg.skillMax} onChange={(e) => updateDbCardConfig(rk.key, 'skillMax', e.target.checked)} className="dr-checkbox" disabled={cfg.disable} />
+                                                                </label>
                                                             </td>
                                                         </tr>
                                                     );
@@ -1354,6 +1367,8 @@ export default function ScoreControlClient() {
                                     <div key={idx} className="bg-surface-card border border-outline-variant/70 rounded-md3-lg overflow-hidden">
                                         <button
                                             onClick={() => setExpandedRoute(isExpanded ? null : idx)}
+                                            aria-expanded={isExpanded}
+                                            aria-controls={`score-route-${idx}`}
                                             className="state-layer focus-ring w-full px-5 py-4 flex items-center justify-between text-left"
                                         >
                                             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
@@ -1382,7 +1397,7 @@ export default function ScoreControlClient() {
                                             <Icon path={mdKeyboardArrowDown} size={24} className={`text-on-surface-variant transition-transform flex-shrink-0 ml-2 ${isExpanded ? "rotate-180" : ""}`} />
                                         </button>
 
-                                        {isExpanded && (
+                                        <Collapse open={isExpanded} id={`score-route-${idx}`}>{() => (
                                             <div className="border-t border-outline-variant px-5 py-4 space-y-3">
                                                 {plan.steps.map((step, si) => (
                                                     <div key={si} className={`rounded-md3-md p-4 ${step.isAFK ? "bg-tertiary-container/40" : "bg-secondary-container/40"}`}>
@@ -1449,7 +1464,7 @@ export default function ScoreControlClient() {
                                                     <span className="text-tertiary type-label-l">{t("page.scoreControl.exactlyAchieved")}</span>
                                                 </div>
                                             </div>
-                                        )}
+                                        )}</Collapse>
                                     </div>
                                 );
                             })}
@@ -1620,7 +1635,7 @@ export default function ScoreControlClient() {
                                         const isExpanded = infiniteExpandedIdx === idx;
                                         return (
                                             <div key={idx} className="bg-surface-card border border-outline-variant/70 rounded-md3-lg overflow-hidden">
-                                                <button onClick={() => setInfiniteExpandedIdx(isExpanded ? null : idx)} className="state-layer focus-ring w-full px-5 py-4 flex items-center justify-between text-left">
+                                                <button onClick={() => setInfiniteExpandedIdx(isExpanded ? null : idx)} aria-expanded={isExpanded} aria-controls={`score-rate-${idx}`} className="state-layer focus-ring w-full px-5 py-4 flex items-center justify-between text-left">
                                                     <div className="flex items-center gap-2.5 flex-wrap min-w-0">
                                                         <span className="type-title-s text-on-surface whitespace-nowrap">#{idx + 1}</span>
                                                         <span className="type-label-s text-on-tertiary-container bg-tertiary-container px-2 py-0.5 rounded-md3-sm whitespace-nowrap">{t("page.scoreControl.rateBadge", { rate: result.eventRate })}</span>
@@ -1630,7 +1645,7 @@ export default function ScoreControlClient() {
                                                     <Icon path={mdKeyboardArrowDown} size={24} className={`text-on-surface-variant transition-transform flex-shrink-0 ml-2 ${isExpanded ? "rotate-180" : ""}`} />
                                                 </button>
 
-                                                {isExpanded && (
+                                                <Collapse open={isExpanded} id={`score-rate-${idx}`}>{() => (
                                                     <div className="border-t border-outline-variant px-5 py-4 space-y-3">
                                                         {/* Songs with cover images */}
                                                         <div className="rounded-md3-md p-3 border border-outline-variant bg-surface-container-low">
@@ -1693,7 +1708,7 @@ export default function ScoreControlClient() {
                                                             </div>
                                                         ))}
                                                     </div>
-                                                )}
+                                                )}</Collapse>
                                             </div>
                                         );
                                     })}

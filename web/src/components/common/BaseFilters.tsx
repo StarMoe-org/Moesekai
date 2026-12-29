@@ -1,4 +1,5 @@
 "use client";
+import { FilterProbeContext, reportFilterSummary } from "@/lib/filter-summary";
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/contexts/I18nContext";
@@ -70,9 +71,21 @@ interface FilterSearchInputProps {
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
+    /** For the box itself: another fill where the surface under it has the same one. */
+    className?: string;
 }
 
-function FilterSearchInput({ value, onChange, placeholder }: FilterSearchInputProps) {
+/** The search box of the filter panels, for a page that shows it apart from the filters. */
+export function FilterSearchField(props: FilterSearchInputProps) {
+    return (
+        <div className="relative">
+            <Icon path={mdSearch} size={20} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+            <FilterSearchInput {...props} />
+        </div>
+    );
+}
+
+function FilterSearchInput({ value, onChange, placeholder, className }: FilterSearchInputProps) {
     const [localValue, setLocalValue] = useState(value);
     const [prevValue, setPrevValue] = useState(value);
     const isComposingRef = useRef(false);
@@ -112,6 +125,11 @@ function FilterSearchInput({ value, onChange, placeholder }: FilterSearchInputPr
             e.stopPropagation();
             return;
         }
+        // The results are already there: the on-screen keyboard only covers the rest of the filters.
+        if (e.key === "Enter" && window.matchMedia("(pointer: coarse)").matches) {
+            e.currentTarget.blur();
+            return;
+        }
         if (e.key === "Escape") {
             if (localValue) {
                 e.preventDefault();
@@ -126,13 +144,20 @@ function FilterSearchInput({ value, onChange, placeholder }: FilterSearchInputPr
         <input
             data-shortcut-search="true"
             type="text"
+            aria-label={placeholder}
             placeholder={placeholder}
             value={localValue}
             onChange={handleChange}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
             onKeyDown={handleKeyDown}
-            className="h-10 w-full rounded-md3-md bg-surface-container-high pl-10 pr-10 type-body-m text-on-surface placeholder:text-on-surface-variant caret-primary outline-none transition-shadow duration-150 focus:shadow-[inset_0_0_0_2px_var(--md-sys-color-primary)]"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            className={withOverrides("h-10 w-full rounded-md3-md bg-surface-container-high pl-10 pr-10 type-body-m text-on-surface placeholder:text-on-surface-variant caret-primary outline-none transition-shadow duration-150 focus:shadow-[inset_0_0_0_2px_var(--md-sys-color-primary)]", className)}
         />
     );
 }
@@ -143,7 +168,7 @@ function FilterSearchInput({ value, onChange, placeholder }: FilterSearchInputPr
  * one flat sheet, while filled chips sit on it like the search field does.
  */
 const MD3_CHIP_BASE =
-    "state-layer focus-ring relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md3-sm border px-3 py-1 type-label-l cursor-pointer transition-colors duration-150 ease-md3-standard";
+    "state-layer focus-ring relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md3-sm border px-3 py-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 type-label-l cursor-pointer transition-colors duration-150 ease-md3-standard";
 const MD3_CHIP_SELECTED = `${MD3_CHIP_BASE} border-transparent bg-primary-container text-on-primary-container`;
 const MD3_CHIP_UNSELECTED = `${MD3_CHIP_BASE} border-transparent bg-surface-container-high text-on-surface`;
 
@@ -239,21 +264,71 @@ export default function BaseFilters({
     };
 
     // Shared filter inner content (Search, Sort, Custom sections, Reset)
-    const countText = filteredCount === totalCount
-        ? `${totalCount}${countUnit ? ` ${countUnit}` : ""}`
+    // "a / b" only when the visitor's filters made the difference: hidden spoilers do too.
+    const countText = filteredCount === totalCount || !hasActiveFilters
+        ? `${filteredCount}${countUnit ? ` ${countUnit}` : ""}`
         : `${filteredCount} / ${totalCount}${countUnit ? ` ${countUnit}` : ""}`;
+
+    const isProbe = React.useContext(FilterProbeContext);
+    const onResetRef = React.useRef(onReset);
+    useEffect(() => { onResetRef.current = onReset; }, [onReset]);
+    const stableReset = React.useCallback(() => onResetRef.current?.(), []);
+    const canReset = Boolean(onReset);
+    useEffect(() => {
+        if (!isProbe) return;
+        reportFilterSummary({ active: hasActiveFilters, countText: totalCount > 0 ? countText : "", onReset: canReset ? stableReset : undefined });
+    }, [isProbe, hasActiveFilters, totalCount, countText, canReset, stableReset]);
+    useEffect(() => isProbe ? () => reportFilterSummary(null) : undefined, [isProbe]);
+    if (isProbe) return null;
+
+    const isCard = resolvedVariant === "card";
+    const searchField = showSearch && onSearchChange ? (
+        <div>
+            <label className={compact ? "sr-only" : isCard ? "sr-only lg:not-sr-only lg:mb-2 lg:block lg:px-1 lg:type-title-s lg:text-on-surface" : "mb-2 block px-1 type-title-s text-on-surface"}>
+                {t("common.filter.search")}
+            </label>
+            <div className="relative">
+                <Icon path={mdSearch} size={20} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+                <FilterSearchInput
+                    placeholder={resolvedSearchPlaceholder}
+                    value={searchQuery ?? ""}
+                    onChange={onSearchChange}
+                />
+                {searchHelp && (
+                    <button
+                        type="button"
+                        data-shortcut-search="true"
+                        onClick={() => setShowSearchHelp(v => !v)}
+                        aria-label={t("search.syntax.title")}
+                        aria-expanded={showSearchHelp}
+                        className={cn(
+                            "state-layer focus-ring absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 after:absolute after:-inset-1.5 cursor-pointer items-center justify-center rounded-full type-label-l",
+                            showSearchHelp ? "bg-primary text-on-primary" : "text-on-surface-variant",
+                        )}
+                    >
+                        ?
+                    </button>
+                )}
+            </div>
+            {showSearchHelp && searchHelp && (
+                <div data-search-help="true" className="mt-2">
+                    {searchHelp}
+                </div>
+            )}
+        </div>
+    ) : null;
 
     const filterControls = (
         <div className={compact ? "space-y-3 workspace-compact-filters" : "space-y-5"}>
-            {/* Filter item count summary if provided */}
-            {totalCount > 0 && (
+            {/* Filter item count summary if provided; the drawer and the card show it in their header, which stays in view */}
+            {totalCount > 0 && !isInsideDrawer && !isCard && (
                 <div className="flex min-h-8 items-center justify-between px-0.5 type-label-l text-on-surface-variant">
                     <span>{countText}</span>
                     {hasActiveFilters && onReset && (
                         <button
                             type="button"
                             onClick={onReset}
-                            className="state-layer focus-ring -mr-2 h-8 cursor-pointer rounded-full px-3 type-label-l text-primary"
+                            className="state-layer focus-ring -mr-2 h-8 cursor-pointer pointer-coarse:h-10 rounded-full px-3 type-label-l text-primary"
                         >
                             {t("common.filter.reset")}
                         </button>
@@ -261,41 +336,7 @@ export default function BaseFilters({
                 </div>
             )}
 
-            {/* Search */}
-            {showSearch && onSearchChange && (
-                <div>
-                    <label className={compact ? "sr-only" : "mb-2 block px-1 type-title-s text-on-surface"}>
-                        {t("common.filter.search")}
-                    </label>
-                    <div className="relative">
-                        <Icon path={mdSearch} size={20} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
-                        <FilterSearchInput
-                            placeholder={resolvedSearchPlaceholder}
-                            value={searchQuery ?? ""}
-                            onChange={onSearchChange}
-                        />
-                        {searchHelp && (
-                            <button
-                                type="button"
-                                onClick={() => setShowSearchHelp(v => !v)}
-                                aria-label={t("search.syntax.title")}
-                                aria-expanded={showSearchHelp}
-                                className={cn(
-                                    "state-layer focus-ring absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full type-label-l",
-                                    showSearchHelp ? "bg-primary text-on-primary" : "text-on-surface-variant",
-                                )}
-                            >
-                                ?
-                            </button>
-                        )}
-                    </div>
-                    {showSearchHelp && searchHelp && (
-                        <div data-search-help="true" className="mt-2">
-                            {searchHelp}
-                        </div>
-                    )}
-                </div>
-            )}
+            {!isCard && searchField}
 
             {/* Sort Options */}
             {sortOptions && sortOptions.length > 0 && onSortChange && (
@@ -379,12 +420,17 @@ export default function BaseFilters({
                         <span className="h-2 w-2 rounded-full bg-primary lg:hidden" />
                     )}
                 </h2>
-                <div className="flex items-center gap-2">
-                    <span className="type-label-m text-on-surface-variant">
-                        {filteredCount === totalCount
-                            ? `${totalCount}${countUnit ? ` ${countUnit}` : ""}`
-                            : `${filteredCount} / ${totalCount}`}
-                    </span>
+                <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2">
+                    {hasActiveFilters && onReset && (
+                        <button
+                            type="button"
+                            onClick={(event) => { event.stopPropagation(); onReset(); }}
+                            className="state-layer focus-ring -my-1 h-8 cursor-pointer pointer-coarse:h-10 rounded-full px-2 type-label-l text-primary"
+                        >
+                            {t("common.filter.reset")}
+                        </button>
+                    )}
+                    <span className="type-label-m text-on-surface-variant" role="status">{countText}</span>
                     <Icon
                         path={mdKeyboardArrowDown}
                         size={24}
@@ -392,6 +438,9 @@ export default function BaseFilters({
                     />
                 </div>
             </div>
+
+            {/* Searching must not take a tap first, and its results must stay in view */}
+            {searchField && <div className="px-5 pb-4 lg:pb-5">{searchField}</div>}
 
             {/* Collapsible section */}
             <div data-filter-collapsible="true" className={`${mobileCollapsed ? "hidden" : "block"} lg:!block`}>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { fetchMasterDataForServer } from "@/lib/fetch";
-import { buildSongLibrary, type SongLibrary } from "@/lib/guess-music/library";
+import { buildSongLibrarySliced, type SongLibrary } from "@/lib/guess-music/library";
 import type { ServerScope } from "@/lib/guess-music/settings";
 import { fetchMusicAliases } from "@/lib/musicAliases";
 import { loadTranslations } from "@/lib/translations";
@@ -36,9 +36,16 @@ export function useSongLibrary(server: ServerScope): SongLibraryState {
             // Pinyin and romaji are a bonus: without their module the songs are still found by everything else.
             import("@/lib/guess-music/readings").catch(() => null),
         ]).then(
-            ([musics, vocals, translations, aliases, readings]) => {
+            async ([musics, vocals, translations, aliases, readings]) => {
                 if (cancelled) return;
-                setLibrary(buildSongLibrary({ server, musics, vocals, translations, aliases, readings }));
+                try {
+                    const built = await buildSongLibrarySliced({ server, musics, vocals, translations, aliases, readings });
+                    if (!cancelled) setLibrary(built);
+                } catch (error) {
+                    if (cancelled) return;
+                    console.error("[guess-music] failed to build the song library", error);
+                    setFailedKey(`${server}:${attempt}`);
+                }
             },
             (error) => {
                 if (cancelled) return;

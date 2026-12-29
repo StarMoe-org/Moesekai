@@ -1,13 +1,11 @@
 "use client";
 import React from "react";
-import SekaiLoader from "./SekaiLoader";
 import { useShellImmersiveMode } from "./AppShell";
 import DetailSeoSummary from "@/components/seo/DetailSeoSummary";
 import { useDetailSeoSummary } from "@/contexts/DetailSeoSummaryContext";
 
 interface MainLayoutProps {
     children: React.ReactNode;
-    showLoader?: boolean;
     immersiveMode?: boolean;
 }
 
@@ -18,7 +16,6 @@ interface MainLayoutProps {
  */
 export default function MainLayout({
     children,
-    showLoader = false,
     immersiveMode = false,
 }: MainLayoutProps) {
     const detailSeoSummary = useDetailSeoSummary();
@@ -26,8 +23,6 @@ export default function MainLayout({
 
     return (
         <>
-            {/* Loading Animation */}
-            {showLoader && <SekaiLoader />}
             {children}
             {detailSeoSummary && (
                 <DetailSeoSummary

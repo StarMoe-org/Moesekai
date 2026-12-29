@@ -71,6 +71,8 @@ interface EntityCommentSectionProps {
     targetId: string | number;
     className?: string;
     compact?: boolean;
+    /** Under a tab that already names it and counts. */
+    hideHeading?: boolean;
     onCommentCountChange?: (count: number) => void;
 }
 
@@ -79,6 +81,7 @@ export function EntityCommentSection({
     targetId,
     className,
     compact = false,
+    hideHeading = false,
     onCommentCountChange,
 }: EntityCommentSectionProps) {
     const { t } = useI18n();
@@ -747,10 +750,10 @@ export function EntityCommentSection({
     }));
 
     return (
-        <section ref={sectionRef} className={cn("min-w-0", compact ? "space-y-3" : "space-y-4", className)}>
+        <section ref={sectionRef} aria-label={t("common.comments.heading")} className={cn("min-w-0", compact ? "space-y-3" : "space-y-4", className)}>
             {/* Header & filters */}
             <div className={cn("flex flex-wrap items-center justify-between", compact ? "gap-2" : "gap-3")}>
-                <div className="flex min-w-0 items-center gap-2">
+                {!hideHeading && <div className="flex min-w-0 items-center gap-2">
                     <Icon path={mdChatBubble} size={compact ? 19 : 22} className="shrink-0 text-primary" />
                     <h3 className={cn("truncate text-on-surface", compact ? "type-title-m" : "type-title-l")}>
                         {t("common.comments.heading")}
@@ -760,10 +763,10 @@ export function EntityCommentSection({
                             {thread.comment_count}
                         </span>
                     )}
-                </div>
+                </div>}
 
                 <div className="flex flex-wrap items-center gap-2">
-                    {targetType === "card" && (
+                    {targetType === "card" && (comments.length > 0 || ownedOnly) && (
                         <Chip
                             variant="filter"
                             selected={ownedOnly}
@@ -772,14 +775,15 @@ export function EntityCommentSection({
                             {t("common.comments.ownedOnly")}
                         </Chip>
                     )}
-                    <SegmentedButton
+                    {/* Nothing to put in order until there is something. */}
+                    {(comments.length > 0 || loading) && <SegmentedButton
                         options={sortOptions}
                         value={sort}
                         onValueChange={setSort}
                         density={-1}
                         className={compact ? "w-36 shrink-0" : "w-44"}
                         aria-label={t("common.comments.sortLabel")}
-                    />
+                    />}
                 </div>
             </div>
 
@@ -949,6 +953,8 @@ export function EntityCommentSection({
                 />
             ) : comments.length === 0 ? (
                 <EmptyState
+                    icon={mdChatBubble}
+                    className="py-6"
                     title={t("common.comments.emptyTitle")}
                     description={t("common.comments.emptyDescription")}
                 />

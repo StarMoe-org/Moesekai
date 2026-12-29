@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import MainLayout from "@/components/MainLayout";
@@ -17,6 +17,8 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { Banner, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
 
 interface ICardSupply {
     id: number;
@@ -74,7 +76,7 @@ function CardsContent() {
         storageKey: "cards",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, searchQuery, sortBy, sortOrder]) : null,
     });
 
     // Initialize from URL params first, then fallback to persistent view / sessionStorage filters
@@ -192,6 +194,20 @@ function CardsContent() {
     }, [selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, searchQuery, sortBy, sortOrder, view, isMobile, filtersInitialized, isScreenshotMode]);
 
     // Persist explicit view changes per device class (mobile vs desktop)
+    // html[data-cards-view] gives CardGrid's unresolved-view skeleton its desktop shape
+    // (globals.css). The head script sets it when a page load lands here; recompute it
+    // on every mount, before paint, so client-side visits and changed choices match.
+    useLayoutEffect(() => {
+        try {
+            const saved = parseCardViewMode(new URLSearchParams(window.location.search).get("view"))
+                ?? parseCardViewMode(localStorage.getItem(VIEW_STORAGE_KEY_DESKTOP));
+            if (saved === "grid" || saved === "table") document.documentElement.dataset.cardsView = "grid";
+            else delete document.documentElement.dataset.cardsView;
+        } catch {
+            // Ignore storage access errors: the skeleton keeps the default shape.
+        }
+    }, []);
+
     const handleViewChange = useCallback((nextView: CardViewMode) => {
         setView(nextView);
         const mobile = isMobileViewport();
@@ -250,17 +266,18 @@ function CardsContent() {
         [searchQuery]
     );
 
-    // Term matcher for the cards page (text = fuzzy match on prefix/translation/skill name)
+    // Term matcher for the cards page (text = fuzzy match on prefix/translation/skill/character name)
+    const matchesCharacter = useCharacterMatcher();
     const matchCardTerm = useCallback((term: SearchTerm, card: ICardInfo & { cardSupplyType: string }): boolean => {
         switch (term.kind) {
             case "text": {
                 const q = term.value.toLowerCase().trim();
                 if (!q) return true;
-                if (card.prefix.toLowerCase().includes(q)) return true;
+                if (textMatches(card.prefix, q)) return true;
                 const chinesePrefix = translations?.cards?.prefix?.[card.prefix];
-                if (chinesePrefix && chinesePrefix.toLowerCase().includes(q)) return true;
-                if (card.cardSkillName.toLowerCase().includes(q)) return true;
-                return false;
+                if (chinesePrefix && textMatches(chinesePrefix, q)) return true;
+                if (textMatches(card.cardSkillName, q)) return true;
+                return matchesCharacter(card.characterId, q);
             }
             case "id-eq":
                 return card.id === term.value;
@@ -273,7 +290,7 @@ function CardsContent() {
             default:
                 return false; // level/difficulty/bpm are not registered on this page
         }
-    }, [translations]);
+    }, [translations, matchesCharacter]);
 
     // Filter and sort cards
     const filteredCards = useMemo(() => {
@@ -465,6 +482,7 @@ function CardsContent() {
                 title={t("page.cards.title")}
                 highlight={t("page.cards.titleHighlight")}
                 description={t("page.cards.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} includeLarge />}
             />
 
             {error && (
@@ -479,8 +497,7 @@ function CardsContent() {
             {/* Card grid. Filters live in the global FilterDrawer (registered
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
-                <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={handleViewChange} includeLarge /></div>
-                <CardGrid cards={displayedCards} isLoading={isLoading} view={view} skillsMap={skillsMap} />
+                <CardGrid cards={displayedCards} isLoading={isLoading} view={filtersInitialized ? view : "auto"} skillsMap={skillsMap} />
 
                 {isScreenshotMode && (
                     <Banner tone="info" className="mt-8">
@@ -505,7 +522,7 @@ function CardsContent() {
 export default function CardsClient() {
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState reserveViewport />}>
                 <CardsContent />
             </Suspense>
         </MainLayout>

@@ -9,8 +9,7 @@ import {
 } from "@moesekai/story-core";
 import type { PlayerLayoutMode } from "@moesekai/story-editor";
 
-export const STORY_STUDIO_DESKTOP_URL = "https://story.pjsk.moe";
-export const STORY_STUDIO_DESKTOP_NAME = "MoeSekai Story Studio";
+export { STORY_STUDIO_DESKTOP_NAME, STORY_STUDIO_DESKTOP_URL } from "./story-studio-links.ts";
 
 export const STORY_FORK_ATTRIBUTION_STORAGE_KEY = "moesekai:story-fork-attribution:v1";
 const MAX_STORED_ATTRIBUTIONS = 200;

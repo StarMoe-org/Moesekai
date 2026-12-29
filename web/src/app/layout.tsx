@@ -28,6 +28,7 @@ import {
 import { generateRootMetadata, getSiteBaseUrl } from "@/lib/seo-metadata";
 import { generateRootJsonLd, generateSiteNavigationItemListJsonLd } from "@/lib/structured-data";
 import GoogleTagBootstrap from "@/components/GoogleTagBootstrap";
+import { TRANSLATION_ORIGIN } from "@/lib/translations";
 import RootHeadScripts from "@/components/RootHeadScripts";
 import {
   SUPPORTED_UI_LOCALES,
@@ -39,6 +40,7 @@ import {
 import { BACKGROUND_ANIMATION_BUDGET_STORAGE_KEY } from "@/lib/backgroundAnimation";
 import { isRouteLocale, routeLocaleToUiLocale, SUPPORTED_ROUTE_LOCALES } from "@/lib/locale-routing";
 import { buildGoogleTagBootstrapScript } from "@/lib/googleTag";
+import { HOME_LAYOUT_CSS_SOURCE, HOME_LAYOUT_STYLE_ID } from "@/lib/home-layout";
 import { serializeJsonLd } from "@/lib/json-ld";
 
 const ROUTE_LOCALE_HEADER = "x-moesekai-route-locale";
@@ -115,6 +117,49 @@ export default async function RootLayout({
         document.documentElement.dataset.backgroundAnimation = 'on';
       }
 
+      // Navigation rail state before paint, with the same rule as AppShell, so the
+      // docked rail and the content margin are in place from the first frame
+      // (globals.css .shell-rail-pending / .sidebar-pending) instead of opening
+      // after hydration and shifting the page.
+      try {
+        var sidebarOpen;
+        if (new URLSearchParams(window.location.search).get('mode') === 'screenshot') {
+          sidebarOpen = false;
+        } else {
+          var savedSidebarOpen = sessionStorage.getItem('sidebar_open');
+          sidebarOpen = savedSidebarOpen !== 'false' && window.innerWidth >= 768 && screen.width >= 768;
+        }
+        document.documentElement.dataset.sidebar = sidebarOpen ? 'open' : 'closed';
+        if (localStorage.getItem('sidebar_groups') !== null || localStorage.getItem('sidebar_order') !== null) {
+          document.documentElement.dataset.sidebarPrefs = 'true';
+        }
+      } catch (e) {}
+
+      // The card list's desktop view (URL ?view= first, then the saved choice), so its
+      // loading skeleton has the right shape before hydration (CardGrid "auto").
+      if (pageSegment === 'cards' && routeSegments.length <= 2) {
+        try {
+          var cardsView = new URLSearchParams(window.location.search).get('view') || localStorage.getItem('cards_view_mode_desktop');
+          if (cardsView === 'grid' || cardsView === 'table' || cardsView === 'list') {
+            document.documentElement.dataset.cardsView = 'grid';
+          }
+        } catch (e) {}
+      }
+
+      // The home page in the visitor's own order from the first paint; the page removes this
+      // once it has rendered that order itself.
+      if (!pageSegment) {
+        try {
+          var homeLayoutCss = (${HOME_LAYOUT_CSS_SOURCE})(localStorage);
+          if (homeLayoutCss) {
+            var homeLayoutStyle = document.createElement('style');
+            homeLayoutStyle.id = '${HOME_LAYOUT_STYLE_ID}';
+            homeLayoutStyle.textContent = homeLayoutCss;
+            document.head.appendChild(homeLayoutStyle);
+          }
+        } catch (e) {}
+      }
+
       if (showAds && !document.getElementById('${ADSENSE_SCRIPT_ID}')) {
         var adsenseScript = document.createElement('script');
         adsenseScript.id = '${ADSENSE_SCRIPT_ID}';
@@ -142,6 +187,14 @@ export default async function RootLayout({
         document.documentElement.dataset.themePreference = colorSchemePreference;
         document.documentElement.style.colorScheme = resolvedColorScheme;
         document.documentElement.classList.toggle('dark', resolvedColorScheme === 'dark');
+
+        // The status bar follows the theme chosen on the site, not only the system's: the first
+        // matching theme-color wins, so this one goes ahead of Next's.
+        var themeColorMeta = document.createElement('meta');
+        themeColorMeta.id = 'site-theme-color';
+        themeColorMeta.name = 'theme-color';
+        themeColorMeta.content = ${JSON.stringify(MD3_DEFAULT_SURFACE)}[resolvedColorScheme];
+        document.head.insertBefore(themeColorMeta, document.head.firstChild);
 
         // MD3 Dynamic Color: palettes are pre-generated per seed in md3-schemes.css,
         // so only the seed id needs to be applied before paint.
@@ -183,6 +236,9 @@ export default async function RootLayout({
     >
       <head>
         <meta name="color-scheme" content="light dark" />
+        {/* Nearly every page asks these two for its data as soon as it runs. */}
+        <link rel="preconnect" href="https://metadata.pjsk.moe" crossOrigin="anonymous" />
+        <link rel="preconnect" href={new URL(TRANSLATION_ORIGIN).origin} crossOrigin="anonymous" />
         <RootHeadScripts
           themeScript={themeScript}
           websiteJsonLd={serializeJsonLd(jsonLd.website)}

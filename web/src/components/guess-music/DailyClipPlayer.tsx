@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Icon, IconButton, LinearProgress, cn } from "@/components/md3";
 import { mdGraphicEq, mdPlayArrow, mdRefresh, mdReplay, mdStop } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { SILENCE } from "@/lib/audio-unlock";
 import { formatClock } from "@/lib/guess-music/rounds";
 
 interface DailyClipPlayerProps {
@@ -23,9 +24,6 @@ interface DailyClipPlayerProps {
     onUnlock?: () => void;
     className?: string;
 }
-
-/** 10 ms of silence: playing it tells whether the page may play sound, and a tap that plays it lets this element play later. */
-const SILENCE = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
 
 /**
  * A minimal player for the server-cut daily clip: always plays from 0,

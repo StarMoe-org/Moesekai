@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useId, useRef, useCallback, useMemo } from "react";
 import Link from "@/components/LocalizedLink";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
@@ -57,7 +57,7 @@ import {
     resolveDeckAccount,
 } from "@/lib/deck-recommend/planner-args";
 import { useDeckEngine } from "@/lib/deck-recommend/use-deck-engine";
-import { Banner, Button, CircularProgress, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
+import { Banner, Button, CircularProgress, Collapse, EmptyState, Icon, PageContainer, PageHeader, Switch } from "@/components/md3";
 import { mdAccountCircle, mdCheck, mdContentCopy, mdDelete, mdKeyboardArrowDown, mdLeaderboard, mdPlayArrow, mdSave } from "@/components/md3/icons";
 import "./deck-recommend.css";
 
@@ -346,9 +346,15 @@ function ProgressBar({ percent, stageLabel }: { percent: number; stageLabel: str
     );
 }
 
-function SectionTitle({ text }: { text: string }) {
+function SectionTitle({ text, required, error }: { text: string; required?: boolean; error?: string }) {
     return (
-        <label className="mb-2 block type-title-s text-on-surface">{text}</label>
+        <div className="mb-2">
+            <span className="block type-title-s text-on-surface">
+                {text}
+                {required && <span className="ml-1 text-error">*</span>}
+            </span>
+            {error && <p tabIndex={-1} data-field-error="" className="mt-0.5 type-body-s text-error outline-none">{error}</p>}
+        </div>
     );
 }
 
@@ -475,6 +481,7 @@ function DeckRow({
 }: DeckRowProps) {
     const { t } = useI18n();
     const [expanded, setExpanded] = useState(false);
+    const detailsId = useId();
     const [showRanking, setShowRanking] = useState(false);
 
     const masterById = useMemo(() => new Map(cardsMaster.map((c) => [c.id, c])), [cardsMaster]);
@@ -502,6 +509,8 @@ function DeckRow({
             <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
+                aria-expanded={expanded}
+                aria-controls={detailsId}
                 className="state-layer focus-ring w-full flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4 p-3 sm:p-4 text-left"
             >
                 <div className="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto min-w-0">
@@ -565,7 +574,7 @@ function DeckRow({
                 </div>
                 <Icon path={mdKeyboardArrowDown} size={20} className={`text-on-surface-variant transition-transform flex-shrink-0 hidden sm:block ${expanded ? "rotate-180" : ""}`} />
             </button>
-            {expanded && (
+            <Collapse open={expanded} id={detailsId}>{() => (
                 <div className="px-3 sm:px-4 pb-3 sm:pb-4 border-t border-outline-variant">
                     <div className="py-2.5 flex flex-wrap items-center gap-2 sm:gap-3 text-xs border-b border-outline-variant">
                         <div className="flex items-center gap-1.5 bg-surface-container-low border border-outline-variant rounded-md3-sm px-2.5 py-1.5">
@@ -636,7 +645,7 @@ function DeckRow({
                         </table>
                     </div>
                 </div>
-            )}
+            )}</Collapse>
         </div>
     );
 }
@@ -998,44 +1007,41 @@ export default function DeckRecommendClient() {
         });
     }, []);
 
+    /** What has to be filled in, by the field it belongs to. */
+    const missing: Partial<Record<"user" | "music" | "event" | "supportCharacter" | "challengeCharacter" | "customCharacters" | "simUnit" | "simCharacter" | "simCharacters", string>> = {};
+    if (!userId.trim()) missing.user = t("page.deckRecommend.errors.userRequired");
+    if (needsMusic && !musicId) missing.music = t("page.deckRecommend.errors.musicRequired");
+    if (needsEvent && !simulateEnabled && !eventId) missing.event = t("page.deckRecommend.errors.eventRequired");
+    if (mode === "event" && !simulateEnabled && selectedEventType === "world_bloom" && !selectedEventIsFinale && !supportCharacterId) {
+        missing.supportCharacter = t("page.deckRecommend.errors.supportCharacterRequired");
+    }
+    if (mode === "challenge" && !challengeCharacterId) missing.challengeCharacter = t("page.deckRecommend.errors.characterRequired");
+    if (mode === "custom" && customSubMode === "character" && customCharacterIds.length === 0) {
+        missing.customCharacters = t("page.deckRecommend.errors.customCharactersRequired");
+    }
+    if (mode === "event" && simulateEnabled) {
+        if (simType === "world_bloom" && simTurn !== 3 && !simUnit) missing.simUnit = t("page.deckRecommend.errors.simulateUnitRequired");
+        if (simType === "world_bloom" && simTurn === 3 && !simCharacterId) missing.simCharacter = t("page.deckRecommend.errors.supportCharacterRequired");
+        if (simType !== "world_bloom" && simBonusMode === "character" && simCharacterIds.length === 0) {
+            missing.simCharacters = t("page.deckRecommend.errors.customCharactersRequired");
+        }
+    }
+    const [showsMissing, setShowsMissing] = useState(false);
+    /** Said at the field, from the first try on and until it is filled in. */
+    const told: typeof missing = showsMissing ? missing : {};
+
     const handleCalculate = async () => {
-        if (!userId.trim()) {
-            setError(t("page.deckRecommend.errors.userRequired"));
-            return;
-        }
-        if (needsMusic && !musicId) {
-            setError(t("page.deckRecommend.errors.musicRequired"));
-            return;
-        }
-        if (needsEvent && !simulateEnabled && !eventId) {
-            setError(t("page.deckRecommend.errors.eventRequired"));
-            return;
-        }
-        if (mode === "event" && !simulateEnabled && selectedEventType === "world_bloom" && !selectedEventIsFinale && !supportCharacterId) {
-            setError(t("page.deckRecommend.errors.supportCharacterRequired"));
-            return;
-        }
-        if (mode === "challenge" && !challengeCharacterId) {
-            setError(t("page.deckRecommend.errors.characterRequired"));
-            return;
-        }
-        if (mode === "custom" && customSubMode === "character" && customCharacterIds.length === 0) {
-            setError(t("page.deckRecommend.errors.customCharactersRequired"));
-            return;
-        }
-        if (mode === "event" && simulateEnabled && simType === "world_bloom" && simTurn !== 3 && !simUnit) {
-            setError(t("page.deckRecommend.errors.simulateUnitRequired"));
-            return;
-        }
-        if (mode === "event" && simulateEnabled && simType === "world_bloom" && simTurn === 3 && !simCharacterId) {
-            setError(t("page.deckRecommend.errors.supportCharacterRequired"));
-            return;
-        }
-        if (
-            mode === "event" && simulateEnabled && simType !== "world_bloom"
-            && simBonusMode === "character" && simCharacterIds.length === 0
-        ) {
-            setError(t("page.deckRecommend.errors.customCharactersRequired"));
+        if (Object.keys(missing).length > 0) {
+            setShowsMissing(true);
+            setError(null);
+            // The button is below the whole form: on to the first field that needs something.
+            requestAnimationFrame(() => {
+                const message = document.querySelector<HTMLElement>("[data-field-error]");
+                const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                message?.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+                // From here one Tab leads into the field.
+                message?.focus({ preventScroll: true });
+            });
             return;
         }
 
@@ -1128,7 +1134,7 @@ export default function DeckRecommendClient() {
                             </div>
                         </div>
                         <div>
-                            <SectionTitle text={t("page.deckRecommend.account.userId")} />
+                            <SectionTitle text={t("page.deckRecommend.account.userId")} required error={told.user} />
                             <input
                                 type="text"
                                 value={userId}
@@ -1137,7 +1143,9 @@ export default function DeckRecommendClient() {
                                     localStorage.setItem(USER_ID_STORAGE_KEY, e.target.value);
                                 }}
                                 placeholder={t("page.deckRecommend.account.userIdPlaceholder")}
-                                className="h-10 w-full rounded-md3-md border border-outline bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
+                                aria-invalid={Boolean(told.user)}
+                                aria-label={t("page.deckRecommend.account.userId")}
+                                className="h-10 w-full rounded-md3-md border border-outline aria-invalid:border-error bg-transparent px-3 type-body-m text-on-surface outline-none transition-colors hover:border-on-surface focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-on-surface-variant"
                             />
                             <p className="text-xs text-on-surface-variant mt-1.5">{t("page.deckRecommend.account.userIdHint")}</p>
                         </div>
@@ -1173,7 +1181,7 @@ export default function DeckRecommendClient() {
                     {/* 挑战组卡 */}
                     {mode === "challenge" && (
                         <div className="mb-5">
-                            <SectionTitle text={t("page.deckRecommend.config.challengeTitle")} />
+                            <SectionTitle text={t("page.deckRecommend.config.challengeTitle")} error={told.challengeCharacter} />
                             <CharacterSelector
                                 selectedCharacterId={challengeCharacterId}
                                 onSelect={(id) => patch({ challengeCharacterId: id })}
@@ -1195,7 +1203,7 @@ export default function DeckRecommendClient() {
                     {mode === "event" && (
                         <div className="mb-5">
                             <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
-                                <SectionTitle text={t("page.deckRecommend.config.eventTitle")} />
+                                <SectionTitle text={t("page.deckRecommend.config.eventTitle")} error={told.event} />
                                 <div className="flex items-center gap-2">
                                     <span className="type-label-l text-on-surface-variant">
                                         {t("page.deckRecommend.config.simulateTitle")}
@@ -1231,7 +1239,7 @@ export default function DeckRecommendClient() {
                                             </div>
                                             {simTurn !== 3 ? (
                                                 <div>
-                                                    <SectionTitle text={t("page.deckRecommend.config.simulateUnit")} />
+                                                    <SectionTitle text={t("page.deckRecommend.config.simulateUnit")} error={told.simUnit} />
                                                     <div className="flex flex-wrap gap-2">
                                                         {UNIT_BONUS_OPTIONS.map((unit) => {
                                                             const isSelected = simUnit === unit.value;
@@ -1257,7 +1265,7 @@ export default function DeckRecommendClient() {
                                                 </div>
                                             ) : (
                                                 <div>
-                                                    <SectionTitle text={t("page.deckRecommend.config.simulateCharacter")} />
+                                                    <SectionTitle text={t("page.deckRecommend.config.simulateCharacter")} error={told.simCharacter} />
                                                     <CharacterSelector
                                                         selectedCharacterId={simCharacterId}
                                                         onSelect={(id) => patch({ simCharacterId: id })}
@@ -1306,7 +1314,7 @@ export default function DeckRecommendClient() {
                                                 </div>
                                             ) : (
                                                 <div className="mb-3">
-                                                    <SectionTitle text={t("page.deckRecommend.config.simulateCharacter")} />
+                                                    <SectionTitle text={t("page.deckRecommend.config.simulateCharacter")} error={told.simCharacters} />
                                                     <p className="text-xs text-on-surface-variant mb-2">{t("page.deckRecommend.config.customCharactersHint")}</p>
                                                     <CharacterMultiGrid
                                                         selected={simCharacterIds}
@@ -1413,7 +1421,7 @@ export default function DeckRecommendClient() {
                     )}
                     {mode === "mysekai" && (
                         <div className="mb-5">
-                            <SectionTitle text={t("page.deckRecommend.config.eventTitle")} />
+                            <SectionTitle text={t("page.deckRecommend.config.eventTitle")} error={told.event} />
                             <EventSelector
                                 selectedEventId={eventId}
                                 onSelect={handleEventSelect}
@@ -1428,6 +1436,7 @@ export default function DeckRecommendClient() {
                                 text={selectedWl3Simulation
                                     ? t("page.deckRecommend.config.wl3Chapter")
                                     : t("page.deckRecommend.config.wlChapter")}
+                                error={told.supportCharacter}
                             />
                             <CharacterSelector
                                 selectedCharacterId={supportCharacterId}
@@ -1491,7 +1500,7 @@ export default function DeckRecommendClient() {
                                 </div>
                             ) : (
                                 <div>
-                                    <SectionTitle text={t("page.deckRecommend.config.customCharacters")} />
+                                    <SectionTitle text={t("page.deckRecommend.config.customCharacters")} error={told.customCharacters} />
                                     <p className="text-xs text-on-surface-variant mb-2">{t("page.deckRecommend.config.customCharactersHint")}</p>
                                     <CharacterMultiGrid
                                         selected={customCharacterIds}
@@ -1646,7 +1655,7 @@ export default function DeckRecommendClient() {
                     {/* 音乐 */}
                     {needsMusic && (
                         <div className="mb-5">
-                            <SectionTitle text={t("page.deckRecommend.config.musicTitle")} />
+                            <SectionTitle text={t("page.deckRecommend.config.musicTitle")} error={told.music} />
                             <MusicSelector selectedMusicId={musicId} onSelect={(id) => patch({ musicId: id })} liveType={liveType} />
                             <div className="flex flex-wrap gap-2 mt-3">
                                 {DIFFICULTY_OPTIONS.map((option) => (
@@ -1698,20 +1707,30 @@ export default function DeckRecommendClient() {
                                                 <td className="py-2 px-2">
                                                     <span className="font-bold" style={{ color }}>{t(`page.deckRecommend.config.training.rarities.${key}`)}</span>
                                                 </td>
-                                                <td className="py-2 px-2 text-center">
-                                                    <input type="checkbox" className="ds-checkbox" checked={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "disable", e.target.checked)} />
+                                                <td className="p-0">
+                                                    <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                        <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${key}`)} ${t("page.deckRecommend.config.training.disable")}`} className="ds-checkbox" checked={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "disable", e.target.checked)} />
+                                                    </label>
                                                 </td>
-                                                <td className="py-2 px-2 text-center">
-                                                    <input type="checkbox" className="ds-checkbox" checked={cardConfig[key].levelMax} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "levelMax", e.target.checked)} />
+                                                <td className="p-0">
+                                                    <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                        <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${key}`)} ${t("page.deckRecommend.config.training.level")}`} className="ds-checkbox" checked={cardConfig[key].levelMax} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "levelMax", e.target.checked)} />
+                                                    </label>
                                                 </td>
-                                                <td className="py-2 px-2 text-center">
-                                                    <input type="checkbox" className="ds-checkbox" checked={cardConfig[key].episodeRead} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "episodeRead", e.target.checked)} />
+                                                <td className="p-0">
+                                                    <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                        <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${key}`)} ${t("page.deckRecommend.config.training.episodes")}`} className="ds-checkbox" checked={cardConfig[key].episodeRead} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "episodeRead", e.target.checked)} />
+                                                    </label>
                                                 </td>
-                                                <td className="py-2 px-2 text-center">
-                                                    <input type="checkbox" className="ds-checkbox" checked={cardConfig[key].masterMax} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "masterMax", e.target.checked)} />
+                                                <td className="p-0">
+                                                    <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                        <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${key}`)} ${t("page.deckRecommend.config.training.master")}`} className="ds-checkbox" checked={cardConfig[key].masterMax} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "masterMax", e.target.checked)} />
+                                                    </label>
                                                 </td>
-                                                <td className="py-2 px-2 text-center">
-                                                    <input type="checkbox" className="ds-checkbox" checked={cardConfig[key].skillMax} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "skillMax", e.target.checked)} />
+                                                <td className="p-0">
+                                                    <label className="mx-auto grid h-11 w-full min-w-10 cursor-pointer place-items-center">
+                                                        <input type="checkbox" aria-label={`${t(`page.deckRecommend.config.training.rarities.${key}`)} ${t("page.deckRecommend.config.training.skill")}`} className="ds-checkbox" checked={cardConfig[key].skillMax} disabled={cardConfig[key].disable} onChange={(e) => updateCardConfig(key, "skillMax", e.target.checked)} />
+                                                    </label>
                                                 </td>
                                             </tr>
                                         ))}

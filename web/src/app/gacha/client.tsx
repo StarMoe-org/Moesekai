@@ -5,6 +5,7 @@ import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import MainLayout from "@/components/MainLayout";
 import GachaGrid from "@/components/gacha/GachaGrid";
 import ViewToggle, { type ListViewMode } from "@/components/cards/ViewToggle";
+import { resolveListView, saveListView } from "@/lib/list-view";
 import GachaFilters from "@/components/gacha/GachaFilters";
 import { useTheme } from "@/contexts/ThemeContext";
 import { IGachaInfo, ICardInfo, GachaCategoryType, isWishGacha } from "@/types/types";
@@ -14,6 +15,7 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
+import { textMatches } from "@/lib/search-match";
 
 function GachaContent() {
     const { t } = useI18n();
@@ -35,13 +37,17 @@ function GachaContent() {
     const [selectedCharacters, setSelectedCharacters] = useState<number[]>([]);
     const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>([]);
     const [view, setView] = useState<ListViewMode>("grid");
+    const handleViewChange = (next: ListViewMode) => {
+        setView(next);
+        saveListView("gacha", next);
+    };
 
     // Pagination with scroll restore
     const { displayCount, loadMore, resetDisplayCount } = useScrollRestore({
         storageKey: "gacha",
         defaultDisplayCount: 24,
         increment: 24,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([searchQuery, sortBy, sortOrder, selectedCategory, selectedCharacters, selectedUnitIds]) : null,
     });
 
     // Storage key
@@ -57,6 +63,7 @@ function GachaContent() {
         const units = searchParams.get("units");
         const viewParam = searchParams.get("view");
 
+        setView(resolveListView("gacha", viewParam));
         const hasUrlParams = search || sort || order || category || chars || units || viewParam;
 
         if (hasUrlParams) {
@@ -76,7 +83,6 @@ function GachaContent() {
                     setSelectedUnitIds(JSON.parse(units));
                 } catch { /* ignore */ }
             }
-            if (viewParam) setView(viewParam === "table" || viewParam === "list" ? "table" : "grid");
         } else {
             try {
                 const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -188,10 +194,10 @@ function GachaContent() {
                 // Match by ID
                 if (gacha.id === queryAsNumber) return true;
                 // Match by Japanese name
-                if (gacha.name.toLowerCase().includes(query)) return true;
+                if (textMatches(gacha.name, query)) return true;
                 // Match by Chinese name translation
                 const chineseName = translations?.gacha?.name?.[gacha.name];
-                if (chineseName && chineseName.toLowerCase().includes(query)) return true;
+                if (chineseName && textMatches(chineseName, query)) return true;
                 return false;
             });
         }
@@ -277,6 +283,7 @@ function GachaContent() {
                 title={t("page.gacha.title")}
                 highlight={t("page.gacha.titleHighlight")}
                 description={t("page.gacha.description")}
+                actions={<ViewToggle value={view} onChange={handleViewChange} />}
             />
 
             {error && (
@@ -291,7 +298,6 @@ function GachaContent() {
             {/* Gacha Grid. Filters live in the global FilterDrawer (registered
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
-                <div className="mb-4 flex justify-end"><ViewToggle value={view} onChange={setView} /></div>
                 <GachaGrid gachas={displayedGachas} isLoading={isLoading} view={view} />
 
                 {!isLoading && (

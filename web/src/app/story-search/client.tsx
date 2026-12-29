@@ -36,6 +36,7 @@ import {
     mdWandStars,
 } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { useNotice } from "@/hooks/useNotice";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
@@ -95,6 +96,8 @@ function parseCharsParam(raw: string | null): number[] {
 export default function StorySearchClient() {
     const searchParams = useSearchParams();
     const { t } = useI18n();
+    const { notify, notice } = useNotice();
+    const handleCopyFailed = useCallback(() => notify(t("common.action.copyUnavailable")), [notify, t]);
     const { serverSource, hasHydratedThemeSettings } = useTheme();
 
     const [mode, setMode] = useState<StorySearchMode>("local");
@@ -149,7 +152,6 @@ export default function StorySearchClient() {
         storageKey: "story-search",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isSearching && !isCorpusBusy,
     });
 
     // Initialize worker once
@@ -733,7 +735,7 @@ export default function StorySearchClient() {
                                 />
                             </Tooltip>
                         )}
-                        <Tooltip label={t("page.storySearch.corpus.refreshCache")}>
+                        <Tooltip align="end" label={t("page.storySearch.corpus.refreshCache")}>
                             <IconButton
                                 icon={mdDelete}
                                 label={t("page.storySearch.corpus.refreshCache")}
@@ -863,7 +865,15 @@ export default function StorySearchClient() {
 
                 {/* Error Banners */}
                 {corpusProgress?.phase === "error" && corpusProgress.server === server && corpusProgress.error && (
-                    <Banner tone="error" className="mb-4">
+                    <Banner
+                        tone="error"
+                        className="mb-4"
+                        action={(
+                            <Button variant="tonal" size="s" icon={mdRefresh} onClick={() => void loadCorpusForServer(server, false)}>
+                                {t("common.action.retry")}
+                            </Button>
+                        )}
+                    >
                         {t("page.storySearch.corpus.errorPrefix", { message: corpusProgress.error })}
                     </Banner>
                 )}
@@ -906,7 +916,9 @@ export default function StorySearchClient() {
                         label={
                             mode === "semantic"
                                 ? t("page.storySearch.search.searching")
-                                : t("common.state.loading")
+                                : downloadProgressRatio !== undefined
+                                    ? `${t("common.state.loading")} ${Math.floor(downloadProgressRatio * 100)}%`
+                                    : t("common.state.loading")
                         }
                     />
                 )}
@@ -966,13 +978,14 @@ export default function StorySearchClient() {
                                 isRegex={isRegex}
                                 caseSensitive={caseSensitive}
                                 lookup={linkLookup}
+                                onCopyFailed={handleCopyFailed}
                             />
                         ))}
                     </div>
                 )}
 
-                {/* Empty / Prompt States */}
-                {!isSearching && !isCorpusBusy && activeHits.length === 0 && (
+                {/* Empty / Prompt States; without its corpus a local search has not been made, and finds nothing to report */}
+                {!isSearching && !isCorpusBusy && activeHits.length === 0 && (mode === "semantic" || activeCorpus) && (
                     mode === "local" && activeCorpus && !query.trim() && storyType === "all" && selectedCharacters.length === 0 ? (
                         <EmptyState title={t("page.storySearch.search.emptyPrompt")} />
                     ) : mode === "semantic" && !submittedSemanticQuery ? (
@@ -992,6 +1005,7 @@ export default function StorySearchClient() {
                     onLoadMore={loadMore}
                 />
             </PageContainer>
+            {notice}
         </MainLayout>
     );
 }

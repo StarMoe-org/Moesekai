@@ -20,6 +20,7 @@ import {
     RealtimeRankingRegion,
     isRealtimeRankingRegion,
 } from "@/types/realtime-ranking-next";
+import { formatParkingDuration, parkingSeconds } from "@/lib/realtime-ranking-parking";
 import {
     useRealtimeRankingLine,
 } from "@/lib/realtime-ranking-line";
@@ -43,7 +44,8 @@ const EMPTY_MASTER_DATA: RealtimeRankingMasterData = {
 const TIER_COLORS = ["#33CCBB", "#f59e0b", "#8b5cf6", "#ec4899", "#3b82f6", "#10b981", "#ef4444"];
 
 function UserDetailContent() {
-    const { t, formatNumber } = useI18n();
+    const { t, formatNumber, formatDate } = useI18n();
+    const formatParkingTime = (ms: number) => formatDate(ms, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     const params = useParams();
     const searchParams = useSearchParams();
 
@@ -73,8 +75,9 @@ function UserDetailContent() {
     const backHref = useMemo(() => {
         const p = new URLSearchParams();
         p.set("region", region);
+        if (worldLinkCharacterId != null) p.set("wl", String(worldLinkCharacterId));
         return `/realtime-ranking-next?${p.toString()}`;
-    }, [region]);
+    }, [region, worldLinkCharacterId]);
 
     // Build chart series: self + tier gradient lines (reference, dashed).
     const series = useMemo<ScoreSeries[]>(() => {
@@ -126,12 +129,17 @@ function UserDetailContent() {
 
                     {/* Live indicator + manual refresh */}
                     <div className="ml-auto flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 rounded-md3-sm bg-surface-container-high px-2.5 py-1 type-label-m text-on-surface-variant">
-                            <motion.span
-                                className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"
-                                animate={{ opacity: [1, 0.3, 1], scale: [1, 0.8, 1] }}
-                                transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-                            />
+                        {/* A failed poll keeps the numbers on the page and says here that they are not current. */}
+                        <span className={`inline-flex items-center gap-1.5 rounded-md3-sm px-2.5 py-1 type-label-m ${error && data.self ? "bg-error-container text-on-error-container" : "bg-surface-container-high text-on-surface-variant"}`}>
+                            {error && data.self ? (
+                                <span>{t("page.realtimeRanking.syncFailed")}</span>
+                            ) : (
+                                <motion.span
+                                    className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"
+                                    animate={{ opacity: [1, 0.3, 1], scale: [1, 0.8, 1] }}
+                                    transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+                                />
+                            )}
                             <LiveAgeLabel updatedAt={updatedAt} />
                         </span>
                         <Button size="xs" icon={mdRefresh} onClick={refresh} disabled={isRefreshing}>
@@ -146,17 +154,15 @@ function UserDetailContent() {
                     </div>
                 </div>
 
-                {error && (
+                {isLoading && !data.self ? (
+                    <LoadingState label={t("page.realtimeRankingNext.loading")} />
+                ) : !data.self && error ? (
                     <ErrorState
                         className="mb-6"
                         title={t("page.realtimeRankingNext.loadFailed")}
                         retryLabel={t("common.action.retry")}
                         onRetry={refresh}
                     />
-                )}
-
-                {isLoading && !data.self ? (
-                    <LoadingState label={t("page.realtimeRankingNext.loading")} />
                 ) : !data.self ? (
                     <EmptyState title={t("page.realtimeRankingNext.detail.notFound")} />
                 ) : (
@@ -236,20 +242,16 @@ function UserDetailContent() {
                                 <div className="order-8 bg-surface-card border border-outline-variant/70 rounded-md3-xl p-5 lg:mt-6">
                                     <h2 className="mb-3 type-title-m text-on-surface">{t("page.realtimeRankingNext.detail.parkingTitle")}</h2>
                                     <div className="space-y-1.5">
-                                        {data.selfChurn.parking_periods.slice(-8).reverse().map((p, i) => {
-                                            const start = p.start_time ?? p.since_ms;
-                                            const dur = p.duration_s;
-                                            return (
-                                                <div key={i} className="flex items-center justify-between rounded-md3-sm bg-surface-container px-3 py-1.5 type-body-s">
-                                                    <span className="text-on-surface-variant">
-                                                        {start ? new Date(start).toLocaleString() : "—"}
-                                                    </span>
-                                                    <span className="font-black text-on-surface">
-                                                        {dur != null ? `${Math.round(dur / 60)}m` : t("page.realtimeRankingNext.detail.parkingOngoing")}
-                                                    </span>
-                                                </div>
-                                            );
-                                        })}
+                                        {data.selfChurn.parking_periods.slice(-8).reverse().map((p) => (
+                                            <div key={p.start_time} className="flex items-center justify-between gap-3 rounded-md3-sm bg-surface-container px-3 py-1.5 type-body-s tabular-nums">
+                                                <span className="text-on-surface-variant">
+                                                    {formatParkingTime(p.start_time)} – {p.end_time != null ? formatParkingTime(p.end_time) : t("page.realtimeRankingNext.detail.parkingOngoing")}
+                                                </span>
+                                                <span className="shrink-0 font-bold text-on-surface">
+                                                    {formatParkingDuration(parkingSeconds(p, updatedAt ?? p.start_time))}
+                                                </span>
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
                             )}

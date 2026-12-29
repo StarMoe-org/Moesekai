@@ -96,7 +96,7 @@ async function getComponentHarness() {
     const localizedLinkPrelude = `
       const dependencies = globalThis.__moesekaiNavigationHydration;
       const React = dependencies.React;
-      const { useI18n, localizePath, Link } = dependencies;
+      const { useI18n, localizePath, Link, startNavigation } = dependencies;
     `;
     dependencies.useI18n = function useI18n() {
       const locale = React.useContext(LocaleContext);
@@ -106,8 +106,16 @@ async function getComponentHarness() {
         t: (key) => key,
       };
     };
+    Object.assign(dependencies, {
+      startNavigation: () => {},
+      usePendingPath: () => null,
+      useOverlay: () => ({ overlayRef: { current: null }, onFocusCapture: () => {} }),
+      modalOpen: false,
+      isModalOpen: () => dependencies.modalOpen,
+      useCloseWatcher: () => {},
+    });
     dependencies.localizePath = localizedPath.localizePath;
-    dependencies.Link = function LinkStub({ href, onClick, children, prefetch, ...props }) {
+    dependencies.Link = function LinkStub({ href, onClick, onNavigate: _onNavigate, children, prefetch, ...props }) {
       const resolvedHref = typeof href === "string" ? href : href.pathname ?? "";
       return React.createElement("a", {
         ...props,
@@ -198,6 +206,7 @@ async function getComponentHarness() {
         Icon, IconButton, NavigationDrawerItem, cn, ${Object.keys(icons).join(", ")},
         AccountCenter, navigationGroups, SIDEBAR_GROUP_LABEL_KEYS,
         applySidebarOrder, getServerSidebarOrder, readSidebarOrder, subscribeSidebarOrder,
+        usePendingPath, useOverlay, isModalOpen, useCloseWatcher,
       } = dependencies;
     `;
     const Sidebar = await importTsxComponent("src/components/Sidebar.tsx", sidebarPrelude);
@@ -207,6 +216,10 @@ async function getComponentHarness() {
       useSearchParams: () => ({ get: () => null }),
       MainNavbar: () => null,
       MainFooter: () => null,
+      SekaiLoader: () => null,
+      commitRouteScroll: () => {},
+      trackRouteScroll: () => () => {},
+      endNavigation: () => {},
       ScrollToTop: () => null,
       FilterDrawer: () => null,
       FilterTabHandle: () => null,
@@ -238,7 +251,7 @@ async function getComponentHarness() {
       const dependencies = globalThis.__moesekaiNavigationHydration;
       const React = dependencies.React;
       const { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useContext, createContext, Suspense } = React;
-      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter,
+      const { usePathname, useRouter, useSearchParams, MainNavbar, Sidebar, MainFooter, SekaiLoader, commitRouteScroll, trackRouteScroll, startNavigation, endNavigation,
         ScrollToTop, FilterDrawer, FilterTabHandle, FilterDrawerGuide, BackgroundPattern,
         KeyboardShortcutsHelp, useKeyboardShortcuts, usePageListShortcuts,
         localizePathForBrowser, stripRouteLocale, OAuthMigrationPrompt, CommunityPromoPrompt,
@@ -512,6 +525,12 @@ test("post-hydration storage, keyboard navigation, and mobile close remain inter
   const capture = captureHydrationErrors();
   const root = await hydrate(element, container, capture);
 
+  dependencies.modalOpen = true;
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  assert.doesNotMatch(container.querySelector('a[data-nav-index="0"]').className, /ring-2/, "arrow keys belong to an open dialog");
+  dependencies.modalOpen = false;
   await act(async () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
@@ -569,7 +588,10 @@ test("AppShell restores the saved sidebar preference only after hydration", asyn
   sessionStorage.setItem("sidebar_open", "true");
   const container = document.getElementById("root");
   container.innerHTML = serverHtml;
-  assert.ok(container.querySelector("aside").classList.contains("-translate-x-full"), "SSR drawer must start fully offscreen before restoring storage");
+  // Until AppShell resolves the preference, the drawer is "pending": globals.css keeps it offscreen unless
+  // the head script marked html[data-sidebar="open"] (wide screens), so the server HTML never shows it open.
+  assert.ok(container.querySelector("aside").classList.contains("sidebar-pending"), "SSR drawer must start pending (offscreen by CSS) before restoring storage");
+  assert.doesNotMatch(container.querySelector("aside").className, /translate-x-0/);
   assert.doesNotMatch(container.querySelector("aside").className, /transition-transform/);
 
   dependencies.currentPathname = "/zh-cn/";
@@ -624,4 +646,38 @@ test("AppShell leaves bare routes without chrome", async () => {
     assert.match(html, /id="page"/);
   }
   dependencies.currentPathname = "/";
+});
+
+test("Enter on a focused button or link is left to the browser, and opens the current list item elsewhere", async () => {
+  await getComponentHarness();
+  clearDomGlobals();
+  globalThis.__moesekaiNavigationHydration.shortcuts = await importWebTypeScript("src/lib/shortcuts.ts");
+  const usePageListShortcuts = await importTsxComponent("src/hooks/usePageListShortcuts.ts", `
+    const { useCallback, useEffect, useRef } = globalThis.__moesekaiNavigationHydration.React;
+    const { getShortcutById, isEditableEventTarget, isKeyboardEventComposing, matchesShortcutCombo, parseShortcutCombos } = globalThis.__moesekaiNavigationHydration.shortcuts;
+    const FILTER_DRAWER_ID = "filter-drawer";
+  `, "usePageListShortcuts");
+  function Page() {
+    const [rootRef] = React.useState(() => ({ current: null }));
+    usePageListShortcuts({ rootRef });
+    return React.createElement("div", { ref: rootRef },
+      React.createElement("button", { type: "button" }, React.createElement("span", null, "Open")),
+      React.createElement("a", { href: "/zh-cn/cards/" }, "Cards"));
+  }
+  const element = React.createElement(Page);
+  const serverHtml = renderToString(element);
+  const dom = installDom("https://pjsk.moe/zh-cn/");
+  const container = document.getElementById("root");
+  container.innerHTML = serverHtml;
+  const capture = captureHydrationErrors();
+  const root = await hydrate(element, container, capture);
+  const pressEnter = (target) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(pressEnter(container.querySelector("button")), false, "a button presses itself");
+  assert.equal(pressEnter(container.querySelector("a")), false, "a link opens itself");
+  assert.equal(pressEnter(document.body), true, "elsewhere Enter opens the current item");
+  await unmount(root, dom, capture);
 });

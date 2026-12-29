@@ -8,6 +8,7 @@ import { Banner, Button, PageContainer, PageHeader, SegmentedButton, TextField }
 import { mdArrowBack } from "@/components/md3/icons";
 import MysekaiScenePreview from "@/components/mysekai-preview/MysekaiScenePreview";
 import { ServerRegionLabel, getServerDisplayCode } from "@/components/common/ServerRegion";
+import TurnstileFrame from "@/components/common/TurnstileFrame";
 import { useI18n } from "@/contexts/I18nContext";
 import { replaceAssetSourceRegion, type AssetSourceType, useTheme } from "@/contexts/ThemeContext";
 import { type BaijingServer, getUserMysekaiRoomUrl } from "@/lib/mysekai-preview/baijing";
@@ -162,7 +163,7 @@ function TurnstileBox({ onToken, resetSeed }: { onToken: (token: string) => void
 
         widgetIdRef.current = window.turnstile.render(hostRef.current, {
             sitekey: TURNSTILE_SITE_KEY,
-            theme: "light",
+            theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
             size: "normal",
             callback: (token) => {
                 setMessage(t("page.mysekaiPreview.scene.turnstile.completed"));
@@ -199,7 +200,7 @@ function TurnstileBox({ onToken, resetSeed }: { onToken: (token: string) => void
                     <div className="type-label-l text-on-surface-variant">Cloudflare Turnstile</div>
                     <div className="mt-1 type-body-m text-on-surface-variant">{message}</div>
                 </div>
-                <div ref={hostRef} className="min-h-[65px] min-w-[300px] overflow-hidden rounded-md3-md" />
+                <TurnstileFrame hostRef={hostRef} />
             </div>
         </div>
     );

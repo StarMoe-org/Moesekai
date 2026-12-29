@@ -3,6 +3,7 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useR
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import MainNavbar from "./MainNavbar";
 import Sidebar from "./Sidebar";
+import SekaiLoader from "./SekaiLoader";
 import MainFooter from "./MainFooter";
 import ScrollToTop from "./ScrollToTop";
 import FilterDrawer from "./FilterDrawer";
@@ -20,6 +21,8 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { useQuickFilterContext } from "@/contexts/QuickFilterContext";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { localizePathForBrowser, stripRouteLocale } from "@/lib/localized-path";
+import { commitRouteScroll, trackRouteScroll } from "@/lib/route-scroll";
+import { endNavigation, startNavigation } from "@/lib/nav-pending";
 
 /**
  * How the content column follows the rails (navigation pane, docked filter pane) as they
@@ -28,6 +31,16 @@ import { localizePathForBrowser, stripRouteLocale } from "@/lib/localized-path";
  * out rather than jumping most of the way on the first frame like the decelerate curve did.
  */
 const RAIL_SHIFT_TRANSITION = "transition-[margin] duration-400 ease-md3-emphasized";
+
+// html[data-sidebar] from the head script describes the state at page load only:
+// the first AppShell to mount takes it, later mounts (after a bare route such as
+// /blank) read sessionStorage as before. AppShell keeps the attribute in sync.
+let headScriptSidebarConsumed = false;
+
+/** Same rule as the head script: innerWidth alone misreports the layout viewport on old phones. */
+function canDockSidebar(): boolean {
+    return window.innerWidth >= 768 && screen.width >= 768;
+}
 
 function ScreenshotParamsListener({ onChange }: { onChange: (isScreenshot: boolean) => void }) {
     const searchParams = useSearchParams();
@@ -53,6 +66,13 @@ function hasOverlayHistoryState() {
  * embed, a popup) must be added here. Decided by route rather than by the page so the server
  * renders the same shell the client hydrates.
  */
+/**
+ * Pages that open behind the launch screen (SekaiLoader) on a page load: home, about, changelog
+ * and patreon. It is rendered here, ahead of the chrome, so it is the first thing in the HTML
+ * and sits above the app bar (the page root is its own stacking context).
+ */
+const LAUNCH_SCREEN_ROUTE = /^(?:\/(?:about|changelog|patreon)?\/?)?$/;
+
 const BARE_ROUTE = /^\/(?:blank|leave|chart-image|(?:guess-who|guess-jacket)\/multiplayer)(?:\/|$)/;
 const SETUP_COMPLETED_KEY = "moesekai_setup_completed";
 const OAUTH_MIGRATION_PROMPT_KEY = "moesekai_oauth_migration_prompt_v1";
@@ -100,6 +120,17 @@ export function useShellImmersiveMode(immersiveMode: boolean) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const routePath = stripRouteLocale(pathname);
+    // Marks the document once the app has hydrated: the launch screen (SekaiLoader) belongs to
+    // page loads only, never to client-side navigations after this.
+    useEffect(() => {
+        document.documentElement.dataset.appHydrated = "true";
+    }, []);
+    // New pages open at the top, returns land where the visitor was (lib/route-scroll).
+    useLayoutEffect(() => {
+        commitRouteScroll(pathname);
+        endNavigation();
+    }, [pathname]);
+    useEffect(() => trackRouteScroll(), []);
     const isLegacyGameRoute = /^\/(?:guess-who|guess-jacket)\/multiplayer(?:\/|$)/.test(routePath);
     useEffect(() => {
         document.documentElement.dataset.legacyGame = String(isLegacyGameRoute);
@@ -114,6 +145,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
     return (
         <AppShellContext.Provider value={value}>
+            {LAUNCH_SCREEN_ROUTE.test(routePath) && <SekaiLoader />}
             {BARE_ROUTE.test(routePath)
                 ? children
                 : <AppChrome immersiveMode={immersiveCount > 0}>{children}</AppChrome>}
@@ -137,8 +169,10 @@ function AppChrome({
     const { useTrainedThumbnail, setUseTrainedThumbnail } = useTheme();
     const pageContentRef = useRef<HTMLDivElement>(null);
 
-    // Keep the initial value false to avoid hydration mismatch.
+    // Keep the initial value false to avoid hydration mismatch. Until the state is
+    // resolved after hydration, the rail follows html[data-sidebar] in CSS.
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [sidebarResolved, setSidebarResolved] = useState(false);
     const [hasMounted, setHasMounted] = useState(false);
     const [isScreenshotMode, setIsScreenshotMode] = useState(false);
 
@@ -157,6 +191,7 @@ function AppChrome({
         hasFilters,
         isOpen: isFilterDrawerOpen,
         isDocked: isFilterDrawerDocked,
+        open: openFilterDrawer,
         close: closeFilterDrawer,
     } = useQuickFilterContext();
 
@@ -169,6 +204,8 @@ function AppChrome({
 
     const anyOverlayOpen = isSearchOpen || isSettingsOpen || isShortcutsHelpOpen || isReleaseNotesOpen;
 
+    const isMediumUp = useMediaQuery("(min-width: 48rem)", false);
+
     // The chrome outlives the page, so overlays opened on one page close when the route changes.
     const [overlayRoutePath, setOverlayRoutePath] = useState(routePath);
     if (overlayRoutePath !== routePath) {
@@ -177,6 +214,8 @@ function AppChrome({
         setIsSettingsOpen(false);
         setIsShortcutsHelpOpen(false);
         setIsReleaseNotesOpen(false);
+        // The phone menu too, however the page changed (iPhone's swipe back leaves it open otherwise).
+        if (sidebarResolved && !isMediumUp) setIsSidebarOpen(false);
     }
 
     /**
@@ -348,36 +387,45 @@ function AppChrome({
         return () => window.clearTimeout(timer);
     }, [routePath, immersiveMode, isScreenshotMode]);
 
-    // Restore sidebar state from sessionStorage after mount.
-    // Use two RAF ticks: set position first, then enable transitions.
-    useEffect(() => {
+    // Restore the sidebar state before the browser paints after hydration. The
+    // first time, take the state the head script already applied through CSS
+    // (html[data-sidebar], same rule as below), so the rail and the content
+    // margin stay exactly where the first frame put them.
+    useLayoutEffect(() => {
+        const fromHeadScript = headScriptSidebarConsumed ? undefined : document.documentElement.dataset.sidebar;
+        headScriptSidebarConsumed = true;
         const nextSidebarOpen = isScreenshotMode
             ? false
             : immersiveMode
             ? false
+            : fromHeadScript === "open" || fromHeadScript === "closed"
+            ? fromHeadScript === "open"
             : (() => {
-                const saved = sessionStorage.getItem("sidebar_open");
-                if (saved !== null) return saved === "true";
-                // Check both window.innerWidth and screen.width to avoid old mobile browsers
-                // reporting the layout viewport width through innerWidth.
-                const isWideScreen = window.innerWidth >= 768 && screen.width >= 768;
-                return isWideScreen;
+                // On phones the menu covers the page: it always starts closed.
+                if (!canDockSidebar()) return false;
+                return sessionStorage.getItem("sidebar_open") !== "false";
             })();
-        let raf1 = 0;
-        let raf2 = 0;
-
-        raf1 = requestAnimationFrame(() => {
-            setIsSidebarOpen(nextSidebarOpen);
-            raf2 = requestAnimationFrame(() => {
-                setHasMounted(true);
-            });
-        });
-
-        return () => {
-            cancelAnimationFrame(raf1);
-            cancelAnimationFrame(raf2);
-        };
+        // Deliberately synchronous in a layout effect: the resolved state must commit
+        // before the next paint, or the intermediate frame is exactly the shift this avoids.
+        /* eslint-disable react-hooks/set-state-in-effect */
+        setIsSidebarOpen(nextSidebarOpen);
+        setSidebarResolved(true);
+        /* eslint-enable react-hooks/set-state-in-effect */
     }, [immersiveMode, isScreenshotMode]);
+
+    // Keep html[data-sidebar] current, so a later remount's pending frame (before
+    // its layout effect) and the CSS fallback agree with the user's last choice.
+    useEffect(() => {
+        if (!sidebarResolved || isScreenshotMode || immersiveMode) return;
+        document.documentElement.dataset.sidebar = isSidebarOpen ? "open" : "closed";
+    }, [sidebarResolved, isSidebarOpen, isScreenshotMode, immersiveMode]);
+
+    // Enable the rail transitions only once the resolved position has painted.
+    useEffect(() => {
+        if (!sidebarResolved) return;
+        const raf = requestAnimationFrame(() => setHasMounted(true));
+        return () => cancelAnimationFrame(raf);
+    }, [sidebarResolved]);
 
     /**
      * Sidebar/drawer mutual exclusion, resolved at render rather than by writing
@@ -394,7 +442,6 @@ function AppChrome({
      * beside the sidebar. Nothing yields, so opening the filters never shifts
      * the page under the scrim.
      */
-    const isMediumUp = useMediaQuery("(min-width: 48rem)", false);
     const sidebarYieldsToDrawer = isFilterDrawerModal && !isMediumUp;
     const effectiveSidebarOpen = isScreenshotMode || immersiveMode || sidebarYieldsToDrawer
         ? false
@@ -412,7 +459,9 @@ function AppChrome({
      * Chrome is suppressed entirely in screenshot and immersive modes, so those
      * paths keep the content flush left.
      */
-    const railOffsetClass = effectiveSidebarOpen
+    const railOffsetClass = !sidebarResolved
+        ? "shell-rail-pending"
+        : effectiveSidebarOpen
         ? (isFilterDrawerDockedOpen
             ? "md:ml-[var(--sidebar-w)] xlarge:ml-[var(--dual-rail-w)]"
             : isFilterRailCollapsed
@@ -428,7 +477,7 @@ function AppChrome({
         if (isScreenshotMode || immersiveMode) return;
         setIsSidebarOpen(prev => {
             const newState = !prev;
-            sessionStorage.setItem('sidebar_open', String(newState));
+            if (canDockSidebar()) sessionStorage.setItem('sidebar_open', String(newState));
             // Opening the menu dismisses a floating filter sheet, so a menu
             // drawer and a filter sheet never stack. The reverse direction needs
             // no action here: below `md`, `effectiveSidebarOpen` already treats
@@ -442,7 +491,7 @@ function AppChrome({
 
     const handleSidebarClose = useCallback(() => {
         setIsSidebarOpen(false);
-        if (!isScreenshotMode && !immersiveMode) {
+        if (!isScreenshotMode && !immersiveMode && canDockSidebar()) {
             sessionStorage.setItem('sidebar_open', 'false');
         }
     }, [immersiveMode, isScreenshotMode]);
@@ -454,6 +503,7 @@ function AppChrome({
     const handleSearchNavigate = useCallback((href: string) => {
         skipNextOverlayHistoryCleanupRef.current = true;
         setIsSearchOpen(false);
+        startNavigation(localizePathForBrowser(href));
         router.replace(localizePathForBrowser(href));
     }, [router]);
 
@@ -480,6 +530,12 @@ function AppChrome({
         setIsSettingsOpen(true);
     }, []);
 
+    const goTo = useCallback((path: string) => {
+        const href = localizePathForBrowser(path);
+        startNavigation(href);
+        router.push(href);
+    }, [router]);
+
     // Keyboard shortcut handlers.
     const shortcutHandlers = useMemo(() => ({
         onToggleSidebar: handleMenuToggle,
@@ -489,12 +545,12 @@ function AppChrome({
         onToggleTrainedThumbnail: () => setUseTrainedThumbnail(!useTrainedThumbnail),
         onNavigateBack: () => router.back(),
         onNavigateForward: () => window.history.forward(),
-        onNavigateHome: () => router.push(localizePathForBrowser("/")),
-        onNavigateCards: () => router.push(localizePathForBrowser("/cards")),
-        onNavigateMusic: () => router.push(localizePathForBrowser("/music")),
-        onNavigateEvents: () => router.push(localizePathForBrowser("/events")),
-        onNavigateProfile: () => router.push(localizePathForBrowser("/profile")),
-    }), [router, useTrainedThumbnail, setUseTrainedThumbnail, handleMenuToggle]);
+        onNavigateHome: () => goTo("/"),
+        onNavigateCards: () => goTo("/cards"),
+        onNavigateMusic: () => goTo("/music"),
+        onNavigateEvents: () => goTo("/events"),
+        onNavigateProfile: () => goTo("/profile"),
+    }), [goTo, router, useTrainedThumbnail, setUseTrainedThumbnail, handleMenuToggle]);
 
     // The modal filter sheet traps focus like the other overlays, so page
     // shortcuts must not act on the content behind it.
@@ -508,6 +564,7 @@ function AppChrome({
         rootRef: pageContentRef,
         disabled: isShortcutScopeLocked,
         resetKey: routePath,
+        openFilters: hasFilters ? openFilterDrawer : undefined,
     });
 
     return (
@@ -543,7 +600,9 @@ function AppChrome({
                 {!immersiveMode && (
                     <Sidebar
                         isOpen={effectiveSidebarOpen}
+                        pending={!sidebarResolved}
                         onClose={handleSidebarClose}
+                        isModal={!isMediumUp}
                         hasMounted={hasMounted}
                         disableKeyboardNavigation={isShortcutScopeLocked}
                     />
@@ -557,8 +616,9 @@ function AppChrome({
 
             {!immersiveMode && (
                 <>
-                    {/* Footer */}
-                    <div className={`relative z-[5] ${hasMounted ? RAIL_SHIFT_TRANSITION : ""} ${railOffsetClass}`}>
+                    {/* Footer. Never the scroll anchor: content arriving above it must not carry the visitor
+                        down with it (nor keep the load-more sentinel on screen, loading the whole list). */}
+                    <div className={`relative z-[5] [overflow-anchor:none] ${hasMounted ? RAIL_SHIFT_TRANSITION : ""} ${railOffsetClass}`}>
                         <MainFooter onOpenReleaseNotes={handleOpenReleaseNotes} />
                     </div>
 

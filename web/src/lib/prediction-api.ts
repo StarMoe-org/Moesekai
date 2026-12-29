@@ -26,6 +26,7 @@ import {
 } from '@/lib/ranking-sync';
 import { fetchLatestV2, fetchTierSeriesV2 } from '@/lib/realtime-ranking-next-api';
 import { fetchMasterDataForServer, fetchMasterData } from '@/lib/fetch';
+import { hourlyGrowth, toTimePairs } from '@/lib/time-series';
 import { IEventInfo } from '@/types/events';
 import type { PredictionContextSource } from '@/lib/prediction/live-prediction';
 
@@ -534,8 +535,10 @@ export async function fetchPredictionData(eventId: number, server: ServerType): 
                         tier_klines.push({
                             Rank: ts.rank,
                             Data: [],
-                            CurrentIndex: ts.index_value,
-                            Speed: ts.speed_ph,
+                            // rk answers 0 for a tier it has no figure for (T50 and T100 of a running event, while
+                            // their scores climb): the index is then unknown, and the speed is in the history.
+                            CurrentIndex: ts.index_value || null,
+                            Speed: ts.speed_ph || hourlyGrowth(toTimePairs(charts.find(c => c.Rank === ts.rank)?.HistoryPoints)) || 0,
                             ChangePct: changePct,
                         });
                     });

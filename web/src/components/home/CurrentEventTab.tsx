@@ -8,6 +8,7 @@ import { IEventInfo, getEventStatus, EVENT_STATUS_DISPLAY } from "@/types/events
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { fetchMasterData } from "@/lib/fetch";
+import { formatRemainingTime } from "@/lib/remaining-time";
 import { getEventBannerUrl, getEventLogoUrl } from "@/lib/assets";
 import { useTranslation } from "@/contexts/TranslationContext";
 
@@ -18,6 +19,8 @@ export default function CurrentEventTab() {
     const [currentEvent, setCurrentEvent] = useState<IEventInfo | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    /** Counts the loads: a retry is another one. */
+    const [attempt, setAttempt] = useState(0);
     const [now, setNow] = useState(() => Date.now());
 
     // Update `now` every 60s for real-time stamina calculation
@@ -68,7 +71,7 @@ export default function CurrentEventTab() {
             }
         }
         fetchData();
-    }, [isShowSpoiler, t]);
+    }, [isShowSpoiler, t, attempt]);
 
     if (isLoading) {
         return (
@@ -78,7 +81,11 @@ export default function CurrentEventTab() {
 
     if (error) {
         return (
-            <ErrorState title={t("page.home.currentEvent.loadFailedTitle")} message={error} />
+            <ErrorState
+                title={t("page.home.currentEvent.loadFailedTitle")}
+                retryLabel={t("common.action.retry")}
+                onRetry={() => setAttempt((count) => count + 1)}
+            />
         );
     }
 
@@ -209,8 +216,13 @@ export default function CurrentEventTab() {
                                     <span>{formatDate(currentEvent.aggregateAt)}</span>
                                 </div>
                                 {status === "ongoing" && (
-                                    <div className="shrink-0 type-headline-s type-emphasized text-on-surface tabular-nums leading-none select-none sm:type-headline-m sm:leading-none">
-                                        {Math.floor(progressPercent)}<span className="type-title-s ml-0.5">%</span>
+                                    <div className="shrink-0 text-right">
+                                        <div className="mb-1 whitespace-nowrap type-label-s tabular-nums text-on-surface-variant">
+                                            {formatRemainingTime(currentEvent.aggregateAt, now, t)}
+                                        </div>
+                                        <div className="type-headline-s type-emphasized text-on-surface tabular-nums leading-none select-none sm:type-headline-m sm:leading-none">
+                                            {Math.floor(progressPercent)}<span className="type-title-s ml-0.5">%</span>
+                                        </div>
                                     </div>
                                 )}
                             </div>

@@ -37,7 +37,7 @@ test("labels preserve localized text while hiding decorative SVGs", () => {
     assert.match(html, /aria-hidden="true"/);
     assert.doesNotMatch(html, /role="img"|aria-label=/);
     assert.match(html, /width="18" height="18"/);
-    assert.match(html, /<span class="min-w-0">translated:common.server.tw<\/span>/);
+    assert.match(html, /<span class="min-w-0 truncate">translated:common.server.tw<\/span>/);
     assert.match(render(ServerRegionLabel, { server: "cn", label: React.createElement("strong", null, "custom") }), /<strong>custom<\/strong>/);
     assert.match(render(ServerRegionIcon, { server: "jp", label: "Custom Japan" }), /aria-label="Custom Japan"/);
 });
@@ -68,7 +68,7 @@ test("China and Japan retain their artwork; HMT uses Hong Kong's five-petal regi
     assert.match(tw, /fill="#ee1c25"/);
     assert.doesNotMatch(tw, /<text/);
     assert.equal(getServerDisplayCode("tw"), "HMT");
-    assert.match(render(ServerRegionLabel, { server: "tw", label: "TW" }), /<span class="min-w-0">HMT<\/span>/);
+    assert.match(render(ServerRegionLabel, { server: "tw", label: "TW" }), /<span class="min-w-0 truncate">HMT<\/span>/);
 });
 
 test("Korea has the two-color taegeuk and the four correctly arranged trigrams", () => {

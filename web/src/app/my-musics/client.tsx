@@ -31,6 +31,9 @@ import {
     IMusicTagInfo,
     IMusicCategoryInfo,
     IMusicInfo,
+    MusicChartLevelMap,
+    chartLevelValue,
+    formatPlayLevel,
     normalizeMusicsData,
     difficultyFillStyle,
 } from "@/types/music";
@@ -44,9 +47,11 @@ import {
 } from "@/lib/user-music-results";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { Banner, Button, EmptyState, ErrorState, Icon, LoadMore, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
 import { mdImage, mdKeyboardArrowDown, mdLibraryMusic } from "@/components/md3/icons";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
 
 // ==================== Types ====================
 
@@ -64,6 +69,7 @@ interface MusicDifficulty {
     musicId: number;
     musicDifficulty: string;
     playLevel: number;
+    isPlus?: boolean;
 }
 
 function parseUploadTimeToDate(uploadTime: string | number): Date | null {
@@ -148,7 +154,7 @@ function MyMusicsContent() {
         storageKey: "my-musics",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading && !isFetchingUser,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTag, selectedCategories, selectedDifficulty, searchQuery, sortBy, sortOrder, completionFilter]) : null,
     });
 
     // Storage key
@@ -328,10 +334,10 @@ function MyMusicsContent() {
 
     // Build difficulty map
     const musicDifficultiesMap = useMemo(() => {
-        const map: Record<number, Record<string, number>> = {};
+        const map: Record<number, MusicChartLevelMap> = {};
         musicDifficulties.forEach(d => {
             if (!map[d.musicId]) map[d.musicId] = {};
-            map[d.musicId]![d.musicDifficulty] = d.playLevel;
+            map[d.musicId]![d.musicDifficulty] = { level: d.playLevel, isPlus: d.isPlus === true };
         });
         return map;
     }, [musicDifficulties]);
@@ -390,9 +396,9 @@ function MyMusicsContent() {
             const qNum = parseInt(q, 10);
             result = result.filter(m => {
                 if (m.id === qNum) return true;
-                if (m.title.toLowerCase().includes(q)) return true;
+                if (textMatches(m.title, q)) return true;
                 const cn = translations?.music?.title?.[m.title];
-                if (cn && cn.toLowerCase().includes(q)) return true;
+                if (cn && textMatches(cn, q)) return true;
                 return false;
             });
         }
@@ -413,8 +419,10 @@ function MyMusicsContent() {
             let cmp = 0;
             if (sortBy === "level") {
                 // Sort by level first, then by completion
-                const levelA = musicDifficultiesMap[a.id]?.[selectedDifficulty] || 0;
-                const levelB = musicDifficultiesMap[b.id]?.[selectedDifficulty] || 0;
+                const levelInfoA = musicDifficultiesMap[a.id]?.[selectedDifficulty];
+                const levelInfoB = musicDifficultiesMap[b.id]?.[selectedDifficulty];
+                const levelA = levelInfoA ? chartLevelValue(levelInfoA.level, levelInfoA.isPlus) : 0;
+                const levelB = levelInfoB ? chartLevelValue(levelInfoB.level, levelInfoB.isPlus) : 0;
                 cmp = levelA - levelB;
                 if (cmp === 0) {
                     // Same level, sort by completion (AP > FC > C > incomplete)
@@ -538,22 +546,31 @@ function MyMusicsContent() {
         }
 
         // Group by level and insert separators
-        const result: Array<{ type: 'music' | 'separator', data: Music | { level: number, difficulty: string } }> = [];
-        let lastLevel: number | null = null;
+        const result: Array<{ type: 'music' | 'separator', data: Music | { level: number, isPlus: boolean, difficulty: string } }> = [];
+        let lastGroup: number | null = null;
 
         for (const music of musics) {
-            const rawLevel = sortBy === "constant"
-                ? (songConstantsMap[music.id]?.[selectedDifficulty] || 0)
-                : (musicDifficultiesMap[music.id]?.[selectedDifficulty] || 0);
-            // For constant sorting, group by integer level only
-            const groupLevel = sortBy === "constant" ? Math.floor(rawLevel) : rawLevel;
+            let groupLevel: number;
+            let groupIsPlus = false;
+            if (sortBy === "constant") {
+                // For constant sorting, group by integer level only
+                groupLevel = Math.floor(songConstantsMap[music.id]?.[selectedDifficulty] || 0);
+            } else {
+                const chart = musicDifficultiesMap[music.id]?.[selectedDifficulty];
+                groupLevel = chart ? chartLevelValue(chart.level, chart.isPlus) : 0;
+                groupIsPlus = chart?.isPlus ?? false;
+            }
 
-            if (groupLevel !== lastLevel) {
+            if (groupLevel !== lastGroup) {
                 result.push({
                     type: 'separator',
-                    data: { level: groupLevel, difficulty: selectedDifficulty.toUpperCase() }
+                    data: {
+                        level: groupIsPlus ? Math.floor(groupLevel) : groupLevel,
+                        isPlus: groupIsPlus,
+                        difficulty: selectedDifficulty.toUpperCase(),
+                    }
                 });
-                lastLevel = groupLevel;
+                lastGroup = groupLevel;
             }
 
             result.push({ type: 'music', data: music });
@@ -606,7 +623,9 @@ function MyMusicsContent() {
         />
     );
 
-    useQuickFilter(t("page.myMusics.filterTitle"), quickFilterContent, [
+    // Nothing to filter until there is an account.
+    useQuickFilter(t("page.myMusics.filterTitle"), accounts.length > 0 ? quickFilterContent : null, [
+        accounts.length,
         selectedTag,
         selectedCategories,
         selectedDifficulty,
@@ -788,16 +807,17 @@ function MyMusicsContent() {
                         ))}
                     </div>
                 ) : filteredMusics.length === 0 ? (
-                    <EmptyState icon={mdLibraryMusic} title={t("page.myMusics.noResult")} />
+                    <EmptyState icon={mdLibraryMusic} title={t("page.myMusics.noResult")} action={<ResetFiltersButton />} />
                 ) : (
                     <div ref={gridRef} className="relative grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-3">
                         {displayedMusicsWithSeparators.map((item, _index) => {
                             if (item.type === 'separator') {
-                                const sepData = item.data as { level: number, difficulty: string };
+                                const sepData = item.data as { level: number, isPlus: boolean, difficulty: string };
                                 return (
                                     <LevelSeparatorCard
-                                        key={`sep-${sepData.difficulty}-${sepData.level}`}
+                                        key={`sep-${sepData.difficulty}-${sepData.level}${sepData.isPlus ? "+" : ""}`}
                                         level={sepData.level}
+                                        isPlus={sepData.isPlus}
                                         difficulty={sepData.difficulty}
                                     />
                                 );
@@ -838,7 +858,7 @@ function MyMusicsContent() {
 
 // ==================== Sub Components ====================
 
-function LevelSeparatorCard({ level, difficulty }: { level: number; difficulty: string }) {
+function LevelSeparatorCard({ level, isPlus, difficulty }: { level: number; isPlus?: boolean; difficulty: string }) {
     return (
         <div
             className="flex aspect-square flex-col items-center justify-center rounded-md3-md bg-surface-container-high text-on-surface shadow-elev-1"
@@ -849,7 +869,7 @@ function LevelSeparatorCard({ level, difficulty }: { level: number; difficulty: 
                     {difficulty}
                 </div>
                 <div className="text-2xl sm:text-3xl md:text-4xl font-black">
-                    {level}
+                    {formatPlayLevel(level, isPlus)}
                 </div>
             </div>
         </div>
@@ -870,7 +890,7 @@ function MyMusicsHeader() {
 
 interface MusicItemProps {
     music: Music;
-    difficulties: Record<string, number>;
+    difficulties: MusicChartLevelMap;
     results: Record<string, PlayResult>;
     thumbnailUrl: string;
     hasUserData: boolean;
@@ -899,7 +919,7 @@ function MusicItem({ music, difficulties, results, thumbnailUrl, hasUserData, se
                     {/* Badge - top right corner */}
                     {currentLevel !== undefined && (
                         <div className={`absolute right-1 top-1 rounded-md3-xs px-1.5 py-0.5 font-bold ${constant ? 'bg-primary text-[10px] text-on-primary' : 'bg-inverse-surface/80 text-xs text-inverse-on-surface'}`}>
-                            {constant ? constant.toFixed(1) : (sortBy === 'constant' ? `${currentLevel}.?` : currentLevel)}
+                            {constant ? constant.toFixed(1) : (sortBy === 'constant' ? `${formatPlayLevel(currentLevel.level, currentLevel.isPlus)}.?` : formatPlayLevel(currentLevel.level, currentLevel.isPlus))}
                         </div>
                     )}
 

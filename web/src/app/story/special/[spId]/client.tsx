@@ -9,6 +9,7 @@ import { StoryReader } from "@/components/story/StoryReader";
 import { fetchMasterData } from "@/lib/fetch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import { fetchStoryAssetFromMirror, StoryAssetMissingError } from "@/lib/storyAsset";
 import { processScenarioForDisplay } from "@/lib/storyLoader";
 import { IProcessedScenarioData } from "@/types/story";
@@ -32,6 +33,7 @@ type EpResult = { data: IProcessedScenarioData | null; missing: string[] | null;
 
 export default function StorySpecialReaderClient() {
     const params = useParams();
+    const { setDetailName } = useBreadcrumb();
     const { serverSource, assetSource, hasHydratedThemeSettings } = useTheme();
     const { t } = useI18n();
     const spId = Number(params.spId);
@@ -55,6 +57,7 @@ export default function StorySpecialReaderClient() {
                 setStory(s);
                 const title = s.title ?? s.episodes[0]?.title ?? `SP${spId}`;
                 document.title = t("page.story.special.documentTitle", { name: title });
+                setDetailName(title);
 
                 const epResults: EpResult[] = await Promise.all(
                     s.episodes.map(async (ep): Promise<EpResult> => {

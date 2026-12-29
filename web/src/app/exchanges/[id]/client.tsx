@@ -423,7 +423,7 @@ export default function ExchangeDetailClient() {
                     </Button>
 
                     {/* ID chip and badges */}
-                    <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="mb-3 flex flex-wrap items-center gap-2 sm:gap-3">
                         <span className="inline-flex w-fit items-center rounded-md3-sm bg-surface-container-high px-3 py-1 font-mono type-label-m text-on-surface-variant">
                             ID: #{entry.id}
                         </span>
@@ -471,7 +471,7 @@ export default function ExchangeDetailClient() {
                                     ))}
                                 </div>
                             ) : (
-                                <p className="type-body-m text-on-surface-variant">{t("page.exchanges.noRewards")}</p>
+                                <p className="type-body-m text-on-surface-variant">{t(coreData.rewardsMissing ? "page.exchanges.rewardsUnavailable" : "page.exchanges.noRewards")}</p>
                             )}
                         </DetailSection>
 

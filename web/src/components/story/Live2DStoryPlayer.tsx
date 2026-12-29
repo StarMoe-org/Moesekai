@@ -11,7 +11,7 @@ import { sseWebAspectRatio } from "@/lib/sseWeb/settings";
 import { storyPlayerHref } from "@/lib/storyPlayer/episodes";
 import { Live2DPlayerSettings } from "./Live2DPlayerSettings";
 import { Live2DControls, Live2DFailureBanner, Live2DStage } from "./Live2DStage";
-import { useLive2DPlayer } from "./useLive2DPlayer";
+import { isStageFullscreen, useLive2DPlayer } from "./useLive2DPlayer";
 
 export interface Live2DStoryPlayerHandle {
     /** Continues from the start of node `node` (0-based), when the player is loaded. */
@@ -146,7 +146,7 @@ export function Live2DStoryPlayer({ selector, region, onActiveChange, onNode, ex
         const [frameElement, stage] = [windowRef.current, stageRef.current];
         if (!shown || !frameElement || !stage) return;
         const fit = () => {
-            if (document.fullscreenElement === stage || dragRef.current) return;
+            if (isStageFullscreen(stage) || dragRef.current) return;
             setFrame(previous => previous && fitFrame(previous, frameElement.offsetHeight - stage.offsetHeight, ratio));
         };
         const observer = new ResizeObserver(fit);
@@ -227,19 +227,39 @@ export function Live2DStoryPlayer({ selector, region, onActiveChange, onNode, ex
 
     return (
         <>
-            <Surface tone="default" radius="xl" className="relative z-10 mb-6 overflow-hidden">
+            <Surface tone="default" radius="xl" className="relative z-10 mb-3 overflow-hidden sm:mb-6">
                 {phase === "idle" && (
-                    <div className="flex flex-col items-center justify-between gap-4 p-5 sm:flex-row">
-                        <div className="min-w-0">
-                            <h3 className="flex items-center gap-2 type-title-m text-on-surface">
+                    // on a phone the title and its buttons share a line, and what it takes stands under them
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3 pl-4 sm:flex-nowrap sm:gap-4 sm:p-5">
+                        <div className="contents min-w-0 sm:block">
+                            <h3 className="flex min-w-0 items-center gap-2 type-title-m text-on-surface">
                                 <Icon path={mdSmartDisplay} size={20} className="text-primary" />
                                 {t("page.story.live2d.title")}
                             </h3>
-                            <p className="mt-1 type-body-s text-on-surface-variant">{t("page.story.live2d.hint")}</p>
+                            <p className="order-last basis-full type-body-s text-on-surface-variant sm:mt-1">
+                                {player.unsupportedNote ?? (
+                                    <>
+                                        <span className="sm:hidden">{t("page.story.live2d.shortHint")}</span>
+                                        <span className="hidden sm:inline">{t("page.story.live2d.hint")}</span>
+                                    </>
+                                )}
+                            </p>
                         </div>
-                        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2">
-                            {playerPageLink}
-                            <Button variant="tonal" icon={mdPlayArrowFill} onClick={start} className="shrink-0">
+                        <div className="flex shrink-0 items-center justify-center gap-1 sm:gap-2">
+                            <IconButton
+                                icon={mdOpenInNew}
+                                label={t("page.story.live2d.openInStoryPlayer")}
+                                href={storyPlayerHref(region, selector)}
+                                className="text-primary sm:hidden"
+                            />
+                            <span className="hidden sm:inline-flex">{playerPageLink}</span>
+                            <Button
+                                variant="tonal"
+                                icon={mdPlayArrowFill}
+                                onClick={start}
+                                disabled={player.unsupportedNote !== null}
+                                className="shrink-0"
+                            >
                                 {t("page.story.live2d.start")}
                             </Button>
                         </div>

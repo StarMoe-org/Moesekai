@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import TurnstileFrame from "@/components/common/TurnstileFrame";
 import { useI18n } from "@/contexts/I18nContext";
 
 export const STORY_SEARCH_TURNSTILE_SITE_KEY = "0x4AAAAAAGKO8xcwCQ39Blz6";
@@ -128,7 +129,7 @@ export default function TurnstileWidget({
 
     return (
         <div className="flex flex-col items-start gap-2">
-            <div ref={hostRef} className="min-h-[65px] overflow-hidden rounded-md3-md" />
+            <TurnstileFrame hostRef={hostRef} />
             {visibleError && (
                 <div className="type-body-s text-error">{visibleError}</div>
             )}

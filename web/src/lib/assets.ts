@@ -24,7 +24,13 @@ import { defaultContentRegionForPathname } from "@/lib/locale-routing";
  */
 export const MOE_STATIC_BASE_URL = "https://moe.exmeaning.com";
 export const MOE_ASSETS_BASE_URL = `${MOE_STATIC_BASE_URL}/assets`;
-export const MOE_LOGO_URL = `${MOE_ASSETS_BASE_URL}/logo.svg`;
+export const MOE_LOGO_URL = "/brand/moesekai-mask.png";
+export const MOE_BRAND_WORDMARK_URL = "/brand/moesekai-wordmark.png";
+export const MOE_BRAND_WORDMARK_DARK_URL = "/brand/moesekai-wordmark-dark.png";
+export const MOE_BRAND_FULL_URL = "/brand/moesekai-full.png";
+export const MOE_BRAND_FULL_DARK_URL = "/brand/moesekai-full-dark.png";
+export const FANTASY_BUBBLE_LOGO_URL = "/brand/fantasy-bubble.png";
+export const FANTASY_BUBBLE_LOGO_DARK_URL = "/brand/fantasy-bubble-dark.png";
 export const MOE_MUSIC_META_URL = `${MOE_STATIC_BASE_URL}/data/music_meta/music_metas.json`;
 export const MOE_RANKINGS_URL = `${MOE_STATIC_BASE_URL}/data/music_meta/rankings_best.json`;
 export const MOE_BGM_DURATIONS_URL = `${MOE_STATIC_BASE_URL}/data/bgm_duration/bgm_durations.json`;

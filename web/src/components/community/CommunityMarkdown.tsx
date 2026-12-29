@@ -399,7 +399,17 @@ function transformChildren(
     });
 }
 
+/** Fades the end of an excerpt that goes on, also once its pictures have loaded. */
+function watchExcerpt(excerpt: HTMLDivElement | null) {
+    if (!excerpt) return;
+    const observer = new ResizeObserver(() => { excerpt.dataset.cut = String(excerpt.scrollHeight > excerpt.clientHeight + 4); });
+    observer.observe(excerpt);
+    for (const block of excerpt.children) observer.observe(block);
+    return () => observer.disconnect();
+}
+
 export function CommunityMarkdown({ content, compact = false, className }: CommunityMarkdownProps) {
+    const excerptRef = compact ? watchExcerpt : undefined;
     const { t } = useI18n();
 
     const pureStampId = useMemo(() => {
@@ -554,9 +564,11 @@ export function CommunityMarkdown({ content, compact = false, className }: Commu
 
     return (
         <div
+            ref={excerptRef}
             className={cn(
                 "min-w-0 break-words type-body-m text-on-surface",
-                compact && "line-clamp-4",
+                // By height and not by lines: a line clamp cuts an embedded card in half in Safari.
+                compact && "max-h-36 overflow-hidden data-[cut=true]:[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]",
                 className,
             )}
         >

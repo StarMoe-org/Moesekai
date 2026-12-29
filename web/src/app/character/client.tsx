@@ -79,7 +79,7 @@ function CharacterListContent() {
                 description={t("page.character.description")}
             />
             {isLoading ? (
-                <LoadingState label={t("page.character.loadingData")} />
+                <LoadingState reserveViewport label={t("page.character.loadingData")} />
             ) : error ? (
                 <ErrorState title={t("page.character.loadFailed")} message={error} retryLabel={t("common.action.retry")} />
             ) : (
@@ -110,11 +110,13 @@ function CharacterListContent() {
                                                 translationClassName="ml-2 type-body-m text-on-surface-variant"
                                             />
                                         </h2>
-                                        <div className="line-clamp-1 type-body-s text-on-surface-variant">
+                                        <div className="type-body-s text-on-surface-variant">
                                             <TranslatedText
                                                 original={unit.profileSentence}
                                                 category="units"
                                                 field="profileSentence"
+                                                originalClassName="line-clamp-1"
+                                                translationClassName="line-clamp-1 mt-0.5 type-body-s text-on-surface-variant"
                                             />
                                         </div>
                                     </div>
@@ -174,7 +176,7 @@ export default function CharacterClient() {
 
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState label={t("page.character.loadingFallback")} />}>
+            <Suspense fallback={<LoadingState reserveViewport label={t("page.character.loadingFallback")} />}>
                 <CharacterListContent />
             </Suspense>
         </MainLayout>

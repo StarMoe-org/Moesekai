@@ -103,6 +103,7 @@ export const accountMessages = {
         confirm: "Clear",
         noticeSignedIn: "Your game account list is kept with your Passport. StarMoe Connect keeps the Haruki authorization, and game data is read through Moesekai's server.",
         noticeGuest: "In guest mode, everything stays in this device's browser. Moesekai doesn't upload it.",
+        noticeSafari: "Safari deletes a site's data after seven days without a visit. Sign in to StarMoe to keep your game accounts.",
     },
     center: {
         menu: "Account menu",

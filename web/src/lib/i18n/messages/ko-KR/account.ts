@@ -103,6 +103,7 @@ export const accountMessages = {
         confirm: "지우기",
         noticeSignedIn: "게임 계정 목록은 패스포트에 저장됩니다. Haruki 인증은 StarMoe Connect가 관리하고, 게임 데이터는 Moesekai 서버를 거쳐 읽습니다.",
         noticeGuest: "게스트 모드에서는 모든 데이터가 이 기기의 브라우저에만 저장되며, Moesekai에 업로드되지 않습니다.",
+        noticeSafari: "Safari는 7일 동안 방문하지 않은 사이트의 데이터를 삭제합니다. StarMoe에 로그인하면 게임 계정이 유지됩니다.",
     },
     center: {
         menu: "계정 메뉴",

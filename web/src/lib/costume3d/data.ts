@@ -23,10 +23,29 @@ function parseRoleName(name: string): { characterId: number; unit: string } | nu
 }
 
 const roleName = (role: { characterId: number; unit: string }): string => `${ROLE_PREFIX}${role.characterId}-${role.unit}`;
+const resolvedCatalogs = new WeakMap<Costume3dPublication, Map<string, Costume3dCatalog>>();
+
+function cacheCatalog(output: Costume3dPublication, name: string, catalog: Costume3dCatalog): Costume3dCatalog {
+    let map = resolvedCatalogs.get(output);
+    if (!map) {
+        map = new Map();
+        resolvedCatalogs.set(output, map);
+    }
+    map.set(name, catalog);
+    return catalog;
+}
+
+/** Synchronously returns a role catalog already loaded in this session, or null if not yet fetched. */
+export function peekCatalog(output: Costume3dPublication, role: { characterId: number; unit: string }): Costume3dCatalog | null {
+    return resolvedCatalogs.get(output)?.get(roleName(role)) ?? null;
+}
 
 /** A role's document; one that is not published is read again on the next attempt. */
 export function loadCatalog(output: Costume3dPublication, role: { characterId: number; unit: string }): Promise<Costume3dCatalog> {
-    return output.role(roleName(role));
+    const name = roleName(role);
+    const cached = resolvedCatalogs.get(output)?.get(name);
+    if (cached) return Promise.resolve(cached);
+    return output.role(name).then(catalog => cacheCatalog(output, name, catalog));
 }
 
 /** Catalogs read at once while a pool is built. */

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, ErrorState, Select } from "@/components/md3";
+import { Button, ErrorState, Select, Slider, cn } from "@/components/md3";
 import { mdCenterFocusStrong, mdRefresh } from "@/components/md3/icons";
 
 import { useI18n } from "@/contexts/I18nContext";
@@ -320,13 +320,12 @@ export default function MysekaiScenePreview({
                             <span>{t("page.mysekaiPreview.preview.backWall")}</span>
                             <span>{Math.round(backWallOpacity * 100)}%</span>
                         </span>
-                        <input
-                            type="range"
+                        <Slider
                             min={0}
                             max={100}
                             value={Math.round(backWallOpacity * 100)}
-                            onChange={(event) => setBackWallOpacity(Number(event.target.value) / 100)}
-                            className="mt-2 w-full accent-primary"
+                            onValueChange={(value) => setBackWallOpacity(value / 100)}
+                            className="-mt-1"
                         />
                     </label>
                     <label className="block">
@@ -334,14 +333,13 @@ export default function MysekaiScenePreview({
                             <span>{t("page.mysekaiPreview.preview.sensitivity")}</span>
                             <span>{Math.round(lookSensitivity * 100)}%</span>
                         </span>
-                        <input
-                            type="range"
+                        <Slider
                             min={25}
                             max={220}
                             step={5}
                             value={Math.round(lookSensitivity * 100)}
-                            onChange={(event) => setLookSensitivity(Math.max(0.25, Math.min(2.2, Number(event.target.value) / 100)))}
-                            className="mt-2 w-full accent-primary"
+                            onValueChange={(value) => setLookSensitivity(Math.max(0.25, Math.min(2.2, value / 100)))}
+                            className="-mt-1"
                         />
                     </label>
                 </div>
@@ -367,7 +365,7 @@ export default function MysekaiScenePreview({
                         style={{ width: `${progressValue}%` }}
                     />
                 </div>
-                <div className={`mt-2 whitespace-pre-wrap rounded-md3-md bg-surface-container-lowest p-3 font-mono type-body-s ${statusTone}`}>
+                <div className={`mt-2 whitespace-pre-wrap rounded-md3-md bg-surface-container-lowest p-3 font-mono type-body-s [overflow-wrap:anywhere] ${statusTone}`}>
                     {status.message}
                 </div>
                 {!compact && (
@@ -377,14 +375,25 @@ export default function MysekaiScenePreview({
                 )}
             </div>
 
-            <div className={`relative overflow-hidden rounded-md3-xl bg-sky-200 shadow-elev-1 ${heightClassName}`}>
+            <div className={`group/stage relative overflow-hidden rounded-md3-xl bg-sky-200 shadow-elev-1 ${heightClassName}`}>
                 <div ref={hostRef} className="absolute inset-0" />
+
+                {status.phase === "error" && (
+                    <div className="absolute inset-0 z-30 flex items-center justify-center bg-scrim/32 p-4">
+                        <ErrorState
+                            className="w-full max-w-md"
+                            title={status.stageLabel}
+                            retryLabel={t("page.mysekaiPreview.preview.reload")}
+                            onRetry={handleReload}
+                        />
+                    </div>
+                )}
 
                 {showLoadingOverlay && (
                     <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-scrim/32">
                         <div className="w-[min(460px,calc(100%-2rem))] rounded-md3-xl bg-inverse-surface p-6 text-center text-inverse-on-surface shadow-elev-3">
                             <div
-                                className="mx-auto h-14 w-56 bg-primary-container sm:h-16 sm:w-64"
+                                className="mx-auto h-14 w-[17.5rem] bg-primary-container sm:h-16 sm:w-80"
                                 style={{
                                     maskImage: `url(${MOE_LOGO_URL})`,
                                     maskSize: "contain",
@@ -428,9 +437,13 @@ export default function MysekaiScenePreview({
                     </div>
                 )}
 
-                <div ref={axesRef} className="absolute bottom-3 left-3 z-10 h-28 w-28 overflow-hidden rounded-md3-lg bg-inverse-surface" />
+                <div ref={axesRef} className="absolute bottom-3 left-3 z-10 h-28 w-28 overflow-hidden rounded-md3-lg bg-inverse-surface group-data-[mobile-controls=on]/stage:hidden" />
 
-                <div className="absolute bottom-3 right-3 z-10 max-w-[calc(100%-9rem)] rounded-md3-md bg-surface-container-lowest px-4 py-2 text-right type-label-m text-on-surface-variant shadow-elev-2">
+                <div className={cn(
+                    "absolute bottom-3 right-3 z-10 max-w-[calc(100%-9rem)] rounded-md3-md bg-surface-container-lowest px-4 py-2 text-right type-label-m text-on-surface-variant shadow-elev-2",
+                    // One line along the bottom, under the stick and the buttons.
+                    "group-data-[mobile-controls=on]/stage:inset-x-1 group-data-[mobile-controls=on]/stage:bottom-1 group-data-[mobile-controls=on]/stage:max-w-none group-data-[mobile-controls=on]/stage:truncate group-data-[mobile-controls=on]/stage:px-2 group-data-[mobile-controls=on]/stage:py-0.5 group-data-[mobile-controls=on]/stage:text-center group-data-[mobile-controls=on]/stage:type-label-s",
+                )}>
                     {t("page.mysekaiPreview.preview.credit")}
                 </div>
             </div>

@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { IProcessedAction, SnippetAction, type StoryTranslationSource } from "@/types/story";
 import { getCharacterIconUrl } from "@/lib/assets";
+import { claimStorySlot } from "@/lib/story-exclusive";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { UNIT_FIELD_TO_ID, UNIT_ICON_FILES } from "@/types/types";
@@ -142,22 +143,35 @@ export function TalkSnippet({
                 <div className="min-w-0 flex-1">
                     {/* Character name */}
                     <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex h-7 items-center rounded-md3-sm bg-secondary-container px-2.5 type-label-l text-on-secondary-container">
+                        <span
+                            className={cn(
+                                "inline-flex h-7 items-center rounded-md3-sm px-2.5 type-label-l",
+                                showTranslatedDisplayName ? "bg-surface-container-high text-on-surface-variant" : "bg-secondary-container text-on-secondary-container",
+                            )}
+                        >
                             {characterName}
                         </span>
                         {showTranslatedDisplayName && (
-                            <span className="inline-flex h-7 items-center rounded-md3-sm bg-surface-container-high px-2.5 type-label-l text-on-surface-variant">
+                            <span className="inline-flex h-7 items-center rounded-md3-sm bg-secondary-container px-2.5 type-label-l text-on-secondary-container">
                                 {displayNameTranslation}
                             </span>
                         )}
                     </div>
 
                     {/* Dialogue text */}
-                    <p className="whitespace-pre-wrap type-body-l leading-7! text-on-surface">{text}</p>
+                    <p
+                        className={cn(
+                            "whitespace-pre-wrap",
+                            // a reader who has the translation on reads that: the original steps back, still easy to read
+                            showTranslatedText ? "type-body-m leading-6! text-on-surface-variant" : "type-body-l leading-7! text-on-surface",
+                        )}
+                    >
+                        {text}
+                    </p>
 
                     {/* Translation */}
                     {showTranslatedText && (
-                        <p className="mt-2 whitespace-pre-wrap border-t border-outline-variant pt-2 type-body-m leading-6! text-on-surface-variant">
+                        <p className="mt-2 whitespace-pre-wrap border-t border-outline-variant pt-2 type-body-l leading-7! text-on-surface">
                             {displayTranslation}
                         </p>
                     )}
@@ -240,12 +254,10 @@ export function SpecialEffectSnippet({ seType, text, resource, active = false }:
             //case "ChangeBackgroundStill":
             const isCg = isCgImage(text || '');
             return (
-                <SnippetBox className="bg-surface-container-low">
-                    <div className="mb-3 flex items-center gap-2">
-                        <SnippetTag tone="primary">
-                            {isCg ? t("page.story.snippet.cgInsert") : t("page.story.snippet.backgroundChange")}
-                        </SnippetTag>
-                    </div>
+                <SnippetBox className="flex flex-wrap items-center justify-between gap-2 bg-surface-container-low p-3">
+                    <SnippetTag tone="primary">
+                        {isCg ? t("page.story.snippet.cgInsert") : t("page.story.snippet.backgroundChange")}
+                    </SnippetTag>
 
                     {isImageOpen && resource ? (
                         <button
@@ -363,7 +375,7 @@ export function SoundSnippet({ hasBgm, hasSe, audioUrl }: SoundSnippetProps) {
                 {isNoSound ? (
                     <span className="type-body-m text-on-surface-variant">{t("page.story.snippet.silent")}</span>
                 ) : audioUrl ? (
-                    <AudioPlayButton url={audioUrl} />
+                    <AudioPlayButton url={audioUrl} channel={hasBgm ? "bgm" : "voice"} />
                 ) : null}
             </div>
         </div>
@@ -376,28 +388,39 @@ export function SoundSnippet({ hasBgm, hasSe, audioUrl }: SoundSnippetProps) {
 
 interface AudioPlayButtonProps {
     url: string;
+    /** Music may go on under a voice; within a channel the last one asked for plays alone. */
+    channel?: "voice" | "bgm";
     /** Render on an inverse surface (full screen text). */
     inverse?: boolean;
 }
 
-function AudioPlayButton({ url, inverse = false }: AudioPlayButtonProps) {
+function AudioPlayButton({ url, channel = "voice", inverse = false }: AudioPlayButtonProps) {
     const [isPlaying, setIsPlaying] = useState(false);
-    const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
+    const stopRef = useRef<(() => void) | null>(null);
     const { t } = useI18n();
 
+    // A clip ends with its row: another episode, or the page being left.
+    useEffect(() => () => stopRef.current?.(), [url]);
+
     const handlePlay = () => {
-        if (isPlaying && audio) {
-            audio.pause();
-            setIsPlaying(false);
+        if (stopRef.current) {
+            stopRef.current();
             return;
         }
-
-        const newAudio = new Audio(url);
-        newAudio.onended = () => setIsPlaying(false);
-        newAudio.onerror = () => setIsPlaying(false);
-        newAudio.play().catch(() => setIsPlaying(false));
-        setAudio(newAudio);
+        const audio = new Audio(url);
+        const stop = () => {
+            if (stopRef.current !== stop) return;
+            stopRef.current = null;
+            release();
+            audio.pause();
+            setIsPlaying(false);
+        };
+        const release = claimStorySlot(channel, stop);
+        stopRef.current = stop;
         setIsPlaying(true);
+        audio.onended = stop;
+        audio.onerror = stop;
+        audio.play().catch(stop);
     };
 
     return (
@@ -423,7 +446,8 @@ interface StorySnippetProps {
     playbackProgress?: number;
 }
 
-export function StorySnippet({ action, index, activeIndex, playbackProgress }: StorySnippetProps) {
+/** Memoized: during autoplay the list renders many times a second, and only the active row changes. */
+export const StorySnippet = memo(function StorySnippet({ action, index, activeIndex, playbackProgress }: StorySnippetProps) {
     const active = index !== undefined && activeIndex !== undefined && index === activeIndex;
 
     switch (action.type) {
@@ -468,6 +492,6 @@ export function StorySnippet({ action, index, activeIndex, playbackProgress }: S
         default:
             return null;
     }
-}
+});
 
 export default StorySnippet;

@@ -8,6 +8,7 @@ import { mdCheck, mdContentCopy, mdMenuBook, mdPlayArrow } from "@/components/md
 import { useI18n } from "@/contexts/I18nContext";
 import { speakerMatchesCharacterIds } from "@/lib/story-search/characters";
 import { parseDialogueLines, stripChunkHeader, type DialogueLine } from "@/lib/story-search/dialogue";
+import { withStoryLine } from "@/lib/story-search/line";
 import { resolveChunkLinks, type StoryLinkLookup } from "@/lib/story-search/links";
 import type { StoryResultView, StorySearchHit, StorySearchMode } from "@/lib/story-search/types";
 
@@ -20,6 +21,7 @@ interface ResultCardProps {
     isRegex: boolean;
     caseSensitive: boolean;
     lookup?: StoryLinkLookup | null;
+    onCopyFailed: () => void;
 }
 
 function renderHighlightedText(
@@ -85,6 +87,7 @@ export default function ResultCard({
     isRegex,
     caseSensitive,
     lookup,
+    onCopyFailed,
 }: ResultCardProps) {
     const { t } = useI18n();
     const [copied, setCopied] = useState(false);
@@ -111,6 +114,9 @@ export default function ResultCard({
         return lines.filter((item) => item.speaker !== null && speakerMatchesCharacterIds(item.speaker, selectedCharacters));
     }, [hit.matchedLineIndices, lines, mode, resultView, selectedCharacters]);
 
+    const matchedLine = hit.matchedLineIndices?.[0] ?? 0;
+    const storyHref = links.storyHref && withStoryLine(links.storyHref, lines[matchedLine]?.speech, chunk.line_start + matchedLine);
+
     const handleCopy = async () => {
         if (!bodyText) return;
         try {
@@ -118,7 +124,7 @@ export default function ResultCard({
             setCopied(true);
             setTimeout(() => setCopied(false), 1600);
         } catch {
-            // Clipboard unavailable
+            onCopyFailed();
         }
     };
 
@@ -264,8 +270,8 @@ export default function ResultCard({
                             {copied ? t("page.storySearch.results.copied") : t("page.storySearch.results.copyText")}
                         </Button>
                     )}
-                    {links.storyHref && (
-                        <LocalizedLink href={links.storyHref}>
+                    {storyHref && (
+                        <LocalizedLink href={storyHref}>
                             <Button variant="tonal" size="s" icon={mdMenuBook}>
                                 {t("page.storySearch.results.readStory")}
                             </Button>

@@ -6,6 +6,7 @@ import { IEventInfo, getEventStatus, EVENT_STATUS_DISPLAY } from "@/types/events
 import { IGachaInfo, ICardInfo, CHAR_COLORS } from "@/types/types";
 import { useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
+import { formatRemainingTime } from "@/lib/remaining-time";
 import {
     getEventBannerUrl,
     getEventLogoUrl,
@@ -16,7 +17,8 @@ import {
 import { getTodayBirthdays, isVirtualSinger, type UpcomingBirthday } from "@/lib/birthdays";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTranslation } from "@/contexts/TranslationContext";
-import { Icon, IconButton } from "@/components/md3";
+import { useReducedMotion } from "framer-motion";
+import { ErrorState, Icon, IconButton } from "@/components/md3";
 import { mdBolt, mdChevronLeft, mdChevronRight } from "@/components/md3/icons";
 
 // ─── Slide type definitions ───
@@ -49,13 +51,46 @@ export default function HeroCarousel() {
     const { t: translateMasterText } = useTranslation();
     const [slides, setSlides] = useState<Slide[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
+    // Loaded again with fewer slides (spoilers turned off, say): back to the first.
+    if (slides.length > 0 && currentIndex >= slides.length) setCurrentIndex(0);
     const [isLoading, setIsLoading] = useState(true);
     const [isPaused, setIsPaused] = useState(false);
+    const reducedMotion = useReducedMotion();
+    const [loadFailed, setLoadFailed] = useState(false);
+    /** Counts the loads: a retry is another one. */
+    const [attempt, setAttempt] = useState(0);
     const [now, setNow] = useState(() => Date.now());
 
     // Touch handling
-    const touchStartX = useRef(0);
-    const touchEndX = useRef(0);
+    const touchStart = useRef({ x: 0, y: 0 });
+    const touchEnd = useRef({ x: 0, y: 0 });
+
+    // Slide images mount only when the slide is showing or has been shown; the next
+    // slide's image is fetched once the page has loaded and gone idle. Stacked slides
+    // all intersect the viewport, so loading="lazy" alone does not hold them back.
+    const [visitedSlides, setVisitedSlides] = useState<ReadonlySet<number>>(() => new Set([0]));
+    const [preloadNextSlide, setPreloadNextSlide] = useState(false);
+    useEffect(() => {
+        setVisitedSlides((prev) => (prev.has(currentIndex) ? prev : new Set(prev).add(currentIndex)));
+    }, [currentIndex]);
+    useEffect(() => {
+        let idleId: number | undefined;
+        let timer: number | undefined;
+        const schedule = () => {
+            if (typeof window.requestIdleCallback === "function") {
+                idleId = window.requestIdleCallback(() => setPreloadNextSlide(true), { timeout: 3000 });
+            } else {
+                timer = window.setTimeout(() => setPreloadNextSlide(true), 1000);
+            }
+        };
+        if (document.readyState === "complete") schedule();
+        else window.addEventListener("load", schedule, { once: true });
+        return () => {
+            window.removeEventListener("load", schedule);
+            if (idleId !== undefined) window.cancelIdleCallback(idleId);
+            if (timer !== undefined) window.clearTimeout(timer);
+        };
+    }, []);
 
     // Update `now` every 60s
     useEffect(() => {
@@ -68,11 +103,17 @@ export default function HeroCarousel() {
         async function fetchData() {
             try {
                 setIsLoading(true);
-                const [eventsData, gachasData, cardsData] = await Promise.all([
-                    fetchMasterData<IEventInfo[]>("events.json"),
+                setLoadFailed(false);
+                // The event slide (the page's LCP) needs only events.json; show it as
+                // soon as that small file is in, and add the gacha and birthday slides
+                // when the much larger gachas.json and cards.json arrive.
+                const eventsPromise = fetchMasterData<IEventInfo[]>("events.json");
+                const restPromise = Promise.all([
                     fetchMasterData<IGachaInfo[]>("gachas.json"),
                     fetchMasterData<ICardInfo[]>("cards.json"),
                 ]);
+                restPromise.catch(() => {}); // awaited below; avoid an early unhandled-rejection report
+                const eventsData = await eventsPromise;
                 const now = Date.now();
                 const builtSlides: Slide[] = [];
 
@@ -86,7 +127,11 @@ export default function HeroCarousel() {
 
                 if (currentEvent) {
                     builtSlides.push({ type: "event", event: currentEvent });
+                    setSlides([...builtSlides]);
+                    setIsLoading(false);
                 }
+
+                const [gachasData, cardsData] = await restPromise;
 
                 // 2. Current gachas (filter out "normal" type, keep limited/featured)
                 const activeGachas = gachasData
@@ -127,21 +172,24 @@ export default function HeroCarousel() {
                 setSlides(builtSlides);
             } catch (err) {
                 console.error("HeroCarousel: Failed to fetch data", err);
+                setLoadFailed(true);
             } finally {
                 setIsLoading(false);
             }
         }
         fetchData();
-    }, [isShowSpoiler]);
+    }, [isShowSpoiler, attempt]);
 
-    // Auto-play
+    // Auto-play: every slide, chosen by hand or not, has its full time. Nobody watches a hidden
+    // page, and a visitor who asked for less motion moves on by themselves.
     useEffect(() => {
-        if (slides.length <= 1 || isPaused) return;
+        if (slides.length <= 1 || isPaused || reducedMotion) return;
         const timer = setInterval(() => {
+            if (document.hidden) return;
             setCurrentIndex(prev => (prev + 1) % slides.length);
         }, AUTO_PLAY_INTERVAL);
         return () => clearInterval(timer);
-    }, [slides.length, isPaused]);
+    }, [slides.length, isPaused, reducedMotion, currentIndex]);
 
     const goTo = useCallback((index: number) => {
         setCurrentIndex(index);
@@ -157,22 +205,28 @@ export default function HeroCarousel() {
 
     // Touch handlers
     const handleTouchStart = useCallback((e: React.TouchEvent) => {
-        touchStartX.current = e.touches[0].clientX;
+        const point = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        touchStart.current = point;
+        touchEnd.current = point; // a tap never moves: it must not count as a swipe
         setIsPaused(true);
     }, []);
 
     const handleTouchMove = useCallback((e: React.TouchEvent) => {
-        touchEndX.current = e.touches[0].clientX;
+        touchEnd.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, []);
 
     const handleTouchEnd = useCallback(() => {
-        const diff = touchStartX.current - touchEndX.current;
-        if (Math.abs(diff) > 50) {
+        const diff = touchStart.current.x - touchEnd.current.x;
+        const vertical = Math.abs(touchStart.current.y - touchEnd.current.y);
+        // Mostly sideways: a diagonal page scroll leaves the slide alone.
+        if (Math.abs(diff) > 50 && Math.abs(diff) > vertical * 1.2) {
             if (diff > 0) goNext();
             else goPrev();
         }
         setIsPaused(false);
     }, [goNext, goPrev]);
+
+    const handleTouchCancel = useCallback(() => setIsPaused(false), []);
 
     // Stamina reserve calculation (for event slides)
     const STAMINA_RECOVERY_MINUTES = 30;
@@ -203,20 +257,24 @@ export default function HeroCarousel() {
         minute: "2-digit",
     });
 
-    // Format remaining time
-    const formatRemaining = (endTs: number) => {
-        const diff = endTs - now;
-        if (diff <= 0) return t("page.home.hero.ended");
-        const days = Math.floor(diff / 86400000);
-        const hours = Math.floor((diff % 86400000) / 3600000);
-        if (days > 0) return t("page.home.hero.remainingDaysHours", { days, hours });
-        const minutes = Math.floor((diff % 3600000) / 60000);
-        return t("page.home.hero.remainingHoursMinutes", { hours, minutes });
-    };
+    const formatRemaining = (endTs: number) => formatRemainingTime(endTs, now, t);
 
     if (isLoading) {
         return (
             <div className="w-full h-[180px] lg:h-[260px] rounded-md3-xl animate-pulse bg-surface-container-high" />
+        );
+    }
+
+    if (slides.length === 0 && loadFailed) {
+        return (
+            <div className="flex h-[180px] w-full items-center rounded-md3-xl border border-outline-variant/70 bg-surface-card p-4 lg:h-[260px]">
+                <ErrorState
+                    title={t("common.state.loadingFailed")}
+                    retryLabel={t("common.action.retry")}
+                    onRetry={() => setAttempt((count) => count + 1)}
+                    className="w-full"
+                />
+            </div>
         );
     }
 
@@ -239,9 +297,17 @@ export default function HeroCarousel() {
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
+            onFocus={() => setIsPaused(true)}
+            onBlur={() => setIsPaused(false)}
+            style={{ touchAction: "pan-y" }}
         >
             {/* Slides — MD3 emphasized settle; reduced-motion falls back via CSS tokens */}
-            {slides.map((slide, index) => (
+            {slides.map((slide, index) => {
+                const loadImages = index === currentIndex
+                    || visitedSlides.has(index)
+                    || (preloadNextSlide && index === (currentIndex + 1) % slides.length);
+                return (
                 <div
                     key={`${slide.type}-${index}`}
                     className={`absolute inset-0 transition-[opacity,transform] duration-500 ease-md3-emphasized motion-reduce:transition-opacity ${
@@ -251,12 +317,14 @@ export default function HeroCarousel() {
                             ? "opacity-0 -translate-x-6 scale-[0.98] z-0"
                             : "opacity-0 translate-x-6 scale-[0.98] z-0"
                     }`}
-                    aria-hidden={index !== currentIndex}
+                    // Only the slide on show can be tapped or focused.
+                    inert={index !== currentIndex}
                 >
                     {slide.type === "event" && (
                         <EventSlideContent
                             slide={slide}
                             isActive={index === currentIndex}
+                            loadImages={loadImages}
                             assetSource={assetSource}
                             now={now}
                             formatDate={formatDate}
@@ -269,6 +337,7 @@ export default function HeroCarousel() {
                         <GachaSlideContent
                             slide={slide}
                             isActive={index === currentIndex}
+                            loadImages={loadImages}
                             assetSource={assetSource}
                             now={now}
                             formatRemaining={formatRemaining}
@@ -280,13 +349,15 @@ export default function HeroCarousel() {
                         <BirthdaySlideContent
                             slide={slide}
                             isActive={index === currentIndex}
+                            loadImages={loadImages}
                             assetSource={assetSource}
                             formatDate={formatDate}
                             t={t}
                         />
                     )}
                 </div>
-            ))}
+                );
+            })}
 
             {/* Navigation Arrows */}
             {slides.length > 1 && (
@@ -313,20 +384,25 @@ export default function HeroCarousel() {
 
             {/* Dot Indicators (MD3: primary active pill, outline-variant inactive) */}
             {slides.length > 1 && (
-                <div className="mt-3 flex justify-center gap-1.5">
+                // the dots stay as small as they are; what takes the finger around them does not
+                <div className="-mb-3 flex justify-center">
                     {slides.map((_, index) => (
                         <button
                             key={index}
                             type="button"
                             onClick={() => goTo(index)}
                             aria-current={index === currentIndex ? "true" : undefined}
-                            className={`focus-ring h-2 rounded-full cursor-pointer transition-[width,background-color] duration-300 ease-md3-spatial-fast ${
-                                index === currentIndex
-                                    ? "w-6 bg-primary"
-                                    : "w-2 bg-outline-variant hover:bg-outline"
-                            }`}
+                            className="focus-ring group/dot flex h-8 min-w-6 cursor-pointer items-center justify-center rounded-full px-1"
                             aria-label={t("page.home.hero.goToSlide", { index: index + 1 })}
-                        />
+                        >
+                            <span
+                                className={`h-2 rounded-full transition-[width,background-color] duration-300 ease-md3-spatial-fast ${
+                                    index === currentIndex
+                                        ? "w-6 bg-primary"
+                                        : "w-2 bg-outline-variant group-hover/dot:bg-outline"
+                                }`}
+                            />
+                        </button>
                     ))}
                 </div>
             )}
@@ -339,6 +415,7 @@ export default function HeroCarousel() {
 function EventSlideContent({
     slide,
     isActive,
+    loadImages,
     assetSource,
     now,
     formatDate,
@@ -348,6 +425,7 @@ function EventSlideContent({
 }: {
     slide: EventSlide;
     isActive: boolean;
+    loadImages: boolean;
     assetSource: AssetSourceType;
     now: number;
     formatDate: (ts: number) => string;
@@ -375,28 +453,32 @@ function EventSlideContent({
     return (
         <Link href={`/events/${event.id}`} className="focus-ring block w-full h-full relative rounded-md3-xl">
             {/* Background */}
-            <Image
-                src={getEventBannerUrl(event.assetbundleName, assetSource)}
-                alt={event.name}
-                fill
-                className="object-cover"
-                unoptimized
-                loading={isActive ? "eager" : "lazy"}
-                fetchPriority={isActive ? "high" : undefined}
-            />
+            {loadImages && (
+                <Image
+                    src={getEventBannerUrl(event.assetbundleName, assetSource)}
+                    alt={event.name}
+                    fill
+                    className="object-cover"
+                    unoptimized
+                    loading={isActive ? "eager" : "lazy"}
+                    fetchPriority={isActive ? "high" : undefined}
+                />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-scrim/80 via-scrim/30 to-scrim/10" />
 
             {/* Event Logo (centered) */}
             <div className="absolute inset-0 flex items-center justify-center p-8 pb-16">
                 <div className="relative w-full h-full max-w-[400px] max-h-[120px] lg:max-h-[160px]">
-                    <Image
-                        src={getEventLogoUrl(event.assetbundleName, assetSource)}
-                        alt=""
-                        fill
-                        className="object-contain drop-shadow-xl"
-                        unoptimized
-                        loading="lazy"
-                    />
+                    {loadImages && (
+                        <Image
+                            src={getEventLogoUrl(event.assetbundleName, assetSource)}
+                            alt=""
+                            fill
+                            className="object-contain drop-shadow-xl"
+                            unoptimized
+                            loading="lazy"
+                        />
+                    )}
                 </div>
             </div>
 
@@ -436,8 +518,11 @@ function EventSlideContent({
 
                 {/* Progress percentage */}
                 {status === "ongoing" && (
-                    <div className="type-display-s type-emphasized text-white/90 select-none ml-4 shrink-0 drop-shadow-sm">
-                        {Math.floor(progressPercent)}<span className="type-title-l ml-0.5">%</span>
+                    <div className="ml-4 shrink-0 text-right">
+                        <div className="whitespace-nowrap type-label-l text-white/80">{formatRemainingTime(event.aggregateAt, now, t)}</div>
+                        <div className="type-display-s type-emphasized text-white/90 select-none drop-shadow-sm">
+                            {Math.floor(progressPercent)}<span className="type-title-l ml-0.5">%</span>
+                        </div>
                     </div>
                 )}
             </div>
@@ -460,6 +545,7 @@ function EventSlideContent({
 function GachaSlideContent({
     slide,
     isActive,
+    loadImages,
     assetSource,
     now,
     formatRemaining,
@@ -468,6 +554,7 @@ function GachaSlideContent({
 }: {
     slide: GachaSlide;
     isActive: boolean;
+    loadImages: boolean;
     assetSource: AssetSourceType;
     now: number;
     formatRemaining: (endTs: number) => string;
@@ -493,15 +580,17 @@ function GachaSlideContent({
         <Link href={`/gacha/${gacha.id}`} className="focus-ring block w-full h-full relative rounded-md3-xl">
             {/* Background: pickup card full art */}
             {pickupBgUrl ? (
-                <Image
-                    src={pickupBgUrl}
-                    alt={gacha.name}
-                    fill
-                    className="object-cover object-top"
-                    unoptimized
-                    loading={isActive ? "eager" : "lazy"}
-                    fetchPriority={isActive ? "high" : undefined}
-                />
+                loadImages && (
+                    <Image
+                        src={pickupBgUrl}
+                        alt={gacha.name}
+                        fill
+                        className="object-cover object-top"
+                        unoptimized
+                        loading={isActive ? "eager" : "lazy"}
+                        fetchPriority={isActive ? "high" : undefined}
+                    />
+                )
             ) : (
                 <div className="absolute inset-0 bg-tertiary-container" />
             )}
@@ -510,14 +599,16 @@ function GachaSlideContent({
             {/* Gacha Logo (centered) */}
             <div className="absolute inset-0 flex items-center justify-center p-8 pb-16">
                 <div className="relative w-full h-full max-w-[360px] max-h-[100px] lg:max-h-[140px]">
-                    <Image
-                        src={getGachaLogoUrl(gacha.assetbundleName, assetSource)}
-                        alt=""
-                        fill
-                        className="object-contain drop-shadow-xl"
-                        unoptimized
-                        loading="lazy"
-                    />
+                    {loadImages && (
+                        <Image
+                            src={getGachaLogoUrl(gacha.assetbundleName, assetSource)}
+                            alt=""
+                            fill
+                            className="object-contain drop-shadow-xl"
+                            unoptimized
+                            loading="lazy"
+                        />
+                    )}
                 </div>
             </div>
 
@@ -548,12 +639,14 @@ function GachaSlideContent({
 function BirthdaySlideContent({
     slide,
     isActive,
+    loadImages,
     assetSource,
     formatDate,
     t,
 }: {
     slide: BirthdaySlide;
     isActive: boolean;
+    loadImages: boolean;
     assetSource: AssetSourceType;
     formatDate: (ts: number) => string;
     t: ReturnType<typeof useI18n>["t"];
@@ -576,15 +669,17 @@ function BirthdaySlideContent({
             {/* Background */}
             {cardImageUrl ? (
                 <>
-                    <Image
-                        src={cardImageUrl}
-                        alt={birthday.name}
-                        fill
-                        className="object-cover object-top"
-                        unoptimized
-                        loading={isActive ? "eager" : "lazy"}
-                        fetchPriority={isActive ? "high" : undefined}
-                    />
+                    {loadImages && (
+                        <Image
+                            src={cardImageUrl}
+                            alt={birthday.name}
+                            fill
+                            className="object-cover object-top"
+                            unoptimized
+                            loading={isActive ? "eager" : "lazy"}
+                            fetchPriority={isActive ? "high" : undefined}
+                        />
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-r from-scrim/70 via-scrim/40 to-transparent" />
                 </>
             ) : (

@@ -1,7 +1,7 @@
 "use client";
 import React, { useId } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion, type PanInfo, useDragControls } from "framer-motion";
 import { useI18n } from "@/contexts/I18nContext";
 import { md3EffectsDefault, md3SpatialDefault, reducedMotionFade } from "@/lib/motion";
 import { cn, withOverrides } from "./cn";
@@ -33,6 +33,7 @@ export function BottomSheet({ isOpen, onClose, title, headerActions, children, f
     const reduced = useReducedMotion();
     const titleId = useId();
     const { mounted, close, overlayRef, overlayContext, onFocusCapture } = useOverlay(isOpen, onClose, { syncHistory });
+    const dragControls = useDragControls();
     if (!mounted) return null;
 
     const onDragEnd = (_: unknown, info: PanInfo) => {
@@ -45,7 +46,7 @@ export function BottomSheet({ isOpen, onClose, title, headerActions, children, f
             {isOpen && (
                 <div className="fixed inset-0 z-[200] isolate flex items-end justify-center">
                     <motion.div
-                        className="absolute inset-0 bg-scrim/32"
+                        className="absolute inset-0 touch-none bg-scrim/32"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
@@ -68,15 +69,21 @@ export function BottomSheet({ isOpen, onClose, title, headerActions, children, f
                         exit={reduced ? { opacity: 0 } : { y: "100%" }}
                         transition={reduced ? reducedMotionFade : md3SpatialDefault}
                         drag={reduced ? false : "y"}
+                        dragListener={false}
+                        dragControls={dragControls}
                         dragConstraints={{ top: 0, bottom: 0 }}
                         dragElastic={{ top: 0, bottom: 0.6 }}
                         onDragEnd={onDragEnd}
                     >
-                        <div className="flex shrink-0 cursor-grab justify-center py-4 active:cursor-grabbing" aria-label={t("common.md3.dragHandle")}>
+                        <div
+                            className="flex shrink-0 cursor-grab touch-none justify-center py-4 active:cursor-grabbing"
+                            onPointerDown={(event) => dragControls.start(event)}
+                            aria-label={t("common.md3.dragHandle")}
+                        >
                             <span className="h-1 w-8 rounded-full bg-on-surface-variant/40" />
                         </div>
                         {(title || headerActions) && (
-                            <div className="flex shrink-0 items-center gap-2 px-6 pb-2">
+                            <div className="flex shrink-0 touch-none items-center gap-2 px-6 pb-2" onPointerDown={(event) => dragControls.start(event)}>
                                 {title && (
                                     <h2 id={titleId} className="flex-1 type-title-l">
                                         {title}
@@ -87,7 +94,6 @@ export function BottomSheet({ isOpen, onClose, title, headerActions, children, f
                         )}
                         <div
                             className={withOverrides("min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]", bodyClassName)}
-                            onPointerDownCapture={(e) => e.stopPropagation()}
                         >
                             {children}
                         </div>
@@ -138,7 +144,7 @@ export function SideSheet({
             {isOpen && (
                 <div className={cn("fixed inset-0 z-[200] isolate flex", floating && "p-3", side === "right" ? "justify-end" : "justify-start")}>
                     <motion.div
-                        className="absolute inset-0 bg-scrim/32"
+                        className="absolute inset-0 touch-none bg-scrim/32"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}

@@ -3,6 +3,7 @@ import VirtualLiveItem from "./VirtualLiveItem";
 import { IVirtualLiveInfo } from "@/types/virtualLive";
 import { useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { EmptyState } from "@/components/md3";
 import { mdMusicNote } from "@/components/md3/icons";
 
@@ -42,7 +43,7 @@ export default function VirtualLiveGrid({ virtualLives, isLoading = false }: Vir
 
     // Empty state
     if (virtualLives.length === 0) {
-        return <EmptyState icon={mdMusicNote} title={t("page.live.noResult")} description={t("page.live.noResultHint")} />;
+        return <EmptyState icon={mdMusicNote} title={t("page.live.noResult")} description={t("page.live.noResultHint")} action={<ResetFiltersButton />} />;
     }
 
     return (

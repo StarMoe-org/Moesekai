@@ -23,6 +23,8 @@ export default function UpcomingLiveTab() {
     const [virtualLives, setVirtualLives] = useState<IVirtualLiveInfo[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    /** Counts the loads: a retry is another one. */
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         async function fetchData() {
@@ -39,7 +41,7 @@ export default function UpcomingLiveTab() {
             }
         }
         fetchData();
-    }, [t]);
+    }, [t, attempt]);
 
     // Find upcoming or ongoing virtual lives
     const displayLives = useMemo(() => {
@@ -95,7 +97,11 @@ export default function UpcomingLiveTab() {
 
     if (error) {
         return (
-            <ErrorState title={t("page.home.upcomingLive.loadFailedTitle")} message={error} />
+            <ErrorState
+                title={t("page.home.upcomingLive.loadFailedTitle")}
+                retryLabel={t("common.action.retry")}
+                onRetry={() => setAttempt((count) => count + 1)}
+            />
         );
     }
 

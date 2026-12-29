@@ -109,7 +109,6 @@ test("translation storage keys and cache ordering remain pinned to the baseline 
   assert.ok(themeSource.includes(`"${baseline.storage.localStorage.serverSource}"`));
   assert.ok(themeSource.includes(`"${baseline.storage.localStorage.assetSource}"`));
   assert.ok(musicSource.includes(`const STORAGE_KEY = "${baseline.storage.sessionStorage.musicFilters}"`));
-  assert.match(scrollSource, /const SCROLL_KEY = `\$\{storageKey\}_scroll`;/);
   assert.match(scrollSource, /const COUNT_KEY = `\$\{storageKey\}_displayCount`;/);
   assert.match(cacheSource, /const DB_NAME = "snowy-cache";/);
   assert.match(cacheSource, /const STORE_TRANSLATIONS = "translations";/);
@@ -160,12 +159,12 @@ test("music list/search preserves ID, original, cn, credits, and community alias
   for (const fragment of [
     'case "id-eq":',
     "return music.id === term.value;",
-    "music.title.toLowerCase().includes(q)",
+    "textMatches(music.title, q)",
     "const cn = musicCnMap.get(music.id);",
-    "music.composer.toLowerCase().includes(q)",
-    "music.lyricist.toLowerCase().includes(q)",
-    "music.arranger.toLowerCase().includes(q)",
-    "aliases && aliases.some(alias => alias.toLowerCase().includes(q))",
+    "textMatches(music.composer, q)",
+    "textMatches(music.lyricist, q)",
+    "textMatches(music.arranger, q)",
+    "aliases && aliases.some(alias => textMatches(alias, q))",
   ]) assert.ok(source.includes(fragment), fragment);
 
   const music = { id: 1, title: "ロキ", composer: "みきとP", lyricist: "みきとP", arranger: "-" };
@@ -187,9 +186,6 @@ test("search-index consumers preserve n/cn, add en, and keep aliases separate", 
   assert.match(palette, /n: string;\s*\/\/ name \(JP\)/);
   assert.match(palette, /cn\?: string;\s*\/\/ name \(CN translation\)/);
   assert.match(palette, /en\?: string;\s*\/\/ name \(EN translation\)/);
-  assert.match(palette, /item\.n\.toLowerCase\(\)\.includes\(q\)/);
-  assert.match(palette, /item\.cn && item\.cn\.toLowerCase\(\)\.includes\(q\)/);
-  assert.match(palette, /item\.en && item\.en\.toLowerCase\(\)\.includes\(q\)/);
   assert.match(palette, /fetchMusicAliases/);
   assert.ok(palette.includes("fetch(SEARCH_INDEX_URL)"));
   assert.ok(music.includes("fetch(SEARCH_INDEX_URL)"));

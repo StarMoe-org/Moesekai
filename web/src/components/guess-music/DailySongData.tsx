@@ -5,7 +5,8 @@ import { useI18n } from "@/contexts/I18nContext";
 import { fetchMasterDataForServer } from "@/lib/fetch";
 import { loadTranslations, type TranslationData } from "@/lib/translations";
 import { fetchMusicAliases } from "@/lib/musicAliases";
-import { buildSongIndex, type SongIndex, type SongSearchEntry } from "@/lib/guess-music/answer";
+import { buildSongIndexSliced, type SongIndex, type SongSearchEntry } from "@/lib/guess-music/answer";
+import { mapInSlices } from "@/lib/guess-music/slices";
 import type { IMusicInfo } from "@/types/music";
 
 /**
@@ -34,13 +35,15 @@ export function useDailySongData(): { data: DailySongData | null; error: boolean
             // Pinyin and romaji are a bonus: without their module the songs are still found by everything else.
             import("@/lib/guess-music/readings").catch(() => null),
         ])
-            .then(([musics, translations, aliases, readings]) => {
+            .then(async ([musics, translations, aliases, readings]) => {
                 if (cancelled) return;
                 const now = Date.now();
                 const titles = translations?.music?.title ?? {};
                 const captions = translations?.music?.vocalCaption ?? {};
                 const released = musics.filter((music) => music && music.id > 0 && music.title && music.publishedAt <= now);
-                const entries: SongSearchEntry[] = released.map((music) => {
+                // Readings (pinyin) and the index take hundreds of ms on a phone: build them in
+                // slices so the page stays responsive, and publish only the finished index.
+                const entries: SongSearchEntry[] = await mapInSlices(released, (music) => {
                     const entry: SongSearchEntry = {
                         id: music.id,
                         title: music.title,
@@ -50,8 +53,11 @@ export function useDailySongData(): { data: DailySongData | null; error: boolean
                     };
                     return readings ? readings.withReadings(entry) : entry;
                 });
+                if (cancelled) return;
+                const index = await buildSongIndexSliced(entries, { romanize: readings?.romanizeQuery });
+                if (cancelled) return;
                 setData({
-                    index: buildSongIndex(entries, { romanize: readings?.romanizeQuery }),
+                    index,
                     // Every song, released or not: a reveal always finds its jacket.
                     musics: new Map(musics.map((music) => [music.id, music])),
                     localizedTitle: (title) => titles[title] ?? "",

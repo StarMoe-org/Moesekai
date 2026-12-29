@@ -46,6 +46,7 @@ globalThis.requestAnimationFrame = window.requestAnimationFrame = (callback) => 
 globalThis.cancelAnimationFrame = window.cancelAnimationFrame = (id) => frames.delete(id);
 globalThis.CSS = { escape: String };
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+window.Element.prototype.scrollIntoView = () => {}; // jsdom lays nothing out
 const React = require("react");
 const { act } = React;
 const { createRoot } = require("react-dom/client");
@@ -54,17 +55,18 @@ let wide = true;
 let selected = "21";
 const noop = () => {};
 const motionDiv = React.forwardRef(function MotionDiv({ children, ...props }, ref) {
-    for (const key of ["initial", "animate", "exit", "transition", "drag", "dragConstraints", "dragElastic", "onDragEnd"]) delete props[key];
+    for (const key of ["initial", "animate", "exit", "transition", "layout", "drag", "dragConstraints", "dragElastic", "onDragEnd"]) delete props[key];
     return h("div", { ...props, ref }, children);
 });
 const mocks = {
     "next/navigation": { usePathname: () => "/" },
-    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: motionDiv }, useReducedMotion: () => true },
+    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: motionDiv }, useReducedMotion: () => true, useDragControls: () => ({ start() {} }) },
     "@/contexts/I18nContext": { useI18n: () => ({ t: (key, values) => values?.name ? `${key}: ${values.name}` : key, locale: "en-US", setLocale: noop }) },
     "@/contexts/ThemeContext": { CHAR_COLORS: { 21: "#33ccbb", 22: "#ffee11" }, useTheme: () => ({ themeCharId: selected, setThemeCharacter: (id) => { selected = id; }, colorSchemePreference: "system", serverSource: "tw", assetSource: "main" }) },
     "@/contexts/MasterDataContext": { useMasterData: () => ({ cloudVersion: "1", localVersion: "1", forceRefreshData: noop }) },
     "@/hooks/useMediaQuery": { useMediaQuery: () => wide },
     "@/lib/assets": { MOE_LOGO_URL: "/logo.svg", getCharacterIconUrl: (id) => `/characters/${id}.png` },
+    "@/components/brand/BrandLogo": { BrandLogo: ({ alt }) => h("img", { alt: alt || "Moesekai" }) },
     "@/lib/ads": { ADS_SETTINGS_VISIBLE: false },
     "@/types/types": { UNIT_DATA: [{ id: "vs", charIds: [21, 22] }], UNIT_ID_LABEL_KEYS: { vs: "unit.vs" } },
     "@/lib/i18n": { getCharacterName: (_t, id) => `Character ${id}`, SUPPORTED_UI_LOCALES: ["en-US", "ja-JP"], UI_LOCALE_LABELS: { "en-US": "English", "ja-JP": "日本語" } },
@@ -265,6 +267,7 @@ test("home shortcuts lead with the deck and score tools and keep hide/order choi
     const saved = JSON.parse(window.localStorage.getItem("home_shortcuts"));
     assert.deepEqual(saved.hidden, ["deckComparator"]);
     assert.deepEqual(saved.order.slice(0, 3), ["deckComparator", "deckRecommend", "scoreControl"]);
+    assert.equal(document.activeElement?.getAttribute("aria-label"), "common.action.moveDown: page.home.shortcuts.deckRecommend", "the keyboard goes along with the row");
     assert.deepEqual(homeShortcuts().slice(0, 3), ["deckRecommend", "scoreControl", "cards"]);
     await act(async () => root.unmount());
     root = undefined;
@@ -340,6 +343,19 @@ test("settings: five tabs, plain language labels and stable server codes remain 
     assert.match(document.querySelector('[role="dialog"]').textContent, /settings.refresh.idle/);
     await click([...document.querySelectorAll('[role="tab"]')].find((node) => node.textContent.includes("settings.sections.content")));
     assert.match(document.querySelector('[role="dialog"]').textContent, /settings.translation.label/);
+    await click([...document.querySelectorAll('[role="tab"]')].find((node) => node.textContent.includes("settings.sections.experimental")));
+    const experimentalText = document.querySelector('[role="dialog"]').textContent;
+    assert.doesNotMatch(experimentalText, /settings\.experimental\.notice/);
+    for (const key of [
+        "settings.experimental.costume3d.unrestrictedLabel",
+        "settings.experimental.costume3d.unrestrictedDescription",
+        "settings.experimental.storyLive2d.antialiasingLabel",
+        "settings.experimental.storyLive2d.antialiasingDescription",
+        "settings.experimental.storyLive2d.highFpsLabel",
+        "settings.experimental.storyLive2d.highFpsDescription",
+    ]) {
+        assert.ok(experimentalText.includes(key), `experimental tab renders ${key}`);
+    }
 });
 
 test("navigation: compact sizes, touch target, active state and keyboard index survive", async () => {

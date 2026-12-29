@@ -101,7 +101,7 @@ export function useImageUrlActions({
         setSaveClickCount((prev) => prev + 1);
 
         try {
-            await saveImageFromUrl(imageUrl, fileName);
+            if (!(await saveImageFromUrl(imageUrl, fileName))) return;
             setSaveSuccess(true);
             if (saveResetTimerRef.current) {
                 window.clearTimeout(saveResetTimerRef.current);

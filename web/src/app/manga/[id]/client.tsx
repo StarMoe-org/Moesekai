@@ -1,7 +1,7 @@
 "use client";
-import { useState, useEffect, useMemo } from "react";
+import { useCallback, useState, useEffect, useMemo } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "@/components/LocalizedLink";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import { useI18n } from "@/contexts/I18nContext";
@@ -11,14 +11,18 @@ import ExternalLink from "@/components/ExternalLink";
 import { IMangaItem, IMangaData } from "@/types/manga";
 import { getMangaImageUrl } from "@/lib/assets";
 import { fetchMangaData } from "@/lib/fetch";
+import { localizePathForBrowser } from "@/lib/localized-path";
+import { isEditableEventTarget } from "@/lib/shortcuts";
 import { md3EffectsFast, md3SpatialFast } from "@/lib/motion";
 import { Button, Card, EmptyState, Fab, Icon, IconButton, LoadingState, PageContainer, SectionCard, SideSheet, Surface, buttonClassName } from "@/components/md3";
+import { isModalOpen } from "@/components/md3/useOverlay";
 import { mdArrowBack, mdArrowForward, mdAutoStories, mdChevronLeft, mdChevronRight, mdClose, mdInfo, mdMenu, mdMenuBook, mdOpenInNew } from "@/components/md3/icons";
 
 // ==================== Component ====================
 
 export default function MangaDetailClient() {
     const params = useParams();
+    const router = useRouter();
     const mangaId = Number(params.id);
     const mangaIdLabel = Number.isFinite(mangaId) ? String(mangaId) : String(params.id ?? "");
     const { setDetailName } = useBreadcrumb();
@@ -80,25 +84,36 @@ export default function MangaDetailClient() {
     // Keyboard navigation: ← prev, → next
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            // Skip if user is typing in an input
-            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-            if (e.key === "ArrowLeft" && prevManga) {
-                window.location.href = `/manga/${prevManga.id}`;
-            } else if (e.key === "ArrowRight" && nextManga) {
-                window.location.href = `/manga/${nextManga.id}`;
-            }
+            // Alt + an arrow is the browser's own Back; a field or a sheet on top has its own use for them.
+            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isEditableEventTarget(e.target) || isModalOpen()) return;
+            const target = e.key === "ArrowLeft" ? prevManga : e.key === "ArrowRight" ? nextManga : null;
+            if (!target) return;
+            e.preventDefault();
+            router.push(localizePathForBrowser(`/manga/${target.id}`));
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [prevManga, nextManga]);
+    }, [prevManga, nextManga, router]);
 
     // Handle jump to episode
     const handleJump = () => {
         const num = parseInt(jumpInput.trim(), 10);
         if (!isNaN(num) && num > 0) {
-            window.location.href = `/manga/${num}`;
+            router.push(localizePathForBrowser(`/manga/${num}`));
         }
     };
+
+    // The back-to-top button goes above the group of buttons, however tall it is at the moment.
+    const floatRef = useCallback((group: HTMLDivElement | null) => {
+        if (!group) return;
+        const { style } = document.documentElement;
+        const observer = new ResizeObserver(() => style.setProperty("--bottom-bar-height", `${group.offsetHeight + 16}px`));
+        observer.observe(group);
+        return () => {
+            observer.disconnect();
+            style.removeProperty("--bottom-bar-height");
+        };
+    }, []);
 
     if (isLoading) {
         return (
@@ -278,7 +293,7 @@ export default function MangaDetailClient() {
             </PageContainer>
 
             {/* Floating actions: bilingual panel + flip navigation */}
-            <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-3">
+            <div ref={floatRef} className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex flex-col items-end gap-3 sm:bottom-6 sm:right-6">
                 {/* Expanded Quick Navigation Card */}
                 <AnimatePresence>
                     {isFloatMenuOpen && (

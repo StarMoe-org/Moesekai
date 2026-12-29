@@ -40,6 +40,7 @@ export default function EventItem({ event, isSpoiler, basePath = "/events", unit
         month: "short",
         day: "numeric",
     });
+    const formatDay = (timestamp: number) => formatLocaleDate(timestamp, { year: "numeric", month: "2-digit", day: "2-digit" });
 
     return (
         <Card href={`${basePath}/${event.id}`} variant="elevated" className="group h-full" data-shortcut-item="true">
@@ -115,6 +116,7 @@ export default function EventItem({ event, isSpoiler, basePath = "/events", unit
                 </h3>
 
                 {/* Date Range */}
+                <p className="type-label-m tabular-nums text-on-surface-variant sm:hidden">{formatDay(event.startAt)} ~ {formatDay(event.aggregateAt)}</p>
                 <div className="type-label-m text-on-surface-variant hidden sm:block">
                     <div className="flex items-center gap-1">
                         <Icon path={mdCalendarMonth} size={14} />

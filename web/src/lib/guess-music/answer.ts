@@ -15,6 +15,8 @@
  * adds the key, and the index carries how to read a typed query).
  */
 
+import { mapInSlices } from "./slices.ts";
+
 export type MatchKind = "title" | "localized" | "pronunciation" | "romaji" | "alias" | "pinyin" | "initials";
 
 /** Pinyin of one of a song's Chinese names. */
@@ -91,8 +93,16 @@ const STRIPPED = /[\p{P}\p{S}\p{Z}\p{Cc}\p{Cf}\s]/gu;
 const LATIN_MARKS = /[\u0300-\u036f]/g;
 const DIGITS_ONLY = /^\d+$/;
 
+// normalizeAnswer is pure and the index build calls it for the same titles and
+// aliases many times over (merging alias sources, pinyin, the index itself).
+const NORMALIZED = new Map<string, string>();
+const NORMALIZED_LIMIT = 100_000;
+
 export function normalizeAnswer(input: string): string {
-    const folded = (input ?? "")
+    const source = input ?? "";
+    const cached = NORMALIZED.get(source);
+    if (cached !== undefined) return cached;
+    const folded = source
         .normalize("NFKC")
         .toLowerCase()
         .normalize("NFD")
@@ -109,7 +119,10 @@ export function normalizeAnswer(input: string): string {
             out += char;
         }
     }
-    return out.replace(STRIPPED, "");
+    const normalized = out.replace(STRIPPED, "");
+    if (NORMALIZED.size >= NORMALIZED_LIMIT) NORMALIZED.clear();
+    NORMALIZED.set(source, normalized);
+    return normalized;
 }
 
 /** Haruki aliases include music ids such as "01"; those never name a song. */
@@ -123,35 +136,43 @@ export function isAcceptedAliasKey(key: string): boolean {
 }
 
 export function buildSongIndex(entries: readonly SongSearchEntry[], options: { romanize?: Romanize } = {}): SongIndex {
-    const songs: IndexedSong[] = [];
+    return assembleSongIndex(entries.map((entry) => indexSong(entry, options)), options);
+}
+
+/** buildSongIndex in time slices (see slices.ts), for pages that build it while the player waits. */
+export async function buildSongIndexSliced(entries: readonly SongSearchEntry[], options: { romanize?: Romanize } = {}): Promise<SongIndex> {
+    return assembleSongIndex(await mapInSlices(entries, (entry) => indexSong(entry, options)), options);
+}
+
+function assembleSongIndex(songs: IndexedSong[], options: { romanize?: Romanize }): SongIndex {
     const byId = new Map<number, IndexedSong>();
-    for (const entry of entries) {
-        const keys: IndexedKey[] = [];
-        const seen = new Set<string>();
-        const add = (text: string | undefined, kind: MatchKind, spelled = text, source?: PinyinName["source"]) => {
-            if (!text || !spelled) return;
-            const key = normalizeAnswer(spelled);
-            // Romaji keys meet the romanized query, not the query itself: they dedupe among themselves.
-            const seenAs = kind === "romaji" ? `romaji:${key}` : key;
-            if (!key || seen.has(seenAs)) return;
-            if (kind !== "title" && kind !== "localized" && kind !== "pronunciation" && isNumericKey(key)) return;
-            seen.add(seenAs);
-            keys.push(source ? { key, kind, text, source } : { key, kind, text });
-        };
-        add(entry.title, "title");
-        add(entry.localizedTitle, "localized");
-        add(entry.pronunciation, "pronunciation");
-        if (options.romanize) add(entry.pronunciation, "romaji", entry.romaji);
-        for (const alias of entry.aliases ?? []) add(alias, "alias");
-        for (const name of entry.pinyin ?? []) {
-            for (const spelling of name.spellings) add(name.text, "pinyin", spelling, name.source);
-        }
-        for (const name of entry.pinyin ?? []) add(name.text, "initials", name.initials, name.source);
-        const song: IndexedSong = { entry, titleKey: normalizeAnswer(entry.title) || `#${entry.id}`, keys };
-        songs.push(song);
-        byId.set(entry.id, song);
-    }
+    for (const song of songs) byId.set(song.entry.id, song);
     return options.romanize ? { songs, byId, romanize: options.romanize } : { songs, byId };
+}
+
+function indexSong(entry: SongSearchEntry, options: { romanize?: Romanize }): IndexedSong {
+    const keys: IndexedKey[] = [];
+    const seen = new Set<string>();
+    const add = (text: string | undefined, kind: MatchKind, spelled = text, source?: PinyinName["source"]) => {
+        if (!text || !spelled) return;
+        const key = normalizeAnswer(spelled);
+        // Romaji keys meet the romanized query, not the query itself: they dedupe among themselves.
+        const seenAs = kind === "romaji" ? `romaji:${key}` : key;
+        if (!key || seen.has(seenAs)) return;
+        if (kind !== "title" && kind !== "localized" && kind !== "pronunciation" && isNumericKey(key)) return;
+        seen.add(seenAs);
+        keys.push(source ? { key, kind, text, source } : { key, kind, text });
+    };
+    add(entry.title, "title");
+    add(entry.localizedTitle, "localized");
+    add(entry.pronunciation, "pronunciation");
+    if (options.romanize) add(entry.pronunciation, "romaji", entry.romaji);
+    for (const alias of entry.aliases ?? []) add(alias, "alias");
+    for (const name of entry.pinyin ?? []) {
+        for (const spelling of name.spellings) add(name.text, "pinyin", spelling, name.source);
+    }
+    for (const name of entry.pinyin ?? []) add(name.text, "initials", name.initials, name.source);
+    return { entry, titleKey: normalizeAnswer(entry.title) || `#${entry.id}`, keys };
 }
 
 /** The query to compare a key of this kind with: romaji keys take the query romanized. */

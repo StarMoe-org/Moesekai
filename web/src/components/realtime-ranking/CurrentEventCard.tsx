@@ -133,3 +133,8 @@ export default function CurrentEventCard({ event, assetSource, themeColor }: Cur
         </Link>
     );
 }
+
+/** The card's box (h-32 md:h-36 + mb-6) while the current event is not known yet. */
+export function CurrentEventCardSkeleton() {
+    return <div aria-hidden="true" className="mb-6 h-32 rounded-md3-lg bg-surface-card shadow-elev-1 md:h-36" />;
+}

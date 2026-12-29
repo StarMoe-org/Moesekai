@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { fetchEventList } from "@/lib/prediction-api";
 import { fetchRealtimeRankingEvents } from "@/lib/realtime-ranking-api";
@@ -19,6 +19,18 @@ interface SnapshotEventInfo {
     endAt: number;
 }
 
+interface EventLookup {
+    region: RealtimeRankingRegion;
+    eventListResult: EventListItem[];
+    masterEvents: IEventInfo[];
+}
+
+export interface CurrentEventState {
+    event: IEventInfo | null;
+    /** The region's lookups have not answered yet: the card's slot stays reserved meanwhile. */
+    pending: boolean;
+}
+
 /**
  * Resolves the current event (name / cover / schedule) for the cover-progress
  * card, mirroring the legacy /realtime-ranking behaviour:
@@ -27,25 +39,47 @@ interface SnapshotEventInfo {
  *  - the live snapshot timestamps take precedence when they match.
  * Falls back to a snapshot-derived placeholder event when lookups fail.
  * Nothing is looked up while `enabled` is false (the region is not settled yet).
+ *
+ * The lookups run again when the snapshot's event changes, but an answer to an earlier lookup
+ * for the same region is never thrown away: the event is derived from the latest answer and
+ * the latest snapshot. (Discarding it made the card wait for a second round of requests when
+ * the first snapshot landed mid-lookup, and then appear above an already rendered list.)
  */
 export function useCurrentEvent(
     region: RealtimeRankingRegion,
     snapshot: SnapshotEventInfo | null,
     enabled: boolean,
-): IEventInfo | null {
+): CurrentEventState {
     const { t } = useI18n();
-    const [currentEvent, setCurrentEvent] = useState<IEventInfo | null>(null);
+    const [lookup, setLookup] = useState<EventLookup | null>(null);
+    const lookupsStarted = useRef(0);
+    const lookupApplied = useRef(0);
 
-    // Effect deps below cover the event identity / schedule; the snapshot object
-    // identity changes every poll but these primitives stay stable, so we capture
-    // them directly instead of holding a render-mutated ref.
+    // The snapshot object identity changes every poll but these primitives stay stable.
     const eventId = snapshot?.eventId;
     const startAt = snapshot?.startAt;
     const endAt = snapshot?.endAt;
 
     useEffect(() => {
         if (!enabled) return;
-        let cancelled = false;
+        const seq = ++lookupsStarted.current;
+        void Promise.all([
+            (region === "cn" || region === "jp"
+                ? fetchEventList(region)
+                : Promise.resolve([] as EventListItem[])
+            ).catch(() => [] as EventListItem[]),
+            fetchRealtimeRankingEvents(region).catch(() => [] as IEventInfo[]),
+        ]).then(([eventListResult, masterEvents]) => {
+            // An answer to a later lookup is already in.
+            if (seq <= lookupApplied.current) return;
+            lookupApplied.current = seq;
+            setLookup({ region, eventListResult, masterEvents });
+        });
+        // eventId: look up again when the live event changes (a new event started while the page is open).
+    }, [enabled, region, eventId]);
+
+    const currentEvent = useMemo<IEventInfo | null>(() => {
+        if (!lookup || lookup.region !== region) return null;
 
         const snapshotEvent: SnapshotEventInfo | null =
             eventId != null && startAt != null && endAt != null
@@ -74,77 +108,55 @@ export function useCurrentEvent(
             };
         };
 
-        async function loadCurrentEvent() {
-            try {
-                const [eventListResult, masterEvents] = await Promise.all([
-                    (region === "cn" || region === "jp"
-                        ? fetchEventList(region)
-                        : Promise.resolve([] as EventListItem[])
-                    ).catch(() => [] as EventListItem[]),
-                    fetchRealtimeRankingEvents(region).catch(() => [] as IEventInfo[]),
-                ]);
+        try {
+            const { eventListResult, masterEvents } = lookup;
 
-                if (cancelled) return;
+            const activeEvent = [...eventListResult]
+                .sort((a, b) => a.id - b.id)
+                .find((event) => event.is_active);
 
-                const activeEvent = [...eventListResult]
-                    .sort((a, b) => a.id - b.id)
-                    .find((event) => event.is_active);
+            const resolvedId = activeEvent?.id ?? snapshotEvent?.eventId;
+            if (!resolvedId) return null;
 
-                const resolvedId = activeEvent?.id ?? snapshotEvent?.eventId;
-                if (!resolvedId) {
-                    setCurrentEvent(null);
-                    return;
-                }
+            const matched = masterEvents.find((event) => event.id === resolvedId);
 
-                const matched = masterEvents.find((event) => event.id === resolvedId);
+            const s = snapshotEvent?.eventId === resolvedId
+                ? snapshotEvent.startAt
+                : activeEvent?.start_at
+                    ? toMs(activeEvent.start_at)
+                    : matched?.startAt;
+            const e = snapshotEvent?.eventId === resolvedId
+                ? snapshotEvent.endAt
+                : activeEvent?.end_at
+                    ? toMs(activeEvent.end_at)
+                    : matched?.aggregateAt;
 
-                const s = snapshotEvent?.eventId === resolvedId
-                    ? snapshotEvent.startAt
-                    : activeEvent?.start_at
-                        ? toMs(activeEvent.start_at)
-                        : matched?.startAt;
-                const e = snapshotEvent?.eventId === resolvedId
-                    ? snapshotEvent.endAt
-                    : activeEvent?.end_at
-                        ? toMs(activeEvent.end_at)
-                        : matched?.aggregateAt;
+            const start = s || 0;
+            const end = e || 0;
 
-                const start = s || 0;
-                const end = e || 0;
-
-                const correctedEvent: IEventInfo = {
-                    id: resolvedId,
-                    name: matched?.name || activeEvent?.name || t("page.realtimeRanking.eventFallback", { id: resolvedId }),
-                    eventType: matched?.eventType || "marathon",
-                    assetbundleName: matched?.assetbundleName || "",
-                    bgmAssetbundleName: matched?.bgmAssetbundleName || "",
-                    eventOnlyComponentDisplayStartAt: start,
-                    startAt: start,
-                    aggregateAt: end,
-                    rankingAnnounceAt: end,
-                    distributionStartAt: end,
-                    eventOnlyComponentDisplayEndAt: end,
-                    closedAt: end,
-                    distributionEndAt: end,
-                    virtualLiveId: matched?.virtualLiveId || 0,
-                    unit: matched?.unit || "",
-                    isCountLeaderCharacterPlay: matched?.isCountLeaderCharacterPlay || false,
-                };
-
-                setCurrentEvent(correctedEvent);
-            } catch {
-                if (!cancelled) {
-                    setCurrentEvent(buildFromSnapshot(snapshotEvent));
-                }
-            }
+            return {
+                id: resolvedId,
+                name: matched?.name || activeEvent?.name || t("page.realtimeRanking.eventFallback", { id: resolvedId }),
+                eventType: matched?.eventType || "marathon",
+                assetbundleName: matched?.assetbundleName || "",
+                bgmAssetbundleName: matched?.bgmAssetbundleName || "",
+                eventOnlyComponentDisplayStartAt: start,
+                startAt: start,
+                aggregateAt: end,
+                rankingAnnounceAt: end,
+                distributionStartAt: end,
+                eventOnlyComponentDisplayEndAt: end,
+                closedAt: end,
+                distributionEndAt: end,
+                virtualLiveId: matched?.virtualLiveId || 0,
+                unit: matched?.unit || "",
+                isCountLeaderCharacterPlay: matched?.isCountLeaderCharacterPlay || false,
+            };
+        } catch {
+            // e.g. an event list that is not an array
+            return buildFromSnapshot(snapshotEvent);
         }
+    }, [lookup, region, eventId, startAt, endAt, t]);
 
-        void loadCurrentEvent();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [enabled, region, eventId, startAt, endAt, t]);
-
-    return currentEvent;
+    return { event: currentEvent, pending: !enabled || lookup?.region !== region };
 }

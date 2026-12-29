@@ -16,6 +16,7 @@ import {
     ISkillInfo,
     SupportUnit,
 } from "@/types/types";
+import { LoadMore } from "@/components/md3";
 import { ICardSupply } from "@/hooks/useCardSupplyType";
 import { useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import { TranslatedText } from "@/components/common/TranslatedText";
@@ -25,6 +26,11 @@ import { fetchMasterDataForServer, type ServerSourceType } from "@/lib/fetch";
 import { getCardSkillTypes } from "@/lib/skill";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import { parseSearchQuery, matchExpr, type SearchTerm, type SearchExpr } from "@/lib/searchQuery";
+import { textMatches } from "@/lib/search-match";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
+
+/** Cards shown at first, and added each time one gets near the end. */
+const POOL_PAGE = 60;
 
 export interface CardSelectorModalProps {
     isOpen: boolean;
@@ -181,18 +187,19 @@ export default function CardSelectorModal({
     );
 
     // Search term matcher
+    const matchesCharacter = useCharacterMatcher();
     const matchCardTerm = useCallback(
         (term: SearchTerm, card: ICardInfo & { cardSupplyType: string }): boolean => {
             switch (term.kind) {
                 case "text": {
                     const q = term.value.toLowerCase().trim();
                     if (!q) return true;
-                    if (card.prefix?.toLowerCase().includes(q)) return true;
+                    if (textMatches(card.prefix, q)) return true;
                     const chinesePrefix = translations?.cards?.prefix?.[card.prefix];
-                    if (chinesePrefix && chinesePrefix.toLowerCase().includes(q)) return true;
-                    if (card.cardSkillName?.toLowerCase().includes(q)) return true;
-                    if (card.gachaPhrase?.toLowerCase().includes(q)) return true;
-                    return false;
+                    if (chinesePrefix && textMatches(chinesePrefix, q)) return true;
+                    if (textMatches(card.cardSkillName, q)) return true;
+                    if (textMatches(card.gachaPhrase, q)) return true;
+                    return matchesCharacter(card.characterId, q);
                 }
                 case "id-eq":
                     return card.id === term.value;
@@ -206,7 +213,7 @@ export default function CardSelectorModal({
                     return false;
             }
         },
-        [translations],
+        [translations, matchesCharacter],
     );
 
     // Filtered and sorted pool
@@ -329,6 +336,15 @@ export default function CardSelectorModal({
         skillsMap,
     ]);
 
+    // In pages: each card is a drawing of several pictures, and Safari stops for seconds over hundreds of them.
+    // Choosing a card reorders the pool but stays on the same page.
+    const filterKey = JSON.stringify([
+        selectedCharacters, selectedUnitIds, selectedSupportUnits, selectedAttrs, selectedRarities,
+        selectedSupplyTypes, selectedSkillTypes, searchQuery, sortBy, sortOrder, isOpen,
+    ]);
+    const [{ key: shownFor, count: shown }, setPage] = useState({ key: filterKey, count: POOL_PAGE });
+    if (shownFor !== filterKey) setPage({ key: filterKey, count: POOL_PAGE });
+
     const handleReset = () => {
         setSelectedCharacters([]);
         setSelectedUnitIds([]);
@@ -429,7 +445,7 @@ export default function CardSelectorModal({
 
                 {/* Grid */}
                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-3 max-h-[60vh] overflow-y-auto pr-1">
-                    {filteredPool.map((item) => {
+                    {filteredPool.slice(0, shown).map((item) => {
                         const showTrained =
                             getCardDefaultTrainedStatus(item.card) ||
                             (useTrainedThumbnail &&
@@ -538,6 +554,14 @@ export default function CardSelectorModal({
                             </Link>
                         );
                     })}
+                    <LoadMore
+                        label={t("page.cards.loadMore")}
+                        shown={Math.min(shown, filteredPool.length)}
+                        total={filteredPool.length}
+                        onLoadMore={() => setPage((page) => ({ ...page, count: page.count + POOL_PAGE }))}
+                        className="col-span-full mt-2 mb-2"
+                        autoLoad
+                    />
                 </div>
             </div>
         </Modal>

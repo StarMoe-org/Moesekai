@@ -7,24 +7,34 @@ import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import Image from "next/image";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
 import { ICardInfo, IGachaInfo, IGachaDetail, GACHA_TYPE_LABEL_KEYS, isTrainableCard, getCardDefaultTrainedStatus, IGachaBehavior, IGachaCardRarityRate, isWishGacha } from "@/types/types";
-import { getGachaLogoUrl, getGachaScreenUrl } from "@/lib/assets";
+import { getCharacterIconUrl, getGachaLogoUrl, getGachaScreenUrl } from "@/lib/assets";
+import { getCharacterName } from "@/lib/i18n";
 import { useTheme } from "@/contexts/ThemeContext";
 import SekaiCardThumbnail from "@/components/cards/SekaiCardThumbnail";
 import { fetchMasterData } from "@/lib/fetch";
 import { TranslatedText } from "@/components/common/TranslatedText";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import CardSelectorModal from "@/components/cards/CardSelectorModal";
 import { useI18n } from "@/contexts/I18nContext";
 import { getGachaInfoTranslation, loadGachaInfoTranslations, resolveGachaInfoText, type GachaInfoField, type GachaInfoTranslations } from "@/lib/gachaInfoTranslations";
 import { Button, EmptyState, Icon, IconButton, LoadingState, PageContainer, SectionCard, Switch, Tabs } from "@/components/md3";
 import GachaStage3d, { type GachaStageRequest } from "@/components/gacha/GachaStage3d";
+import {
+    DEFAULT_GACHA_COSTUME_SELECTION,
+    GACHA_COSTUME_STORAGE_KEY,
+    readSavedGachaCostume,
+    type GachaCostumeSelection,
+} from "@/lib/sekaiGacha/costume";
 import { SEKAI_GACHA_MAX_CARDS, isSekaiGachaCard } from "@/lib/sekaiGacha/protocol";
 import {
     mdArrowBack,
     mdBarChart,
     mdCasino,
     mdCheck,
+    mdCheckroom,
     mdDescription,
     mdEventBusy,
     mdGridView,
@@ -37,7 +47,6 @@ import {
     mdTune,
     mdViewInAr,
     mdWandStars,
-    mdZoomIn,
 } from "@/components/md3/icons";
 
 const STAGE_3D_KEY = "gacha-stage-3d";
@@ -192,10 +201,24 @@ export default function GachaDetailClient() {
     const [stageRequest, setStageRequest] = useState<GachaStageRequest | null>(null);
     const [stageOpen, setStageOpen] = useState(false);
     const [stageBehavior, setStageBehavior] = useState<IGachaBehavior | null>(null);
+    const [costumeSelection, setCostumeSelection] = useState<GachaCostumeSelection>(DEFAULT_GACHA_COSTUME_SELECTION);
 
     useEffect(() => {
         setMounted(true);
         try { setStage3dEnabled(localStorage.getItem(STAGE_3D_KEY) === "1"); } catch { /* storage unavailable */ }
+        setCostumeSelection(readSavedGachaCostume());
+        const sync = (event?: StorageEvent) => {
+            if (!event || event.key === null || event.key === GACHA_COSTUME_STORAGE_KEY) {
+                setCostumeSelection(readSavedGachaCostume());
+            }
+        };
+        const onFocus = () => sync();
+        window.addEventListener("storage", sync);
+        window.addEventListener("focus", onFocus);
+        return () => {
+            window.removeEventListener("storage", sync);
+            window.removeEventListener("focus", onFocus);
+        };
     }, []);
 
     const changeStage3d = useCallback((enabled: boolean) => {
@@ -218,13 +241,26 @@ export default function GachaDetailClient() {
             try {
                 setIsLoading(true);
 
-                const [gachasData, cardsData] = await Promise.all([
-                    fetchMasterData<IGachaInfo[]>("gachas.json", true),
-                    fetchMasterData<ICardInfo[]>("cards.json", true)
+                // Cached like every other page (IndexedDB + ?v=<masterdata version>); the
+                // gacha list has usually just fetched the same two files.
+                let [gachasData, cardsData] = await Promise.all([
+                    fetchMasterData<IGachaInfo[]>("gachas.json"),
+                    fetchMasterData<ICardInfo[]>("cards.json")
                 ]);
 
                 const gachaIdNum = parseInt(gachaId, 10);
-                const foundGacha = gachasData.find(g => g.id === gachaIdNum);
+                let foundGacha = gachasData.find(g => g.id === gachaIdNum);
+
+                // A deep link to a just-released gacha can arrive before this browser has
+                // seen the masterdata update, so a miss in the cached copy is checked
+                // against the network copy before showing "not found".
+                if (!foundGacha) {
+                    [gachasData, cardsData] = await Promise.all([
+                        fetchMasterData<IGachaInfo[]>("gachas.json", true),
+                        fetchMasterData<ICardInfo[]>("cards.json", true)
+                    ]);
+                    foundGacha = gachasData.find(g => g.id === gachaIdNum);
+                }
 
                 if (!foundGacha) {
                     throw new Error("Gacha not found");
@@ -734,7 +770,7 @@ export default function GachaDetailClient() {
         return (
             <MainLayout>
                 <PageContainer>
-                    <LoadingState label={t("common.state.loading")} />
+                    <LoadingState reserveViewport label={t("common.state.loading")} />
                 </PageContainer>
             </MainLayout>
         );
@@ -745,6 +781,7 @@ export default function GachaDetailClient() {
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdEventBusy}
                         title={t("page.gacha.notFoundTitle", { id: gachaId })}
                         description={t("page.gacha.notFoundDesc")}
@@ -867,9 +904,10 @@ export default function GachaDetailClient() {
                                     onValueChange={(v) => setActiveImageTab(v)}
                                 />
                                 {/* Image Content */}
-                                <div
-                                    className="relative aspect-[16/9] bg-surface-container cursor-zoom-in group"
-                                    onClick={() => setImageViewerOpen(true)}
+                                <ImagePreviewTrigger
+                                    onOpen={() => setImageViewerOpen(true)}
+                                    label={t("page.gacha.clickExpand")}
+                                    className="aspect-[16/9] bg-surface-container"
                                 >
                                     {activeImageTab === "logo" && (
                                         <Image
@@ -890,11 +928,7 @@ export default function GachaDetailClient() {
                                             unoptimized
                                         />
                                     )}
-                                    <div className="absolute bottom-3 right-3 z-10 bg-inverse-surface/80 text-inverse-on-surface type-label-m px-2 py-1 rounded-md3-sm flex items-center gap-1">
-                                        <Icon path={mdZoomIn} size={16} />
-                                        {t("page.gacha.clickExpand")}
-                                    </div>
-                                </div>
+                                </ImagePreviewTrigger>
                             </div>
                         )}
                     </div>
@@ -1210,6 +1244,40 @@ export default function GachaDetailClient() {
                                             className="min-w-0 flex-1"
                                         />
                                     </div>
+                                    {stage3dEnabled && (
+                                        <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md3-md border border-outline-variant bg-surface-container-low px-3.5 py-2">
+                                            <div className="flex min-w-0 items-center gap-2">
+                                                {costumeSelection.enabled ? (
+                                                    <span className="relative h-6 w-6 shrink-0 overflow-hidden rounded-full bg-surface-container-high ring-1 ring-primary">
+                                                        <Image
+                                                            src={getCharacterIconUrl(costumeSelection.characterId)}
+                                                            alt={getCharacterName(t, costumeSelection.characterId)}
+                                                            width={24}
+                                                            height={24}
+                                                            className="h-full w-full object-cover"
+                                                            unoptimized
+                                                        />
+                                                    </span>
+                                                ) : (
+                                                    <Icon path={mdCheckroom} size={18} className="shrink-0 text-on-surface-variant" />
+                                                )}
+                                                <span className="truncate type-label-m text-on-surface">
+                                                    {costumeSelection.enabled
+                                                        ? t("page.gacha.stage3d.activeCostumeSummary", {
+                                                            character: getCharacterName(t, costumeSelection.characterId),
+                                                        })
+                                                        : t("page.gacha.stage3d.defaultCostumeSummary")}
+                                                </span>
+                                            </div>
+                                            <Button
+                                                href={`/gacha-simulator?gachaId=${gacha.id}`}
+                                                variant="text"
+                                                size="xs"
+                                            >
+                                                {t("page.gacha.stage3d.editCostumeInSimulator")}
+                                            </Button>
+                                        </div>
+                                    )}
                                     <div className="flex flex-wrap gap-3 justify-center w-full">
                                         {(() => {
                                             const uniqueBehaviors = gacha.gachaBehaviors.reduce((acc, curr) => {
@@ -1423,6 +1491,8 @@ export default function GachaDetailClient() {
                     </div>
                 </div>
 
+                {!isScreenshotMode && gacha && <DetailPager kind="gacha" id={gacha.id} />}
+
                 {/* Community Comments & Related Posts (hidden in screenshot mode) */}
                 {!isScreenshotMode && gacha && (
                     <EntityCommunitySection targetType="gacha" targetId={gacha.id} />
@@ -1448,6 +1518,7 @@ export default function GachaDetailClient() {
                     title={gacha.name}
                     logoUrl={logoUrl}
                     backdropUrl={bgUrl}
+                    costumeSelection={costumeSelection}
                 />
             )}
 

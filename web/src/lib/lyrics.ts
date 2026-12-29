@@ -351,6 +351,10 @@ const LYRICS_ATTRIBUTION_LICENSES = {
         licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
     },
 } as const satisfies Record<LyricsAttributionProvider, { licenseName: string; licenseUrl: string }>;
+// The Vocaloid Lyrics Wiki moved from Fandom to Miraheze. It keeps the provider of the Fandom wikis,
+// but not their licence.
+const VOCALOID_LYRICS_WIKI_HOST = "vocaloidlyrics.miraheze.org";
+const VOCALOID_LYRICS_WIKI_LICENSE = LYRICS_ATTRIBUTION_LICENSES.sekaipedia;
 const detailCache = new Map<string, CachedLyricsDocument>();
 const detailRequests = new Map<string, Promise<ILyricsDocument>>();
 let indexCache: ILyricsIndex | null = null;
@@ -801,8 +805,10 @@ function isCanonicalAttributionRevisionUrl(
                 && hasCanonicalAttributionQuery(url, [["oldid", revision], ["title", title]]);
         }
 
-        const isFandom = url.hostname === "vocaloid.fandom.com" || url.hostname === "projectsekai.fandom.com";
-        const isValidHost = provider === "vocaloid_fandom" ? isFandom : url.hostname === "www.sekaipedia.org";
+        const isVocaloidWiki = url.hostname === "vocaloid.fandom.com"
+            || url.hostname === "projectsekai.fandom.com"
+            || url.hostname === VOCALOID_LYRICS_WIKI_HOST;
+        const isValidHost = provider === "vocaloid_fandom" ? isVocaloidWiki : url.hostname === "www.sekaipedia.org";
         return isValidHost
             && url.pathname.startsWith("/wiki/")
             && url.pathname.length > "/wiki/".length
@@ -817,7 +823,11 @@ function isAttribution(value: unknown): value is ILyricsAttribution {
     if (!isLyricsAttributionProvider(value.provider)) return false;
     if (typeof value.revisionId !== "number" || !Number.isSafeInteger(value.revisionId) || value.revisionId < MIN_LYRICS_ENTITY_ID) return false;
 
-    const license = LYRICS_ATTRIBUTION_LICENSES[value.provider];
+    const license = value.provider === "vocaloid_fandom"
+        && typeof value.revisionUrl === "string"
+        && value.revisionUrl.startsWith(`https://${VOCALOID_LYRICS_WIKI_HOST}/`)
+        ? VOCALOID_LYRICS_WIKI_LICENSE
+        : LYRICS_ATTRIBUTION_LICENSES[value.provider];
     return typeof value.title === "string" && value.title.length > 0 && value.title.length <= MAX_LYRICS_ATTRIBUTION_TITLE_LENGTH
         && typeof value.licenseName === "string" && value.licenseName.length > 0 && value.licenseName.length <= MAX_LYRICS_LICENSE_NAME_LENGTH
         && value.licenseName === license.licenseName

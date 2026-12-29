@@ -33,6 +33,9 @@ export function PostCard({ post, onLikeToggle, onTagClick, className }: PostCard
     const { t } = useI18n();
     const postHref = `/community/post/${post.id}`;
 
+    /** The story's own card says what kind of post it is, and for which server. */
+    const showsStory = post.category === "community_story" && Boolean(post.story_summary) && !post.is_spoiler;
+
     return (
         <Surface
             as="article"
@@ -60,10 +63,12 @@ export function PostCard({ post, onLikeToggle, onTagClick, className }: PostCard
                             <span>{t("page.community.badges.featured")}</span>
                         </span>
                     )}
-                    <span className="rounded-md3-xs bg-secondary-container px-2 py-0.5 type-label-s text-on-secondary-container">
-                        {t(POST_CATEGORY_LABEL_KEYS[post.category])}
-                    </span>
-                    {post.server_tag !== "all" && (
+                    {!showsStory && (
+                        <span className="rounded-md3-xs bg-secondary-container px-2 py-0.5 type-label-s text-on-secondary-container">
+                            {t(POST_CATEGORY_LABEL_KEYS[post.category])}
+                        </span>
+                    )}
+                    {post.server_tag !== "all" && !showsStory && (
                         <span className="rounded-md3-xs border border-outline-variant px-2 py-0.5 type-label-s text-on-surface-variant">
                             {t(SERVER_TAG_LABEL_KEYS[post.server_tag])}
                         </span>
@@ -99,7 +104,7 @@ export function PostCard({ post, onLikeToggle, onTagClick, className }: PostCard
                     </Link>
                 ) : (
                     <>
-                        {post.category === "community_story" && post.story_summary && (
+                        {showsStory && post.story_summary && (
                             <CommunityStoryCard postId={post.id} summary={post.story_summary} compact />
                         )}
                         {post.body_md.trim() && <CommunityMarkdown content={post.body_md} compact />}

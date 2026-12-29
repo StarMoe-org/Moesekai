@@ -67,7 +67,7 @@ export default function DailyTierCard({ tier, ranked, status, practiceRound, pen
         );
     } else if (ranked === "login") {
         rankedButton = (
-            <Button variant="filled" icon={mdLogin} onClick={onLogin} disabled={disabled}>
+            <Button variant="outlined" icon={mdLogin} onClick={onLogin} disabled={disabled} className="order-last">
                 {t("page.guessMusicDaily.tier.rankedLogin")}
             </Button>
         );
@@ -141,7 +141,8 @@ export default function DailyTierCard({ tier, ranked, status, practiceRound, pen
                     <div className="flex flex-wrap items-center gap-2">
                         {rankedButton}
                         <Button
-                            variant={ranked === "unavailable" ? "filled" : "outlined"}
+                            // The one that can be played right now is the one that stands out.
+                            variant={ranked === "unavailable" || ranked === "login" ? "filled" : "outlined"}
                             icon={practiceRound !== null ? mdArrowForward : mdSchool}
                             onClick={() => onStart("practice")}
                             disabled={disabled}
@@ -156,7 +157,7 @@ export default function DailyTierCard({ tier, ranked, status, practiceRound, pen
                             <IconButton icon={mdRestartAlt} label={t("page.guessMusicDaily.tier.practiceRestart")} onClick={() => onStart("practice", true)} disabled={disabled} />
                         ) : null}
                     </div>
-                    <p className="type-body-s text-on-surface-variant">{t("page.guessMusicDaily.tier.practiceNote")}</p>
+                    {ranked === "ready" && <p className="type-body-s text-on-surface-variant">{t("page.guessMusicDaily.tier.practiceNote")}</p>}
                 </div>
             ) : null}
         </Surface>

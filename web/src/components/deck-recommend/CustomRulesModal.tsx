@@ -163,6 +163,7 @@ function SingleCardOverrideRow({
                     <div className="flex items-center gap-1">
                         <input
                             type="number"
+                            inputMode="numeric"
                             min={1}
                             max={maxLevel}
                             value={entry.level ?? ""}
@@ -982,6 +983,7 @@ export default function CustomRulesModal({
                                         <label className="text-[11px] text-on-surface-variant block mb-1">{t("page.deckRecommend.config.teammatePower")}</label>
                                         <input
                                             type="number"
+                                            inputMode="numeric"
                                             min={0}
                                             value={multiTeammatePower}
                                             onChange={(e) => onChange({ multiTeammatePower: e.target.value })}
@@ -993,6 +995,7 @@ export default function CustomRulesModal({
                                         <label className="text-[11px] text-on-surface-variant block mb-1">{t("page.deckRecommend.config.teammateScoreUp")}</label>
                                         <input
                                             type="number"
+                                            inputMode="decimal"
                                             min={0}
                                             value={multiTeammateScoreUp}
                                             onChange={(e) => onChange({ multiTeammateScoreUp: e.target.value })}
@@ -1004,6 +1007,7 @@ export default function CustomRulesModal({
                                         <label className="text-[11px] text-on-surface-variant block mb-1">{t("page.deckRecommend.config.scoreUpLowerBound")}</label>
                                         <input
                                             type="number"
+                                            inputMode="decimal"
                                             min={0}
                                             value={multiScoreUpLowerBound}
                                             onChange={(e) => onChange({ multiScoreUpLowerBound: e.target.value })}
@@ -1176,6 +1180,7 @@ export default function CustomRulesModal({
                                         <label className="text-[11px] text-on-surface-variant block mb-1">{t("page.deckRecommend.config.advanced.limit")}</label>
                                         <input
                                             type="number"
+                                            inputMode="numeric"
                                             min={1}
                                             max={30}
                                             value={limit}
@@ -1187,6 +1192,7 @@ export default function CustomRulesModal({
                                         <label className="text-[11px] text-on-surface-variant block mb-1">{t("page.deckRecommend.config.advanced.timeout")}</label>
                                         <input
                                             type="number"
+                                            inputMode="numeric"
                                             min={5}
                                             max={300}
                                             value={timeoutSeconds}
@@ -1203,6 +1209,7 @@ export default function CustomRulesModal({
                                         <label className="text-[11px] text-on-surface-variant block mb-1">{t("page.deckRecommend.config.boost")}</label>
                                         <input
                                             type="number"
+                                            inputMode="numeric"
                                             min={0}
                                             max={10}
                                             value={boost}
@@ -1215,6 +1222,7 @@ export default function CustomRulesModal({
                                         <label className="text-[11px] text-on-surface-variant block mb-1">{t("page.deckRecommend.config.otherScore")}</label>
                                         <input
                                             type="number"
+                                            inputMode="numeric"
                                             min={0}
                                             value={otherScore}
                                             onChange={(e) => onChange({ otherScore: e.target.value })}

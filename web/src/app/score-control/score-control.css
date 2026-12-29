@@ -1,17 +1,5 @@
 /* Score Control Calculator Styles (Material 3) */
 
-/* Number input styling */
-.sc-number-input {
-    -moz-appearance: textfield;
-    appearance: textfield;
-}
-
-.sc-number-input::-webkit-outer-spin-button,
-.sc-number-input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-}
-
 /* Result card */
 .sc-result-card {
     background: var(--md-sys-color-surface-container-low);

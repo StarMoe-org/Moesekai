@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { LEGACY_SPONSORS, LEGACY_SPONSOR_ANONYMOUS_COUNT } from "@/lib/community-lists";
+import { isRecentSponsor } from "@/lib/sponsors";
 import { Icon, cn } from "@/components/md3";
 import { mdKeyboardArrowDown } from "@/components/md3/icons";
 
@@ -11,6 +12,7 @@ interface SponsorItem {
     avatar: string;
     amount: string;
     plan: string;
+    lastPayTime?: number;
     source?: "afdian" | "kofi";
 }
 
@@ -27,10 +29,49 @@ function NameChip({ name, children }: { name: string; children?: React.ReactNode
     );
 }
 
+function SponsorChipList({ sponsors }: { sponsors: SponsorItem[] }) {
+    return (
+        <div className="flex flex-wrap gap-2">
+            {sponsors.map((sponsor, index) => (
+                <NameChip key={`${sponsor.source ?? "unknown"}-${sponsor.name}-${index}`} name={sponsor.name}>
+                    {sponsor.avatar ? (
+                        // Afdian CDN avatars; plain img avoids remote image domain config.
+                        <img src={sponsor.avatar} alt="" className="h-7 w-7 rounded-full object-cover" loading="lazy" />
+                    ) : (
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-container type-label-m text-on-primary-container" aria-hidden="true">
+                            {sponsor.name.slice(0, 1)}
+                        </span>
+                    )}
+                    {sponsor.plan ? (
+                        <span className="type-label-s text-on-secondary-container/70">{sponsor.plan}</span>
+                    ) : null}
+                    {sponsor.source ? (
+                        <span className="rounded-full bg-primary-container px-1.5 py-0.5 type-label-s text-on-primary-container">
+                            {sponsor.source === "kofi" ? "Ko-fi" : "Afdian"}
+                        </span>
+                    ) : null}
+                </NameChip>
+            ))}
+        </div>
+    );
+}
+
 export default function SponsorWall() {
     const { t } = useI18n();
     const [state, setState] = useState<LoadState>({ status: "loading" });
     const [legacyOpen, setLegacyOpen] = useState(false);
+    const [nowMs] = useState(() => Date.now());
+
+    const { recentSponsors, pastOnlineSponsors } = useMemo(() => {
+        if (state.status !== "ready") return { recentSponsors: [] as SponsorItem[], pastOnlineSponsors: [] as SponsorItem[] };
+        const recent: SponsorItem[] = [];
+        const past: SponsorItem[] = [];
+        for (const sponsor of state.sponsors) {
+            if (isRecentSponsor(sponsor.lastPayTime ?? 0, nowMs)) recent.push(sponsor);
+            else past.push(sponsor);
+        }
+        return { recentSponsors: recent, pastOnlineSponsors: past };
+    }, [state, nowMs]);
 
     useEffect(() => {
         let cancelled = false;
@@ -83,37 +124,20 @@ export default function SponsorWall() {
                 <p className="type-body-m text-on-surface-variant">{t("page.patreon.sponsors.empty")}</p>
             )}
 
-            {state.status === "ready" && state.sponsors.length > 0 && (
-                <>
-                    <p className="type-label-m text-on-surface-variant">
-                        {t("page.patreon.sponsors.count", { count: state.sponsors.length })}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                        {state.sponsors.map((sponsor, index) => (
-                            <NameChip key={`${sponsor.name}-${index}`} name={sponsor.name}>
-                                {sponsor.avatar ? (
-                                    // Afdian CDN avatars; plain img avoids remote image domain config.
-                                    <img src={sponsor.avatar} alt="" className="h-7 w-7 rounded-full object-cover" loading="lazy" />
-                                ) : (
-                                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-container type-label-m text-on-primary-container" aria-hidden="true">
-                                        {sponsor.name.slice(0, 1)}
-                                    </span>
-                                )}
-                                {sponsor.plan ? (
-                                    <span className="type-label-s text-on-secondary-container/70">{sponsor.plan}</span>
-                                ) : null}
-                                {sponsor.source ? (
-                                    <span className="rounded-full bg-primary-container px-1.5 py-0.5 type-label-s text-on-primary-container">
-                                        {sponsor.source === "kofi" ? "Ko-fi" : "Afdian"}
-                                    </span>
-                                ) : null}
-                            </NameChip>
-                        ))}
+            {state.status === "ready" && state.configured && !state.failed && state.sponsors.length > 0 && (
+                recentSponsors.length > 0 ? (
+                    <div className="space-y-3">
+                        <p className="type-title-s text-on-surface">
+                            {t("page.patreon.sponsors.count", { count: recentSponsors.length })}
+                        </p>
+                        <SponsorChipList sponsors={recentSponsors} />
                     </div>
-                </>
+                ) : (
+                    <p className="type-body-m text-on-surface-variant">{t("page.patreon.sponsors.recentEmpty")}</p>
+                )
             )}
 
-            {/* Legacy sponsors (past sponsors): secondary, collapsed by default. */}
+            {/* Historical sponsors (older than 30 days + pre-Afdian manual list), collapsed by default. */}
             <div className="rounded-md3-md border border-outline-variant">
                 <button
                     type="button"
@@ -122,7 +146,12 @@ export default function SponsorWall() {
                     className="state-layer focus-ring flex w-full items-center justify-between gap-3 rounded-md3-md px-4 py-3 text-left"
                 >
                     <span>
-                        <span className="block type-title-s text-on-surface">{t("page.patreon.sponsors.legacyTitle")}</span>
+                        <span className="block type-title-s text-on-surface">
+                            {t("page.patreon.sponsors.legacyTitle")}
+                            <span className="ml-2 type-label-m text-on-surface-variant">
+                                {t("page.patreon.sponsors.legacyCount", { count: pastOnlineSponsors.length + LEGACY_SPONSORS.length })}
+                            </span>
+                        </span>
                         <span className="block type-body-s text-on-surface-variant">{t("page.patreon.sponsors.legacyDescription")}</span>
                     </span>
                     <Icon
@@ -132,25 +161,31 @@ export default function SponsorWall() {
                     />
                 </button>
                 {legacyOpen && (
-                    <div className="space-y-3 border-t border-outline-variant px-4 py-4">
-                        <div className="flex flex-wrap gap-2">
-                            {LEGACY_SPONSORS.map((sponsor) => (
-                                <span
-                                    key={sponsor.name}
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-3 py-1 type-label-m text-on-surface"
-                                >
-                                    {sponsor.name}
-                                    {sponsor.noteKey ? (
-                                        <span className="type-label-s text-on-surface-variant">
-                                            ({t(`page.about.sponsors.${sponsor.noteKey}Note`)})
-                                        </span>
-                                    ) : null}
-                                </span>
-                            ))}
+                    <div className="space-y-5 border-t border-outline-variant px-4 py-4">
+                        {pastOnlineSponsors.length > 0 && (
+                            <SponsorChipList sponsors={pastOnlineSponsors} />
+                        )}
+                        <div className="space-y-3">
+                            <p className="type-label-m text-on-surface-variant">{t("page.patreon.sponsors.earlyManualTitle")}</p>
+                            <div className="flex flex-wrap gap-2">
+                                {LEGACY_SPONSORS.map((sponsor) => (
+                                    <span
+                                        key={sponsor.name}
+                                        className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-3 py-1 type-label-m text-on-surface"
+                                    >
+                                        {sponsor.name}
+                                        {sponsor.noteKey ? (
+                                            <span className="type-label-s text-on-surface-variant">
+                                                ({t(`page.about.sponsors.${sponsor.noteKey}Note`)})
+                                            </span>
+                                        ) : null}
+                                    </span>
+                                ))}
+                            </div>
+                            <p className="type-body-s text-on-surface-variant">
+                                {t("page.about.sponsors.anonymousNote", { count: LEGACY_SPONSOR_ANONYMOUS_COUNT })}
+                            </p>
                         </div>
-                        <p className="type-body-s text-on-surface-variant">
-                            {t("page.about.sponsors.anonymousNote", { count: LEGACY_SPONSOR_ANONYMOUS_COUNT })}
-                        </p>
                     </div>
                 )}
             </div>

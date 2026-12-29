@@ -9,7 +9,8 @@ import { md3EffectsDefault, reducedMotionFade } from "@/lib/motion";
 import { UNIT_DATA, UNIT_ID_LABEL_KEYS } from "@/types/types";
 import { useMasterData } from "@/contexts/MasterDataContext";
 import { ADS_SETTINGS_VISIBLE } from "@/lib/ads";
-import { MOE_LOGO_URL, getCharacterIconUrl } from "@/lib/assets";
+import { getCharacterIconUrl } from "@/lib/assets";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import {
     getShortcutById,
     isEditableEventTarget,
@@ -465,9 +466,6 @@ export default function SettingsPanel({
             {/* TAB 4: EXPERIMENTAL */}
             {activeTab === "experimental" && (
                 <div className="space-y-5">
-                    <p className="rounded-md3-md bg-tertiary-container px-4 py-3 type-body-s text-on-tertiary-container">
-                        {t("settings.experimental.notice")}
-                    </p>
                     <section className="space-y-4">
                         <SectionTitle>{t("settings.experimental.costume3d.sectionTitle")}</SectionTitle>
                         <Switch
@@ -503,21 +501,7 @@ export default function SettingsPanel({
                         onClick={handleNavigateAbout}
                         className="focus-ring group flex cursor-pointer flex-col items-center rounded-md3-md p-1"
                     >
-                        <div
-                            className="my-1 h-9 w-32 bg-primary-container"
-                            style={{
-                                maskImage: `url(${MOE_LOGO_URL})`,
-                                maskSize: "contain",
-                                maskPosition: "center",
-                                maskRepeat: "no-repeat",
-                                WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                                WebkitMaskSize: "contain",
-                                WebkitMaskPosition: "center",
-                                WebkitMaskRepeat: "no-repeat",
-                            }}
-                            role="img"
-                            aria-label="Moesekai Logo"
-                        />
+                        <BrandLogo variant="full" className="my-1 h-11" alt="Moesekai Logo" />
                         <span className="mt-1 type-title-m text-on-surface transition-colors group-hover:text-primary">
                             Moesekai Viewer
                         </span>

@@ -117,7 +117,7 @@ interface Live2DStageProps {
 export function Live2DStage({ player, stageRef, className, style, children }: Live2DStageProps) {
     const { t } = useI18n();
     const reducedMotion = useReducedMotion();
-    const { phase, progress, playing, position, buffering, stats, fullscreen, toolbarShown, pointerShown, shown, onStageClick, followPointer, leavePointer, onStageKeyDown, onToolbarBlur } = player;
+    const { phase, progress, playing, position, buffering, stats, fullscreen, inPage, toolbarShown, pointerShown, shown, onStageClick, followPointer, leavePointer, onStageKeyDown, onToolbarBlur } = player;
     const fade = reducedMotion ? reducedMotionFade : md3EffectsFast;
 
     return (
@@ -131,7 +131,9 @@ export function Live2DStage({ player, stageRef, className, style, children }: Li
             className={cn(
                 // a container of its own: what lies over the picture is sized by the picture's
                 // width, in the page and in full screen alike
-                "@container relative w-full select-none overflow-hidden bg-scrim",
+                "@container select-none overflow-hidden bg-scrim",
+                // the page's top layer has a look of its own (a bordered box in the middle), taken off here
+                inPage ? "fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 p-0" : "relative w-full",
                 // in full screen the pointer hides once it rests (the site's themed pointer
                 // outranks `cursor-none` on an element that also has a cursor class)
                 fullscreen && !pointerShown ? "cursor-none" : phase === "ready" && "cursor-pointer",
@@ -252,7 +254,8 @@ export function Live2DStage({ player, stageRef, className, style, children }: Li
                             role="toolbar"
                             aria-label={t("page.story.live2d.controls")}
                             onBlur={onToolbarBlur}
-                            className="flex h-16 max-w-full items-center gap-2 rounded-full bg-surface-container px-3 text-on-surface shadow-elev-3"
+                            // on an upright phone it takes two lines: the way out of the full screen has to be on it
+                            className="flex min-h-16 max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-md3-xl bg-surface-container px-3 py-2 text-on-surface shadow-elev-3 @min-[440px]:flex-nowrap @min-[440px]:rounded-full"
                         >
                             <Live2DControls player={player} floating />
                         </div>

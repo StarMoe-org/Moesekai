@@ -147,7 +147,8 @@ export function resolveChunkLinks(chunk: StoryChunk, lookup?: StoryLinkLookup | 
         case "self": {
             const charaId = parseNumericSuffix(chunk.story_id, "self_");
             return {
-                storyHref: charaId ? `/story/self/${charaId}` : "/story/self",
+                // the page has both school years, one below the other
+                storyHref: charaId ? `/story/self/${charaId}#part-${chunk.scenario_id.endsWith("_2nd") ? "year2" : "year1"}` : "/story/self",
                 playerHref: null,
             };
         }

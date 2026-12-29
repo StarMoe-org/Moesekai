@@ -67,7 +67,7 @@ const h = React.createElement;
 
 const modules = new Map();
 const mocks = {
-    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: ({ children, ...p }) => h("div", p, children) }, useReducedMotion: () => true },
+    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: ({ children, ...p }) => h("div", p, children) }, useReducedMotion: () => true, useDragControls: () => ({ start() {} }) },
     "@/contexts/I18nContext": { useI18n: () => ({ t: (key) => key, locale: "en-US" }) },
     "@/components/LocalizedLink": { __esModule: true, default: ({ children, prefetch: _prefetch, ...props }) => h("a", props, children) },
 };

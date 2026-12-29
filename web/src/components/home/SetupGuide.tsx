@@ -7,7 +7,8 @@ import { AssetLineLabel } from "@/components/common/AssetLine";
 import { ServerRegionLabel } from "@/components/common/ServerRegion";
 import { useI18n } from "@/contexts/I18nContext";
 import { getCharacterName, SUPPORTED_UI_LOCALES, UI_LOCALE_LABELS, UI_LOCALE_STORAGE_KEY, detectBrowserUiLocale, type UiLocale } from "@/lib/i18n";
-import { ASSET_DOMAIN_BACKUP, ASSET_DOMAIN_MAIN, MOE_LOGO_URL } from "@/lib/assets";
+import { ASSET_DOMAIN_BACKUP, ASSET_DOMAIN_MAIN } from "@/lib/assets";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Button, Icon, Switch } from "@/components/md3";
 import { mdArrowForward, mdBrightnessAuto, mdCheck, mdCheckCircle, mdChevronLeft, mdChevronRight, mdDarkMode, mdInfo, mdLightMode } from "@/components/md3/icons";
@@ -291,27 +292,11 @@ export default function SetupGuide({ onComplete }: SetupGuideProps) {
 
                 {/* Brand Logo & Name */}
                 <div className="flex flex-col items-center gap-2">
-                  <div
-                    className="h-12 w-44 bg-primary-container"
-                    style={{
-                      maskImage: `url(${MOE_LOGO_URL})`,
-                      maskSize: "contain",
-                      maskPosition: "center",
-                      maskRepeat: "no-repeat",
-                      WebkitMaskImage: `url(${MOE_LOGO_URL})`,
-                      WebkitMaskSize: "contain",
-                      WebkitMaskPosition: "center",
-                      WebkitMaskRepeat: "no-repeat",
-                    }}
-                    role="img"
-                    aria-label="Moesekai Logo"
-                  />
+                  <BrandLogo variant="full" className="h-14" alt="Moesekai" />
                   <h2 className="type-title-l text-on-surface mt-1">
                     Moesekai
                   </h2>
-                  <p className="type-label-m text-on-surface-variant">
-                    {t("page.home.formerName")}
-                  </p>
+
                   <p className="type-title-s text-on-surface">
                     {t("page.setup.welcomeBilingual")}
                   </p>

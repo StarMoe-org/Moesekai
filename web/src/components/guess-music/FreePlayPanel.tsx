@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { Snackbar } from "@/components/md3";
 import type { AssetSourceType } from "@/contexts/ThemeContext";
+import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import { useI18n } from "@/contexts/I18nContext";
 import { createGameState, gameReducer, type GameAction } from "@/lib/guess-music/game";
 import { restrictPoolToVocals } from "@/lib/guess-music/pool";
@@ -98,10 +99,10 @@ export default function FreePlayPanel({ initialSearch, active, onPlayingChange }
     // Keep the settings in the address bar so a reload or a copied URL restores them.
     useEffect(() => {
         if (!active) return;
-        const url = new URL(window.location.href);
-        for (const name of FREE_PLAY_PARAMS) url.searchParams.delete(name);
-        settingsToParams(settings).forEach((value, name) => url.searchParams.set(name, value));
-        window.history.replaceState(window.history.state, "", url.toString());
+        const params = new URLSearchParams(window.location.search);
+        for (const name of FREE_PLAY_PARAMS) params.delete(name);
+        settingsToParams(settings).forEach((value, name) => params.set(name, value));
+        replaceCurrentUrlSearchParams(params);
     }, [active, settings]);
 
     // Vocal removal draws only from vocals the server has an instrumental for.

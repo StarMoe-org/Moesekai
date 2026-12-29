@@ -28,12 +28,13 @@ export function parseChangelog(markdown: string): ChangelogEntry[] {
     return entries;
 }
 
-export function getChangelogEntries(): ChangelogEntry[] {
-    const commits = changelogBuild.commits.map(({ sha, date, subject }) => ({
-        title: `${date} · ${sha.slice(0, 7)}`,
-        version: null,
-        // Treat commit subjects as plain text rather than author-supplied Markdown.
-        body: subject.replace(/[\\`*_{}\[\]<>#!|]/g, "\\$&"),
-    }));
-    return [...commits, ...parseChangelog(changelogBuild.markdown)];
+export interface ChangelogCommit {
+    sha: string;
+    date: string;
+    subject: string;
+}
+
+/** The notes written for readers, and what has gone in since and before, newest first. */
+export function getChangelog(): { releases: ChangelogEntry[]; commits: ChangelogCommit[] } {
+    return { releases: parseChangelog(changelogBuild.markdown), commits: changelogBuild.commits };
 }

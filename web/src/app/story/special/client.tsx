@@ -6,7 +6,6 @@ import MainLayout from "@/components/MainLayout";
 import { fetchMasterData } from "@/lib/fetch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
-import { useSimpleScrollRestore } from "@/hooks/useSimpleScrollRestore";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
 
 interface ISpecialStoryEpisode {
@@ -30,7 +29,6 @@ export default function StorySpecialListClient() {
     const [stories, setStories] = useState<ISpecialStory[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    useSimpleScrollRestore("story_special", !isLoading);
 
     useEffect(() => {
         async function load() {

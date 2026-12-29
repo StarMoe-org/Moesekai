@@ -336,6 +336,7 @@ function WorkspaceContent({ defaultTab }: { defaultTab: MolyTab }) {
             {/* Page Header */}
             <PageHeader
                 className="mb-6 sm:mb-6"
+                eyebrow={t("page.mysekai.badge")}
                 title={
                     <span className="inline-flex flex-wrap items-center gap-2.5">
                         {t("page.mysekaiInteractions.title")}

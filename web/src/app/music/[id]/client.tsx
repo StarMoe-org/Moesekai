@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -7,6 +7,9 @@ import Link from "@/components/LocalizedLink";
 import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import MainLayout from "@/components/MainLayout";
 import DetailPageAdCard from "@/components/DetailPageAdCard";
+import DetailPager from "@/components/common/DetailPager";
+import AudioDownloadButton from "@/components/common/AudioDownloadButton";
+import { useExclusiveAudio } from "@/hooks/useExclusiveAudio";
 import {
     IlimitedTimeMusicsInfo,
     IMusicInfo,
@@ -24,6 +27,7 @@ import {
     MusicCategoryType,
     normalizeMusicItem,
     buildMusicCategoriesMap,
+    formatPlayLevel,
 } from "@/types/music";
 import { getCharacterName } from "@/lib/i18n";
 import { useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
@@ -36,11 +40,14 @@ import { getPublishedLyricsIndexEntry, hasLyricsDetail } from "@/lib/lyrics";
 import { LYRICS_ENTRY_VISIBLE } from "@/lib/lyrics-visibility";
 import { fetchMusicBpmMap, getMusicBpm, formatBpmValue, formatBarValue, MusicBpmEntry } from "@/lib/musicBpm";
 import { fetchMusicAliases, getMusicAliases } from "@/lib/musicAliases";
+import { fetchMusicExtra, SWEETSEA_SITE, utaitedbSongUrl, vocadbSongUrl, type MusicExtraMv, type MusicExtraSong } from "@/lib/musicExtra";
+import ExternalLink from "@/components/ExternalLink";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
+import ImagePreviewTrigger from "@/components/common/ImagePreviewTrigger";
 import ChartAnalysisCard from "@/components/music/ChartAnalysisCard";
 import { useI18n } from "@/contexts/I18nContext";
-import { Button, EmptyState, Icon, LoadingState, PageContainer } from "@/components/md3";
-import { mdArrowBack, mdBarChart, mdCalendarMonth, mdDownload, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule, mdZoomIn } from "@/components/md3/icons";
+import { Button, EmptyState, Icon, LoadingState, PageContainer, Slider } from "@/components/md3";
+import { mdArrowBack, mdBarChart, mdCalendarMonth, mdInfo, mdKeyboardArrowDown, mdLibraryMusic, mdLink, mdMic, mdOpenInNew, mdPause, mdPlayArrow, mdPlayCircle, mdSchedule } from "@/components/md3/icons";
 
 // Difficulty order for tabs
 const DIFFICULTY_ORDER: MusicDifficultyType[] = ["easy", "normal", "hard", "expert", "master", "append"];
@@ -111,7 +118,7 @@ export default function MusicDetailPage() {
     const searchParams = useSearchParams();
     const { assetSource } = useTheme();
     const { setDetailName } = useBreadcrumb();
-    const { t, formatDate, formatNumber } = useI18n();
+    const { t, formatDate, formatNumber, locale } = useI18n();
     const musicId = Number(params.id);
     const isScreenshotMode = searchParams.get('mode') === 'screenshot';
 
@@ -123,12 +130,15 @@ export default function MusicDetailPage() {
     const [limitedTimeMusics, setLimitedTimeMusics] = useState<IlimitedTimeMusicsInfo[]>([]);
     const [outsideCharacters, setOutsideCharacters] = useState<Record<number, string>>({});
     const [hasPublishedLyrics, setHasPublishedLyrics] = useState(false);
+    // Until the lyrics index answers, an invisible stand-in holds the lyrics link's place (97% of songs have lyrics)
+    const [lyricsChecked, setLyricsChecked] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [mounted, setMounted] = useState(false);
 
     // Duration and ranking states
-    const [musicDuration, setMusicDuration] = useState<number | null>(null);
+    // undefined while music_metas.json loads (the row shows "…"), null when there is no duration
+    const [musicDuration, setMusicDuration] = useState<number | null | undefined>(undefined);
     const [rankings, setRankings] = useState<MusicRankings | null>(null);
     const [selectedRankingCategory, setSelectedRankingCategory] = useState<RankingCategoryKey>("pt_per_hour_multi");
 
@@ -138,7 +148,11 @@ export default function MusicDetailPage() {
 
     // Alias states
     const [aliases, setAliases] = useState<string[]>([]);
+    // Until the aliases answer, an invisible stand-in holds the button's place in the title row
+    const [aliasesLoaded, setAliasesLoaded] = useState(false);
     const [aliasesOpen, setAliasesOpen] = useState(false);
+    // SweetSea's data on the song: original release date, original MVs, VocaDB / UtaiteDB entries
+    const [extra, setExtra] = useState<MusicExtraSong | null>(null);
 
     // View states
     const [selectedDifficulty, setSelectedDifficulty] = useState<MusicDifficultyType>("master");
@@ -158,6 +172,7 @@ export default function MusicDetailPage() {
     // Lyrics availability is optional and must never block the music detail page.
     useEffect(() => {
         setHasPublishedLyrics(false);
+        setLyricsChecked(false);
         if (!LYRICS_ENTRY_VISIBLE) return;
 
         const controller = new AbortController();
@@ -169,6 +184,9 @@ export default function MusicDetailPage() {
             })
             .catch(() => {
                 if (active) setHasPublishedLyrics(false);
+            })
+            .finally(() => {
+                if (active) setLyricsChecked(true);
             });
 
         return () => {
@@ -242,20 +260,26 @@ export default function MusicDetailPage() {
             }
         }
         if (Number.isFinite(musicId)) {
-            fetchData();
+            const mainData = fetchData();
 
-            // Fetch optional meta and rankings data (don't block main content)
-            async function fetchMetaData() {
+            // music_metas.json is about 1 MB and only gives this page the duration;
+            // start it once the page's own data is in, so it does not compete with
+            // the jacket and the master data.
+            const loadDuration = async () => {
                 try {
                     const metaData = await fetchMusicMetas();
                     const thisMusicMeta = metaData.find(m => m.music_id === musicId);
-                    if (thisMusicMeta) {
-                        setMusicDuration(thisMusicMeta.music_time);
-                    }
+                    setMusicDuration(thisMusicMeta ? thisMusicMeta.music_time : null);
                 } catch (err) {
                     console.warn("Failed to fetch music duration:", err);
+                    setMusicDuration(null);
                 }
+            };
+            void mainData.finally(() => { void loadDuration(); });
 
+            // Optional extras: independent of each other, fetched together, and
+            // none of them blocks the main content.
+            const loadRankings = async () => {
                 try {
                     const rankingsRes = await fetch(RANKINGS_API);
                     if (rankingsRes.ok) {
@@ -302,7 +326,8 @@ export default function MusicDetailPage() {
                 } catch (err) {
                     console.warn("Failed to fetch ranking:", err);
                 }
-
+            };
+            const loadBpm = async () => {
                 try {
                     const bpmMap = await fetchMusicBpmMap();
                     const entry = getMusicBpm(musicId, bpmMap);
@@ -314,17 +339,23 @@ export default function MusicDetailPage() {
                 } catch (err) {
                     console.warn("Failed to fetch music BPM:", err);
                 }
-
+            };
+            const loadAliases = async () => {
                 try {
                     const aliasesMap = await fetchMusicAliases();
                     setAliases(getMusicAliases(musicId, aliasesMap));
                     setAliasesOpen(false);
                 } catch (err) {
                     console.warn("Failed to load music aliases:", err);
+                } finally {
+                    setAliasesLoaded(true);
                 }
-            }
-
-            fetchMetaData();
+            };
+            const loadExtra = async () => {
+                const extraIndex = await fetchMusicExtra();
+                setExtra(extraIndex.byId.get(musicId) ?? null);
+            };
+            void Promise.allSettled([loadRankings(), loadBpm(), loadAliases(), loadExtra()]);
 
             // Fetch song constants (non-blocking)
             fetchSongConstants().then(entries => {
@@ -365,7 +396,7 @@ export default function MusicDetailPage() {
         return (
             <MainLayout>
                 <PageContainer>
-                    <LoadingState label={t("common.state.loading")} />
+                    <LoadingState reserveViewport label={t("common.state.loading")} />
                 </PageContainer>
             </MainLayout>
         );
@@ -376,6 +407,7 @@ export default function MusicDetailPage() {
             <MainLayout>
                 <PageContainer>
                     <EmptyState
+                        reserveViewport
                         icon={mdSchedule}
                         title={t("page.music.notFoundTitle", { id: musicId })}
                         description={t("page.music.notFoundDesc")}
@@ -398,6 +430,9 @@ export default function MusicDetailPage() {
         10: t("page.music.releaseConditions.gift"),
     };
     const releaseCondition = releaseConditionMap[music.releaseConditionId] ?? String(music.releaseConditionId);
+    // The title's Chinese line is held while translations load: 96% of Japanese-script titles have one
+    // in zh-CN (the English files carry no titles, and Latin titles are rarely translated).
+    const reserveTitleTranslation = locale === "zh-CN" && /[\u3040-\u30ff\u3400-\u9fff]/.test(music.title);
     const releaseConditionText = isLimitedMusic
         ? t("page.music.releaseConditionLimited", { condition: releaseCondition })
         : releaseCondition;
@@ -447,8 +482,20 @@ export default function MusicDetailPage() {
                                     field="title"
                                     originalClassName=""
                                     translationClassName="block type-title-l text-on-surface-variant mt-1"
+                                    reservePendingLine={reserveTitleTranslation}
                                 />
                             </h1>
+                            {!aliasesLoaded && (
+                                // Same box as the aliases button (99% of songs have aliases), so the row wraps
+                                // where it will once they answer.
+                                <span
+                                    aria-hidden="true"
+                                    className="invisible inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md3-sm border pl-2 pr-1 type-label-m"
+                                >
+                                    {t("page.music.aliasesLabel")}
+                                    <Icon path={mdKeyboardArrowDown} size={18} />
+                                </span>
+                            )}
                             {aliases.length > 0 && (
                                 <button
                                     type="button"
@@ -460,6 +507,15 @@ export default function MusicDetailPage() {
                                     {t("page.music.aliasesLabel")}
                                     <Icon path={mdKeyboardArrowDown} size={18} className={`transition-transform duration-200 ${aliasesOpen ? "rotate-180" : ""}`} />
                                 </button>
+                            )}
+                            {LYRICS_ENTRY_VISIBLE && !lyricsChecked && (
+                                <span
+                                    aria-hidden="true"
+                                    className="invisible inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md3-sm pl-2 pr-1.5 type-label-m"
+                                >
+                                    {t("page.music.goToLyrics")}
+                                    <Icon path={mdOpenInNew} size={16} />
+                                </span>
                             )}
                             {LYRICS_ENTRY_VISIBLE && hasPublishedLyrics && (
                                 <Link
@@ -500,16 +556,17 @@ export default function MusicDetailPage() {
 
                 {/* Two columns on desktop: the jacket and the wide chart analysis on the
                     left, the info cards on the right, so neither column runs on alone.
-                    On mobile the columns dissolve (display: contents) and order-* puts
-                    the chart analysis right after the difficulty card. */}
+                    On mobile the columns dissolve (display: contents) and order-* puts what
+                    one comes for first: difficulty, listening, the chart; then the data. */}
                 <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
                     {/* Left Column: Jacket Image, Chart Analysis */}
                     <div className="contents lg:flex lg:flex-col lg:gap-6">
                         <div className="order-1 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                             {/* Jacket Image */}
-                            <div
-                                className="relative aspect-square bg-surface-container cursor-zoom-in"
-                                onClick={() => setImageViewerOpen(true)}
+                            <ImagePreviewTrigger
+                                onOpen={() => setImageViewerOpen(true)}
+                                label={t("page.music.clickExpand")}
+                                className="aspect-square bg-surface-container"
                             >
                                 <Image
                                     src={jacketUrl}
@@ -519,20 +576,17 @@ export default function MusicDetailPage() {
                                     unoptimized
                                     priority
                                 />
-                                <div className="absolute bottom-3 right-3 bg-inverse-surface/80 text-inverse-on-surface type-label-m px-2 py-1 rounded-md3-sm flex items-center gap-1">
-                                    <Icon path={mdZoomIn} size={16} />
-                                    {t("page.music.clickExpand")}
-                                </div>
-                            </div>
+                            </ImagePreviewTrigger>
                         </div>
 
                         {/* Chart Analysis Card */}
                         {selectedDifficultyInfo && (
-                            <div className="order-5">
+                            <div className="order-4 lg:order-5">
                                 <ChartAnalysisCard
                                     musicId={musicId}
                                     difficulty={selectedDifficulty}
                                     playLevel={selectedDifficultyInfo.playLevel}
+                                    playLevelIsPlus={selectedDifficultyInfo.isPlus}
                                     officialNoteCount={selectedDifficultyInfo.totalNoteCount}
                                 />
                             </div>
@@ -542,7 +596,7 @@ export default function MusicDetailPage() {
                     {/* Right Column: Info Cards */}
                     <div className="contents lg:flex lg:flex-col lg:gap-6">
                         {/* Basic Info Card */}
-                        <div className="order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                        <div className="order-5 lg:order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                             <SectionTitle icon={mdInfo}>{t("page.music.basicInfo")}</SectionTitle>
                             <div className="divide-y divide-outline-variant">
                                 <InfoRow label="ID" value={`#${music.id}`} />
@@ -555,6 +609,7 @@ export default function MusicDetailPage() {
                                             field="title"
                                             originalClassName=""
                                             translationClassName="block type-body-s text-on-surface-variant mt-0.5"
+                                            reservePendingLine={reserveTitleTranslation}
                                         />
                                     }
                                 />
@@ -562,10 +617,13 @@ export default function MusicDetailPage() {
                                 <InfoRow label={t("page.music.fields.arranger")} value={music.arranger} />
                                 <InfoRow label={t("page.music.fields.lyricist")} value={music.lyricist} />
                                 {/* Duration */}
-                                {musicDuration != null && (
+                                {/* "…" while music_metas.json loads, so the rows below do not move when it lands */}
+                                {musicDuration !== null && (
                                     <InfoRow
                                         label={t("page.music.fields.duration")}
-                                        value={`${Math.floor(musicDuration / 60)}:${Math.floor(musicDuration % 60).toString().padStart(2, "0")}`}
+                                        value={musicDuration === undefined
+                                            ? "…"
+                                            : `${Math.floor(musicDuration / 60)}:${Math.floor(musicDuration % 60).toString().padStart(2, "0")}`}
                                     />
                                 )}
                                 {/* BPM */}
@@ -621,6 +679,19 @@ export default function MusicDetailPage() {
                                         })
                                         : "..."}
                                 />
+                                {extra?.original != null && (
+                                    <InfoRow
+                                        label={t("page.music.fields.originalRelease")}
+                                        value={mounted
+                                            ? formatDate(extra.original, {
+                                                year: "numeric",
+                                                month: "long",
+                                                day: "numeric",
+                                                timeZone: "UTC",
+                                            })
+                                            : "..."}
+                                    />
+                                )}
                                 <InfoRow
                                     label={t("page.music.fields.releaseCondition")}
                                     value={releaseConditionText}
@@ -632,9 +703,67 @@ export default function MusicDetailPage() {
                             </div>
                         </div>
 
+                        {/* Original MVs and database entries (SweetSea) */}
+                        {extra && ((extra.mv?.length ?? 0) > 0 || (extra.db?.length ?? 0) > 0) && (
+                            <div className="order-7 lg:order-2 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                                <SectionTitle icon={mdLink}>{t("page.music.extra.title")}</SectionTitle>
+                                <div className="divide-y divide-outline-variant">
+                                    {(extra.mv?.length ?? 0) > 0 && (
+                                        <div className="px-5 py-3">
+                                            <div className="type-label-l text-on-surface-variant mb-1.5">{t("page.music.extra.mv")}</div>
+                                            <div className="flex flex-col">
+                                                {extra.mv!.map((mv) => (
+                                                    <ExternalLink
+                                                        key={mv.url}
+                                                        href={mv.url}
+                                                        className="state-layer focus-ring -mx-2 flex min-w-0 items-center gap-2 rounded-md3-sm px-2 py-1.5 type-body-m text-on-surface hover:text-primary transition-colors"
+                                                    >
+                                                        <span className="shrink-0 rounded-md3-xs bg-surface-container-high px-1.5 py-0.5 type-label-s text-on-surface-variant">{MV_PROVIDER_LABELS[mv.provider]}</span>
+                                                        <span className="min-w-0 flex-1 truncate" title={mv.title || mv.author}>{mv.title || mv.author || mv.url}</span>
+                                                        {mv.title && mv.author && (
+                                                            <span className="hidden max-w-[40%] shrink-0 truncate type-body-s text-on-surface-variant sm:inline">{mv.author}</span>
+                                                        )}
+                                                        <Icon path={mdOpenInNew} size={16} className="shrink-0 text-on-surface-variant" />
+                                                    </ExternalLink>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {(extra.db?.length ?? 0) > 0 && (
+                                        <div className="px-5 py-3">
+                                            <div className="type-label-l text-on-surface-variant mb-2">{t("page.music.extra.databases")}</div>
+                                            <div className="flex flex-wrap gap-2">
+                                                {extra.db!.flatMap((db) => {
+                                                    const version = EXTRA_VERSIONS.has(db.version) ? t(`page.music.extra.versions.${db.version}`) : db.version;
+                                                    return [
+                                                        db.vocadb ? { site: "VocaDB", url: vocadbSongUrl(db.vocadb) } : null,
+                                                        db.utaitedb ? { site: "UtaiteDB", url: utaitedbSongUrl(db.utaitedb) } : null,
+                                                    ].flatMap((link) => (link ? [
+                                                        <ExternalLink
+                                                            key={link.url}
+                                                            href={link.url}
+                                                            className="state-layer focus-ring inline-flex h-8 items-center gap-1 rounded-md3-sm border border-outline-variant px-3 type-label-l text-on-surface-variant hover:text-primary transition-colors"
+                                                        >
+                                                            {link.site}
+                                                            <span className="text-on-surface-variant/70">·</span>
+                                                            {version}
+                                                        </ExternalLink>,
+                                                    ] : []));
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+                                    <div className="px-5 py-2.5 type-body-s text-on-surface-variant">
+                                        {t("page.music.extra.source")}
+                                        <ExternalLink href={SWEETSEA_SITE} className="text-primary hover:underline">SweetSea</ExternalLink>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Ranking Card */}
                         {rankings && (
-                            <div className="order-3 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                            <div className="order-6 lg:order-3 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                 <SectionTitle icon={mdBarChart}>{t("page.music.metaRanking")}</SectionTitle>
 
                                 {/* Category Tabs */}
@@ -689,7 +818,7 @@ export default function MusicDetailPage() {
                         )}
 
                         {/* Difficulty Card */}
-                        <div className="order-4 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                        <div className="order-2 lg:order-4 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                             <SectionTitle icon={mdLibraryMusic}>{t("page.music.difficultyInfo")}</SectionTitle>
 
                             {/* Difficulty Grid */}
@@ -711,7 +840,7 @@ export default function MusicDetailPage() {
                                             <span className="max-w-full truncate text-[10px] font-bold leading-4 tracking-tight sm:text-[11px] sm:tracking-normal">
                                                 {DIFFICULTY_NAMES[diff.musicDifficulty] ?? diff.musicDifficulty}
                                             </span>
-                                            <span className="text-xl font-black leading-7 tabular-nums">{diff.playLevel}</span>
+                                            <span className="text-xl font-black leading-7 tabular-nums">{formatPlayLevel(diff.playLevel, diff.isPlus)}</span>
                                             {constant !== undefined && (
                                                 <span className="text-[11px] font-medium leading-4 tabular-nums opacity-80">{constant.toFixed(1)}</span>
                                             )}
@@ -767,7 +896,7 @@ export default function MusicDetailPage() {
 
                         {/* Vocals Card */}
                         {vocals.length > 0 && (
-                            <div className="order-6 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                            <div className="order-3 lg:order-6 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                 <SectionTitle icon={mdMic}>{t("page.music.vocalVersions", { seconds: Math.round((music.fillerSec || 0) * 10) / 10 })}</SectionTitle>
                                 <div className="divide-y divide-outline-variant max-h-96 overflow-y-auto">
                                     {vocals.map((vocal) => (
@@ -777,6 +906,7 @@ export default function MusicDetailPage() {
                                             fillerSec={music.fillerSec}
                                             assetSource={assetSource}
                                             outsideCharacters={outsideCharacters}
+                                            songTitle={music.title}
                                             downloadLabel={t("page.music.downloadAudio")}
                                             getCharacterLabel={(characterId) => getCharacterName(t, characterId)}
                                         />
@@ -787,7 +917,7 @@ export default function MusicDetailPage() {
 
                         {/* Related Events Card */}
                         {relatedEvents.length > 0 && (
-                            <div className="order-7 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
+                            <div className="order-8 lg:order-7 rounded-md3-xl bg-surface-card border border-outline-variant/70 overflow-hidden">
                                 <SectionTitle icon={mdCalendarMonth}>{t("page.music.relatedEvents")}</SectionTitle>
                                 <div className="p-4 pt-2 space-y-3">
                                     {relatedEvents.map((event) => (
@@ -824,11 +954,13 @@ export default function MusicDetailPage() {
                             </div>
                         )}
 
-                        <div className="order-8 empty:hidden">
+                        <div className="order-9 lg:order-8 empty:hidden">
                             <DetailPageAdCard hidden={isScreenshotMode} />
                         </div>
                     </div>
                 </div>
+
+                {!isScreenshotMode && <DetailPager kind="music" id={musicId} />}
 
                 {/* Community Comments & Related Posts (hidden in screenshot mode) */}
                 {!isScreenshotMode && Number.isFinite(musicId) && (
@@ -847,6 +979,10 @@ export default function MusicDetailPage() {
 }
 
 // Section heading used by the detail cards
+const MV_PROVIDER_LABELS: Record<MusicExtraMv["provider"], string> = { youtube: "YouTube", niconico: "niconico", bilibili: "bilibili" };
+/** SweetSea's version names with a label in page.music.extra.versions */
+const EXTRA_VERSIONS = new Set(["virtual", "sekai", "anotherVocal", "cd", "fool"]);
+
 function SectionTitle({ icon, children }: { icon: string; children: React.ReactNode }) {
     return (
         <div className="flex min-h-14 items-center gap-3 px-5 pt-4 pb-2">
@@ -862,6 +998,7 @@ function VocalPlayer({
     fillerSec,
     assetSource,
     outsideCharacters,
+    songTitle,
     downloadLabel,
     getCharacterLabel,
 }: {
@@ -869,67 +1006,19 @@ function VocalPlayer({
     fillerSec: number;
     assetSource: AssetSourceType;
     outsideCharacters: Record<number, string>;
+    songTitle: string;
     downloadLabel: string;
     getCharacterLabel: (characterId: number) => string;
 }) {
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [progress, setProgress] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const audioRef = useRef<HTMLAudioElement | null>(null);
+    const { t } = useI18n();
     const audioUrl = getMusicVocalAudioUrl(vocal.assetbundleName, assetSource);
+    const { isPlaying, progress, duration, toggle: togglePlay, seek: handleSeek } = useExclusiveAudio(audioUrl, { startAt: fillerSec });
 
-    const togglePlay = () => {
-        if (!audioRef.current) {
-            audioRef.current = new Audio(audioUrl);
-            audioRef.current.onended = () => setIsPlaying(false);
-            audioRef.current.onplay = () => setIsPlaying(true);
-            audioRef.current.onpause = () => setIsPlaying(false);
-            audioRef.current.onloadedmetadata = () => {
-                if (audioRef.current) setDuration(audioRef.current.duration);
-            };
-            audioRef.current.ontimeupdate = () => {
-                if (audioRef.current) {
-                    setProgress(audioRef.current.currentTime);
-                }
-            };
-
-            // Initial offset skip
-            if (fillerSec > 0) {
-                audioRef.current.currentTime = fillerSec;
-            }
-        }
-
-        if (isPlaying) {
-            audioRef.current.pause();
-        } else {
-            audioRef.current.play().catch(console.error);
-        }
-    };
-
-    const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const time = parseFloat(e.target.value);
-        setProgress(time);
-        if (audioRef.current) {
-            audioRef.current.currentTime = time;
-        }
-    };
-
-    // Format time (mm:ss)
     const formatTime = (time: number) => {
         const mins = Math.floor(time / 60);
         const secs = Math.floor(time % 60);
         return `${mins}:${secs.toString().padStart(2, "0")}`;
     };
-
-    // Clean up on unmount
-    useEffect(() => {
-        return () => {
-            if (audioRef.current) {
-                audioRef.current.pause();
-                audioRef.current = null;
-            }
-        };
-    }, []);
 
     return (
         <div className="px-5 py-4 transition-colors group">
@@ -938,6 +1027,7 @@ function VocalPlayer({
                 <button
                     type="button"
                     onClick={togglePlay}
+                    aria-label={isPlaying ? t("common.action.pause") : t("common.action.play")}
                     aria-pressed={isPlaying}
                     className={`state-layer focus-ring shrink-0 w-12 h-12 flex items-center justify-center transition-[border-radius,background-color] duration-200 ease-md3-standard ${isPlaying
                         ? "bg-primary-container text-on-primary-container rounded-md3-lg"
@@ -960,18 +1050,7 @@ function VocalPlayer({
                         </div>
                         <div className="flex items-center gap-2">
                             {/* Download Button */}
-                            <a
-                                href={audioUrl}
-                                download={`${vocal.caption}.mp3`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="state-layer focus-ring flex h-10 w-10 items-center justify-center rounded-full text-on-surface-variant"
-                                title={downloadLabel}
-                                aria-label={downloadLabel}
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <Icon path={mdDownload} size={20} />
-                            </a>
+                            <AudioDownloadButton url={audioUrl} fileName={`${songTitle} - ${vocal.caption.replace(/\.+$/, "")}.mp3`} label={downloadLabel} />
                         </div>
                     </div>
 
@@ -1016,13 +1095,14 @@ function VocalPlayer({
 
                     {/* Progress Bar & Time */}
                     <div className="flex items-center gap-3">
-                        <input
-                            type="range"
-                            min="0"
+                        <Slider
+                            min={0}
                             max={duration || 100}
                             value={progress}
-                            onChange={handleSeek}
-                            className="flex-1 h-1.5 bg-surface-container-highest rounded-full appearance-none cursor-pointer accent-primary"
+                            disabled={duration === 0}
+                            onValueChange={handleSeek}
+                            aria-label={t("page.storyPlayer.seek")}
+                            className="-my-3 flex-1"
                         />
                         <span className="text-[10px] font-mono text-on-surface-variant shrink-0 min-w-[60px] text-right">
                             {formatTime(progress)} / {formatTime(duration)}

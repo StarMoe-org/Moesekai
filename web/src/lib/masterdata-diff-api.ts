@@ -1,3 +1,4 @@
+import { MOE_STATIC_BASE_URL } from "@/lib/assets";
 import { MOESEKAI_API_ORIGIN, apiCredentials } from "@/lib/moesekai-api-origin";
 import type {
     MasterdataCommitDiffResponse,
@@ -86,12 +87,51 @@ export function fetchMasterdataFileDiff(
     return fetchDiffJson<MasterdataFileDiffResponse>(`/api/masterdata-diff/file-diff?${qs.toString()}`, options?.signal);
 }
 
-export function fetchMasterdataSummary(
+interface WrittenSummaryFile {
+    data_version?: string;
+    summaries?: Record<string, Pick<MasterdataSummaryResponse, "source" | "model" | "headline" | "highlights" | "sections" | "notes"> & { generated_at: string }>;
+}
+
+const WRITTEN_SUMMARY_TIMEOUT_MS = 8000;
+
+/** The summary MoeSekai-Hub wrote once for all readers; null for an update it has not reached yet. */
+async function fetchWrittenSummary(
+    server: MasterdataDiffServer,
+    sha: string,
+    locale: string,
+    signal?: AbortSignal,
+): Promise<MasterdataSummaryResponse | null> {
+    const request = new AbortController();
+    const abort = () => request.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener("abort", abort);
+    const timer = setTimeout(abort, WRITTEN_SUMMARY_TIMEOUT_MS);
+    try {
+        const res = await fetch(`${MOE_STATIC_BASE_URL}/data/masterdata_summary/${server}/${sha}.json`, { signal: request.signal });
+        if (!res.ok) return null;
+        const file = (await res.json()) as WrittenSummaryFile;
+        const summary = file.summaries?.[locale];
+        if (!summary) return null;
+        const { generated_at: generatedAt, ...text } = summary;
+        return { ...text, server, sha, locale, dataVersion: file.data_version ?? "", generatedAt, cached: true };
+    } catch (error) {
+        // Left for another update: that is no reason to ask elsewhere.
+        if (signal?.aborted) throw error;
+        return null;
+    } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+    }
+}
+
+export async function fetchMasterdataSummary(
     server: MasterdataDiffServer,
     sha: string,
     locale: string,
     signal?: AbortSignal,
 ): Promise<MasterdataSummaryResponse> {
+    const written = await fetchWrittenSummary(server, sha, locale, signal);
+    if (written) return written;
     const qs = new URLSearchParams({ server, sha, locale });
     return fetchDiffJson<MasterdataSummaryResponse>(`/api/masterdata-diff/summary?${qs.toString()}`, signal);
 }

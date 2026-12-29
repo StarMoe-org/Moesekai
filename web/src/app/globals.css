@@ -20,6 +20,55 @@
 
 }
 
+/* From first paint until AppShell resolves the navigation rail (just after
+   hydration), the rail follows html[data-sidebar], which the head script in
+   app/layout.tsx sets with AppShell's own rule. AppShell then switches to the
+   same position through its state, so the content never shifts. */
+.sidebar-pending {
+  translate: -100% 0;
+}
+@media (min-width: 48rem) {
+  .sidebar-pending {
+    translate: calc(-100% - 1.5rem) 0;
+  }
+  :root[data-sidebar="open"] .sidebar-pending {
+    translate: 0 0;
+  }
+  :root[data-sidebar="open"] .shell-rail-pending {
+    margin-left: var(--sidebar-w);
+  }
+}
+/* While a long page shows its page-level loader or skeleton (marked
+   data-page-loading), keep a full viewport of height under the app bar so the
+   footer starts below the fold and is not pushed out when the data lands. Such a
+   page's short not-found/error state (data-page-reserve) keeps the same height,
+   so the footer does not jump up either. */
+[data-shortcut-page-root]:has([data-page-loading], [data-page-reserve]) {
+  min-height: calc(100vh - var(--app-bar-h));
+}
+
+/* The cards page's unresolved-view skeleton (CardGrid "auto") is the large view
+   from md; a saved desktop grid or table view (html[data-cards-view], head
+   script) gets the small grid skeleton instead. Unlayered, so it wins over the
+   md: utilities. */
+@media (min-width: 48rem) {
+  :root[data-cards-view="grid"] .cards-skeleton-auto {
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  }
+  :root[data-cards-view="grid"] .cards-skeleton-auto .cards-skeleton-frame {
+    border-radius: var(--radius-md3-md);
+  }
+  :root[data-cards-view="grid"] .cards-skeleton-auto .cards-skeleton-art {
+    aspect-ratio: 4 / 5;
+  }
+}
+
+/* Saved nav group/order choices only apply after hydration; keep the nav
+   hidden until then so the visible pane does not reshuffle. */
+:root[data-sidebar-prefs] .sidebar-nav-pending {
+  visibility: hidden;
+}
+
 @theme {
   --animate-pulse-fast: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   --animate-shimmer: shimmer 2s linear infinite;
@@ -40,8 +89,32 @@ body {
   font-weight: 400;
   font-synthesis-weight: none;
   font-synthesis-style: none;
-  text-rendering: optimizeLegibility;
   line-height: 1.5;
+}
+
+/* No lone last character on a line of its own. Only the style: whether text wraps at all stays with the element. */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap-style: balance;
+  }
+
+  p,
+  li {
+    text-wrap-style: pretty;
+  }
+}
+
+/* Safari on a Mac always shows its steppers, in fields with room for three digits. The arrow keys still step. */
+input[type="number"] {
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 /* Stops the macOS trackpad bounce past the top and bottom of the page; touch devices keep pull-to-refresh. */
@@ -91,6 +164,14 @@ body {
 
 :root[data-background-animation="off"] .brand-wash {
   display: none;
+}
+
+/* Brand logos swap their dark-background artwork via [data-theme], never dark: utilities. */
+:root[data-theme="dark"] .brand-logo-light {
+  display: none !important;
+}
+:root[data-theme="dark"] .brand-logo-dark {
+  display: block !important;
 }
 
 /* Brand pattern (BackgroundPattern.tsx): light shards over the wash, and three layers of
@@ -484,4 +565,46 @@ button[data-shortcut-load-more="true"]::after {
       cursor: var(--theme-cursor-not-allowed, not-allowed) !important;
     }
   }
+}
+
+/* Next page on its way (components/RouteProgress): shows after 150 ms, races to most of the width,
+   then creeps until the page arrives. */
+.route-progress > span {
+  transform: scaleX(0);
+  animation: route-progress 10s 150ms cubic-bezier(0.1, 0.7, 0.1, 1) both;
+}
+@keyframes route-progress {
+  0% { transform: scaleX(0.04); }
+  100% { transform: scaleX(0.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-progress > span { animation-name: route-progress-still; animation-duration: 1ms; }
+}
+@keyframes route-progress-still {
+  0%, 100% { transform: none; opacity: 0.7; }
+}
+
+/* iPhone and iPad zoom the page into any field under 16px and stay zoomed in. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* Plain range inputs keep the accent handle in Safari, which drops accent-color once restyled. */
+input[type="range"].appearance-none::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--md-sys-color-primary);
+}
+
+/* A drag across a chart moves its crosshair; Safari would select the axis labels. */
+.echarts-for-react {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }

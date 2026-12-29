@@ -12,6 +12,7 @@ import {
     getStampUrl,
 } from "@/lib/assets";
 import { fetchMasterData } from "@/lib/fetch";
+import { decodeCompactResourceBoxes } from "@/lib/resourceBoxes";
 import type { IMaterialInfo } from "@/types/material";
 import type {
     ExchangeResourceBox,
@@ -36,6 +37,7 @@ import type {
 } from "@/types/mysekai";
 import type { ICostumeInfo, IMoeCostumeData } from "@/types/costume";
 import type { ICardInfo } from "@/types/types";
+import type { ICompactResourceBoxDetails } from "@/types/virtualLive";
 import { CHARACTER_NAMES } from "@/types/types";
 
 interface StampMasterRow {
@@ -59,6 +61,8 @@ export interface ExchangeCoreData {
     materialMap: Map<number, IMaterialInfo>;
     mysekaiMaterialMap: Map<number, IMysekaiMaterial>;
     boxMap: Map<number, ExchangeResourceBox>;
+    /** The server's rewards could not be had: an exchange without any then says nothing about it. */
+    rewardsMissing: boolean;
     flattenedExchanges: FlattenedMaterialExchange[];
 }
 
@@ -466,11 +470,21 @@ export async function loadExchangeCoreData(): Promise<ExchangeCoreData> {
     const mysekaiMaterialMap = new Map(mysekaiMaterials.map((item) => [item.id, item]));
     const boxMap = buildMaterialExchangeResourceBoxMap(resourceBoxes);
 
+    // CN, TW and KR publish what the boxes hold in a file of its own; JP and EN need no second request.
+    if (![...boxMap.values()].some((box) => box.details.length > 0)) {
+        const compact = await fetchMasterData<ICompactResourceBoxDetails>("compactResourceBoxDetails.json").catch(() => null);
+        for (const [id, details] of decodeCompactResourceBoxes(compact, MATERIAL_EXCHANGE_PURPOSE)) {
+            const box = boxMap.get(id);
+            boxMap.set(id, { resourceBoxPurpose: MATERIAL_EXCHANGE_PURPOSE, id, ...box, details });
+        }
+    }
+
     return {
         summaries,
         materialMap,
         mysekaiMaterialMap,
         boxMap,
+        rewardsMissing: ![...boxMap.values()].some((box) => box.details.length > 0),
         flattenedExchanges: flattenExchangeSummaries(summaries, boxMap),
     };
 }

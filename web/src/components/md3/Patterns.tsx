@@ -50,7 +50,7 @@ export function PageHeader({
     return (
         <header className={withOverrides("mb-4 sm:mb-6", centered && "text-center", className)}>
             <div className={cn("flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2", centered ? "justify-center" : "justify-between")}>
-                <div className={cn("min-w-0 max-w-full", centered && "mx-auto")}>
+                <div className={cn("min-w-0 max-w-full", centered ? "mx-auto" : "grow")}>
                     {/* Neutral: the highlight below is the header's one accent, in the true character color. */}
                     {eyebrow && <div className="mb-1 type-label-m text-on-surface-variant">{eyebrow}</div>}
                     <h1 className="break-words type-headline-s text-on-surface sm:type-headline-m">
@@ -103,10 +103,13 @@ export function SectionCard({
     return (
         <section className={withOverrides("overflow-hidden rounded-md3-lg text-on-surface", toneCls, className)}>
             {(title || actions) && (
-                <div className="flex min-h-14 items-center gap-3 px-4 pt-4 sm:px-5">
-                    {icon && <Icon path={icon} size={24} className="text-primary" />}
-                    {title && <h2 className="min-w-0 flex-1 truncate type-title-l">{title}</h2>}
-                    {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+                // Where the title and the actions do not fit side by side, the actions take a row of their own.
+                <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-4 sm:px-5">
+                    <div className="flex min-w-0 max-w-full grow items-center gap-3">
+                        {icon && <Icon path={icon} size={24} className="text-primary" />}
+                        {title && <h2 className="min-w-0 truncate type-title-l">{title}</h2>}
+                    </div>
+                    {actions && <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">{actions}</div>}
                 </div>
             )}
             <div className={withOverrides("p-4 sm:p-5", title ? "pt-3 sm:pt-3" : undefined, bodyClassName)}>{children}</div>
@@ -202,15 +205,21 @@ export function EmptyState({
     description,
     action,
     className,
+    reserveViewport = false,
 }: {
     icon?: string;
     title: React.ReactNode;
     description?: React.ReactNode;
     action?: React.ReactNode;
     className?: string;
+    /** Keep the page a viewport tall (see LoadingState): for the not-found state of a page whose loader reserved it, so the footer does not jump up. */
+    reserveViewport?: boolean;
 }) {
     return (
-        <div className={withOverrides("flex flex-col items-center justify-center gap-3 px-6 py-16 text-center", className)}>
+        <div
+            data-page-reserve={reserveViewport ? "" : undefined}
+            className={withOverrides("flex flex-col items-center justify-center gap-3 px-6 py-16 text-center", className)}
+        >
             <span className="flex h-16 w-16 items-center justify-center rounded-md3-xl bg-surface-container-high text-on-surface-variant">
                 <Icon path={icon} size={32} />
             </span>
@@ -221,10 +230,22 @@ export function EmptyState({
     );
 }
 
-/** Centered loading block. */
-export function LoadingState({ label, className }: { label?: React.ReactNode; className?: string }) {
+/**
+ * Centered loading block.
+ *
+ * `reserveViewport`: for the page-level loader of a page whose loaded content is
+ * always taller than the viewport. While it is mounted the page root keeps a
+ * full viewport of height (globals.css, [data-page-loading]), so the footer
+ * stays below the fold instead of being pushed out when the data lands. Leave
+ * it off for pages that can finish short, or the footer would jump up instead.
+ */
+export function LoadingState({ label, className, reserveViewport = false }: { label?: React.ReactNode; className?: string; reserveViewport?: boolean }) {
     return (
-        <div className={withOverrides("flex min-h-[40vh] w-full flex-col items-center justify-center gap-4 text-on-surface-variant", className)}>
+        <div
+            data-loading=""
+            data-page-loading={reserveViewport ? "" : undefined}
+            className={withOverrides("flex min-h-[40vh] w-full flex-col items-center justify-center gap-4 text-on-surface-variant", className)}
+        >
             <LoadingIndicator size={48} />
             {label && <span className="type-body-m">{label}</span>}
         </div>
@@ -262,7 +283,7 @@ export function LoadMore({
         ) : null;
     }
     return (
-        <div ref={sentinelRef} className={withOverrides("mt-8 flex justify-center", className)}>
+        <div ref={sentinelRef} className={withOverrides("mt-8 flex justify-center [overflow-anchor:none]", className)}>
             <Button variant="tonal" color="secondary" size="s" onClick={onLoadMore} data-shortcut-load-more="true">
                 {label}
                 <span className="type-label-l opacity-80">

@@ -1,53 +1,39 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
+import LocalizedLink from "@/components/LocalizedLink";
 import MainLayout from "@/components/MainLayout";
 import ExternalLink from "@/components/ExternalLink";
 import { CharacterPicker } from "@/components/costume3d/CharacterPicker";
 import { Costume3dViewport } from "@/components/costume3d/Costume3dViewport";
+import { HairSwapPanel } from "@/components/costume3d/HairSwapPanel";
 import { Wardrobe, type WardrobeTab } from "@/components/costume3d/Wardrobe";
-import { Banner, Button, EmptyState, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
-import { mdViewInAr } from "@/components/md3/icons";
+import { Banner, Button, EmptyState, Icon, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
+import { mdCasino, mdViewInAr } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
 import { replaceAssetSourceRegion, useTheme, type ServerSourceType } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { getCostumeThumbnailUrl } from "@/lib/assets";
 import { costume3dRegions, type Costume3dRegion } from "@/lib/costume3d/config";
-import { loadCatalog, loadPool, openOutputRoles } from "@/lib/costume3d/data";
+import { loadCatalog, loadPool, openOutputRoles, peekCatalog } from "@/lib/costume3d/data";
 import {
-    costumeVariant, hairById, hairOptions, headGroups, parseSelection, released, resolveLook, roleCostumes, selectionParams, showable,
+    appendHairSwapParams, bodyGroupOfCharacterId, costumeVariant, hairById, hairOptions, headGroups,
+    parseHairSwapParams, parseSelection, released, resolveDonorFaceAsset, resolveLook, roleCostumes, selectionParams, showable,
     type Costume3dPool, type Costume3dSelection, type RoleCostume,
 } from "@/lib/costume3d/look";
+import type { HairSwapConfig, HairSwapSummary } from "@/lib/costume3d/hairSwap";
 import { Costume3dUnavailableError, type Costume3dPublication } from "@/lib/costume3d/publication";
 import { fetchMasterData } from "@/lib/fetch";
+import { useLoaded } from "@/hooks/useLoaded";
 import { getCharacterName } from "@/lib/i18n";
+import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import type { Costume3dCatalog, Costume3dCostume, Costume3dPart, StageLoad } from "@/types/costume3d";
 import type { ICostumeInfo, IMoeCostumeData } from "@/types/costume";
 import { UNIT_DATA, UNIT_FIELD_LABEL_KEYS, UNIT_FIELD_TO_ID } from "@/types/types";
 
 const subscribeNever = () => () => {};
 const LAST_ROLE_KEY = "costume3d:lastRole";
-
-type Loaded<T> = { key: string; value: T } | { key: string; error: unknown };
-
-/** Loads `load()` whenever `key` changes; null while it is on its way, or without a key. */
-function useLoaded<T>(key: string | null, load: () => Promise<T>): { value: T | null; error: unknown } {
-    const [state, setState] = useState<Loaded<T> | null>(null);
-    useEffect(() => {
-        if (!key) return;
-        let cancelled = false;
-        load().then(
-            value => { if (!cancelled) setState({ key, value }); },
-            (error: unknown) => { if (!cancelled) setState({ key, error }); },
-        );
-        return () => { cancelled = true; };
-        // the key names everything `load` reads
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [key]);
-    if (!key || state?.key !== key) return { value: null, error: null };
-    return "value" in state ? { value: state.value, error: null } : { value: null, error: state.error };
-}
 
 /** The unit a character belongs to: their role there is the one shown first. */
 function homeUnit(characterId: number): string | null {
@@ -91,6 +77,12 @@ function Costume3dContent() {
     // What the reader asked for: the address first, then their choices on the page.
     const [initial] = useState(() => parseSelection(new URLSearchParams(params.toString())));
     const [want, setWant] = useState<Partial<Costume3dSelection>>(initial);
+    const [hairSwap, setHairSwap] = useState<HairSwapConfig>(() => parseHairSwapParams(new URLSearchParams(params.toString())));
+    const [hairSwapSummary, setHairSwapSummary] = useState<HairSwapSummary | null>(null);
+    const hairTweaksRef = useRef(hairSwap.tweaks);
+    useEffect(() => {
+        hairTweaksRef.current = hairSwap.tweaks;
+    }, [hairSwap.tweaks]);
     const [chosenRegion, setChosenRegion] = useState<Costume3dRegion | null>(null);
     const addressRegion = regions.find(region => region === initial.server) ?? null;
     const siteRegion = hydrated && hasHydratedThemeSettings ? serverSource : null;
@@ -98,8 +90,13 @@ function Costume3dContent() {
         ?? (siteRegion && regions.includes(siteRegion as Costume3dRegion) ? siteRegion as Costume3dRegion : null);
     const regionMissing = !region && siteRegion !== null;
 
-    const output = useLoaded<{ publication: Costume3dPublication; roles: Costume3dCatalog["role"][] }>(region, () => openOutputRoles(region as string));
-    const costumeData = useLoaded<Map<number, ICostumeInfo>>(region, () =>
+    // What failed to load is asked for again on each try; what is there comes from the caches at once.
+    const [listingAttempt, setListingAttempt] = useState(0);
+    const [catalogAttempt, setCatalogAttempt] = useState(0);
+    const [costumeAttempt, setCostumeAttempt] = useState(0);
+    const listingKey = region ? `${region} ${listingAttempt}` : null;
+    const output = useLoaded<{ publication: Costume3dPublication; roles: Costume3dCatalog["role"][] }>(listingKey, () => openOutputRoles(region as string));
+    const costumeData = useLoaded<Map<number, ICostumeInfo>>(listingKey, () =>
         fetchMasterData<IMoeCostumeData>("moe_costume.json", false, region as ServerSourceType)
             .then(data => new Map((data.costumes ?? []).map(costume => [costume.costumeNumber, costume]))));
 
@@ -121,10 +118,31 @@ function Costume3dContent() {
     }, [output.value, want.characterId, want.unit, initial.characterId, themeCharId, hydrated]);
 
     const catalogState = useLoaded<Costume3dCatalog>(
-        output.value && role ? `${region}|${role.characterId}-${role.unit}` : null,
+        output.value && role ? `${region}|${role.characterId}-${role.unit}|${catalogAttempt}` : null,
         () => loadCatalog(output.value!.publication, role as { characterId: number; unit: string }),
     );
     const catalog = catalogState.value;
+
+    // On-demand single donor catalog when Hair Swap is enabled.
+    const donorRole = useMemo(() => {
+        const roles = output.value?.roles;
+        if (!hairSwap.enabled || !hairSwap.donorCharacterId || !roles?.length) return null;
+        const mine = roles.filter(r => r.characterId === hairSwap.donorCharacterId);
+        if (!mine.length) return null;
+        return mine.find(r => r.unit === hairSwap.donorUnit)
+            ?? mine.find(r => r.unit === homeUnit(hairSwap.donorCharacterId))
+            ?? mine[0];
+    }, [output.value, hairSwap.enabled, hairSwap.donorCharacterId, hairSwap.donorUnit]);
+    const cachedDonorCatalog = output.value && donorRole ? peekCatalog(output.value.publication, donorRole) : null;
+    const donorCatalogState = useLoaded<Costume3dCatalog>(
+        output.value && donorRole && !cachedDonorCatalog ? `${region}|donor|${donorRole.characterId}-${donorRole.unit}` : null,
+        () => loadCatalog(output.value!.publication, donorRole as { characterId: number; unit: string }),
+    );
+    const donorCatalog = cachedDonorCatalog ?? donorCatalogState.value;
+    const donorResolved = useMemo(
+        () => resolveDonorFaceAsset(donorCatalog, hairSwap),
+        [donorCatalog, hairSwap],
+    );
     // Cross-role (experimental setting): every role's parts, read once the role's own are shown.
     const poolState = useLoaded<Costume3dPool>(
         costume3dUnrestricted && output.value && catalog ? `${output.value.publication.root}|pool` : null,
@@ -187,48 +205,83 @@ function Costume3dContent() {
         : null;
 
     const costumeState = useLoaded<Costume3dCostume>(
-        output.value && costume ? `${region}|${costume.costumeNumber}` : null,
+        output.value && costume ? `${region}|${costume.costumeNumber}|${costumeAttempt}` : null,
         () => output.value!.publication.costume((costume as RoleCostume).costumeNumber),
     );
     // The role's own look of the costume; cross-role, one with a borrowed body when it has none.
     const worn = costumeState.value && catalog ? costumeVariant(costumeState.value, catalog, colorId, pool ?? null) : null;
     const variant = worn?.variant ?? null;
     const look = variant && catalog ? resolveLook(variant, catalog, { hair, hairUnit, head }, pool ?? null) : null;
-    const loadKey = look && variant
-        ? [look.body.asset, look.body.colors?.color, look.face, look.hairFrom, look.accessory?.model.asset, look.accessory?.model.colors?.color, look.accessory?.attach, ...Object.values(catalog?.role.motions ?? {})].join("|")
+    const donorCatalogPending = Boolean(hairSwap.enabled && donorRole && !donorCatalog && !donorCatalogState.error);
+    const activeHairSwapAsset = hairSwap.enabled ? donorResolved.asset : null;
+    const effectiveHairAsset = activeHairSwapAsset ?? look?.hairFrom ?? null;
+    const effectiveStripDonorAcc = hairSwap.enabled ? (hairSwap.donorHeadId != null ? false : hairSwap.stripDonorAcc) : false;
+    const effectiveAccessory = hairSwap.enabled && hairSwap.donorHeadId != null && head == null ? null : (look?.accessory ?? null);
+    const loadKey = look && variant && !donorCatalogPending
+        ? [
+            look.body.asset,
+            look.body.colors?.color,
+            look.face,
+            effectiveHairAsset,
+            effectiveAccessory?.model.asset,
+            effectiveAccessory?.model.colors?.color,
+            effectiveAccessory?.attach,
+            hairSwap.enabled ? `hs:${hairSwap.dyeEnabled ? 1 : 0}:${hairSwap.foreheadMode}:${effectiveStripDonorAcc ? 1 : 0}` : "hs:0",
+            ...Object.values(catalog?.role.motions ?? {}),
+        ].join("|")
         : null;
 
     const stageLoad = useMemo<StageLoad | null>(() => {
-        if (!output.value || !variant || !look || !catalog || variant.missing?.length) return null;
+        if (!output.value || !variant || !look || !catalog || variant.missing?.length || donorCatalogPending) return null;
         return {
             publication: output.value.publication,
             body: look.body,
             face: look.face,
-            accessory: look.accessory,
-            hair: look.hairFrom,
+            accessory: effectiveAccessory,
+            hair: effectiveHairAsset,
             motions: catalog.role.motions ?? {},
             skin: { default: catalog.role.skin.default, shadow1: catalog.role.skin.shadow1 },
+            hairSwap: hairSwap.enabled && activeHairSwapAsset
+                ? {
+                    dyeEnabled: hairSwap.dyeEnabled,
+                    foreheadMode: hairSwap.foreheadMode,
+                    stripDonorAcc: effectiveStripDonorAcc,
+                    tweaks: hairTweaksRef.current,
+                    onSummary: setHairSwapSummary,
+                }
+                : null,
         };
         // a new look object with the same parts is the same load
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loadKey]);
 
+    const hairSwapUrlKey = hairSwap.enabled
+        ? [
+            hairSwap.donorCharacterId,
+            hairSwap.donorUnit,
+            hairSwap.donorHairId ?? "",
+            hairSwap.donorHeadId ?? "",
+            hairSwap.dyeEnabled ? 1 : 0,
+            hairSwap.foreheadMode,
+            hairSwap.stripDonorAcc ? 1 : 0,
+        ].join("|")
+        : "";
+
     // The address follows what is shown, so it can be shared; the last role is remembered.
     useEffect(() => {
         if (!role || !costume || !region) return;
         const selection: Costume3dSelection = { characterId: role.characterId, unit: role.unit, costumeNumber: costume.costumeNumber, colorId, hair, hairUnit, head };
-        const url = new URL(window.location.href);
-        const search = `?${selectionParams(selection, region !== serverSource ? region : null).toString()}`;
-        if (url.search !== search) {
-            url.search = search;
-            window.history.replaceState({}, "", url.toString());
-        }
+        const nextParams = selectionParams(selection, region !== serverSource ? region : null);
+        appendHairSwapParams(nextParams, hairSwap);
+        replaceCurrentUrlSearchParams(nextParams);
         try {
             localStorage.setItem(LAST_ROLE_KEY, JSON.stringify({ characterId: role.characterId, unit: role.unit }));
         } catch {
             // private mode: nothing remembered
         }
-    }, [role, costume, colorId, hair, hairUnit, head, region, serverSource]);
+        // hairSwapUrlKey tracks all serialized hairSwap fields (excluding 60fps live tweaks)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [role, costume, colorId, hair, hairUnit, head, hairSwapUrlKey, region, serverSource]);
 
     const regionAssets = region ? replaceAssetSourceRegion(assetSource, region as ServerSourceType) : assetSource;
     const thumbnailOf = useCallback((costumeNumber: number, partType: string, color: number, characterId: number | null | undefined) => {
@@ -238,6 +291,8 @@ function Costume3dContent() {
     const costumeThumbnail = useCallback((costumeNumber: number, color: number) =>
         thumbnailOf(costumeNumber, "body", color, borrowedCostumes.has(costumeNumber) ? pool?.costumeOwners.get(costumeNumber) : null), [thumbnailOf, borrowedCostumes, pool]);
     const partThumbnail = useCallback((part: Costume3dPart) => thumbnailOf(part.costumeNumber ?? 0, part.slot, part.colorId, ownerOf(part)), [thumbnailOf, ownerOf]);
+    const donorPartThumbnail = useCallback((part: Costume3dPart, ownerCharacterId: number) =>
+        thumbnailOf(part.costumeNumber ?? 0, part.slot, part.colorId, ownerCharacterId), [thumbnailOf]);
     const colorNameOf = useCallback((costumeNumber: number, color: number) =>
         catalog?.parts.find(part => part.slot === "body" && part.costumeNumber === costumeNumber && part.colorId === color)?.colorName
         || Object.values(costumeData.value?.get(costumeNumber)?.parts ?? {}).flat().find(part => part.colorId === color)?.colorName
@@ -245,7 +300,14 @@ function Costume3dContent() {
 
     const selectCharacter = useCallback((characterId: number) => {
         setWant(current => ({ ...current, characterId, unit: undefined, hair: null, hairUnit: null, head: null }));
-    }, []);
+        setHairSwap(current => {
+            if (!current.enabled || costume3dUnrestricted) return current;
+            if (bodyGroupOfCharacterId(current.donorCharacterId) !== bodyGroupOfCharacterId(characterId)) {
+                return { ...current, enabled: false };
+            }
+            return current;
+        });
+    }, [costume3dUnrestricted]);
     const selectUnit = useCallback((unit: string) => {
         setWant(current => ({ ...current, characterId: role?.characterId, unit, hair: null, hairUnit: null, head: null }));
     }, [role]);
@@ -276,6 +338,29 @@ function Costume3dContent() {
         </div>
     );
 
+    const handoffBodyId = look?.body && variant?.body ? variant.body : null;
+    const handoffHairId = look?.hair?.costume3dId ?? null;
+    const handoffHeadId = hairSwap.enabled && hairSwap.donorHeadId != null && head == null
+        ? 0
+        : (look?.head?.costume3dId ?? (head === 0 ? 0 : null));
+
+    const gachaHandoffHref = useMemo(() => {
+        if (!role || !costume) return null;
+        const handoff = new URLSearchParams();
+        handoff.set("fromCostume3d", "1");
+        handoff.set("ch", String(role.characterId));
+        handoff.set("u", role.unit);
+        handoff.set("c", String(costume.costumeNumber));
+        handoff.set("col", String(colorId));
+        if (handoffBodyId != null) handoff.set("bodyId", String(handoffBodyId));
+        if (handoffHairId != null) handoff.set("hairId", String(handoffHairId));
+        if (handoffHeadId != null) handoff.set("headId", String(handoffHeadId));
+        appendHairSwapParams(handoff, hairSwap);
+        return `/gacha-simulator?${handoff.toString()}`;
+        // hairSwapUrlKey tracks all serialized hairSwap fields (excluding 60fps live tweaks)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [role, costume, colorId, handoffBodyId, handoffHairId, handoffHeadId, hairSwapUrlKey]);
+
     // ---------------------------------------------------------------- what keeps the page from showing
     if (!hydrated || (!region && !regionMissing)) return <PageContainer wide>{header}<LoadingState /></PageContainer>;
     if (regionMissing || output.error) {
@@ -295,6 +380,8 @@ function Costume3dContent() {
                                 </Button>
                             ))}
                         </div>
+                    ) : reason === "network" ? (
+                        <Button variant="tonal" onClick={() => setListingAttempt(count => count + 1)}>{t("common.action.retry")}</Button>
                     ) : undefined}
                 />
             </PageContainer>
@@ -317,7 +404,14 @@ function Costume3dContent() {
                 {worn?.from && (
                     <span className={pill}>{t("page.costume3d.captionBorrowed", { character: getCharacterName(t, worn.from.characterId) })}</span>
                 )}
-                {hair != null && look?.hair && !look.fullHead && (
+                {hairSwap.enabled && donorRole && (
+                    <span className={pill}>
+                        {t("page.costume3d.hairSwap.captionBadge", {
+                            character: getCharacterName(t, donorRole.characterId),
+                        })}
+                    </span>
+                )}
+                {!hairSwap.enabled && hair != null && look?.hair && !look.fullHead && (
                     <span className={pill}>{t(look.hairFrom ? "page.costume3d.captionHairFrom" : "page.costume3d.captionHair", {
                         name: partName(look.hair),
                         character: ownerName(look.hair) ?? getCharacterName(t, role.characterId),
@@ -332,6 +426,19 @@ function Costume3dContent() {
         </div>
     );
 
+    // Only what failed: the wardrobe keeps its search and filters while a costume is asked for again.
+    const retry = (
+        <Button
+            size="xs"
+            variant="tonal"
+            onClick={() => {
+                if (catalogState.error) setCatalogAttempt(count => count + 1);
+                if (costumeState.error) setCostumeAttempt(count => count + 1);
+            }}
+        >
+            {t("common.action.retry")}
+        </Button>
+    );
     const stageMessage = catalogState.error || costumeState.error
         ? t("page.costume3d.loadFailed")
         : costumeState.value && !variant
@@ -344,11 +451,27 @@ function Costume3dContent() {
                 load={stageLoad}
                 unitColor={unitColor(role.unit)}
                 caption={caption}
+                hairTweaks={hairSwap.enabled ? hairSwap.tweaks : null}
+                topRight={gachaHandoffHref ? (
+                    <LocalizedLink
+                        href={gachaHandoffHref}
+                        prefetch={false}
+                        title={t("page.costume3d.useInGacha")}
+                        aria-label={t("page.costume3d.useInGacha")}
+                        className="glass state-layer focus-ring inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-full px-0 type-label-l text-on-surface sm:w-auto sm:px-3"
+                    >
+                        <Icon path={mdCasino} size={18} />
+                        <span className="hidden sm:inline">{t("page.costume3d.useInGacha")}</span>
+                    </LocalizedLink>
+                ) : undefined}
                 label={costume ? t("page.costume3d.stageLabel", { character: characterName, costume: costumeName }) : t("page.costume3d.title")}
                 className="h-full"
+                blocked={stageMessage !== null}
             />
             {stageMessage && (
-                <div className="absolute inset-x-3 top-3"><Banner tone="warning">{stageMessage}</Banner></div>
+                <div className="absolute inset-x-3 top-3 z-20">
+                    <Banner tone="warning" action={catalogState.error || costumeState.error ? retry : undefined}>{stageMessage}</Banner>
+                </div>
             )}
         </div>
     );
@@ -367,7 +490,25 @@ function Costume3dContent() {
             onCostume={selectCostume}
             hairs={hairs}
             hair={hair}
-            onHair={part => setWant(current => ({ ...current, hair: part?.costume3dId ?? null, hairUnit: part ? roleOf(part)?.unit ?? null : null }))}
+            onHair={part => {
+                setHairSwap(current => (current.enabled ? { ...current, enabled: false } : current));
+                setWant(current => ({ ...current, hair: part?.costume3dId ?? null, hairUnit: part ? roleOf(part)?.unit ?? null : null }));
+            }}
+            hairHeader={output.value ? (
+                <HairSwapPanel
+                    publication={output.value.publication}
+                    roles={output.value.roles}
+                    targetCharacterId={role.characterId}
+                    targetFigure={catalog.role.figure}
+                    allowCrossGender={costume3dUnrestricted}
+                    value={hairSwap}
+                    onChange={setHairSwap}
+                    summary={hairSwap.enabled ? hairSwapSummary : null}
+                    partThumbnail={donorPartThumbnail}
+                    now={now}
+                    showSpoilers={isShowSpoiler}
+                />
+            ) : undefined}
             heads={heads}
             head={head}
             onHead={id => setWant(current => ({ ...current, head: id }))}
@@ -379,7 +520,10 @@ function Costume3dContent() {
             unrestricted={costume3dUnrestricted ? { pool, loading: !pool && !poolState.error, failed: Boolean(poolState.error), borrowedCostumes, ownerName, ownerOf, costumeInfo } : null}
         />
     ) : catalogState.error ? (
-        <p className="py-8 text-center type-body-m text-error">{t("page.costume3d.loadFailed")}</p>
+        <div className="flex flex-col items-center gap-3 py-8 text-center type-body-m text-error">
+            {t("page.costume3d.loadFailed")}
+            {retry}
+        </div>
     ) : <LoadingState className="min-h-[20vh]" />;
 
     // Stage and panel fill the window beside each other; the header above is the only page scroll,
@@ -393,7 +537,7 @@ function Costume3dContent() {
             <div className="@container">
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] @6xl:grid-cols-[minmax(0,1fr)_440px]">
                     {/* The stage: on narrow screens kept in view while the panel scrolls under it. */}
-                    <div className={cn("sticky top-[6.5rem] z-10 h-[46dvh] min-h-[320px] sm:top-16", column)}>
+                    <div className={cn("sticky top-[6.5rem] z-10 h-[46svh] min-h-[320px] sm:top-16", column)}>
                         {viewport}
                     </div>
                     {/* The panel: who, then what they wear. */}

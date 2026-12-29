@@ -35,10 +35,13 @@ import { useGameAccounts, useViewedGameAccount } from "@/lib/account/hooks";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import { getCharacterName } from "@/lib/i18n";
 import { Banner, Chip, EmptyState, ErrorState, LinearProgress, LoadMore, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
 
 // ==================== Types ====================
 
@@ -150,7 +153,7 @@ function MyCardsContent() {
         storageKey: "my-cards",
         defaultDisplayCount: 30,
         increment: 30,
-        isReady: !isLoading && !isFetchingUser,
+        resetKey: filtersInitialized ? JSON.stringify([selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, searchQuery, sortBy, sortOrder, ownershipFilter]) : null,
     });
 
     // Storage key
@@ -348,6 +351,7 @@ function MyCardsContent() {
     }, [activeAccount]);
 
     // Filter and sort
+    const matchesCharacter = useCharacterMatcher();
     const filteredCards = useMemo(() => {
         let result = [...allCards];
 
@@ -389,10 +393,10 @@ function MyCardsContent() {
             const qNum = parseInt(q, 10);
             result = result.filter((c) => {
                 if (c.id === qNum) return true;
-                if (c.prefix.toLowerCase().includes(q)) return true;
+                if (textMatches(c.prefix, q)) return true;
                 const cn = translations?.cards?.prefix?.[c.prefix];
-                if (cn && cn.toLowerCase().includes(q)) return true;
-                return false;
+                if (cn && textMatches(cn, q)) return true;
+                return matchesCharacter(c.characterId, q);
             });
         }
 
@@ -439,7 +443,7 @@ function MyCardsContent() {
         });
 
         return result;
-    }, [allCards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, skills, searchQuery, sortBy, sortOrder, ownershipFilter, userCards, translations]);
+    }, [allCards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, skills, searchQuery, sortBy, sortOrder, ownershipFilter, userCards, translations, matchesCharacter]);
 
     // Progress stats
     const progressStats = useMemo(() => {
@@ -511,7 +515,9 @@ function MyCardsContent() {
         />
     );
 
-    useQuickFilter(t("page.myCards.filterTitle"), quickFilterContent, [
+    // Nothing to filter until there is an account.
+    useQuickFilter(t("page.myCards.filterTitle"), accounts.length > 0 ? quickFilterContent : null, [
+        accounts.length,
         selectedCharacters,
         selectedUnitIds,
         selectedAttrs,
@@ -559,8 +565,8 @@ function MyCardsContent() {
             {/* Progress Bar */}
             {!isLoading && !isFetchingUser && userCards.size > 0 && (
                 <Surface tone="card" radius="lg" className="mb-6 p-4">
-                    <div className="mb-2 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 whitespace-nowrap">
+                        <div className="flex flex-wrap items-baseline gap-x-3">
                             <span className="type-title-s text-on-surface">{t("common.progress.collectionProgress")}</span>
                             {uploadTime && (
                                 <span className="type-label-s text-on-surface-variant" title={t("common.data.uploadTimeTitle")}>
@@ -568,7 +574,7 @@ function MyCardsContent() {
                                 </span>
                             )}
                         </div>
-                        <span className="font-mono type-label-l text-primary">
+                        <span className="tabular-nums type-label-l text-primary">
                             {progressStats.owned} / {progressStats.total}
                             <span className="ml-2 type-label-s text-on-surface-variant">({progressStats.pct}%)</span>
                         </span>
@@ -614,7 +620,7 @@ function MyCardsContent() {
                         ))}
                     </div>
                 ) : filteredCards.length === 0 ? (
-                    <EmptyState title={t("page.myCards.noResult")} />
+                    <EmptyState title={t("page.myCards.noResult")} action={<ResetFiltersButton />} />
                 ) : (
                     <div ref={gridRef} className="relative grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-3">
                         {displayedCards.map((card) => {

@@ -16,6 +16,7 @@ import { loadEventStoryTranslation, IEventStoryTranslation } from "@/lib/eventSt
 import { loadTranslations } from "@/lib/translations";
 import { mergeStoryTitle } from "@/lib/storyLoader";
 import { useI18n } from "@/contexts/I18nContext";
+import { useBreadcrumb } from "@/contexts/BreadcrumbContext";
 import type { UiLocale } from "@/lib/i18n";
 import { sanitizeCommunityTargetId } from "@/types/community";
 
@@ -105,6 +106,15 @@ export default function StoryEventReaderClient() {
     });
 
     const displayTitle = useLLMTranslation && translatedTitle ? translatedTitle : episode?.title;
+    const { setDetailName } = useBreadcrumb();
+    useEffect(() => {
+        if (displayTitle) setDetailName(`${t("page.story.event.episodeLabel", { episode: episodeNo })} ${displayTitle}`);
+    }, [displayTitle, episodeNo, setDetailName, t]);
+    const neighbour = (ep: typeof episode) => ep ? {
+        href: `/story/event/${eventId}/${ep.episodeNo}`,
+        title: useLLMTranslation ? mergeStoryTitle(ep.title, translation, ep.episodeNo) : ep.title,
+    } : null;
+    const next = neighbour(nextEpisode);
 
     return (
         <MainLayout>
@@ -156,12 +166,13 @@ export default function StoryEventReaderClient() {
                     storyType="event"
                     storyId={eventId}
                     live2dSelector={`event:${eventId}/${episodeNo}`}
+                    nextHref={next?.href}
                 />
 
                 {!isLoading && !masterLoading && (
                     <StoryEpisodeNav
-                        prev={prevEpisode ? { href: `/story/event/${eventId}/${prevEpisode.episodeNo}`, title: prevEpisode.title } : null}
-                        next={nextEpisode ? { href: `/story/event/${eventId}/${nextEpisode.episodeNo}`, title: nextEpisode.title } : null}
+                        prev={neighbour(prevEpisode)}
+                        next={next}
                     />
                 )}
 

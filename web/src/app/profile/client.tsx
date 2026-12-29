@@ -8,6 +8,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "@/components/LocalizedLink";
 import { useSearchParams } from "next/navigation";
 import MainLayout from "@/components/MainLayout";
+import NoGameAccount from "@/components/account/NoGameAccount";
 import ProfileHeroCard from "@/components/profile/ProfileHeroCard";
 import MusicClearStatus from "@/components/profile/MusicClearStatus";
 import CharacterRankGrid from "@/components/profile/CharacterRankGrid";
@@ -26,7 +27,6 @@ import { useI18n } from "@/contexts/I18nContext";
 import {
     Banner,
     Button,
-    EmptyState,
     Icon,
     PageContainer,
     PageHeader,
@@ -38,7 +38,6 @@ import {
     mdChevronRight,
     mdLayers,
     mdManageAccounts,
-    mdPerson,
     mdStyle,
 } from "@/components/md3/icons";
 
@@ -113,19 +112,7 @@ export default function ProfileClient() {
                 )}
 
                 {!activeAccount && (
-                    <SectionCard className="mb-6">
-                        <EmptyState
-                            className="py-10"
-                            icon={mdPerson}
-                            title={t("page.account.profile.emptyTitle")}
-                            description={t("page.account.profile.emptyBody")}
-                            action={
-                                <Button variant="filled" href="/account">
-                                    {t("page.account.profile.emptyAction")}
-                                </Button>
-                            }
-                        />
-                    </SectionCard>
+                    <NoGameAccount className="mb-6" description={t("page.account.profile.emptyBody")} />
                 )}
 
                 {activeAccount && (

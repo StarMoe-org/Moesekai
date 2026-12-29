@@ -103,6 +103,7 @@ export const accountMessages = {
         confirm: "消去",
         noticeSignedIn: "ゲームアカウントのリストはパスポートに保存されます。Haruki の認可は StarMoe Connect が管理し、ゲームデータは Moesekai のサーバー経由で読み込みます。",
         noticeGuest: "ゲストモードでは、すべてのデータがこの端末のブラウザにだけ保存され、Moesekai にはアップロードされません。",
+        noticeSafari: "Safari は、7日間アクセスのないサイトのデータを削除します。StarMoe にログインすると、ゲームアカウントは保持されます。",
     },
     center: {
         menu: "アカウントメニュー",

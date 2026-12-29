@@ -30,6 +30,7 @@ export const COSTUME3D_FORMATS: Readonly<Record<string, number>> = {
     "directory-listing": 1,
     "costume-role": 1,
     costume: 1,
+    "costume-optional-transform": 1,
     clip: 2,
     components: 1,
     /* The document of an asset; its form's version is `form_version`. */
@@ -41,6 +42,7 @@ export const COSTUME3D_FORMS: Readonly<Record<string, number>> = {
     "costume-role": 1,
     costume: 1,
     "costume-model": 2,
+    "costume-optional-transform": 1,
     "costume-motion": 1,
     texture: 3,
 };
@@ -77,6 +79,16 @@ export function costume3dRegions(): Costume3dRegion[] {
 export function costume3dSource(region: string): string | null {
     if (!costume3dRegions().includes(region as Costume3dRegion)) return null;
     return `${base()}${region}/`;
+}
+
+/**
+ * The root of the client view of `region` at the same resolver, `<base>client/<region>/`: the
+ * assets the game ships inside its client package instead of downloading them, such as the
+ * shaders of post-processing. Null for a server without a published output.
+ */
+export function costume3dClientSource(region: string): string | null {
+    if (!costume3dRegions().includes(region as Costume3dRegion)) return null;
+    return `${base()}client/${region}/`;
 }
 
 /** Checks every value the functions above read; a wrong one throws. For the build. */

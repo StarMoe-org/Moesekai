@@ -1,8 +1,9 @@
 "use client";
 import React, { useMemo } from 'react';
-import ReactECharts from 'echarts-for-react';
 import { useI18n } from '@/contexts/I18nContext';
 import { KLinePoint } from '@/types/prediction';
+import { SLIDER_ROOM, formatChartTime, timeZoom, tooltipBase, tooltipHtml, valueAxis } from './chartOptions';
+import TimeChart from './TimeChart';
 import { useMd3ChartColors } from './useMd3ChartColors';
 
 interface PGAIChartProps {
@@ -27,135 +28,52 @@ export default function PGAIChart({ globalKline, height: _height = 300 }: PGAICh
     const changePct = ((currentIndex - prevClose) / prevClose) * 100;
 
     const option = useMemo(() => {
-        if (!globalKline || globalKline.length === 0) {
-            return {
-                title: {
-                    text: t("page.prediction.pgai.noKlineData"),
-                    left: 'center',
-                    top: 'center',
-                    textStyle: { color: '#94a3b8', fontSize: 14, fontWeight: 'normal' },
-                },
-            };
-        }
-
-        const times = globalKline.map(p => {
-            const d = new Date(p.t);
-            return `${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')} ${d.getHours().toString().padStart(2, '0')}:00`;
-        });
-
-        // Candlestick data: [open, close, lowest, highest]
-        const ohlc = globalKline.map(p => [p.o, p.c, p.l, p.h]);
-
-        // Calculate start percentage for last 48 points (assuming hourly data)
-        // If fewer than 48 points, show all (start = 0)
-        const totalPoints = globalKline.length;
-        const pointsToShow = 48;
-        const startPct = totalPoints > pointsToShow ? ((totalPoints - pointsToShow) / totalPoints) * 100 : 0;
+        const times = globalKline.map(p => Date.parse(p.t));
+        // Opens on the last 48 candles (hourly).
+        const candlesToShow = 48;
+        const startPct = globalKline.length > candlesToShow ? ((globalKline.length - candlesToShow) / globalKline.length) * 100 : 0;
 
         return {
             tooltip: {
-                trigger: 'axis',
-                axisPointer: { type: 'cross' },
-                backgroundColor: c.surfaceContainerHigh,
-                borderColor: c.outlineVariant,
-                borderWidth: 1,
-                textStyle: { color: c.onSurface },
+                ...tooltipBase(c),
                 formatter: (params: TooltipParam[]) => {
-                    const idx = params[0].dataIndex;
-                    const item = globalKline[idx];
-                    return `
-             <div style="font-weight:600;margin-bottom:4px">${times[idx]}</div>
-             <div style="font-size:12px;color:${c.onSurfaceVariant}">
-               ${t("page.prediction.pgai.tooltipOpen")}: ${formatNumber(item.o)} <br/>
-               ${t("page.prediction.pgai.tooltipClose")}: ${formatNumber(item.c)} <br/>
-               ${t("page.prediction.pgai.tooltipHigh")}: ${formatNumber(item.h)} <br/>
-               ${t("page.prediction.pgai.tooltipLow")}: ${formatNumber(item.l)}
-             </div>
-           `;
-                }
+                    const index = params[0]?.dataIndex;
+                    const item = index == null ? undefined : globalKline[index];
+                    if (!item) return "";
+                    return tooltipHtml(c, formatChartTime(times[index]), [
+                        { name: t("page.prediction.pgai.tooltipOpen"), value: formatNumber(item.o) },
+                        { name: t("page.prediction.pgai.tooltipClose"), value: formatNumber(item.c) },
+                        { name: t("page.prediction.pgai.tooltipHigh"), value: formatNumber(item.h) },
+                        { name: t("page.prediction.pgai.tooltipLow"), value: formatNumber(item.l) },
+                    ]);
+                },
             },
-            legend: { show: false }, // Remove legend as requested
-            grid: [
-                { left: '10%', right: '8%', top: '15%', height: '50%' },
-                { left: '10%', right: '8%', top: '72%', height: '18%' }
-            ],
-            xAxis: [
-                {
-                    type: 'category',
-                    data: times,
-                    boundaryGap: true,
-                    axisLine: { lineStyle: { color: c.outlineVariant } },
-                    axisLabel: { color: c.onSurfaceVariant, rotate: 45, fontSize: 9 },
-                    axisTick: { show: false },
-                    splitLine: { show: false }
-                },
-                {
-                    type: 'category',
-                    gridIndex: 1,
-                    data: times,
-                    boundaryGap: true,
-                    axisLine: { show: false },
-                    axisTick: { show: false },
-                    axisLabel: { show: false },
-                    splitLine: { show: false }
-                }
-            ],
-            yAxis: [
-                {
-                    scale: true,
-                    axisLine: { show: false },
-                    axisTick: { show: false },
-                    splitLine: { lineStyle: { color: c.outlineVariant, type: 'dashed' } },
-                    axisLabel: { color: c.onSurfaceVariant }
-                },
-                {
-                    scale: true,
-                    gridIndex: 1,
-                    axisLine: { show: false },
-                    axisTick: { show: false },
-                    splitLine: { show: false },
-                    axisLabel: {
-                        show: false // Hide volume labels for cleaner look
-                    }
-                }
-            ],
-            dataZoom: [
-                {
-                    type: 'inside',
-                    xAxisIndex: [0, 1],
-                    start: startPct,
-                    end: 100
-                },
-                {
-                    type: 'slider',
-                    xAxisIndex: [0, 1],
-                    start: startPct,
-                    end: 100,
-                    height: 15,
-                    bottom: 5,
-                    borderColor: c.outlineVariant,
-                    backgroundColor: c.surfaceContainer,
-                    fillerColor: 'rgba(51, 204, 187, 0.1)',
-                }
-            ],
+            grid: { left: 8, right: 8, top: 8, bottom: SLIDER_ROOM, containLabel: true },
+            xAxis: {
+                // One slot per candle; the time and the date sit under each other, so the labels need no turning.
+                type: 'category',
+                data: times.map(time => formatChartTime(time).split(" ").reverse().join("\n")),
+                axisLine: { lineStyle: { color: c.outlineVariant } },
+                axisTick: { show: false },
+                axisLabel: { color: c.onSurfaceVariant, fontSize: 11, lineHeight: 14, hideOverlap: true },
+            },
+            yAxis: valueAxis(c, { scale: true, formatter: value => formatNumber(value) }),
+            dataZoom: timeZoom(c, startPct),
             series: [
                 {
                     type: 'candlestick',
-                    data: ohlc,
+                    // [open, close, lowest, highest]
+                    data: globalKline.map(p => [p.o, p.c, p.l, p.h]),
+                    // Red rises and green falls, as everywhere on the prediction pages.
                     itemStyle: {
-                        color: '#ef4444',     // Rising (Close > Open) -> Red in China/Japan usually? Or Green? 
-                        // In standard financial charts: 
-                        // China/Japan: Red = Up, Green = Down.
-                        // Western: Green = Up, Red = Down.
-                        // Let's stick to standard/user preference. Project seems Chinese/Japanese context.
-                        // Web default ECharts is Red=Up 
-                        color0: '#22c55e', // Falling -> Green
+                        color: '#ef4444',
+                        color0: '#22c55e',
                         borderColor: '#ef4444',
-                        borderColor0: '#22c55e'
+                        borderColor0: '#22c55e',
                     },
-                    barWidth: '60%'
-                }
-            ]
+                    barWidth: '60%',
+                },
+            ],
         };
     }, [c, formatNumber, globalKline, t]);
 
@@ -185,11 +103,13 @@ export default function PGAIChart({ globalKline, height: _height = 300 }: PGAICh
             </div>
 
             <div className="flex-1 min-h-0">
-                <ReactECharts
-                    option={option}
-                    style={{ height: '100%', width: '100%' }}
-                    opts={{ renderer: 'svg' }}
-                />
+                {hasData ? (
+                    <TimeChart option={option} label={t("page.prediction.pgai.title")} className="h-full min-h-[200px] w-full" />
+                ) : (
+                    <p className="flex h-full min-h-[200px] items-center justify-center type-body-m text-on-surface-variant">
+                        {t("page.prediction.pgai.noKlineData")}
+                    </p>
+                )}
             </div>
         </div>
     );

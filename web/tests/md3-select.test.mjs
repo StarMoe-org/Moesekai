@@ -33,7 +33,7 @@ const motionDiv = React.forwardRef(function MotionDiv({ children, ...props }, re
     return h("div", { ...props, ref }, children);
 });
 const mocks = {
-    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: motionDiv }, useReducedMotion: () => true },
+    "framer-motion": { AnimatePresence: ({ children }) => children, motion: { div: motionDiv }, useReducedMotion: () => true, useDragControls: () => ({ start() {} }) },
     "@/contexts/I18nContext": { useI18n: () => ({ t: (key) => key, locale: "en-US" }) },
     "@/components/LocalizedLink": { __esModule: true, default: function LocalizedLink({ children, prefetch: _prefetch, ...props }) { return h("a", props, children); } },
     "next/navigation": { usePathname: () => "/" },

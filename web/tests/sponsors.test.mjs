@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { buildSignedAfdianBody, fetchAfdianSponsors, parseAfdianSponsors } from "../src/lib/afdian.ts";
 import { isCollectableKofiEvent, parseKofiWebhookEvent, readKofiSupporters, recordKofiEvent, verifyKofiToken } from "../src/lib/kofi.ts";
-import { mergeSponsors } from "../src/lib/sponsors.ts";
+import { mergeSponsors, isRecentSponsor, RECENT_SPONSOR_WINDOW_MS } from "../src/lib/sponsors.ts";
 import lists from "../src/data/community-lists.json" with { type: "json" };
 
 test("afdian request signing follows md5(token + kv) convention", () => {
@@ -165,11 +165,25 @@ test("mergeSponsors tags sources and stays configured when either side has data"
     );
     assert.deepEqual(both.sponsors.map((s) => s.source), ["afdian", "kofi"]);
     assert.equal(both.sponsors[0].plan, "Monthly");
+    assert.deepEqual(both.sponsors.map((s) => s.lastPayTime), [1704067200, 1704067200]);
     assert.equal(both.total, 2);
 
     const failed = mergeSponsors({ configured: true, sponsors: [], total: 0, error: "boom" }, [], false);
     assert.equal(failed.error, "boom");
     assert.equal(mergeSponsors({ configured: false, sponsors: [], total: 0 }, [], false).configured, false);
+});
+
+test("isRecentSponsor splits on the 30-day window and puts unknown timestamps in history", () => {
+    const nowMs = 1_800_000_000_000;
+    const daysAgo = (days) => Math.floor((nowMs - days * 24 * 60 * 60 * 1000) / 1000);
+    assert.equal(isRecentSponsor(daysAgo(0), nowMs), true);
+    assert.equal(isRecentSponsor(daysAgo(29), nowMs), true);
+    assert.equal(isRecentSponsor(Math.floor((nowMs - RECENT_SPONSOR_WINDOW_MS) / 1000), nowMs), true);
+    assert.equal(isRecentSponsor(daysAgo(31), nowMs), false);
+    assert.equal(isRecentSponsor(daysAgo(365), nowMs), false);
+    // Unknown timestamps (0) and clock-skewed timestamps far in the future stay in history.
+    assert.equal(isRecentSponsor(0, nowMs), false);
+    assert.equal(isRecentSponsor(daysAgo(-1), nowMs), false);
 });
 
 test("community lists keep the union of every locale's names without duplicates", () => {

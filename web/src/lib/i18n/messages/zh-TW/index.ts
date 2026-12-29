@@ -2,6 +2,7 @@ import { assetGuideMessages } from "./assetGuide";
 import { accountMessages } from "./account";
 import { costume3dMessages } from "./costume3d";
 import { honorMakerMessages } from "./honorMaker";
+import { mvMessages } from "./mv";
 import { mysekaiWorkspaceMessages } from "./mysekai-workspace";
 import { storyMakerMessages } from "@moesekai/story-editor/messages/zh-TW";
 import type { MessageTree } from "../types";
@@ -10,7 +11,7 @@ import { zhTWPagePrimary } from "./page-primary";
 import {
     zhTWPageSecondaryA,
     zhTWStoryMakerAudioUpload,
-    zhTWStoryMakerCommunityPlayer,
+    zhTWStoryMakerSafariNote, zhTWStoryMakerCommunityPlayer,
     zhTWStoryMakerDesktopGuide,
     zhTWStoryMakerFork,
 } from "./page-secondary-a";
@@ -32,6 +33,7 @@ export const zhTWMessages = {
         mysekaiWorkspace: mysekaiWorkspaceMessages,
         costume3d: costume3dMessages,
         honorMaker: honorMakerMessages,
+        mv: mvMessages,
         storyMaker: {
             ...storyMakerMessages,
             audioUpload: {
@@ -39,6 +41,7 @@ export const zhTWMessages = {
                 ...zhTWStoryMakerAudioUpload,
             },
             fork: zhTWStoryMakerFork,
+            safariNote: zhTWStoryMakerSafariNote,
             communityPlayer: zhTWStoryMakerCommunityPlayer,
             desktopGuide: zhTWStoryMakerDesktopGuide,
         },

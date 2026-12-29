@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Image from 'next/image';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Button, EmptyState, Icon, LoadingIndicator, PageHeader } from '@/components/md3';
+import { Button, Dialog, EmptyState, Icon, LoadingIndicator, PageHeader } from '@/components/md3';
 import { mdCheck, mdInventory2 } from '@/components/md3/icons';
 import { md3EffectsDefault, md3SpatialDefault } from '@/lib/motion';
 import MainLayout from '@/components/MainLayout';
@@ -22,6 +22,8 @@ export default function GachaClient({ pools }: GachaClientProps) {
     const [results, setResults] = useState<string[]>([]);
     const [isAnimating, setIsAnimating] = useState(false);
     const [showResults, setShowResults] = useState(false);
+    const [isConfirmingReset, setIsConfirmingReset] = useState(false);
+    const drawRef = useRef<HTMLDivElement>(null);
 
     // History state: Record<PoolName, Record<ImageSrc, Count>>
     const [history, setHistory] = useState<Record<string, Record<string, number>>>({});
@@ -30,6 +32,11 @@ export default function GachaClient({ pools }: GachaClientProps) {
         setSelectedPool(poolName);
         setResults([]);
         setShowResults(false);
+        // On a phone the draw is below all the pools: it comes to whoever has just chosen one.
+        const card = drawRef.current;
+        if (card && card.getBoundingClientRect().top > window.innerHeight - 200) {
+            card.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
+        }
     };
 
     const draw = (count: number) => {
@@ -69,14 +76,13 @@ export default function GachaClient({ pools }: GachaClientProps) {
     };
 
     const resetHistory = () => {
-        if (confirm(t("page.goodsGacha.resetConfirm"))) {
-            setHistory(prev => ({
-                ...prev,
-                [selectedPool]: {}
-            }));
-            setResults([]);
-            setShowResults(false);
-        }
+        setHistory(prev => ({
+            ...prev,
+            [selectedPool]: {}
+        }));
+        setResults([]);
+        setShowResults(false);
+        setIsConfirmingReset(false);
     };
 
     if (poolNames.length === 0) {
@@ -146,9 +152,9 @@ export default function GachaClient({ pools }: GachaClientProps) {
                     </div>
 
                     {/* Main Action Area */}
-                    <div className="bg-surface-container-lowest rounded-md3-xl shadow-elev-3 border border-outline-variant p-6 md:p-10 mb-12 relative overflow-hidden min-h-[400px] flex flex-col items-center justify-center transition-all duration-500">
+                    <div ref={drawRef} className="bg-surface-container-lowest rounded-md3-xl shadow-elev-3 border border-outline-variant p-6 md:p-10 mb-12 relative overflow-hidden min-h-[400px] flex flex-col items-center justify-center transition-all duration-500">
 
-                        <div aria-hidden="true" className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-primary-container pointer-events-none" />
+                        <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-primary-container md:-right-24 md:-top-24 md:h-72 md:w-72" />
 
                         {/* Results Display (Moved Inside) */}
                         <AnimatePresence mode="wait">
@@ -249,7 +255,7 @@ export default function GachaClient({ pools }: GachaClientProps) {
                                 {t("page.goodsGacha.poolDetails", { count: currentPoolImages.length })}
                             </h2>
                             <Button
-                                onClick={resetHistory}
+                                onClick={() => setIsConfirmingReset(true)}
                                 disabled={totalDraws === 0}
                                 variant="text" color="error" size="s"
                             >
@@ -308,6 +314,18 @@ export default function GachaClient({ pools }: GachaClientProps) {
                     </div>
                 </div>
             </div>
+            <Dialog
+                isOpen={isConfirmingReset}
+                onClose={() => setIsConfirmingReset(false)}
+                title={t("page.goodsGacha.resetConfirm")}
+                size="sm"
+                actions={
+                    <>
+                        <Button variant="text" onClick={() => setIsConfirmingReset(false)}>{t("common.action.cancel")}</Button>
+                        <Button variant="filled" onClick={resetHistory}>{t("common.action.reset")}</Button>
+                    </>
+                }
+            />
         </MainLayout>
     );
 }

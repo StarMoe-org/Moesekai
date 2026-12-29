@@ -14,6 +14,9 @@ import {
     IMusicTagInfo,
     MusicTagType,
     MusicCategoryType,
+    MusicChartLevelMap,
+    chartLevelValue,
+    formatPlayLevel,
     normalizeMusicsData,
     difficultyFillStyle,
 } from "@/types/music";
@@ -22,6 +25,8 @@ interface MusicDifficulty {
     musicId: number;
     musicDifficulty: string;
     playLevel: number;
+    isPlus?: boolean;
+    totalNoteCount: number;
 }
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
@@ -32,10 +37,13 @@ import { fetchMusicAliases } from "@/lib/musicAliases";
 import { SEARCH_INDEX_URL } from "@/lib/lyrics-aliases.mjs";
 import { fetchMusicBpmMap, MusicBpmEntry } from "@/lib/musicBpm";
 import { useI18n } from "@/contexts/I18nContext";
+import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import ExternalLink from "@/components/ExternalLink";
+import { SWEETSEA_SITE } from "@/lib/musicExtra";
 import { EmptyState, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
 import { mdMusicNote } from "@/components/md3/icons";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
+import { textMatches } from "@/lib/search-match";
 
 // Search index item (from search-index.json)
 interface SearchIndexItem {
@@ -47,11 +55,12 @@ interface SearchIndexItem {
 }
 
 // Music-specific search fields (registered into the advanced search parser).
-// level/difficulty values are resolved against the currently selected difficulty.
+// Numeric fields are song-level: any difficulty's chart can satisfy them.
 const MUSIC_SEARCH_FIELDS: FieldRegistry = {
-    level: makeNumericField("level-range", { decimal: false }),
+    level: makeNumericField("level-range", { decimal: false, plus: true }),
     difficulty: makeNumericField("difficulty-range", { decimal: true }),
     bpm: makeNumericField("bpm-range", { decimal: false }),
+    notes: makeNumericField("note-count-range", { decimal: false }),
 };
 
 // Collect plain text terms from a parsed query (used to annotate alias hits).
@@ -66,7 +75,7 @@ function collectTextTerms(expr: SearchExpr, out: string[] = []): string[] {
 }
 
 // Level Separator Card Component
-function LevelSeparatorCard({ level, difficulty }: { level: number; difficulty: string }) {
+function LevelSeparatorCard({ level, isPlus, difficulty }: { level: number; isPlus?: boolean; difficulty: string }) {
     return (
         <div
             className="flex aspect-square flex-col items-center justify-center rounded-md3-md bg-surface-container-high text-on-surface shadow-elev-1"
@@ -77,7 +86,7 @@ function LevelSeparatorCard({ level, difficulty }: { level: number; difficulty: 
                     {difficulty}
                 </div>
                 <div className="text-2xl sm:text-3xl md:text-4xl font-black">
-                    {level}
+                    {formatPlayLevel(level, isPlus)}
                 </div>
             </div>
         </div>
@@ -125,8 +134,7 @@ function MusicContent() {
         storageKey: "music",
         defaultDisplayCount: 30,
         increment: 30,
-        maxRestoredDisplayCount: 90,
-        isReady: !isLoading,
+        resetKey: filtersInitialized ? JSON.stringify([selectedTag, selectedCategories, hasEventOnly, searchQuery, sortBy, sortOrder, selectedDifficulty, selectedDifficulties, difficultyRange]) : null,
     });
 
     // Storage key
@@ -300,10 +308,20 @@ function MusicContent() {
 
     // Build difficulty map
     const musicDifficultiesMap = useMemo(() => {
+        const map: Record<number, MusicChartLevelMap> = {};
+        musicDifficulties.forEach(d => {
+            if (!map[d.musicId]) map[d.musicId] = {};
+            map[d.musicId]![d.musicDifficulty] = { level: d.playLevel, isPlus: d.isPlus === true };
+        });
+        return map;
+    }, [musicDifficulties]);
+
+    // difficulty → note count for the selected difficulty search field
+    const musicNoteCountsMap = useMemo(() => {
         const map: Record<number, Record<string, number>> = {};
         musicDifficulties.forEach(d => {
             if (!map[d.musicId]) map[d.musicId] = {};
-            map[d.musicId]![d.musicDifficulty] = d.playLevel;
+            map[d.musicId]![d.musicDifficulty] = d.totalNoteCount;
         });
         return map;
     }, [musicDifficulties]);
@@ -320,16 +338,16 @@ function MusicContent() {
             case "text": {
                 const q = term.value.toLowerCase().trim();
                 if (!q) return true;
-                if (music.title.toLowerCase().includes(q)) return true;
+                if (textMatches(music.title, q)) return true;
                 const cn = musicCnMap.get(music.id);
-                if (cn && cn.toLowerCase().includes(q)) return true;
+                if (cn && textMatches(cn, q)) return true;
                 const en = musicEnMap.get(music.id);
-                if (en && en.toLowerCase().includes(q)) return true;
-                if (music.composer.toLowerCase().includes(q)) return true;
-                if (music.lyricist.toLowerCase().includes(q)) return true;
-                if (music.arranger.toLowerCase().includes(q)) return true;
+                if (en && textMatches(en, q)) return true;
+                if (textMatches(music.composer, q)) return true;
+                if (textMatches(music.lyricist, q)) return true;
+                if (textMatches(music.arranger, q)) return true;
                 const aliases = musicAliasesMap.get(music.id);
-                if (aliases && aliases.some(alias => alias.toLowerCase().includes(q))) return true;
+                if (aliases && aliases.some(alias => textMatches(alias, q))) return true;
                 return false;
             }
             case "id-eq":
@@ -340,19 +358,32 @@ function MusicContent() {
                 return music.publishedAt >= term.loTs && music.publishedAt <= term.hiTs;
             }
             case "level-range": {
-                const lv = musicDifficultiesMap[music.id]?.[selectedDifficulty] || 0;
-                return lv >= term.lo && lv <= term.hi;
+                // Chart level is a song-level lookup: any difficulty may satisfy the range.
+                const charts = musicDifficultiesMap[music.id];
+                if (!charts) return false;
+                return Object.values(charts).some((chart) => {
+                    const lv = chartLevelValue(chart.level, chart.isPlus);
+                    return lv >= term.lo && lv <= term.hi;
+                });
             }
             case "difficulty-range": {
-                const c = songConstantsMap[music.id]?.[selectedDifficulty] || 0;
-                return c >= term.lo && c <= term.hi;
+                // Song constants are a song-level lookup too: any difficulty may satisfy the range.
+                const constants = songConstantsMap[music.id];
+                if (!constants) return false;
+                return Object.values(constants).some((c) => c >= term.lo && c <= term.hi);
             }
             case "bpm-range": {
                 const bpm = musicBpmMap.get(music.id)?.bpm || 0;
                 return bpm >= term.lo && bpm <= term.hi;
             }
+            case "note-count-range": {
+                // Note count is a song-level lookup: match when any difficulty's chart falls in range.
+                const counts = musicNoteCountsMap[music.id];
+                if (!counts) return false;
+                return Object.values(counts).some((notes) => notes >= term.lo && notes <= term.hi);
+            }
         }
-    }, [musicCnMap, musicEnMap, musicAliasesMap, musicDifficultiesMap, songConstantsMap, musicBpmMap, selectedDifficulty]);
+    }, [musicCnMap, musicEnMap, musicAliasesMap, musicDifficultiesMap, musicNoteCountsMap, songConstantsMap, musicBpmMap]);
 
     // Filter and sort musics
     const filteredMusics = useMemo(() => {
@@ -427,8 +458,10 @@ function MusicContent() {
                     comparison = a.publishedAt - b.publishedAt;
                     break;
                 case "level":
-                    const levelA = musicDifficultiesMap[a.id]?.[selectedDifficulty] || 0;
-                    const levelB = musicDifficultiesMap[b.id]?.[selectedDifficulty] || 0;
+                    const levelInfoA = musicDifficultiesMap[a.id]?.[selectedDifficulty];
+                    const levelInfoB = musicDifficultiesMap[b.id]?.[selectedDifficulty];
+                    const levelA = levelInfoA ? chartLevelValue(levelInfoA.level, levelInfoA.isPlus) : 0;
+                    const levelB = levelInfoB ? chartLevelValue(levelInfoB.level, levelInfoB.isPlus) : 0;
                     comparison = levelA - levelB;
                     if (comparison === 0) comparison = a.publishedAt - b.publishedAt;
                     break;
@@ -464,15 +497,15 @@ function MusicContent() {
         for (const music of filteredMusics) {
             const hits: string[] = [];
             for (const q of textTerms) {
-                if (music.title.toLowerCase().includes(q)
-                    || music.composer.toLowerCase().includes(q)
-                    || music.lyricist.toLowerCase().includes(q)
-                    || music.arranger.toLowerCase().includes(q)) continue;
+                if (textMatches(music.title, q)
+                    || textMatches(music.composer, q)
+                    || textMatches(music.lyricist, q)
+                    || textMatches(music.arranger, q)) continue;
                 const cn = musicCnMap.get(music.id);
-                if (cn && cn.toLowerCase().includes(q)) continue;
+                if (cn && textMatches(cn, q)) continue;
                 const en = musicEnMap.get(music.id);
-                if (en && en.toLowerCase().includes(q)) continue;
-                const alias = musicAliasesMap.get(music.id)?.find(a => a.toLowerCase().includes(q));
+                if (en && textMatches(en, q)) continue;
+                const alias = musicAliasesMap.get(music.id)?.find(a => textMatches(a, q));
                 if (alias && !hits.includes(alias)) hits.push(alias);
             }
             if (hits.length > 0) map.set(music.id, hits);
@@ -489,22 +522,31 @@ function MusicContent() {
         }
 
         // Group by level/constant and insert separators
-        const result: Array<{ type: 'music' | 'separator', data: IMusicInfo | { level: number, difficulty: string } }> = [];
-        let lastLevel: number | null = null;
+        const result: Array<{ type: 'music' | 'separator', data: IMusicInfo | { level: number, isPlus: boolean, difficulty: string } }> = [];
+        let lastGroup: number | null = null;
 
         for (const music of musics) {
-            const rawLevel = sortBy === "constant"
-                ? (songConstantsMap[music.id]?.[selectedDifficulty] || 0)
-                : (musicDifficultiesMap[music.id]?.[selectedDifficulty] || 0);
-            // For constant sorting, group by integer level only (e.g., 35 not 35.1/35.2)
-            const groupLevel = sortBy === "constant" ? Math.floor(rawLevel) : rawLevel;
+            let groupLevel: number;
+            let groupIsPlus = false;
+            if (sortBy === "constant") {
+                // Group by integer constant only (e.g., 35 not 35.1/35.2)
+                groupLevel = Math.floor(songConstantsMap[music.id]?.[selectedDifficulty] || 0);
+            } else {
+                const chart = musicDifficultiesMap[music.id]?.[selectedDifficulty];
+                groupLevel = chart ? chartLevelValue(chart.level, chart.isPlus) : 0;
+                groupIsPlus = chart?.isPlus ?? false;
+            }
 
-            if (groupLevel !== lastLevel) {
+            if (groupLevel !== lastGroup) {
                 result.push({
                     type: 'separator',
-                    data: { level: groupLevel, difficulty: selectedDifficulty.toUpperCase() }
+                    data: {
+                        level: groupIsPlus ? Math.floor(groupLevel) : groupLevel,
+                        isPlus: groupIsPlus,
+                        difficulty: selectedDifficulty.toUpperCase(),
+                    }
                 });
-                lastLevel = groupLevel;
+                lastGroup = groupLevel;
             }
 
             result.push({ type: 'music', data: music });
@@ -564,9 +606,10 @@ function MusicContent() {
                     fieldItems={[
                         { label: t("search.syntax.id"), example: "id:1-100" },
                         { label: t("search.syntax.date"), example: "date:2026.8.19-2026.8.23" },
-                        { label: t("search.syntax.level"), example: "level:35-36" },
+                        { label: t("search.syntax.level"), example: "level:29+" },
                         { label: t("search.syntax.difficulty"), example: "difficulty:35.5-36.5" },
                         { label: t("search.syntax.bpm"), example: "bpm:150-160" },
+                        { label: t("search.syntax.notes"), example: "notes:1000-1500" },
                     ]}
                 />
             }
@@ -626,7 +669,7 @@ function MusicContent() {
                     <>
                         {t("page.music.description")}
                         <span className="mt-1 block type-body-s">
-                            {t("page.music.aliasHint")}<ExternalLink href="https://github.com/Team-Haruki" className="text-primary hover:underline">{t("page.music.aliasSource")}</ExternalLink>{t("page.music.aliasDisclaimer")}
+                            {t("page.music.aliasHint")}<ExternalLink href="https://github.com/Team-Haruki" className="text-primary hover:underline">{t("page.music.aliasSource")}</ExternalLink>{t("page.music.aliasSourceJoin")}<ExternalLink href={SWEETSEA_SITE} className="text-primary hover:underline">{t("page.music.aliasSourceSweetSea")}</ExternalLink>{t("page.music.aliasDisclaimer")}
                         </span>
                     </>
                 }
@@ -645,7 +688,7 @@ function MusicContent() {
                 above via useQuickFilter), so the page body is a single column. */}
             <div className="min-w-0">
                 {isLoading ? (
-                    <div className={MUSIC_GRID_CLASS}>
+                    <div data-page-loading="" className={MUSIC_GRID_CLASS}>
                         {Array.from({ length: 15 }).map((_, i) => (
                             <div key={i} className="animate-pulse">
                                 <div className="rounded-md3-md overflow-hidden bg-surface-container-low">
@@ -659,16 +702,17 @@ function MusicContent() {
                         ))}
                     </div>
                 ) : displayedMusicsWithSeparators.filter(item => item.type === 'music').length === 0 ? (
-                    <EmptyState icon={mdMusicNote} title={t("page.music.noResult")} description={t("page.music.noResultHint")} />
+                    <EmptyState icon={mdMusicNote} title={t("page.music.noResult")} description={t("page.music.noResultHint")} action={<ResetFiltersButton />} />
                 ) : (
                     <div ref={gridRef} className={`relative ${MUSIC_GRID_CLASS}`}>
                         {displayedMusicsWithSeparators.map((item) => {
                             if (item.type === 'separator') {
-                                const sepData = item.data as { level: number, difficulty: string };
+                                const sepData = item.data as { level: number, isPlus: boolean, difficulty: string };
                                 return (
                                     <LevelSeparatorCard
-                                        key={`sep-${sepData.difficulty}-${sepData.level}`}
+                                        key={`sep-${sepData.difficulty}-${sepData.level}${sepData.isPlus ? "+" : ""}`}
                                         level={sepData.level}
+                                        isPlus={sepData.isPlus}
                                         difficulty={sepData.difficulty}
                                     />
                                 );
@@ -700,7 +744,7 @@ function MusicContent() {
 export default function MusicClient() {
     return (
         <MainLayout>
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState reserveViewport />}>
                 <MusicContent />
             </Suspense>
         </MainLayout>

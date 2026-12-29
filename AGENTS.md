@@ -60,22 +60,29 @@ web/src/app/<module>/
 | 弹窗 | `components/common/Modal.tsx`（基于 MD3 `Dialog`）或直接使用 `Dialog` |
 | 加载器 | `components/md3` 的 `LoadingIndicator` / `CircularProgress` / `LinearProgress`（旧 `.loading-spinner` 仅兼容） |
 
-## 滚动位置保存 — `hooks/useScrollRestore.ts`
+## 滚动位置 — `lib/route-scroll.ts` 与 `hooks/useScrollRestore.ts`
 
-列表页必须使用 `useScrollRestore` hook，实现从详情页返回时恢复滚动位置和已加载数量：
+滚动位置由外壳（`AppShell`）统一管理，所有页面自动生效，页面自己不要再存取滚动位置：
+
+- 从菜单、链接、搜索进入新页面：从顶部开始
+- 返回 / 前进 / 刷新，以及从子页面点回上级（`/cards/1` → `/cards`）：回到离开时的位置，并对齐到刚才打开的那一项
+- 用脚本跳转的行（`router.push`）加 `data-scroll-key="<唯一标识>"`，返回时才能对齐到它
+- 页面要自己定位（深链接、锚点）时先调用 `cancelRouteScrollRestore()`
+
+带“加载更多”的列表页使用 `useScrollRestore`，它只负责已加载的数量：
 
 ```tsx
-const { displayCount, loadMore, resetDisplayCount } = useScrollRestore({
+const { displayCount, loadMore } = useScrollRestore({
     storageKey: "cards",          // 唯一标识，用于 sessionStorage key
     defaultDisplayCount: 30,      // 默认显示数量
     increment: 30,                // "加载更多" 每次增量
-    isReady: !isLoading,          // 数据加载完成后再恢复滚动
+    // 决定结果的筛选条件；变化时列表自动回到第一项。读取已保存的筛选期间传 null
+    resetKey: filtersInitialized ? JSON.stringify([characters, rarities, searchQuery]) : null,
 });
 ```
 
-- 基于 `sessionStorage`，浏览器关闭即清除
-- 筛选条件变化时调用 `resetDisplayCount()` 清空已保存的位置
-- 已在卡牌、音乐、活动、扭蛋、服装、称号、贴纸、漫画、家具等 14+ 页面使用
+- 数量只在返回时恢复，重新进入从默认数量开始
+- 已在卡牌、音乐、活动、扭蛋、服装、称号、贴纸、漫画、家具等 20+ 页面使用
 
 ## Query Param 状态管理
 

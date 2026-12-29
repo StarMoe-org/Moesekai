@@ -294,8 +294,15 @@ function StoryPlayerContent() {
                                                 </>
                                             ) : (
                                                 <>
-                                                    <p className="hidden type-body-s text-on-surface-variant @min-[480px]:block">{t("page.story.live2d.hint")}</p>
-                                                    <Button variant="filled" icon={mdPlayArrowFill} onClick={() => void start({ play: true })}>
+                                                    {player.unsupportedNote
+                                                        ? <p className="type-body-s text-on-surface-variant">{player.unsupportedNote}</p>
+                                                        : <p className="hidden type-body-s text-on-surface-variant @min-[480px]:block">{t("page.story.live2d.hint")}</p>}
+                                                    <Button
+                                                        variant="filled"
+                                                        icon={mdPlayArrowFill}
+                                                        disabled={player.unsupportedNote !== null}
+                                                        onClick={() => void start({ play: true })}
+                                                    >
                                                         {t("page.story.live2d.start")}
                                                     </Button>
                                                 </>

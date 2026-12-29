@@ -1,6 +1,9 @@
 "use client";
 import React, { useState, useEffect, useRef, useMemo, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { isModalOpen, useOverlay } from "@/components/md3/useOverlay";
+import { useCloseWatcher } from "@/hooks/useCloseWatcher";
+import { usePendingPath } from "@/lib/nav-pending";
 import { localizePathForBrowser, stripRouteLocale } from "@/lib/localized-path";
 import AccountCenter from "@/components/account/AccountCenter";
 import { useI18n } from "@/contexts/I18nContext";
@@ -20,9 +23,13 @@ import { navigationGroups, SIDEBAR_GROUP_LABEL_KEYS } from "@/components/navigat
 import { applySidebarOrder, getServerSidebarOrder, readSidebarOrder, subscribeSidebarOrder } from "@/lib/sidebar-order";
 
 interface SidebarProps {
+    /** Below md: a modal drawer over the page instead of the docked pane. */
+    isModal?: boolean;
     isOpen: boolean;
     onClose: () => void;
     hasMounted?: boolean;
+    /** True from first paint until AppShell resolves the rail; CSS (html[data-sidebar]) places the pane meanwhile. */
+    pending?: boolean;
     disableKeyboardNavigation?: boolean;
 }
 
@@ -118,9 +125,12 @@ export default function Sidebar({
     isOpen,
     onClose,
     hasMounted = true,
+    pending = false,
     disableKeyboardNavigation = false,
+    isModal = false,
 }: SidebarProps) {
     const pathname = usePathname();
+    const pendingPath = usePendingPath();
     const router = useRouter();
     const { t } = useI18n();
     // On the home page, the mobile navbar stays single-row (~64px tall); on
@@ -128,7 +138,8 @@ export default function Sidebar({
     // needs a matching top offset so it never collides with the navbar.
     const isHome = stripRouteLocale(pathname) === "/";
     const activeHref = useMemo(() => {
-        const unlocalizedPathname = stripRouteLocale(pathname);
+        // The tapped entry lights up at once, not when its page arrives.
+        const unlocalizedPathname = pendingPath ?? stripRouteLocale(pathname);
         if (unlocalizedPathname === "/") return "/";
 
         let bestMatch = "";
@@ -152,7 +163,7 @@ export default function Sidebar({
         }
 
         return bestMatch;
-    }, [pathname]);
+    }, [pathname, pendingPath]);
 
     // The user's own order for groups and pages (default order on the server and while hydrating).
     const sidebarOrder = useSyncExternalStore(subscribeSidebarOrder, readSidebarOrder, getServerSidebarOrder);
@@ -237,26 +248,17 @@ export default function Sidebar({
         return () => nav.removeEventListener('scroll', handleScroll);
     }, []);
 
-    // The modal drawer (below md) closes with Escape, like any modal. It listens in the capture
-    // phase: the page's own shortcuts must not take the key first (in Safari a tapped button
-    // keeps no focus, so the key goes to <body>, which page shortcuts also handle).
-    useEffect(() => {
-        if (!isOpen) return;
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== "Escape" || e.defaultPrevented || isKeyboardEventComposing(e) || window.innerWidth >= 768) return;
-            e.preventDefault();
-            onClose();
-        };
-        document.addEventListener("keydown", handleKeyDown, true);
-        return () => document.removeEventListener("keydown", handleKeyDown, true);
-    }, [isOpen, onClose]);
+    // Below md the drawer is a modal: focus stays in it, Escape and Android's Back close it, and the
+    // page behind does not scroll. No history entry, since most taps in it navigate.
+    const { overlayRef, onFocusCapture } = useOverlay(isOpen && isModal, onClose, { syncHistory: false });
+    useCloseWatcher(isOpen && isModal, onClose);
 
     // Keyboard navigation: move with arrow keys, open with Enter, cancel with Escape.
     useEffect(() => {
         if (!isOpen || disableKeyboardNavigation || window.innerWidth < 768) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.defaultPrevented || isKeyboardEventComposing(e)) return;
+            if (e.defaultPrevented || isModalOpen() || isKeyboardEventComposing(e)) return;
 
             // Ignore editable targets.
             if (isEditableEventTarget(e.target)) return;
@@ -334,7 +336,7 @@ export default function Sidebar({
             {/* Scrim for the modal drawer (below md) */}
             <div
                 className={cn(
-                    "fixed inset-0 z-[105] bg-scrim/32 transition-opacity duration-300 ease-md3-standard md:hidden",
+                    "fixed inset-0 z-[105] touch-none bg-scrim/32 transition-opacity duration-300 ease-md3-standard md:hidden",
                     isOpen ? "opacity-100" : "pointer-events-none opacity-0",
                 )}
                 onClick={onClose}
@@ -344,16 +346,25 @@ export default function Sidebar({
             {/* MD3 navigation drawer: modal below md, docked from md. Docked, it is a glass
                 pane floating in its rail, inset like the filter pane beside it. */}
             <aside
+                ref={overlayRef as React.RefObject<HTMLElement | null>}
+                onFocusCapture={onFocusCapture as React.FocusEventHandler<HTMLElement>}
+                tabIndex={-1}
+                // Out of reach while it is out of sight.
+                inert={!isOpen && !pending}
+                role={isModal && isOpen ? "dialog" : undefined}
+                aria-modal={isModal && isOpen ? true : undefined}
                 aria-label={t("layout.nav.menu")}
                 className={cn(
-                    "fixed bottom-0 left-0 top-0 z-[110] flex w-[var(--sidebar-w)] max-w-[calc(100vw-3.5rem)] flex-col overflow-hidden text-on-surface",
+                    "fixed bottom-0 left-0 top-0 z-[110] flex w-[var(--sidebar-w)] max-w-[calc(100vw-3.5rem)] flex-col overflow-hidden text-on-surface outline-none",
                     "glass-thick rounded-r-md3-xl",
                     "md:glass md:bottom-3 md:left-3 md:top-[calc(var(--app-bar-h)+0.75rem)] md:z-[60] md:w-[calc(var(--sidebar-w)-1.5rem)] md:rounded-md3-xl",
                     // Docked (md+), the pane moves with the content column's margin, so it shares its
                     // duration and easing (MainLayout); the compact modal drawer keeps the enter curve.
                     hasMounted && "transition-transform duration-300 ease-md3-emphasized-decelerate md:duration-400 md:ease-md3-emphasized",
                     // The floating pane (md+) sits 0.75rem in and casts a shadow: clear both.
-                isOpen ? "translate-x-0" : "-translate-x-full md:-translate-x-[calc(100%+1.5rem)]",
+                pending
+                    ? "sidebar-pending"
+                    : isOpen ? "translate-x-0" : "-translate-x-full md:-translate-x-[calc(100%+1.5rem)]",
                 )}
             >
                 {/* Modal drawer header (mobile only): mirrors the app bar logo */}
@@ -364,7 +375,7 @@ export default function Sidebar({
 
                 {/* Navigation groups - scrollable area. Docked, nothing sits above it, so it starts below
                     the pane's rounded top corners to keep its scrollbar out of the curve. */}
-                <nav ref={navRef} className="flex-grow overflow-y-auto overscroll-contain px-2 pb-2 md:pt-4">
+                <nav ref={navRef} className={cn("flex-grow overflow-y-auto overscroll-contain px-2 pb-2 md:pt-4", !hasClientSnapshot && "sidebar-nav-pending")}>
                     {/* Home */}
                     <NavigationDrawerItem
                         density="compact"

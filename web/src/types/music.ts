@@ -180,7 +180,32 @@ export interface IMusicDifficultyInfo {
     musicId: number;
     musicDifficulty: MusicDifficultyType;
     playLevel: number;
+    /** JP masterdata only: the in-game level is shown with a trailing "+" (e.g. 29+). */
+    isPlus?: boolean;
     totalNoteCount: number;
+}
+
+/** A chart level as shown in-game: the numeric level plus the optional "+" flag. */
+export interface MusicChartLevel {
+    level: number;
+    isPlus: boolean;
+}
+
+/** difficulty → chart level for one music. */
+export type MusicChartLevelMap = Record<string, MusicChartLevel>;
+
+/**
+ * Numeric rank of a chart level: plus levels sit just above the same integer
+ * level (29 < 29+ < 30), so sorting and range matching keep them distinct.
+ */
+export function chartLevelValue(playLevel: number, isPlus?: boolean): number {
+    return playLevel + (isPlus ? 0.5 : 0);
+}
+
+/** Display text for a chart level, e.g. "29" or "29+". */
+export function formatPlayLevel(playLevel: number | null | undefined, isPlus?: boolean): string {
+    if (playLevel === null || playLevel === undefined) return "";
+    return `${playLevel}${isPlus ? "+" : ""}`;
 }
 
 // Difficulty display names

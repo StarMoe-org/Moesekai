@@ -7,9 +7,10 @@
  */
 import type {
     Costume3dAssetDocument, Costume3dCatalog, Costume3dClip, Costume3dComponents, Costume3dCostume,
-    Costume3dDirectoryListing, Costume3dFile,
+    Costume3dDirectoryListing, Costume3dFile, Costume3dOptionalTransformDocument,
 } from "@/types/costume3d";
-import { COSTUME3D_FORMATS, COSTUME3D_FORMS, costume3dSource } from "./config";
+import { COSTUME3D_FORMATS, COSTUME3D_FORMS, costume3dClientSource, costume3dSource } from "./config";
+import { fetchUnlessStalled } from "./request";
 
 /** The directory of the `costume-role` assets: one per role, `costume/role/<characterId>-<unit>`. */
 const ROLE_DIRECTORY = "costume/role/";
@@ -37,10 +38,11 @@ export class Costume3dDocumentError extends Error {
 
 const documents = new Map<string, Promise<unknown>>();
 const publications = new Map<string, Promise<Costume3dPublication>>();
+const views = new Map<string, Promise<Costume3dPublication | null>>();
 
 /** A JSON document, read once for the page. */
 function fetchJson<T>(url: string): Promise<T> {
-    return kept(documents, url, () => fetch(url).then(response => {
+    return kept(documents, url, () => fetchUnlessStalled(url).then(response => {
         if (!response.ok) throw new Error(`${response.status} ${url}`);
         return response.json();
     })) as Promise<T>;
@@ -75,22 +77,46 @@ export class Costume3dPublication {
     readonly root: string;
     /** The names of the `costume-role` assets, in name order. */
     readonly roles: string[];
+    /** Role assets whose single-file `<name>.json` was listed directly in `costume/role/`. */
+    private readonly directRoleFiles: ReadonlySet<string>;
     private readonly assets = new Map<string, Promise<Costume3dAssetDocument>>();
+    private readonly listings = new Map<string, Promise<string[]>>();
+    private readonly optionalTransformAssets = new Map<string, Promise<Costume3dAssetDocument | null>>();
+    private readonly optionalTransforms = new Map<string, Promise<Costume3dOptionalTransformDocument | null>>();
 
-    private constructor(root: string, roles: string[]) {
+    private constructor(root: string, roles: string[], directRoleFiles: ReadonlySet<string> = new Set()) {
         this.root = root;
         this.roles = roles;
+        this.directRoleFiles = directRoleFiles;
     }
 
     /** Opens the current version of the view at `source` (`<base><region>/`), named by the listing of its roles. */
     static async open(source: string): Promise<Costume3dPublication> {
         const listing = await fetchJson<Costume3dDirectoryListing>(`${source}${ROLE_DIRECTORY}`);
         requireVersion(listing, "directory-listing");
+        const listedNames = new Set(listing.files.map(file => file.name));
         const roles = listing.files
             .filter(file => file.name.endsWith(ASSET_DOCUMENT))
             .map(file => `${ROLE_DIRECTORY}${file.name.slice(0, -ASSET_DOCUMENT.length)}`);
+        const directRoleFiles = new Set(
+            roles.filter(role => listedNames.has(`${role.slice(ROLE_DIRECTORY.length)}.json`)),
+        );
         const root = `${source.slice(0, -1)}@${listing.published_version}/`;
-        return new Costume3dPublication(root, roles);
+        return new Costume3dPublication(root, roles, directRoleFiles);
+    }
+
+    /**
+     * Opens the current version of a view at `source` that has no costume roles, such as the
+     * client view, as the listing of `directory` in it names it. Null when that directory is not
+     * published.
+     */
+    static async openAt(source: string, directory: string): Promise<Costume3dPublication | null> {
+        const response = await fetchUnlessStalled(`${source}${directory}`);
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`${response.status} ${directory}`);
+        const listing = await response.json() as Costume3dDirectoryListing;
+        requireVersion(listing, "directory-listing");
+        return new Costume3dPublication(`${source.slice(0, -1)}@${listing.published_version}/`, []);
     }
 
     /** The document of asset `name`; refuses an asset that was not published or whose form this reader does not know. */
@@ -99,7 +125,7 @@ export class Costume3dPublication {
     }
 
     private async readAsset(name: string): Promise<Costume3dAssetDocument> {
-        const response = await fetch(`${this.root}${name}${ASSET_DOCUMENT}`);
+        const response = await fetchUnlessStalled(`${this.root}${name}${ASSET_DOCUMENT}`);
         if (response.status === 404) throw new Costume3dDocumentError("missing", name);
         if (!response.ok) throw new Error(`${response.status} ${name}`);
         const document = await response.json() as Costume3dAssetDocument;
@@ -109,6 +135,18 @@ export class Costume3dPublication {
             throw new Costume3dDocumentError("format", `${document.form} ${document.form_version}`);
         }
         return document;
+    }
+
+    /** The names of the files in `directory` of the version, a path ending in `/`; none for a directory that is not published. */
+    files(directory: string): Promise<string[]> {
+        return kept(this.listings, directory, async () => {
+            const response = await fetchUnlessStalled(`${this.root}${directory}`);
+            if (response.status === 404) return [];
+            if (!response.ok) throw new Error(`${response.status} ${directory}`);
+            const listing = await response.json() as Costume3dDirectoryListing;
+            requireVersion(listing, "directory-listing");
+            return listing.files.map(file => file.name);
+        });
     }
 
     /** The member of `asset` with `role`, or null when it has none. */
@@ -136,8 +174,19 @@ export class Costume3dPublication {
         });
     }
 
-    /** The role document `costume/role/<characterId>-<unit>`. */
+    /**
+     * The role document `costume/role/<characterId>-<unit>`. When `costume/role/` already listed
+     * `<name>.json` as a single-file asset, read it directly instead of first downloading the ~1 MB
+     * `<name>.asset.json` reference list.
+     */
     role(name: string): Promise<Costume3dCatalog> {
+        if (this.directRoleFiles.has(name)) {
+            return fetchJson<Costume3dCatalog & { error?: { code: string } }>(`${this.root}${name}.json`).then(document => {
+                requireVersion(document, "costume-role");
+                failed(document);
+                return document;
+            });
+        }
         return this.asset(name).then(asset => this.readMember<Costume3dCatalog>(asset, "costume-role", "costume-role"));
     }
 
@@ -159,6 +208,59 @@ export class Costume3dPublication {
     clip(asset: Costume3dAssetDocument): Promise<Costume3dClip> {
         return this.readMember<Costume3dClip>(asset, "motion", "clip");
     }
+
+    /**
+     * Checks the accessory's directory listing before fetching `<asset>@costume-optional-transform`
+     * so unpublished optional transforms never issue 404 requests or repeat lookups.
+     * Transient network/server failures are NOT negatively cached so later loads can retry.
+     */
+    private optionalTransformAsset(accessoryAssetName: string): Promise<Costume3dAssetDocument | null> {
+        if (!accessoryAssetName.includes("/head_optional/")) return Promise.resolve(null);
+        return kept(this.optionalTransformAssets, accessoryAssetName, async () => {
+            const slash = accessoryAssetName.lastIndexOf("/");
+            if (slash < 0) return null;
+            const directory = accessoryAssetName.slice(0, slash + 1);
+            const leaf = accessoryAssetName.slice(slash + 1);
+            const assetFile = `${leaf}@costume-optional-transform${ASSET_DOCUMENT}`;
+            const names = await this.files(directory);
+            if (!names.includes(assetFile)) return null;
+            try {
+                return await this.asset(`${accessoryAssetName}@costume-optional-transform`);
+            } catch (error) {
+                if (error instanceof Costume3dDocumentError && (error.reason === "missing" || error.reason === "format" || error.reason === "failed")) {
+                    return null;
+                }
+                throw error;
+            }
+        });
+    }
+
+    /** URL of a `head_optional` accessory's `costume-optional-transform` JSON, or null when absent (without 404). */
+    async optionalTransformUrl(accessoryAssetName: string): Promise<string | null> {
+        const asset = await this.optionalTransformAsset(accessoryAssetName);
+        return asset ? this.file(asset, "costume-optional-transform")?.url ?? null : null;
+    }
+
+    /** Optional per-face transform table for a `head_optional` accessory (`<asset>@costume-optional-transform`), or null when absent. */
+    optionalTransform(accessoryAssetName: string): Promise<Costume3dOptionalTransformDocument | null> {
+        if (!accessoryAssetName.includes("/head_optional/")) return Promise.resolve(null);
+        return kept(this.optionalTransforms, accessoryAssetName, async () => {
+            const asset = await this.optionalTransformAsset(accessoryAssetName);
+            if (!asset) return null;
+            try {
+                return await this.readMember<Costume3dOptionalTransformDocument>(
+                    asset,
+                    "costume-optional-transform",
+                    "costume-optional-transform",
+                );
+            } catch (error) {
+                if (error instanceof Costume3dDocumentError || error instanceof Costume3dUnavailableError) {
+                    return null;
+                }
+                throw error;
+            }
+        });
+    }
 }
 
 /** Opens the current version of `region`'s output, once per page; a failed open is tried again on the next call. */
@@ -169,4 +271,15 @@ export function openOutput(region: string): Promise<Costume3dPublication> {
         if (error instanceof Costume3dUnavailableError) throw error;
         throw new Costume3dUnavailableError("network", error instanceof Error ? error.message : String(error));
     }));
+}
+
+/**
+ * Opens the current version of `region`'s client view, as the listing of `directory` in it names
+ * it, once per page; null where that directory is not published. A failed open is tried again on
+ * the next call.
+ */
+export function openClientOutput(region: string, directory: string): Promise<Costume3dPublication | null> {
+    const source = costume3dClientSource(region);
+    if (!source) return Promise.resolve(null);
+    return kept(views, `${source}${directory}`, () => Costume3dPublication.openAt(source, directory));
 }

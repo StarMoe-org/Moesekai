@@ -8,6 +8,7 @@ import { Icon } from "./Icon";
 import { mdCheck } from "./icons";
 import { isKeyboardEventComposing } from "@/lib/shortcuts";
 import { OverlayParentContext, useOverlay } from "./useOverlay";
+import { FrozenWhileLeaving, usePopupExit } from "./usePopupExit";
 
 /* ==========================================================================
    M3 Menu: anchored popup list (surface-container, 4px radius… Expressive 16px).
@@ -63,6 +64,7 @@ export function Menu({ anchor, items, align = "start", matchAnchorWidth, classNa
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setOpen(false);
     }, [pathname]);
+    const { shown, leaving } = usePopupExit(open);
     const menuId = useId();
     const tabStopKey = items.some((item) => item.key === activeKey && !item.disabled) ? activeKey : items.find((item) => !item.disabled)?.key;
 
@@ -141,7 +143,7 @@ export function Menu({ anchor, items, align = "start", matchAnchorWidth, classNa
                 "aria-expanded": open,
                 "aria-controls": menuId,
             })}
-            {open &&
+            {shown &&
                 pos &&
                 createPortal(
                     <OverlayParentContext.Provider value={overlayContext}>
@@ -151,9 +153,11 @@ export function Menu({ anchor, items, align = "start", matchAnchorWidth, classNa
                         id={menuId}
                         role="menu"
                         tabIndex={-1}
+                        inert={leaving}
                         onKeyDown={onMenuKeyDown}
                         className={withOverrides(
-                            "md3-menu-enter fixed z-[300] max-h-[min(60vh,420px)] min-w-[112px] max-w-[280px] overflow-y-auto rounded-md3-lg bg-surface-container py-2 text-on-surface shadow-elev-2",
+                            leaving ? "md3-menu-exit" : "md3-menu-enter",
+                            "fixed z-[300] max-h-[min(60vh,420px)] min-w-[112px] max-w-[280px] overflow-y-auto rounded-md3-lg bg-surface-container py-2 text-on-surface shadow-elev-2",
                             className,
                         )}
                         style={{
@@ -163,9 +167,10 @@ export function Menu({ anchor, items, align = "start", matchAnchorWidth, classNa
                             right: align === "end" ? pos.right : undefined,
                             minWidth: matchAnchorWidth ? pos.width : undefined,
                             maxWidth: matchAnchorWidth ? Math.max(pos.width, 280) : undefined,
-                            transformOrigin: pos.flipUp ? "bottom" : "top",
+                            transformOrigin: `${pos.flipUp ? "bottom" : "top"} ${align === "start" ? "left" : "right"}`,
                         }}
                     >
+                        <FrozenWhileLeaving live={open}>
                         {items.map((item) => (
                             <React.Fragment key={item.key}>
                                 {item.dividerBefore && <div role="separator" className="my-2 h-px bg-outline-variant" />}
@@ -231,6 +236,7 @@ export function Menu({ anchor, items, align = "start", matchAnchorWidth, classNa
                                 })()}
                             </React.Fragment>
                         ))}
+                        </FrozenWhileLeaving>
                     </div>
                     </OverlayParentContext.Provider>,
                     document.body,
