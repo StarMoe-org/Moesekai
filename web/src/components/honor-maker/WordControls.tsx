@@ -98,7 +98,13 @@ export default function WordControls({
         try {
             const entry = await registerUploadedFont(file);
             setFontVersion((v) => v + 1);
-            patch({ engine: "custom", font_id: entry.id });
+            const keepCnLanting =
+                word.engine === "cn" && /lanting|lth|fzlt/i.test(entry.customLabel ?? file.name);
+            if (keepCnLanting) {
+                patch({ engine: "cn", cn_preset: "game-lanting" });
+            } else {
+                patch({ engine: "custom", font_id: entry.id });
+            }
             onNotify(t("page.honorMaker.toast.fontLoaded", { name: entry.customLabel ?? file.name }));
         } catch {
             onNotify(t("page.honorMaker.errors.fontLoadFailed"));

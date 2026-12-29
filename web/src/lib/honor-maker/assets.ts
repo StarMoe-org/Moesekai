@@ -29,8 +29,26 @@ export { computeSubMaskNineSlice, resolveOfficialWordStemAndSuffix };
 import type { HonorRarity, HonorRegion, OfficialWordKind, SlotKind } from "./types";
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
-const missingUrlCache = new Set<string>();
+const missingUrlExpiry = new Map<string, number>();
+const MISSING_URL_TTL_MS = 60_000;
+const MAX_MISSING_URL_ENTRIES = 512;
 const stretchedSubMaskCache = new Map<string, HTMLCanvasElement>();
+
+function isUrlTemporarilyMissing(url: string): boolean {
+    const expiresAt = missingUrlExpiry.get(url);
+    if (expiresAt === undefined) return false;
+    if (Date.now() < expiresAt) return true;
+    missingUrlExpiry.delete(url);
+    return false;
+}
+
+function markUrlMissing(url: string): void {
+    if (missingUrlExpiry.size >= MAX_MISSING_URL_ENTRIES) {
+        const oldest = missingUrlExpiry.keys().next().value;
+        if (oldest) missingUrlExpiry.delete(oldest);
+    }
+    missingUrlExpiry.set(url, Date.now() + MISSING_URL_TTL_MS);
+}
 
 function clientDomainOrder(source: AssetSourceType): [string, string] {
     return getAssetLine(source) === "backup"
@@ -60,7 +78,7 @@ function buildSourceChain(source: AssetSourceType, region: HonorRegion, fallback
 
 export function loadCorsImage(url: string): Promise<HTMLImageElement | null> {
     if (typeof window === "undefined") return Promise.resolve(null);
-    if (missingUrlCache.has(url)) return Promise.resolve(null);
+    if (isUrlTemporarilyMissing(url)) return Promise.resolve(null);
     const hit = imageCache.get(url);
     if (hit) return hit;
 
@@ -68,9 +86,13 @@ export function loadCorsImage(url: string): Promise<HTMLImageElement | null> {
         const img = new Image();
         img.crossOrigin = "anonymous";
         img.decoding = "async";
-        img.onload = () => resolve(img);
+        img.onload = () => {
+            missingUrlExpiry.delete(url);
+            resolve(img);
+        };
         img.onerror = () => {
             imageCache.delete(url);
+            markUrlMissing(url);
             resolve(null);
         };
         img.src = url;

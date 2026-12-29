@@ -1,4 +1,13 @@
-import type { SavedPreset } from "./types";
+import {
+    DEFAULT_BONDS_CONFIG,
+    DEFAULT_BONDS_WORD,
+    DEFAULT_CUSTOM_CONFIG,
+    DEFAULT_SINGLE_WORD,
+    cloneConfig,
+    type BondsRenderConfig,
+    type CustomPlateRenderConfig,
+    type SavedPreset,
+} from "./types.ts";
 
 const PRESETS_STORAGE_KEY = "moesekai_honor_maker_presets_v1";
 const UPLOAD_DB_NAME = "moesekai-honor-maker-uploads";
@@ -153,20 +162,108 @@ export function getUploadedPreviewUrl(uploadId: string | null | undefined): stri
     return memoryUploadUrlCache.get(uploadId) ?? null;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeBondsPresetConfig(raw: unknown): BondsRenderConfig | null {
+    if (!isPlainObject(raw)) return null;
+    const base = cloneConfig(DEFAULT_BONDS_CONFIG);
+    return {
+        ...base,
+        ...(raw as Partial<BondsRenderConfig>),
+        left: {
+            ...base.left,
+            ...(isPlainObject(raw.left) ? (raw.left as Partial<BondsRenderConfig["left"]>) : {}),
+        },
+        right: {
+            ...base.right,
+            ...(isPlainObject(raw.right) ? (raw.right as Partial<BondsRenderConfig["right"]>) : {}),
+        },
+        word: {
+            ...cloneConfig(DEFAULT_BONDS_WORD),
+            ...(isPlainObject(raw.word) ? (raw.word as Partial<BondsRenderConfig["word"]>) : {}),
+        },
+    };
+}
+
+function normalizeCustomPresetConfig(raw: unknown): CustomPlateRenderConfig | null {
+    if (!isPlainObject(raw)) return null;
+    const base = cloneConfig(DEFAULT_CUSTOM_CONFIG);
+    return {
+        ...base,
+        ...(raw as Partial<CustomPlateRenderConfig>),
+        sprite: {
+            ...base.sprite,
+            ...(isPlainObject(raw.sprite) ? (raw.sprite as Partial<CustomPlateRenderConfig["sprite"]>) : {}),
+        },
+        secondary_sprite: {
+            ...base.secondary_sprite,
+            ...(isPlainObject(raw.secondary_sprite)
+                ? (raw.secondary_sprite as Partial<CustomPlateRenderConfig["secondary_sprite"]>)
+                : {}),
+        },
+        word: {
+            ...cloneConfig(DEFAULT_SINGLE_WORD),
+            ...(isPlainObject(raw.word) ? (raw.word as Partial<CustomPlateRenderConfig["word"]>) : {}),
+        },
+    };
+}
+
+/**
+ * Validates and hydrates an untrusted preset object (from localStorage or JSON import)
+ * against current defaults so partial/legacy configs never crash the editor.
+ */
+export function normalizeSavedPreset(raw: unknown): SavedPreset | null {
+    if (!isPlainObject(raw)) return null;
+    if (typeof raw.id !== "string" || !raw.id.trim()) return null;
+    if (typeof raw.name !== "string" || !raw.name.trim()) return null;
+    if (raw.mode !== "bonds" && raw.mode !== "custom") return null;
+
+    const createdAt =
+        typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt)
+            ? raw.createdAt
+            : Date.now();
+
+    if (raw.mode === "bonds") {
+        const bonds = normalizeBondsPresetConfig(raw.bonds);
+        if (!bonds) return null;
+        return {
+            id: raw.id.trim().slice(0, 128),
+            name: raw.name.trim().slice(0, 64),
+            mode: "bonds",
+            createdAt,
+            bonds,
+        };
+    }
+
+    const custom = normalizeCustomPresetConfig(raw.custom);
+    if (!custom) return null;
+    return {
+        id: raw.id.trim().slice(0, 128),
+        name: raw.name.trim().slice(0, 64),
+        mode: "custom",
+        createdAt,
+        custom,
+    };
+}
+
+export function parseSavedPresetsArray(parsed: unknown): SavedPreset[] {
+    if (!Array.isArray(parsed)) return [];
+    const out: SavedPreset[] = [];
+    for (const item of parsed) {
+        const normalized = normalizeSavedPreset(item);
+        if (normalized) out.push(normalized);
+    }
+    return out;
+}
+
 export function loadSavedPresets(): SavedPreset[] {
     if (typeof window === "undefined") return [];
     try {
         const raw = window.localStorage.getItem(PRESETS_STORAGE_KEY);
         if (!raw) return [];
-        const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed)) return [];
-        return parsed.filter(
-            (item): item is SavedPreset =>
-                Boolean(item)
-                && typeof item.id === "string"
-                && typeof item.name === "string"
-                && (item.mode === "bonds" || item.mode === "custom"),
-        );
+        return parseSavedPresetsArray(JSON.parse(raw));
     } catch {
         return [];
     }

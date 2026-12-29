@@ -39,7 +39,7 @@ import type {
     RemixDraft,
 } from "@/lib/honor-maker/types";
 import { getCharacterName } from "@/lib/i18n";
-import { canvasToPngBlob, saveImageBlob } from "@/lib/imageActions";
+import { canvasToPngBlob, saveBlob } from "@/lib/imageActions";
 
 interface OfficialCatalogProps {
     defaultRegion: HonorRegion;
@@ -60,14 +60,41 @@ const CATEGORIES: readonly OfficialCategory[] = [
     "rank_match",
 ];
 
-// Simple thumbnail cache + concurrency limiter so grid stays smooth
+// Bounded thumbnail LRU cache + cancellable concurrency limiter so grid stays smooth
+const MAX_THUMB_CACHE = 160;
 const thumbUrlCache = new Map<string, string>();
 let activeRenders = 0;
 const renderQueue: Array<() => void> = [];
 
-function scheduleThumbRender<T>(task: () => Promise<T>): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
+function putThumbCache(key: string, url: string): void {
+    const existing = thumbUrlCache.get(key);
+    if (existing && existing !== url) {
+        URL.revokeObjectURL(existing);
+    }
+    thumbUrlCache.delete(key);
+    thumbUrlCache.set(key, url);
+    if (thumbUrlCache.size > MAX_THUMB_CACHE) {
+        const oldestKey = thumbUrlCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            const oldestUrl = thumbUrlCache.get(oldestKey);
+            thumbUrlCache.delete(oldestKey);
+            if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+        }
+    }
+}
+
+function scheduleThumbRender<T>(
+    task: () => Promise<T>,
+    isCancelled?: () => boolean,
+): Promise<T | null> {
+    return new Promise<T | null>((resolve, reject) => {
         const run = () => {
+            if (isCancelled?.()) {
+                resolve(null);
+                const next = renderQueue.shift();
+                if (next) next();
+                return;
+            }
             activeRenders++;
             task()
                 .then(resolve, reject)
@@ -114,12 +141,19 @@ function OfficialCardThumbnail({
         };
         void scheduleThumbRender(async () => {
             const res = await renderOfficialHonorLayered(req, assetSource);
+            if (cancelled) return null;
             const blob = await canvasToPngBlob(res.finalCanvas);
+            if (cancelled) return null;
             return URL.createObjectURL(blob);
-        })
+        }, () => cancelled)
             .then((nextUrl) => {
-                thumbUrlCache.set(cacheKey, nextUrl);
-                if (!cancelled) setUrl(nextUrl);
+                if (!nextUrl) return;
+                if (cancelled) {
+                    URL.revokeObjectURL(nextUrl);
+                    return;
+                }
+                putThumbCache(cacheKey, nextUrl);
+                setUrl(nextUrl);
             })
             .catch(() => {
                 // Keep placeholder on failure
@@ -153,7 +187,8 @@ export default function OfficialCatalog({
 }: OfficialCatalogProps) {
     const { t } = useI18n();
     const { assetSource } = useTheme();
-    const [region, setRegion] = useState<HonorRegion>(defaultRegion);
+    const [selectedRegion, setSelectedRegion] = useState<HonorRegion | null>(null);
+    const region = selectedRegion ?? defaultRegion;
     const [category, setCategory] = useState<OfficialCategory>("wl");
     const [searchInput, setSearchInput] = useState("");
     const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -224,7 +259,7 @@ export default function OfficialCatalog({
                         className="w-auto"
                         value={region}
                         onValueChange={(v) => {
-                            setRegion(v);
+                            setSelectedRegion(v);
                             setPage(1);
                         }}
                         options={[
@@ -418,6 +453,8 @@ function OfficialInspectorDialog({
     const [subUrl, setSubUrl] = useState<string | null>(null);
     const [rendering, setRendering] = useState(false);
     const seqRef = useRef(0);
+    const mainUrlRef = useRef<string | null>(null);
+    const subUrlRef = useRef<string | null>(null);
 
     const charBgs = item.supportsCharacterStyle
         ? jpStyles.singleBackgroundsByChar.get(item.groupId) ?? []
@@ -451,8 +488,7 @@ function OfficialInspectorDialog({
 
     useEffect(() => {
         const seq = ++seqRef.current;
-        let mUrl: string | null = null;
-        let sUrl: string | null = null;
+        let cancelled = false;
         const timer = window.setTimeout(async () => {
             setRendering(true);
             try {
@@ -460,35 +496,43 @@ function OfficialInspectorDialog({
                     renderOfficialHonorLayered({ ...req, slot: "main", scale_out: 2 }, assetSource),
                     renderOfficialHonorLayered({ ...req, slot: "sub", scale_out: 2 }, assetSource),
                 ]);
-                if (seq !== seqRef.current) return;
+                if (cancelled || seq !== seqRef.current) return;
                 const [mBlob, sBlob] = await Promise.all([
                     canvasToPngBlob(mRes.finalCanvas),
                     canvasToPngBlob(sRes.finalCanvas),
                 ]);
-                if (seq !== seqRef.current) return;
-                mUrl = URL.createObjectURL(mBlob);
-                sUrl = URL.createObjectURL(sBlob);
-                setMainUrl((prev) => {
-                    if (prev) URL.revokeObjectURL(prev);
-                    return mUrl;
-                });
-                setSubUrl((prev) => {
-                    if (prev) URL.revokeObjectURL(prev);
-                    return sUrl;
-                });
+                if (cancelled || seq !== seqRef.current) return;
+                const nextMainUrl = URL.createObjectURL(mBlob);
+                const nextSubUrl = URL.createObjectURL(sBlob);
+                if (mainUrlRef.current) URL.revokeObjectURL(mainUrlRef.current);
+                if (subUrlRef.current) URL.revokeObjectURL(subUrlRef.current);
+                mainUrlRef.current = nextMainUrl;
+                subUrlRef.current = nextSubUrl;
+                setMainUrl(nextMainUrl);
+                setSubUrl(nextSubUrl);
             } finally {
-                if (seq === seqRef.current) setRendering(false);
+                if (!cancelled && seq === seqRef.current) setRendering(false);
             }
         }, 0);
-        return () => window.clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
     }, [req, assetSource]);
+
+    useEffect(() => {
+        return () => {
+            if (mainUrlRef.current) URL.revokeObjectURL(mainUrlRef.current);
+            if (subUrlRef.current) URL.revokeObjectURL(subUrlRef.current);
+        };
+    }, []);
 
     const handleDownload = async () => {
         try {
             const res = await renderOfficialHonorLayered({ ...req, slot: "main", scale_out: 2 }, assetSource);
             const blob = await canvasToPngBlob(res.finalCanvas);
-            await saveImageBlob(blob, `${sanitizeFileStem(item.name, `honor_${item.honorId}`)}_2x.png`);
-            onNotify(t("page.honorMaker.toast.exportedPng"));
+            const saved = await saveBlob(blob, `${sanitizeFileStem(item.name, `honor_${item.honorId}`)}_2x.png`);
+            if (saved) onNotify(t("page.honorMaker.toast.exportedPng"));
         } catch {
             onNotify(t("page.honorMaker.errors.exportFailed"));
         }

@@ -26,8 +26,9 @@ import { normalizeAccountDataError } from "@/lib/account";
 import { useViewedGameAccount } from "@/lib/account/hooks";
 import { renderDeckShowcaseCanvas } from "@/lib/honor-maker/compositor";
 import { HONOR_FCAP_MISSION_IDS } from "@/lib/honor-maker/constants";
-import { sanitizeFileStem } from "@/lib/honor-maker/storage";
+import { parseSavedPresetsArray, sanitizeFileStem } from "@/lib/honor-maker/storage";
 import type {
+    BondsViewType,
     DeckLayoutKind,
     DeckRenderConfig,
     DeckSlotItem,
@@ -35,7 +36,7 @@ import type {
     OfficialRenderConfig,
     SavedPreset,
 } from "@/lib/honor-maker/types";
-import { canvasToPngBlob, copyImageBlob, saveImageBlob } from "@/lib/imageActions";
+import { canvasToPngBlob, copyImageBlob, saveBlob } from "@/lib/imageActions";
 import { countClearStatus, honorMissionCountFromTable } from "@/lib/music-clear-status";
 
 interface DeckShowcaseProps {
@@ -74,13 +75,14 @@ export default function DeckShowcase({
 
     useEffect(() => {
         const seq = ++renderSeqRef.current;
+        let cancelled = false;
         const timer = window.setTimeout(async () => {
             setRendering(true);
             try {
                 const canvas = await renderDeckShowcaseCanvas({ ...deck, scale_out: 2 }, assetSource);
-                if (seq !== renderSeqRef.current) return;
+                if (cancelled || seq !== renderSeqRef.current) return;
                 const blob = await canvasToPngBlob(canvas);
-                if (seq !== renderSeqRef.current) return;
+                if (cancelled || seq !== renderSeqRef.current) return;
                 const nextUrl = URL.createObjectURL(blob);
                 if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
                 previewUrlRef.current = nextUrl;
@@ -88,10 +90,13 @@ export default function DeckShowcase({
             } catch {
                 // Keep previous preview
             } finally {
-                if (seq === renderSeqRef.current) setRendering(false);
+                if (!cancelled && seq === renderSeqRef.current) setRendering(false);
             }
         }, 120);
-        return () => window.clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [deckKey, assetSource]);
 
@@ -115,8 +120,8 @@ export default function DeckShowcase({
             const canvas = await renderDeckShowcaseCanvas(deck, assetSource);
             const blob = await canvasToPngBlob(canvas);
             const stem = sanitizeFileStem(deck.player_name || "honor_deck", "honor_deck");
-            await saveImageBlob(blob, `${stem}_${deck.layout}_${deck.scale_out}x.png`);
-            onNotify(t("page.honorMaker.toast.exportedPng"));
+            const saved = await saveBlob(blob, `${stem}_${deck.layout}_${deck.scale_out}x.png`);
+            if (saved) onNotify(t("page.honorMaker.toast.exportedPng"));
         } catch {
             onNotify(t("page.honorMaker.errors.exportFailed"));
         } finally {
@@ -182,7 +187,11 @@ export default function DeckShowcase({
                     honor_word_id: honor.honorWordId ?? null,
                     bonds_honor_word_id: honor.bondsHonorWordId ?? null,
                     bonds_honor_view_type:
-                        honor.bondsHonorViewType === "reverse" ? "reverse" : "normal",
+                        honor.bondsHonorViewType === "reverse"
+                        || honor.bondsHonorViewType === "unit_virtual_singer"
+                        || honor.bondsHonorViewType === "unit_virtual_singer_reverse"
+                            ? (honor.bondsHonorViewType as BondsViewType)
+                            : "normal",
                     custom_word_override: null,
                     fcap_value: fcapCount !== undefined ? String(fcapCount) : null,
                     scale_out: 2,
@@ -219,11 +228,11 @@ export default function DeckShowcase({
         }
     };
 
-    const handleExportPresetsJson = () => {
+    const handleExportPresetsJson = async () => {
         const json = JSON.stringify(presets, null, 2);
         const blob = new Blob([json], { type: "application/json" });
-        void saveImageBlob(blob, "moesekai_honor_presets.json");
-        onNotify(t("page.honorMaker.toast.presetsExported"));
+        const saved = await saveBlob(blob, "moesekai_honor_presets.json");
+        if (saved) onNotify(t("page.honorMaker.toast.presetsExported"));
     };
 
     const handleImportPresetsFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -234,13 +243,7 @@ export default function DeckShowcase({
             const text = await file.text();
             const parsed = JSON.parse(text);
             if (!Array.isArray(parsed)) throw new Error("Invalid format");
-            const valid = parsed.filter(
-                (item): item is SavedPreset =>
-                    Boolean(item)
-                    && typeof item.id === "string"
-                    && typeof item.name === "string"
-                    && (item.mode === "bonds" || item.mode === "custom"),
-            );
+            const valid = parseSavedPresetsArray(parsed);
             onImportPresetsJson(valid);
             onNotify(t("page.honorMaker.toast.presetsImported", { count: String(valid.length) }));
         } catch {
@@ -422,7 +425,7 @@ export default function DeckShowcase({
                             variant="outlined"
                             icon={mdDownload}
                             disabled={presets.length === 0}
-                            onClick={handleExportPresetsJson}
+                            onClick={() => void handleExportPresetsJson()}
                         >
                             {t("page.honorMaker.deck.exportPresets")}
                         </Button>

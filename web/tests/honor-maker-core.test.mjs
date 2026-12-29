@@ -20,6 +20,7 @@ import {
     splitWordLines,
 } from "../src/lib/honor-maker/word-math.ts";
 import { stripWhiteOutlinePixels } from "../src/lib/honor-maker/blank-stamp.ts";
+import { normalizeSavedPreset, parseSavedPresetsArray } from "../src/lib/honor-maker/storage.ts";
 
 describe("honor-maker constants & character unit mapping", () => {
     it("maps all 56 character units to base character 1..26 and expected unit", () => {
@@ -168,5 +169,49 @@ describe("honor-maker blank-stamp white outline stripper", () => {
         // Bottom white collar must be preserved (bottom edge is never seeded)
         assert.equal(res.data[(6 * w + 3) * 4 + 3], 255);
         assert.equal(res.data[(5 * w + 3) * 4 + 3], 255);
+    });
+});
+
+describe("honor-maker preset normalization & import validation", () => {
+    it("rejects malformed presets missing mode payload or required identity fields", () => {
+        assert.equal(normalizeSavedPreset(null), null);
+        assert.equal(normalizeSavedPreset({ id: "p1", name: "Broken", mode: "bonds" }), null);
+        assert.equal(normalizeSavedPreset({ id: "p2", name: "Broken", mode: "custom", custom: null }), null);
+        assert.equal(normalizeSavedPreset({ id: "", name: "No ID", mode: "bonds", bonds: {} }), null);
+    });
+
+    it("hydrates partial legacy presets with defaults so nested objects are never undefined", () => {
+        const result = parseSavedPresetsArray([
+            {
+                id: "legacy-bonds",
+                name: "Old Bonds",
+                mode: "bonds",
+                bonds: {
+                    rarity: "highest",
+                    word: { text: "Custom Text" },
+                },
+            },
+            {
+                id: "legacy-custom",
+                name: "Old Custom",
+                mode: "custom",
+                custom: {
+                    bg_character_id: 21,
+                    sprite: { enabled: true },
+                },
+            },
+            { id: "bad", name: "Missing payload", mode: "custom" },
+        ]);
+
+        assert.equal(result.length, 2);
+        assert.equal(result[0].bonds?.rarity, "highest");
+        assert.equal(result[0].bonds?.word.text, "Custom Text");
+        assert.equal(result[0].bonds?.left.character_unit_id, 1);
+        assert.equal(result[0].bonds?.right.character_unit_id, 2);
+
+        assert.equal(result[1].custom?.bg_character_id, 21);
+        assert.equal(result[1].custom?.sprite.enabled, true);
+        assert.equal(result[1].custom?.secondary_sprite.enabled, false);
+        assert.equal(typeof result[1].custom?.word.stroke_color, "string");
     });
 });

@@ -84,6 +84,7 @@ export default function OfficialWordModal({
     if (isOpen && !prevOpen) {
         setPrevOpen(true);
         setKind(defaultKind);
+        setRegion(defaultRegion);
         setCharFilters(buildInitialCharFilters(defaultKind, filterCharacterId, filterCharacterId2));
         setPage(1);
     } else if (!isOpen && prevOpen) {

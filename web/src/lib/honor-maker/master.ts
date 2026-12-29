@@ -164,7 +164,10 @@ export async function loadJpStyleMaster(): Promise<HonorMakerJpStyleMaster> {
             singleBackgroundsByChar,
             singleBackgroundById,
         };
-    })();
+    })().catch((err) => {
+        jpStyleCache = null;
+        throw err;
+    });
     return jpStyleCache;
 }
 
@@ -303,6 +306,11 @@ export async function loadRegionHonorMaster(region: HonorRegion): Promise<HonorM
 
         // Default descending order by ID within category
         catalogItems.sort((a, b) => b.honorId - a.honorId);
+
+        // Do not poison the region cache if every core masterdata table failed to load.
+        if (honors.length === 0 && bondsHonors.length === 0) {
+            regionMasterCache.delete(region);
+        }
 
         return {
             region,

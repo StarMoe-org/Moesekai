@@ -1,4 +1,5 @@
 import type { AssetSourceType } from "@/contexts/ThemeContext";
+import { ACHIEVEMENT_LEVEL_WHITELIST } from "@/lib/honor-art";
 import {
     loadBgTexture,
     loadBirthdayLevelIcon,
@@ -1605,6 +1606,14 @@ export async function renderOfficialHonorLayered(
     const pCtx = postOverlay1x.getContext("2d");
     if (pCtx) {
         const isFcap = Boolean(HONOR_FCAP_MISSION_IDS[honor.id]);
+        const isEventOrRank =
+            isRankMatch
+            || gtype === "event"
+            || gtype === "event_point"
+            || gtype === "world_link"
+            || gtype === "limitevent"
+            || gtype === "limitevent_v2"
+            || gtype === "sekai_echo";
         if (isFcap) {
             await drawFcapOverlay(
                 pCtx,
@@ -1614,13 +1623,15 @@ export async function renderOfficialHonorLayered(
                 config.region,
                 source,
             );
-        } else if (!isBirthday && !isRankMatch && gtype !== "event" && gtype !== "world_link") {
+        } else if (!isBirthday && !isEventOrRank) {
             const showMedal = Boolean(group?.isMedalDisplayed) && config.honor_level >= 11;
             if (showMedal) {
                 const medalTier = Math.min(9, Math.floor((config.honor_level - 1) / 10));
                 await drawMedalLayer(pCtx, slot, medalTier, source);
             }
-            if (config.honor_level > 0 && levels.length > 1) {
+            const starsAllowedForType =
+                gtype !== "achievement" || ACHIEVEMENT_LEVEL_WHITELIST.has(honor.groupId);
+            if (starsAllowedForType && config.honor_level > 0 && levels.length > 1) {
                 await drawLevelStars(pCtx, config.honor_level, source);
             }
         }
@@ -1948,12 +1959,13 @@ export async function renderDeckShowcaseCanvas(
         return out;
     }
 
-    // profile_row / stacked
-    const pad = (isTransparent ? 6 : 16) * s;
-    const subGap = 20 * s;
-    const gap = 12 * s;
+    // profile_row (2-row card with optional player header) vs stacked (compact 2-row stack, no header)
+    const isCompactStack = config.layout === "stacked";
+    const pad = (isCompactStack ? (isTransparent ? 4 : 10) : (isTransparent ? 6 : 16)) * s;
+    const subGap = (isCompactStack ? 8 : 20) * s;
+    const gap = (isCompactStack ? 6 : 12) * s;
     const rowW = Math.max(mainCanvas.width, sub1Canvas.width + sub2Canvas.width + subGap);
-    const hasHeader = !isTransparent && Boolean(config.player_name.trim());
+    const hasHeader = !isCompactStack && !isTransparent && Boolean(config.player_name.trim());
     const headerH = hasHeader ? 36 * s : 0;
     const totalW = pad * 2 + rowW;
     const totalH = pad * 2 + headerH + mainCanvas.height + gap + sub1Canvas.height;

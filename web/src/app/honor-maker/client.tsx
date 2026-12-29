@@ -68,7 +68,7 @@ function HonorMakerContent() {
     const { t } = useI18n();
     const { assetSource } = useTheme();
     const searchParams = useSearchParams();
-    const defaultRegion = getCurrentServer();
+    const [defaultRegion, setDefaultRegion] = useState<HonorRegion>("cn");
 
     const [activeTab, setActiveTab] = useState<WorkspaceTab>(() =>
         parseTabParam(searchParams.get("tab")),
@@ -93,12 +93,15 @@ function HonorMakerContent() {
         setToastMsg(msg);
     }, []);
 
-    // Load saved presets + JP special frame catalog + warm default Rodin EB font
+    // Sync client server preference + saved presets + JP special frame catalog + warm default Rodin EB font
     useEffect(() => {
         void ensureFontLoaded("rodin-eb", assetSource);
         let cancelled = false;
         void Promise.resolve().then(() => {
-            if (!cancelled) setPresets(loadSavedPresets());
+            if (!cancelled) {
+                setDefaultRegion(getCurrentServer());
+                setPresets(loadSavedPresets());
+            }
         });
         void loadRegionHonorMaster("jp").then((master) => {
             if (!cancelled) setSpecialFrames(master.specialFrames);
@@ -130,7 +133,7 @@ function HonorMakerContent() {
         if (remixHandledRef.current === sig) return;
         remixHandledRef.current = sig;
 
-        const region = parseRegionParam(searchParams.get("region"), defaultRegion);
+        const region = parseRegionParam(searchParams.get("region"), getCurrentServer());
         const level = Number(searchParams.get("level") ?? "1") || 1;
         const bgIdRaw = searchParams.get("bgId");
         const wordIdRaw = searchParams.get("wordId");
@@ -191,7 +194,7 @@ function HonorMakerContent() {
         return () => {
             cancelled = true;
         };
-    }, [searchParams, defaultRegion, handleTabChange, notify, t]);
+    }, [searchParams, handleTabChange, notify, t]);
 
     const equippedCount = useMemo(() => {
         return [deckConfig.main, deckConfig.sub1, deckConfig.sub2].filter(

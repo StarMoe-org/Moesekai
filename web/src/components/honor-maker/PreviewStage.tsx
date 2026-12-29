@@ -26,7 +26,7 @@ import type {
     PreviewBackdrop,
     SlotKind,
 } from "@/lib/honor-maker/types";
-import { canvasToPngBlob, saveImageBlob } from "@/lib/imageActions";
+import { canvasToPngBlob, saveBlob } from "@/lib/imageActions";
 
 interface PreviewStageProps {
     mode: "bonds" | "custom";
@@ -113,6 +113,7 @@ export default function PreviewStage({
     useEffect(() => {
         if (!activeConfig) return;
         const seq = ++renderSeqRef.current;
+        let cancelled = false;
         const timer = window.setTimeout(async () => {
             setRendering(true);
             try {
@@ -129,12 +130,12 @@ export default function PreviewStage({
                             ])
                             : [null, null];
 
-                if (seq !== renderSeqRef.current || !mainRes || !subRes) return;
+                if (cancelled || seq !== renderSeqRef.current || !mainRes || !subRes) return;
                 const [mainBlob, subBlob] = await Promise.all([
                     canvasToPngBlob(mainRes.finalCanvas),
                     canvasToPngBlob(subRes.finalCanvas),
                 ]);
-                if (seq !== renderSeqRef.current) return;
+                if (cancelled || seq !== renderSeqRef.current) return;
 
                 const nextMainUrl = URL.createObjectURL(mainBlob);
                 const nextSubUrl = URL.createObjectURL(subBlob);
@@ -147,11 +148,14 @@ export default function PreviewStage({
             } catch {
                 // Keep previous preview on transient asset failure.
             } finally {
-                if (seq === renderSeqRef.current) setRendering(false);
+                if (!cancelled && seq === renderSeqRef.current) setRendering(false);
             }
         }, 140);
 
-        return () => window.clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode, configKey, assetSource]);
 
@@ -186,8 +190,8 @@ export default function PreviewStage({
             const res = await renderForExport(slot);
             const blob = await canvasToPngBlob(res.finalCanvas);
             const stem = sanitizeFileStem(plateName, "custom_honor");
-            await saveImageBlob(blob, `${stem}_${slot}_${exportScale}x.png`);
-            onNotify(t("page.honorMaker.toast.exportedPng"));
+            const saved = await saveBlob(blob, `${stem}_${slot}_${exportScale}x.png`);
+            if (saved) onNotify(t("page.honorMaker.toast.exportedPng"));
         } catch {
             onNotify(t("page.honorMaker.errors.exportFailed"));
         } finally {

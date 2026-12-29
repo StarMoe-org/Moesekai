@@ -27,9 +27,15 @@ export async function fetchBlankStampCatalog(): Promise<BlankStampEntry[]> {
     catalogPromise = (async () => {
         try {
             const res = await fetch(`${STICKER_MAKER_CDN_BASE}/characters.json`);
-            if (!res.ok) return [];
+            if (!res.ok) {
+                catalogPromise = null;
+                return [];
+            }
             const raw = (await res.json()) as RawStickerCharacter[];
-            if (!Array.isArray(raw)) return [];
+            if (!Array.isArray(raw)) {
+                catalogPromise = null;
+                return [];
+            }
             const out: BlankStampEntry[] = [];
             for (let i = 0; i < raw.length; i++) {
                 const item = raw[i];
