@@ -1693,6 +1693,7 @@ export const zhCNMessages = {
                 latest: "最新",
                 shortcuts: "捷径",
                 dynamics: "公告",
+                social: "社媒",
                 friends: "友链",
                 upcomingBirthdays: "即将到来的生日/纪念日",
             },
@@ -1734,7 +1735,6 @@ export const zhCNMessages = {
                 guessWho: "猜角色",
                 chartPreview: "谱面",
                 bilibili: "情报局",
-                bilibiliBadge: "B站",
             },
             hero: {
                 noContent: "暂无最新内容",
@@ -1765,6 +1765,7 @@ export const zhCNMessages = {
                 loadFailedTitle: "加载活动失败",
                 noActiveEvent: "暂无进行中的活动",
                 progress: "活动进度",
+                viewAll: "查看全部活动",
             },
             latestCards: {
                 loadFailedTitle: "加载卡牌失败",
@@ -1790,10 +1791,6 @@ export const zhCNMessages = {
                 viewAll: "查看全部公告",
                 noData: "暂无公告",
                 loadFailedTitle: "获取公告失败",
-                bilibiliTitle: "Moesekai情报局 · 实时汉化与动态",
-                bilibiliBadge: "汉化/资讯速递",
-                bilibiliDescription: "关注 B站@Moesekai情报局，获取最新日服生放图文速报、活动剧情中字",
-                bilibiliAction: "前往 B 站空间",
             },
             friends: {
                 harukiTitle: "Haruki工具箱",

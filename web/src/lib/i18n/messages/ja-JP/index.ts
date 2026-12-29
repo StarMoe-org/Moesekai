@@ -1693,6 +1693,7 @@ export const jaJPMessages = {
         latest: '最新',
         shortcuts: 'ショートカット',
         dynamics: 'お知らせ',
+        social: 'SNS',
         friends: '友達リンク',
         upcomingBirthdays: '近日の誕生日 / 記念日'
       },
@@ -1733,8 +1734,7 @@ export const jaJPMessages = {
         predictionPlanner: 'プランナー',
         guessWho: 'キャラクター当て',
         chartPreview: 'Charts',
-        bilibili: '情報局',
-        bilibiliBadge: 'B站'
+        bilibili: '情報局'
       },
       hero: {
         noContent: '最新コンテンツはまだありません',
@@ -1764,7 +1764,8 @@ export const jaJPMessages = {
       currentEvent: {
         loadFailedTitle: 'Failed to load event',
         noActiveEvent: 'No active event right now',
-        progress: 'イベントの進行状況'
+        progress: 'イベントの進行状況',
+        viewAll: 'すべてのイベントを見る'
       },
       latestCards: {
         loadFailedTitle: 'Failed to load cards',
@@ -1789,11 +1790,7 @@ export const jaJPMessages = {
       announcements: {
         viewAll: 'すべてのお知らせを見る',
         noData: 'お知らせはありません',
-        loadFailedTitle: 'お知らせの取得に失敗しました',
-        bilibiliTitle: 'Moesekai情報局 · 翻訳と速報',
-        bilibiliBadge: '情報・翻訳',
-        bilibiliDescription: 'Bilibili @Moesekai情报局 で最新の生放送速報、イベントストーリー中字翻訳をチェック',
-        bilibiliAction: 'Bilibiliへ移動'
+        loadFailedTitle: 'お知らせの取得に失敗しました'
       },
       friends: {
         harukiTitle: 'Haruki Toolbox',

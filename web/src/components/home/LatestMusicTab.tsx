@@ -1,8 +1,8 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "@/components/LocalizedLink";
-import { Button, EmptyState, ErrorState } from "@/components/md3";
-import { mdChevronRight, mdMusicNote } from "@/components/md3/icons";
+import { EmptyState, ErrorState } from "@/components/md3";
+import { mdMusicNote } from "@/components/md3/icons";
 import Image from "next/image";
 import { IMusicInfo } from "@/types/music";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -128,12 +128,6 @@ export default function LatestMusicTab() {
                         </Link>
                     );
                 })}
-            </div>
-            {/* View All Link */}
-            <div className="mt-4 text-center">
-                <Button variant="text" trailingIcon={mdChevronRight} href="/music">
-                    {t("page.home.latestMusic.viewAll")}
-                </Button>
             </div>
         </div>
     );

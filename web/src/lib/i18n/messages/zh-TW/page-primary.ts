@@ -329,6 +329,7 @@ export const zhTWPagePrimary = {
                 latest: "最新",
                 shortcuts: "捷徑",
                 dynamics: "公告",
+                social: "社群",
                 friends: "友鏈",
                 upcomingBirthdays: "即將到來的生日/紀念日",
             },
@@ -370,7 +371,6 @@ export const zhTWPagePrimary = {
                 guessWho: "猜角色",
                 chartPreview: "譜面",
                 bilibili: "情報局",
-                bilibiliBadge: "B站",
             },
             hero: {
                 noContent: "目前沒有最新內容",
@@ -401,6 +401,7 @@ export const zhTWPagePrimary = {
                 loadFailedTitle: "載入活動失敗",
                 noActiveEvent: "目前沒有進行中的活動",
                 progress: "活動進度",
+                viewAll: "檢視全部活動",
             },
             latestCards: {
                 loadFailedTitle: "載入卡牌失敗",
@@ -426,10 +427,6 @@ export const zhTWPagePrimary = {
                 viewAll: "檢視全部公告",
                 noData: "目前沒有公告",
                 loadFailedTitle: "取得公告失敗",
-                bilibiliTitle: "Moesekai情報局 · 即時中文翻譯與動態",
-                bilibiliBadge: "中文翻譯/資訊速遞",
-                bilibiliDescription: "關注 B站@Moesekai情報局，獲取最新日服生放圖文速報、活動劇情中字",
-                bilibiliAction: "前往 B 站空間",
             },
             friends: {
                 harukiTitle: "Haruki工具箱",

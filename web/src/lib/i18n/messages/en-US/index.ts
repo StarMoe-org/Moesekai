@@ -1694,6 +1694,7 @@ export const enUSMessages = {
                 latest: "Latest",
                 shortcuts: "Shortcuts",
                 dynamics: "Announcements",
+                social: "Social",
                 friends: "Friends",
                 upcomingBirthdays: "Upcoming Birthdays / Anniversaries",
             },
@@ -1735,7 +1736,6 @@ export const enUSMessages = {
                 guessWho: "Guess Who",
                 chartPreview: "Charts",
                 bilibili: "PJSK News",
-                bilibiliBadge: "Bili",
             },
             hero: {
                 noContent: "No latest content yet",
@@ -1766,6 +1766,7 @@ export const enUSMessages = {
                 loadFailedTitle: "Failed to load event",
                 noActiveEvent: "No active event right now",
                 progress: "Event progress",
+                viewAll: "View all events",
             },
             latestCards: {
                 loadFailedTitle: "Failed to load cards",
@@ -1791,10 +1792,6 @@ export const enUSMessages = {
                 viewAll: "View All Announcements",
                 noData: "No announcements available",
                 loadFailedTitle: "Failed to fetch announcements",
-                bilibiliTitle: "Moesekai Intelligence Bureau · News & Subtitles",
-                bilibiliBadge: "News / Subtitles",
-                bilibiliDescription: "Follow @Moesekai情报局 on Bilibili for JP stream summaries and translated event stories.",
-                bilibiliAction: "Visit Bilibili",
             },
             friends: {
                 harukiTitle: "Haruki Toolbox",

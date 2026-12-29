@@ -1691,6 +1691,7 @@ export const koKRMessages = {
                 latest: "최신",
                 shortcuts: "바로가기",
                 dynamics: "공지사항",
+                social: "소셜",
                 friends: "친구 사이트",
                 upcomingBirthdays: "다가오는 생일·기념일"
             },
@@ -1732,7 +1733,6 @@ export const koKRMessages = {
                 guessWho: "캐릭터 맞히기",
                 chartPreview: "채보",
                 bilibili: "PJSK 소식",
-                bilibiliBadge: "Bili",
             },
             hero: {
                 noContent: "아직 최신 콘텐츠가 없습니다",
@@ -1762,7 +1762,8 @@ export const koKRMessages = {
             currentEvent: {
                 loadFailedTitle: "이벤트를 불러오지 못했습니다",
                 noActiveEvent: "진행 중인 이벤트가 없습니다",
-                progress: "이벤트 진행도"
+                progress: "이벤트 진행도",
+                viewAll: "모든 이벤트 보기"
             },
             latestCards: {
                 loadFailedTitle: "카드를 불러오지 못했습니다",
@@ -1788,10 +1789,6 @@ export const koKRMessages = {
                 viewAll: "전체 공지사항 보기",
                 noData: "아직 공지사항이 없습니다",
                 loadFailedTitle: "공지사항을 불러오지 못했습니다",
-                bilibiliTitle: "Moesekai 정보국 · 번역 및 소식",
-                bilibiliBadge: "소식 / 번역",
-                bilibiliDescription: "Bilibili @Moesekai情报局을 팔로우하면 일본 서버 생방송 속보와 이벤트 스토리 번역 영상을 받아 볼 수 있습니다.",
-                bilibiliAction: "Bilibili로 이동",
             },
             friends: {
                 harukiTitle: "Haruki 툴박스",

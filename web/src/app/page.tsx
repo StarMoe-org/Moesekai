@@ -12,7 +12,12 @@ import UpcomingLiveTab from "@/components/home/UpcomingLiveTab";
 import AnnouncementSection from "@/components/home/AnnouncementSection";
 import BirthdaySection from "@/components/home/BirthdaySection";
 import { BrandLogo } from "@/components/brand/BrandLogo";
-import { MOESEKAI_BILIBILI_SPACE_URL } from "@/lib/team-links";
+import {
+  MOESEKAI_BILIBILI_SPACE_URL,
+  MOESEKAI_QQ_GROUP_ID,
+  MOESEKAI_QQ_GROUP_URL,
+  STARMOE_DISCORD_URL,
+} from "@/lib/team-links";
 import { useI18n } from "@/contexts/I18nContext";
 import ReorderList from "@/components/common/ReorderList";
 import {
@@ -42,7 +47,6 @@ import {
   mdLiveTv,
   mdMenuBook,
   mdMusicNote,
-  mdOpenInNew,
   mdPerson,
   mdPlayCircle,
   mdScoreboard,
@@ -60,13 +64,15 @@ type HomeSectionConfig = {
   id: HomeSectionId;
   labelKey: string;
   icon: string;
+  viewAllHref: string;
+  viewAllLabelKey: string;
 };
 
 const HOME_SECTIONS: HomeSectionConfig[] = [
-  { id: "event", labelKey: "page.home.tabs.event", icon: mdEvent },
-  { id: "cards", labelKey: "page.home.tabs.cards", icon: mdStyle },
-  { id: "music", labelKey: "page.home.tabs.music", icon: mdMusicNote },
-  { id: "live", labelKey: "page.home.tabs.live", icon: mdLiveTv },
+  { id: "event", labelKey: "page.home.tabs.event", icon: mdEvent, viewAllHref: "/events", viewAllLabelKey: "page.home.currentEvent.viewAll" },
+  { id: "cards", labelKey: "page.home.tabs.cards", icon: mdStyle, viewAllHref: "/cards", viewAllLabelKey: "page.home.latestCards.viewAll" },
+  { id: "music", labelKey: "page.home.tabs.music", icon: mdMusicNote, viewAllHref: "/music", viewAllLabelKey: "page.home.latestMusic.viewAll" },
+  { id: "live", labelKey: "page.home.tabs.live", icon: mdLiveTv, viewAllHref: "/live", viewAllLabelKey: "page.home.upcomingLive.viewAll" },
 ];
 
 function getInitialHomeLayout(): { order: HomeSectionId[]; hidden: HomeSectionId[] } {
@@ -99,16 +105,29 @@ function TabLoading() {
 const BILIBILI_ICON_PATH =
   "M4.977 3.561a1.31 1.31 0 111.818-1.884l2.828 2.728c.08.078.149.163.205.254h4.277a1.32 1.32 0 01.205-.254l2.828-2.728a1.31 1.31 0 011.818 1.884L17.82 4.66h.848A5.333 5.333 0 0124 9.992v7.34a5.333 5.333 0 01-5.333 5.334H5.333A5.333 5.333 0 010 17.333V9.992a5.333 5.333 0 015.333-5.333h.781L4.977 3.56zm.356 3.67a2.667 2.667 0 00-2.666 2.667v7.529a2.667 2.667 0 002.666 2.666h13.334a2.667 2.667 0 002.666-2.666v-7.53a2.667 2.667 0 00-2.666-2.666H5.333zm1.334 5.192a1.333 1.333 0 112.666 0v1.192a1.333 1.333 0 11-2.666 0v-1.192zM16 11.09c-.736 0-1.333.597-1.333 1.333v1.192a1.333 1.333 0 102.666 0v-1.192c0-.736-.597-1.333-1.333-1.333z";
 
-function BilibiliIcon({ className }: { className?: string }) {
+const GITHUB_ICON_PATH =
+  "M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z";
+
+const QQ_ICON_PATH =
+  "M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673";
+
+const DISCORD_ICON_PATH =
+  "M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.929 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z";
+
+function BrandSvgIcon({ path, className, evenOdd }: { path: string; className?: string; evenOdd?: boolean }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path fillRule="evenodd" clipRule="evenodd" d={BILIBILI_ICON_PATH} />
+      <path fillRule={evenOdd ? "evenodd" : undefined} clipRule={evenOdd ? "evenodd" : undefined} d={path} />
     </svg>
   );
 }
 
+function BilibiliIcon({ className }: { className?: string }) {
+  return <BrandSvgIcon path={BILIBILI_ICON_PATH} className={className} evenOdd />;
+}
+
 // Shortcut definitions with icons
-type HomeShortcut = { id: (typeof HOME_SHORTCUT_IDS)[number]; href: string; labelKey: string; subLabel: string; icon?: string; isExternal?: boolean; badgeKey?: string };
+type HomeShortcut = { id: (typeof HOME_SHORTCUT_IDS)[number]; href: string; labelKey: string; subLabel: string; icon?: string; isExternal?: boolean };
 
 // Default shortcuts in their default order (HOME_SHORTCUT_IDS); people can hide and reorder them.
 const SHORTCUTS: HomeShortcut[] = [
@@ -137,7 +156,6 @@ const SHORTCUTS: HomeShortcut[] = [
     labelKey: "page.home.shortcuts.bilibili",
     subLabel: "BILIBILI",
     isExternal: true,
-    badgeKey: "page.home.shortcuts.bilibiliBadge",
   },
 ];
 const SHORTCUT_IDS: string[] = [...HOME_SHORTCUT_IDS];
@@ -175,9 +193,8 @@ function DynamicHomeSection({ section }: { section: HomeSectionId }) {
   );
 }
 
-const FRIEND_LINK_BASE_CLASS =
-  "state-layer focus-ring relative group overflow-hidden rounded-md3-lg h-16 bg-surface-card text-on-surface ring-1 transition-shadow duration-200 hover:shadow-elev-1";
-const FRIEND_LINK_CLASS = `${FRIEND_LINK_BASE_CLASS} ring-outline-variant/70`;
+const FRIEND_LINK_CLASS =
+  "state-layer focus-ring relative group overflow-hidden rounded-md3-lg h-16 bg-surface-card text-on-surface ring-1 ring-outline-variant/70 transition-shadow duration-200 hover:shadow-elev-1";
 
 export default function Home() {
   const { t } = useI18n();
@@ -327,17 +344,12 @@ export default function Home() {
           <div className="grid grid-cols-4 sm:grid-cols-8 md:grid-cols-10 gap-2">
             {visibleShortcuts.map((shortcut) => {
               const content = (
-                <div className={`relative h-full p-3 rounded-md3-lg bg-surface-card flex flex-col items-center gap-1.5 text-center transition-[background-color,box-shadow] duration-200 ease-md3-standard group-hover:shadow-elev-1 ring-1 ${shortcut.isExternal ? "ring-[#fb7299]/40" : "ring-outline-variant/70"}`}>
-                  {shortcut.badgeKey && (
-                    <span className="absolute -top-1.5 -right-1 bg-[#fb7299] text-white text-[9px] font-black px-1.5 rounded-full">
-                      {t(shortcut.badgeKey)}
-                    </span>
-                  )}
-                  <span className={`flex h-10 w-10 items-center justify-center rounded-md3-md transition-[border-radius] duration-200 ease-md3-standard group-hover:rounded-full ${shortcut.isExternal ? "bg-[#fb7299]/15 text-[#fb7299]" : "bg-secondary-container text-on-secondary-container"}`}>
+                <div className="relative h-full p-3 rounded-md3-lg bg-surface-card flex flex-col items-center gap-1.5 text-center transition-[background-color,box-shadow] duration-200 ease-md3-standard group-hover:shadow-elev-1 ring-1 ring-outline-variant/70">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-md3-md transition-[border-radius] duration-200 ease-md3-standard group-hover:rounded-full bg-secondary-container text-on-secondary-container">
                     {shortcut.icon ? <Icon path={shortcut.icon} size={22} /> : <BilibiliIcon className="w-5 h-5" />}
                   </span>
                   <div>
-                    <h3 className={`type-label-m leading-tight ${shortcut.isExternal ? "text-[#fb7299]" : "text-on-surface"}`}>{t(shortcut.labelKey)}</h3>
+                    <h3 className="type-label-m leading-tight text-on-surface">{t(shortcut.labelKey)}</h3>
                     <p className="text-[8px] text-on-surface-variant font-bold tracking-wider uppercase hidden sm:block">{shortcut.subLabel}</p>
                   </div>
                 </div>
@@ -410,9 +422,14 @@ export default function Home() {
                 if (!section) return null;
                 return (
                   <section key={id} data-home-section={id} aria-labelledby={`home-section-${id}`}>
-                    <div className="mb-3 flex items-center gap-2">
-                      <Icon path={section.icon} size={20} className="text-primary" />
-                      <h3 id={`home-section-${id}`} className="type-title-m text-on-surface">{t(section.labelKey)}</h3>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Icon path={section.icon} size={20} className="text-primary" />
+                        <h3 id={`home-section-${id}`} className="type-title-m text-on-surface">{t(section.labelKey)}</h3>
+                      </div>
+                      <Button variant="text" size="xs" trailingIcon={mdChevronRight} href={section.viewAllHref}>
+                        {t(section.viewAllLabelKey)}
+                      </Button>
                     </div>
                     <DynamicHomeSection section={id} />
                   </section>
@@ -468,67 +485,90 @@ export default function Home() {
             {t("page.information.latestAnnouncements")}
           </SectionHeading>
 
-          {/* Scheme B: PJSK Intelligence Bureau Collaborative Banner */}
-          <div className="rounded-md3-lg bg-surface-container-low p-3.5 sm:p-4 border-l-4 border-l-[#fb7299] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 overflow-hidden">
-            <div className="flex items-start sm:items-center gap-3 min-w-0 w-full">
-              <div className="w-10 h-10 rounded-md3-md bg-[#fb7299] text-white flex items-center justify-center shrink-0">
-                <BilibiliIcon className="w-5 h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="type-title-s text-on-surface">{t("page.home.announcements.bilibiliTitle")}</span>
-                  <span className="bg-[#fb7299]/15 text-[#fb7299] text-[10px] font-black px-1.5 py-0.5 rounded-md3-xs">
-                    {t("page.home.announcements.bilibiliBadge")}
-                  </span>
-                </div>
-                <p className="type-body-s text-on-surface-variant mt-0.5 break-words">
-                  {t("page.home.announcements.bilibiliDescription")}
-                </p>
-              </div>
-            </div>
-            <ExternalLink
-              href={MOESEKAI_BILIBILI_SPACE_URL}
-              className="state-layer focus-ring shrink-0 h-10 type-label-l bg-[#fb7299] text-white px-4 rounded-full flex items-center gap-1.5 self-start sm:self-auto"
-            >
-              <span>{t("page.home.announcements.bilibiliAction")}</span>
-              <Icon path={mdOpenInNew} size={18} />
-            </ExternalLink>
-          </div>
-
           <AnnouncementSection />
         </div>
 
         {/* ─── Birthdays / Anniversaries ─── */}
         <BirthdaySection />
 
-        {/* ─── Friend Links ─── */}
+        {/* ─── Social Media ─── */}
         <div className="w-full max-w-5xl">
-          <SectionHeading>{t("page.home.sections.friends")}</SectionHeading>
+          <SectionHeading>{t("page.home.sections.social")}</SectionHeading>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {/* Scheme A: Bilibili Intelligence Bureau Card */}
-            <ExternalLink
-              href={MOESEKAI_BILIBILI_SPACE_URL}
-              target="_blank"
-              className={`${FRIEND_LINK_BASE_CLASS} ring-[#fb7299]/40`}
-            >
+            <ExternalLink href={MOESEKAI_BILIBILI_SPACE_URL} target="_blank" className={FRIEND_LINK_CLASS}>
               <div className="relative z-10 h-full flex items-center justify-between px-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-md3-sm bg-[#fb7299]/15 text-[#fb7299] flex items-center justify-center shrink-0 group-hover:bg-[#fb7299] group-hover:text-white transition-colors duration-200">
+                  <div className="w-8 h-8 rounded-md3-sm bg-[#fb7299]/15 text-[#fb7299] flex items-center justify-center shrink-0">
                     <BilibiliIcon className="w-4 h-4" />
                   </div>
                   <div className="text-left min-w-0">
-                    <h3 className="type-title-s text-on-surface group-hover:text-[#fb7299] transition-colors truncate">
-                      {t("page.home.friends.bilibiliTitle")}
-                    </h3>
+                    <h3 className="type-title-s text-on-surface truncate">{t("layout.footer.bilibiliAccount")}</h3>
                     <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
-                      BILIBILI
+                      {t("page.home.friends.bilibiliTitle")}
                     </p>
                   </div>
                 </div>
-                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-[#fb7299] transition-colors ml-2" />
+                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
               </div>
             </ExternalLink>
 
+            <ExternalLink href="https://github.com/StarMoe-org/Moesekai" target="_blank" className={FRIEND_LINK_CLASS}>
+              <div className="relative z-10 h-full flex items-center justify-between px-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-md3-sm bg-surface-container-highest text-on-surface flex items-center justify-center shrink-0">
+                    <BrandSvgIcon path={GITHUB_ICON_PATH} className="w-4 h-4" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <h3 className="type-title-s text-on-surface truncate">GitHub</h3>
+                    <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
+                      StarMoe-org/Moesekai
+                    </p>
+                  </div>
+                </div>
+                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
+              </div>
+            </ExternalLink>
+
+            <ExternalLink href={MOESEKAI_QQ_GROUP_URL} target="_blank" className={FRIEND_LINK_CLASS}>
+              <div className="relative z-10 h-full flex items-center justify-between px-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-md3-sm bg-[#0099FF]/15 text-[#0099FF] flex items-center justify-center shrink-0">
+                    <BrandSvgIcon path={QQ_ICON_PATH} className="w-4 h-4" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <h3 className="type-title-s text-on-surface truncate">{t("layout.footer.qqCommunity")}</h3>
+                    <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
+                      {MOESEKAI_QQ_GROUP_ID}
+                    </p>
+                  </div>
+                </div>
+                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
+              </div>
+            </ExternalLink>
+
+            <ExternalLink href={STARMOE_DISCORD_URL} target="_blank" className={FRIEND_LINK_CLASS}>
+              <div className="relative z-10 h-full flex items-center justify-between px-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-md3-sm bg-[#5865F2]/15 text-[#5865F2] flex items-center justify-center shrink-0">
+                    <BrandSvgIcon path={DISCORD_ICON_PATH} className="w-4 h-4" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <h3 className="type-title-s text-on-surface truncate">Discord</h3>
+                    <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
+                      StarMoe
+                    </p>
+                  </div>
+                </div>
+                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
+              </div>
+            </ExternalLink>
+          </div>
+        </div>
+
+        {/* ─── Friend Links ─── */}
+        <div className="w-full max-w-5xl">
+          <SectionHeading>{t("page.home.sections.friends")}</SectionHeading>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <ExternalLink href="https://haruki.seiunx.com" target="_blank" className={FRIEND_LINK_CLASS}>
               <div className="relative z-10 h-full flex items-center justify-between px-4">
                 <div className="text-left min-w-0">
