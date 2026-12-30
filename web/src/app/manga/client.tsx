@@ -7,9 +7,10 @@ import { useI18n } from "@/contexts/I18nContext";
 import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useUrlFilters } from "@/hooks/useUrlFilters";
-import { IMangaItem, IMangaData } from "@/types/manga";
+import { useMangaView } from "@/hooks/useMangaView";
+import type { MangaEntry } from "@/types/manga";
 import { getMangaImageUrl } from "@/lib/assets";
-import { fetchMangaData } from "@/lib/fetch";
+import { fetchMangaCatalog, mangaEpisodeLabel, matchesMangaQuery, pickMangaLanguage } from "@/lib/manga-catalog";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
@@ -20,10 +21,11 @@ const NO_FILTERS = { search: "", sortOrder: "desc" };
 // ==================== Component ====================
 
 function MangaContent() {
-    const { t, formatDate } = useI18n();
+    const { t, formatDate, locale } = useI18n();
+    const preferredLanguage = useMangaView(locale) === "jp" ? "jp" : "cn";
     const gridRef = useGridReflowAnimation<HTMLDivElement>();
 
-    const [mangas, setMangas] = useState<IMangaItem[]>([]);
+    const [mangas, setMangas] = useState<MangaEntry[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -44,9 +46,7 @@ function MangaContent() {
         async function fetchMangas() {
             try {
                 setIsLoading(true);
-                const data = await fetchMangaData<IMangaData>();
-                const list = Object.values(data);
-                setMangas(list);
+                setMangas(await fetchMangaCatalog());
                 setError(null);
             } catch (err) {
                 console.error("Error fetching mangas:", err);
@@ -64,19 +64,11 @@ function MangaContent() {
 
         if (searchQuery.trim()) {
             const query = searchQuery.trim().toLowerCase();
-            result = result.filter((m) => {
-                // Match by title
-                if (textMatches(m.title, query)) return true;
-                // Match by episode number (e.g. "123" or "#123")
-                const numQuery = query.replace(/^#/, "");
-                if (/^\d+$/.test(numQuery) && m.id === parseInt(numQuery, 10)) return true;
-                return false;
-            });
+            result = result.filter((m) => matchesMangaQuery(m, query, textMatches));
         }
 
-        result.sort((a, b) =>
-            sortOrder === "asc" ? a.id - b.id : b.id - a.id
-        );
+        // The catalog comes oldest first.
+        if (sortOrder === "desc") result.reverse();
 
         return result;
     }, [mangas, searchQuery, sortOrder]);
@@ -135,43 +127,53 @@ function MangaContent() {
                 ) : (
                     <>
                         <div ref={gridRef} className="relative grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-4">
-                            {displayedMangas.map((manga) => (
-                                <Card
-                                    variant="elevated"
-                                    key={manga.id}
-                                    href={`/manga/${manga.id}`}
-                                    data-shortcut-item="true"
-                                    className="group"
-                                >
-                                    {/* Thumbnail: crop top portion of vertical manga */}
-                                    <div className="relative aspect-square overflow-hidden bg-surface-container">
-                                        <Image
-                                            src={getMangaImageUrl(manga.id)}
-                                            alt={manga.title}
-                                            fill
-                                            className="object-cover object-top"
-                                            unoptimized
-                                        />
-                                    </div>
-                                    <div className="p-4">
-                                        <div className="line-clamp-1 type-title-s text-on-surface">
-                                            {manga.title}
+                            {displayedMangas.map((manga) => {
+                                const language = pickMangaLanguage(manga, preferredLanguage);
+                                const edition = manga.editions[language]!;
+                                return (
+                                    <Card
+                                        variant="elevated"
+                                        key={manga.id}
+                                        href={`/manga/${manga.id}`}
+                                        data-shortcut-item="true"
+                                        className="group"
+                                    >
+                                        {/* Thumbnail: crop top portion of vertical manga */}
+                                        <div className="relative aspect-square overflow-hidden bg-surface-container">
+                                            <Image
+                                                src={getMangaImageUrl(edition.image)}
+                                                alt={edition.title}
+                                                fill
+                                                className="object-cover object-top"
+                                                unoptimized
+                                            />
                                         </div>
-                                        <div className="mt-3 flex items-center justify-between type-label-s text-on-surface-variant">
-                                            <span className="rounded-md3-sm bg-secondary-container px-2 py-0.5 text-on-secondary-container">
-                                                {t("page.manga.episodeLabel", { id: manga.id })}
-                                            </span>
-                                            <span>
-                                                {formatDate(manga.date * 1000, {
-                                                    year: "numeric",
-                                                    month: "2-digit",
-                                                    day: "2-digit",
-                                                })}
-                                            </span>
+                                        <div className="p-4">
+                                            <div className="line-clamp-1 type-title-s text-on-surface" lang={language === "jp" ? "ja" : "zh-CN"}>
+                                                {edition.title}
+                                            </div>
+                                            <div className="mt-3 flex items-center justify-between gap-2 type-label-s text-on-surface-variant">
+                                                <span className="truncate rounded-md3-sm bg-secondary-container px-2 py-0.5 text-on-secondary-container">
+                                                    {mangaEpisodeLabel(manga, t)}
+                                                </span>
+                                                {manga.editions.cn ? (
+                                                    edition.date !== null && (
+                                                        <span className="shrink-0">
+                                                            {formatDate(edition.date * 1000, {
+                                                                year: "numeric",
+                                                                month: "2-digit",
+                                                                day: "2-digit",
+                                                            })}
+                                                        </span>
+                                                    )
+                                                ) : (
+                                                    <span className="shrink-0">{t("page.manga.originalOnly")}</span>
+                                                )}
+                                            </div>
                                         </div>
-                                    </div>
-                                </Card>
-                            ))}
+                                    </Card>
+                                );
+                            })}
                         </div>
 
                         {/* Load More */}

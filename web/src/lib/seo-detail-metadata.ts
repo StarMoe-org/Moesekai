@@ -3,6 +3,7 @@ import {
     getCharacterIconUrl,
     getEventBannerUrl,
     getGachaLogoUrl,
+    getMangaImageUrl,
     getMusicJacketUrl,
     getMysekaiFixtureThumbnailUrl,
     getVirtualLiveBannerUrl,
@@ -250,7 +251,7 @@ const mangaDetailPreset = defineDetailPreset<NonNullable<ReturnType<typeof getMa
         title: manga.title,
         descriptionKind: "manga",
         descriptionValues: { title: manga.title },
-        images: [`https://moe.exmeaning.com/mangas/${id}.png`],
+        images: [getMangaImageUrl(manga.image ?? `/mangas/${id}.webp`)],
     }),
 });
 
