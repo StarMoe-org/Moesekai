@@ -349,7 +349,10 @@ export function getSkillPracticeTicketThumbnailUrl(resourceId: number, source: A
 }
 
 export function getMysekaiMaterialThumbnailUrl(iconAssetbundleName: string, source: AssetSourceType = "main-jp"): string {
-    return buildPngImageAssetUrl(source, `mysekai/thumbnail/material/${iconAssetbundleName}`);
+    const directory = "mysekai/thumbnail/material";
+    return NESTED_FIXTURE_THUMBNAIL_REGIONS.has(getAssetRegion(source))
+        ? buildImageAssetUrl(source, `${directory}/${iconAssetbundleName}/${iconAssetbundleName}`)
+        : buildImageAssetUrl(source, `${directory}/${iconAssetbundleName}`);
 }
 
 // ==================== Character Asset URLs ====================
