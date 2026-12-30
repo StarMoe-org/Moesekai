@@ -77,6 +77,8 @@ export interface FixtureMeta {
 
 export interface MangaMeta {
     title: string;
+    /** Path of the picture on the static host. */
+    image?: string;
 }
 
 export interface ExchangeMeta {

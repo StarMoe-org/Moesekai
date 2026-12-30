@@ -17,7 +17,7 @@ import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
 import {
     BUILD_DATA_REGIONS,
-    fetchMangaJson,
+    fetchMangaEditions,
     fetchMasterJson,
     getBuildFetchConcurrency,
     getConfiguredMangaDataUrls,
@@ -175,12 +175,12 @@ const mainRoutes = SEO_ROUTE_DATA
 
 assertMainRoutesAligned(mainRoutes);
 
-function buildMangaRoutes(mangasRaw, existingData) {
-    return Object.entries(mangasRaw || {}).map(([id, manga]) => {
+function buildMangaRoutes(editions, existingData) {
+    return Object.keys(editions || {}).map(id => {
         const routePath = `/manga/${id}/`;
         return {
             path: routePath,
-            lastmod: stableLastmod(existingData, routePath, manga?.publishedAt || manga?.updatedAt),
+            lastmod: existingLastmodForPath(existingData, routePath, RUN_GENERATED_AT),
             priority: 0.5,
             changefreq: 'monthly',
         };
@@ -553,7 +553,7 @@ const routeSources = [
         label: 'mangas',
         fallback: {},
         validate: data => data && typeof data === 'object' && !Array.isArray(data),
-        fetch: () => fetchMangaJson('mangas'),
+        fetch: () => fetchMangaEditions(),
         groups: [
             {
                 key: 'mangas',

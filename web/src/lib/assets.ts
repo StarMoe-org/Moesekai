@@ -270,8 +270,9 @@ export function getComicUrl(assetbundleName: string, source: AssetSourceType = "
 
 // ==================== Manga Asset URLs ====================
 
-export function getMangaImageUrl(id: number): string {
-    return `${MOE_STATIC_BASE_URL}/mangas/${id}.webp`;
+/** `path` is an edition's `image` from the manga catalog. */
+export function getMangaImageUrl(path: string): string {
+    return `${MOE_STATIC_BASE_URL}${path}`;
 }
 
 // ==================== Sticker/Stamp Asset URLs ====================

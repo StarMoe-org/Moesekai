@@ -172,6 +172,24 @@ export async function fetchMangaJson(label = 'mangas', options = {}) {
     return fetchJsonWithFallback(label, getConfiguredMangaDataUrls(), options);
 }
 
+/** The Japanese originals sit next to the translations. Failing here leaves strips without a translation out, and the build alive. */
+async function fetchMangaOriginalsJson(options) {
+    const urls = getConfiguredMangaDataUrls().map(url => url.replace(/mangas\.json(?=$|\?)/, 'originals.json'));
+    try {
+        return await fetchJsonWithFallback('mangaOriginals', urls, options);
+    } catch (error) {
+        console.warn(`    ⚠ mangaOriginals: ${describeError(error)}`);
+        return {};
+    }
+}
+
+/** Both lists by official number: { [id]: { translation, original } }. */
+export async function fetchMangaEditions(options = {}) {
+    const [translations, originals] = await Promise.all([fetchMangaJson('mangas', options), fetchMangaOriginalsJson(options)]);
+    return Object.fromEntries([...new Set([...Object.keys(translations || {}), ...Object.keys(originals || {})])]
+        .map(id => [id, { translation: translations?.[id], original: originals?.[id] }]));
+}
+
 export function readJsonIfExists(filePath, fallback = null) {
     try {
         if (!fs.existsSync(filePath)) return fallback;

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
 import {
     BUILD_DATA_REGIONS,
-    fetchMangaJson,
+    fetchMangaEditions,
     fetchMasterJson,
     getBuildFetchConcurrency,
     getConfiguredMangaDataUrls,
@@ -525,11 +525,17 @@ const datasets = [
         label: 'mangas',
         fallback: {},
         validate: data => data && typeof data === 'object' && !Array.isArray(data),
-        fetch: () => fetchMangaJson('mangas'),
-        build: mangasRaw => Object.fromEntries(
-            Object.entries(mangasRaw || {}).map(([k, v]) => [k, {
-                title: v?.title || '',
-            }])
+        fetch: () => fetchMangaEditions(),
+        build: editions => Object.fromEntries(
+            Object.entries(editions || {}).map(([id, { translation, original }]) => {
+                const translated = Boolean(translation && !translation.missing);
+                const japanese = Boolean(original) && (BUILD_REGION === 'jp' || !translated);
+                const shown = japanese ? original : translation;
+                return [id, {
+                    title: shown?.title || '',
+                    image: `/mangas/${japanese ? 'jp/' : ''}${id}.webp${shown?.rev ? `?v=${shown.rev}` : ''}`,
+                }];
+            })
         ),
     },
     {
