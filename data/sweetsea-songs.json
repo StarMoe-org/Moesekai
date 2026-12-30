@@ -109,7 +109,8 @@
    "kr": "ロキ",
    "tw": "ロキ",
    "cn": "ロキ",
-   "romaji": "ROKI"
+   "romaji": "ROKI",
+   "vi": "ROKI"
   },
   "groupId": "ln",
   "versions": {
@@ -333,7 +334,8 @@
    "kr": "テオ",
    "tw": "テオ",
    "cn": "テオ",
-   "romaji": "Teo"
+   "romaji": "Teo",
+   "vi": "Nắm chặt tay mình"
   },
   "aliases": [
    "My Hand",
@@ -785,7 +787,8 @@
    "kr": "タイムマシン",
    "tw": "タイムマシン",
    "cn": "タイムマシン",
-   "romaji": "Time Machine"
+   "romaji": "Time Machine",
+   "vi": "Cỗ máy thời gian"
   },
   "aliases": [
    "taimu mashin",
@@ -1870,7 +1873,8 @@
    "kr": "アスノヨゾラ哨戒班",
    "tw": "アスノヨゾラ哨戒班",
    "cn": "アスノヨゾラ哨戒班",
-   "romaji": "Asu no Yozora Shoukaihan"
+   "romaji": "Asu no Yozora Shoukaihan",
+   "vi": "Đội tuần tra bầu trời đêm mai"
   },
   "aliases": [
    "asunoyozora shōkai han",
@@ -3085,7 +3089,8 @@
    "kr": "ドクター＝ファンクビート",
    "tw": "ドクター＝ファンクビート",
    "cn": "ドクター＝ファンクビート",
-   "romaji": "Doctor=Funk Beat"
+   "romaji": "Doctor=Funk Beat",
+   "vi": "\"Doctor = Funk Beat\": \"Bác sĩ chuyên khoa Quẩy nhịp điệu\""
   },
   "aliases": [
    "dokutā = fanku bīto",
@@ -6959,7 +6964,8 @@
    "kr": "ステラ",
    "tw": "ステラ",
    "cn": "ステラ",
-   "romaji": "Stella"
+   "romaji": "Stella",
+   "vi": "Stella - Ngôi sao sáng"
   },
   "aliases": [
    "sutera",
@@ -12720,7 +12726,8 @@
    "kr": "ロストワンの号哭",
    "tw": "ロストワンの号哭",
    "cn": "ロストワンの号哭",
-   "romaji": "Lost One no Goukoku"
+   "romaji": "Lost One no Goukoku",
+   "vi": "Tiếng khóc của kẻ lạc lối"
   },
   "aliases": [
    "The Lamentations of the Lost Ones",
@@ -22373,6 +22380,13 @@
       "title": "ray / Leo/need × 初音ミク【3DMV】"
      },
      {
+      "url": "https://www.youtube.com/watch?v=S-okMR4YUlo",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "ray / Leo/need × 初音ミク【3DMV】",
+      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
       "url": "https://www.youtube.com/watch?v=t9uTd6SE8F0",
       "provider": "youtube",
       "pvType": "Original",
@@ -22392,13 +22406,6 @@
       "provider": "niconico",
       "pvType": "Original",
       "title": "ray / Leo_need × 初音ミク"
-     },
-     {
-      "url": "https://www.youtube.com/watch?v=S-okMR4YUlo",
-      "provider": "youtube",
-      "pvType": "Original",
-      "title": "ray / Leo/need × 初音ミク【3DMV】",
-      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
      },
      {
       "url": "https://www.youtube.com/watch?v=YkP0JMByjRM",
@@ -23814,7 +23821,7 @@
    "tw": "マシュマリー",
    "cn": "マシュマリー",
    "romaji": "Marshmary",
-   "vi": "Marshmary"
+   "vi": "Marshmary (Thế giới kẹo ngọt của nàng Mary)"
   },
   "aliases": [
    "mashumarī",
@@ -24201,7 +24208,8 @@
    "kr": "STAGE OF SEKAI",
    "tw": "STAGE OF SEKAI",
    "cn": "STAGE OF SEKAI",
-   "romaji": "STAGE OF SEKAI"
+   "romaji": "STAGE OF SEKAI",
+   "vi": "Sân khấu này, của Thế Giới này, là dành cho tất cả mọi người"
   },
   "groupId": "ln",
   "versions": {
@@ -26107,7 +26115,8 @@
    "kr": "カゲロウデイズ",
    "tw": "カゲロウデイズ",
    "cn": "カゲロウデイズ",
-   "romaji": "Kagerou Daze"
+   "romaji": "Kagerou Daze",
+   "vi": "Những ngày ảo ảnh"
   },
   "aliases": [
    "Heat-Haze Days",
@@ -26507,7 +26516,8 @@
    "kr": "流星のパルス",
    "tw": "流星のパルス",
    "cn": "流星のパルス",
-   "romaji": "Ryuusei no Pulse"
+   "romaji": "Ryuusei no Pulse",
+   "vi": "Nhịp đập của sao băng"
   },
   "aliases": [
    "Pulse of Meteor",
@@ -28658,7 +28668,8 @@
    "kr": "Hello,world!",
    "tw": "Hello,world!",
    "cn": "Hello,world!",
-   "romaji": "Hello,world!"
+   "romaji": "Hello,world!",
+   "vi": "Xin chào thế giới!"
   },
   "groupId": "ln",
   "versions": {
@@ -31278,7 +31289,8 @@
    "kr": "ゴーストルール",
    "tw": "ゴーストルール",
    "cn": "ゴーストルール",
-   "romaji": "Ghost Rule"
+   "romaji": "Ghost Rule",
+   "vi": "Quy tắc của bóng ma"
   },
   "aliases": [
    "gōsuto rūru",
@@ -32619,7 +32631,8 @@
    "kr": "Peaky Peaky",
    "tw": "Peaky Peaky",
    "cn": "Peaky Peaky",
-   "romaji": "Peaky Peaky"
+   "romaji": "Peaky Peaky",
+   "vi": "Chẳng cần nể nang"
   },
   "groupId": "ln",
   "versions": {
@@ -32804,7 +32817,8 @@
    "kr": "僕らまだアンダーグラウンド",
    "tw": "僕らまだアンダーグラウンド",
    "cn": "僕らまだアンダーグラウンド",
-   "romaji": "Bokura Mada Underground"
+   "romaji": "Bokura Mada Underground",
+   "vi": "Chúng ta vẫn đang dưới lòng đất"
   },
   "aliases": [
    "bokura mada andā guraundo",
@@ -37395,7 +37409,8 @@
    "kr": "Voices",
    "tw": "Voices",
    "cn": "Voices",
-   "romaji": "Voices"
+   "romaji": "Voices",
+   "vi": "Những thanh âm"
   },
   "groupId": "ln",
   "versions": {
@@ -39885,7 +39900,8 @@
    "kr": "フロイライン＝ビブリォチカ",
    "tw": "フロイライン＝ビブリォチカ",
    "cn": "フロイライン＝ビブリォチカ",
-   "romaji": "Fräulein=Biblioteka"
+   "romaji": "Fräulein=Biblioteka",
+   "vi": "\"Fräulein=библиотека\": \"Tiểu thư Thư viện\""
   },
   "aliases": [
    "Fraulein Bibliotheca",
@@ -44185,6 +44201,13 @@
    "cd": {
     "media": [
      {
+      "url": "https://www.youtube.com/watch?v=V1ayatLU4zQ",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "シャンティ / Vivid BAD SQUAD × KAITO",
+      "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
       "url": "https://www.youtube.com/watch?v=QxDLJ30AObE",
       "provider": "youtube",
       "pvType": "Original",
@@ -46199,7 +46222,8 @@
    "kr": "天ノ弱",
    "tw": "天ノ弱",
    "cn": "天ノ弱",
-   "romaji": "Amanojaku"
+   "romaji": "Amanojaku",
+   "vi": "Kẻ luôn nói ngược lòng mình"
   },
   "aliases": [
    "Ama no Jaku",
@@ -48319,7 +48343,8 @@
    "kr": "フレー",
    "tw": "フレー",
    "cn": "フレー",
-   "romaji": "Fure"
+   "romaji": "Fure",
+   "vi": "Hoan hô!"
   },
   "aliases": [
    "furē",
@@ -49584,7 +49609,8 @@
    "kr": "Flyway",
    "tw": "Flyway",
    "cn": "Flyway",
-   "romaji": "Flyway"
+   "romaji": "Flyway",
+   "vi": "Hành trình cất cánh"
   },
   "aliases": [
    "フライウェイ"
@@ -55535,7 +55561,8 @@
    "kr": "相生",
    "tw": "相生",
    "cn": "相生",
-   "romaji": "Aioi"
+   "romaji": "Aioi",
+   "vi": "Cùng nhau lớn lên"
   },
   "groupId": "ln",
   "versions": {
@@ -61447,7 +61474,8 @@
    "kr": "初音ミクの激唱",
    "tw": "初音ミクの激唱",
    "cn": "初音ミクの激唱",
-   "romaji": "Hatsune Miku no Gekishou"
+   "romaji": "Hatsune Miku no Gekishou",
+   "vi": "Tiếng hát mãnh liệt của Hatsune Miku"
   },
   "aliases": [
    "Miku's Singing Passion",
@@ -61735,6 +61763,12 @@
     ],
     "jacket": "jacket_s_391",
     "media": [
+     {
+      "url": "https://www.nicovideo.jp/watch/so47166882",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "キュートなカノジョ / 25時、ナイトコードで。 × 巡音ルカ"
+     },
      {
       "url": "https://www.youtube.com/watch?v=y3b-CAiTBc4",
       "provider": "youtube",
@@ -62246,7 +62280,8 @@
    "kr": "サマータイムレコード",
    "tw": "サマータイムレコード",
    "cn": "サマータイムレコード",
-   "romaji": "Summertime Record"
+   "romaji": "Summertime Record",
+   "vi": "Nhật ký mùa hè"
   },
   "aliases": [
    "Summer Time Record",
@@ -66824,7 +66859,8 @@
    "kr": "インテグラル",
    "tw": "インテグラル",
    "cn": "インテグラル",
-   "romaji": "Integral"
+   "romaji": "Integral",
+   "vi": "Toàn vẹn"
   },
   "aliases": [
    "integuraru",
@@ -69633,7 +69669,8 @@
    "kr": "すれすれ",
    "tw": "すれすれ",
    "cn": "すれすれ",
-   "romaji": "Suresure"
+   "romaji": "Suresure",
+   "vi": "Tưởng gần mà xa"
   },
   "groupId": "ln",
   "versions": {
@@ -69830,7 +69867,7 @@
    "tw": "林檎売りの泡沫少女",
    "cn": "林檎売りの泡沫少女",
    "romaji": "Ringo Uri no Utakata Shoujo",
-   "vi": "Cô bé bán táo phù du"
+   "vi": "Truyện cổ tích về cô bé bán táo phù du"
   },
   "aliases": [
    "ringo uri no hōmatsu shōjo",
@@ -69926,6 +69963,10 @@
     "vdb_442"
    ],
    "arranger": [
+    "vdb_442"
+   ],
+   "animators": [
+    "vdb_1844",
     "vdb_442"
    ]
   },
@@ -71213,7 +71254,8 @@
    "kr": "えれくとりっく・えんじぇぅ",
    "tw": "えれくとりっく・えんじぇぅ",
    "cn": "えれくとりっく・えんじぇぅ",
-   "romaji": "Electric Angel"
+   "romaji": "Electric Angel",
+   "vi": "Thiên thần nơi màn hình"
   },
   "aliases": [
    "ere ku tori tsu ku ･ enji eu",
@@ -75008,7 +75050,8 @@
    "kr": "おちゃめ機能",
    "tw": "おちゃめ機能",
    "cn": "おちゃめ機能",
-   "romaji": "Ochame Kinou -Full ver.-"
+   "romaji": "Ochame Kinou -Full ver.-",
+   "vi": "Tính năng muốn yêu"
   },
   "aliases": [
    "Fukkireta -Full ver.-",
@@ -75577,7 +75620,8 @@
    "kr": "Henceforth",
    "tw": "Henceforth",
    "cn": "Henceforth",
-   "romaji": "Henceforth"
+   "romaji": "Henceforth",
+   "vi": "Kể từ nay về sau"
   },
   "groupId": "ln",
   "versions": {
@@ -82995,7 +83039,8 @@
    "kr": "ワールド・ランプシェード [reunion]",
    "tw": "ワールド・ランプシェード [reunion]",
    "cn": "ワールド・ランプシェード [reunion]",
-   "romaji": "World Lampshade [reunion]"
+   "romaji": "World Lampshade [reunion]",
+   "vi": "Chụp đèn soi sáng thế gian"
   },
   "aliases": [
    "wārudo ･ ranpu shēdo [ reunion ]",
@@ -83469,7 +83514,8 @@
    "kr": "オールセーブチャレンジ",
    "tw": "オールセーブチャレンジ",
    "cn": "オールセーブチャレンジ",
-   "romaji": "All-Save Challenge"
+   "romaji": "All-Save Challenge",
+   "vi": "Gánh hết tất cả hoặc là chết"
   },
   "aliases": [
    "ōru sēbu charenji",
@@ -84687,7 +84733,8 @@
    "kr": "その音が鳴るなら",
    "tw": "その音が鳴るなら",
    "cn": "その音が鳴るなら",
-   "romaji": "Sono Oto ga Naru Nara"
+   "romaji": "Sono Oto ga Naru Nara",
+   "vi": "Nếu âm thanh ấy cất lên"
   },
   "aliases": [
    "If Our Sound Can Ring",
@@ -86747,7 +86794,8 @@
    "kr": "おどりゃんせ",
    "tw": "おどりゃんせ",
    "cn": "おどりゃんせ",
-   "romaji": "Odoryanse"
+   "romaji": "Odoryanse",
+   "vi": "Mời mọi người cùng khiêu vũ"
   },
   "aliases": [
    "odori yanse",
@@ -88026,7 +88074,8 @@
    "kr": "スター",
    "tw": "スター",
    "cn": "スター",
-   "romaji": "Star"
+   "romaji": "Star",
+   "vi": "Ngôi sao toả sáng"
   },
   "aliases": [
    "sutā",
@@ -89475,7 +89524,11 @@
     "audio": [
      "se_0579_01"
     ],
-    "jacket": "jacket_s_579"
+    "jacket": "jacket_s_579",
+    "dbIds": {
+     "vocadb": 1084404,
+     "utaitedb": null
+    }
    },
    "cd": {
     "media": [
@@ -91733,7 +91786,8 @@
    "kr": "エンヴィキャットウォーク",
    "tw": "エンヴィキャットウォーク",
    "cn": "エンヴィキャットウォーク",
-   "romaji": "Envy Catwalk"
+   "romaji": "Envy Catwalk",
+   "vi": "Bước đi đố kỵ của loài mèo"
   },
   "aliases": [
    "envikyattowōku"
@@ -92580,7 +92634,7 @@
    "tw": "ドレミファロンド",
    "cn": "ドレミファロンド",
    "romaji": "DoReMiFa Rondo",
-   "vi": "Hành khúc ĐỒ RÊ MI PHA"
+   "vi": "Điệu luân vũ ĐỒ RÊ MI PHA"
   },
   "aliases": [
    "doremifarondo",
@@ -92828,7 +92882,8 @@
    "kr": "Sympathy",
    "tw": "Sympathy",
    "cn": "Sympathy",
-   "romaji": "Sympathy"
+   "romaji": "Sympathy",
+   "vi": "Nhịp đập đồng điệu"
   },
   "groupId": "ln",
   "versions": {
@@ -97274,7 +97329,8 @@
    "kr": "花弁、それにまつわる音声",
    "tw": "花弁、それにまつわる音声",
    "cn": "花弁、それにまつわる音声",
-   "romaji": "Kaben, Sore ni Matsuwaru Onsei"
+   "romaji": "Kaben, Sore ni Matsuwaru Onsei",
+   "vi": "Lời tự sự của một tệp demo về sự tồn tại của giọng hát của mình"
   },
   "aliases": [
    "Petals, and the Voices Which Trail Behind",
@@ -97510,6 +97566,7 @@
    "jp": "君が飛び降りるのならば",
    "en": "In Case You're Gonna Jump",
    "kr": "君が飛び降りるのならば",
+   "tw": "君が飛び降りるのならば",
    "cn": "君が飛び降りるのならば",
    "romaji": "Kimi ga Tobioriru no Nara",
    "vi": "Nếu cậu có muốn đi đâu"
@@ -97613,6 +97670,7 @@
   "sekaiIds": {
    "jp": 641,
    "en": 641,
+   "tw": 641,
    "kr": 641,
    "cn": 641
   },
@@ -97654,7 +97712,7 @@
    "inGame": {
     "jp": 1767592800000,
     "en": 1799190000000,
-    "tw": null,
+    "tw": 1799046000000,
     "kr": 1799042400000,
     "cn": 1799046000000
    }
@@ -98130,7 +98188,8 @@
    "kr": "深海シティアンダーグラウンド",
    "tw": "深海シティアンダーグラウンド",
    "cn": "深海シティアンダーグラウンド",
-   "romaji": "Shinkai City Underground"
+   "romaji": "Shinkai City Underground",
+   "vi": "Thành phố ngầm dưới biển sâu"
   },
   "aliases": [
    "Deep Sea City Underground",
@@ -98294,7 +98353,8 @@
    "kr": "透明なパレット",
    "tw": "透明なパレット",
    "cn": "透明なパレット",
-   "romaji": "Toumei na Palette"
+   "romaji": "Toumei na Palette",
+   "vi": "Sắc màu trong suốt"
   },
   "aliases": [
    "Toumei Palette",
@@ -100179,6 +100239,16 @@
      "vocadb": 918188,
      "utaitedb": null
     }
+   },
+   "anotherVocal": {
+    "singers": [
+     [
+      "pjsk_14"
+     ]
+    ],
+    "audio": [
+     "an_0660_01"
+    ]
    }
   },
   "sekaiIds": {
@@ -100799,7 +100869,8 @@
    "kr": "ロケットサイダー",
    "tw": "ロケットサイダー",
    "cn": "ロケットサイダー",
-   "romaji": "Rocket Cider"
+   "romaji": "Rocket Cider",
+   "vi": "Soda tên lửa"
   },
   "aliases": [
    "roketto saidā",
@@ -102684,7 +102755,8 @@
   "title": {
    "jp": "星に一番近い場所",
    "en": "Where the Stars Are Closest",
-   "romaji": "Hoshi ni Ichiban Chikai Basho"
+   "romaji": "Hoshi ni Ichiban Chikai Basho",
+   "vi": "Nơi gần những vì sao nhất"
   },
   "aliases": [
    "Place Close to the Stars",
@@ -103891,7 +103963,8 @@
   "aliases": [
    "Beloved Life Runner",
    "saiai jinsei rannā",
-   "saiaijinseirannā"
+   "saiaijinseirannā",
+   "최애 인생 러너"
   ],
   "groupId": "vs",
   "versions": {
@@ -104012,6 +104085,7 @@
    "jp": "惑星ループ",
    "en": "Planet Loop",
    "kr": "惑星ループ",
+   "tw": "惑星ループ",
    "cn": "惑星ループ",
    "romaji": "Wakusei Loop"
   },
@@ -104125,6 +104199,7 @@
   "sekaiIds": {
    "jp": 690,
    "en": 690,
+   "tw": 690,
    "kr": 690,
    "cn": 690
   },
@@ -104170,7 +104245,7 @@
    "inGame": {
     "jp": 1767420000000,
     "en": 1799017200000,
-    "tw": null,
+    "tw": 1798959600000,
     "kr": 1798956000000,
     "cn": 1798959600000
    }
@@ -104411,6 +104486,7 @@
    "jp": "erase or zero",
    "en": "erase or zero",
    "kr": "erase or zero",
+   "tw": "erase or zero",
    "cn": "erase or zero",
    "romaji": "erase or zero"
   },
@@ -104490,6 +104566,7 @@
   },
   "sekaiIds": {
    "jp": 693,
+   "tw": 693,
    "kr": 693,
    "cn": 693
   },
@@ -104535,7 +104612,7 @@
    "inGame": {
     "jp": 1772258400000,
     "en": null,
-    "tw": null,
+    "tw": 1798873200000,
     "kr": 1798869600000,
     "cn": 1798873200000
    }
@@ -104557,7 +104634,8 @@
    "kr": "花結び",
    "tw": "花結び",
    "cn": "花結び",
-   "romaji": "HANAMUSUBI"
+   "romaji": "HANAMUSUBI",
+   "vi": "Nút hoa duyên"
   },
   "aliases": [
    "hana musubi"
@@ -104644,7 +104722,20 @@
     "audio": [
      "an_0695_01",
      "an_0695_02"
-    ]
+    ],
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=A1UPaI80Fek",
+      "provider": "youtube",
+      "pvType": "Other",
+      "title": "[GAME SIZE] Flower Knot 花結び Megurine Luka 巡音 ルカ Alternate Vocal",
+      "author": "Words Before Dawn"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 1083775,
+     "utaitedb": null
+    }
    },
    "cd": {
     "media": [
@@ -104956,6 +105047,7 @@
    "jp": "鎖の少女-Re Alive-",
    "en": "Chain Girl-Re Alive-",
    "kr": "鎖の少女-Re Alive-",
+   "tw": "鎖の少女-Re Alive-",
    "cn": "鎖の少女-Re Alive-",
    "romaji": "Kusari no Shoujo -Re Alive-"
   },
@@ -105031,6 +105123,7 @@
   "sekaiIds": {
    "jp": 698,
    "en": 698,
+   "tw": 698,
    "kr": 698,
    "cn": 698
   },
@@ -105072,7 +105165,7 @@
    "inGame": {
     "jp": 1767679200000,
     "en": 1799276400000,
-    "tw": null,
+    "tw": 1799132400000,
     "kr": 1799128800000,
     "cn": 1799132400000
    }
@@ -105365,7 +105458,8 @@
   "title": {
    "jp": "ラムネ",
    "en": "Marble Soda",
-   "romaji": "Ramune"
+   "romaji": "Ramune",
+   "vi": "Vị soda mùa hè"
   },
   "aliases": [
    "라무네"
@@ -105664,8 +105758,10 @@
    "jp": "黒塗り世界宛て書簡",
    "en": "Letter to the Black World",
    "kr": "黒塗り世界宛て書簡",
+   "tw": "黒塗り世界宛て書簡",
    "cn": "黒塗り世界宛て書簡",
-   "romaji": "Kuronuri Sekai Ate Shokan"
+   "romaji": "Kuronuri Sekai Ate Shokan",
+   "vi": "Thư gửi thế giới bị bôi đen"
   },
   "aliases": [
    "Carta al Mundo Negro",
@@ -105716,6 +105812,7 @@
   "sekaiIds": {
    "jp": 704,
    "en": 704,
+   "tw": 704,
    "kr": 704,
    "cn": 704
   },
@@ -105757,7 +105854,7 @@
    "inGame": {
     "jp": 1767506400000,
     "en": 1799103600000,
-    "tw": null,
+    "tw": 1799737200000,
     "kr": 1799733600000,
     "cn": 1799910000000
    }
@@ -105780,7 +105877,8 @@
   "title": {
    "jp": "ラズベリー＊モンスター",
    "en": "Crybaby Boyfriend",
-   "romaji": "Nakimushi Kareshi"
+   "romaji": "Nakimushi Kareshi",
+   "vi": "Quái vật mâm xôi"
   },
   "aliases": [
    "razuberī * monsutā",
@@ -106115,8 +106213,7 @@
   "versions": {
    "virtual": {
     "audio": [
-     "in_0707_01",
-     "vs_0707_01"
+     "in_0707_01"
     ],
     "jacket": "jacket_s_707",
     "media": [
@@ -106206,8 +106303,7 @@
   "versions": {
    "virtual": {
     "audio": [
-     "in_0708_01",
-     "vs_0708_01"
+     "in_0708_01"
     ],
     "jacket": "jacket_s_708",
     "media": [
@@ -106419,7 +106515,8 @@
   "title": {
    "jp": "ヘッジホッグ",
    "en": "Hedgehog",
-   "romaji": "Hedgehog"
+   "romaji": "Hedgehog",
+   "vi": "Đôi gai của nhím"
   },
   "aliases": [
    "hejjihoggu",
@@ -106925,7 +107022,8 @@
   "title": {
    "jp": "フロイライン＝オジョウサマ",
    "en": "Fräulein=Young Miss",
-   "romaji": "Fräulein=Ojosama"
+   "romaji": "Fräulein=Ojosama",
+   "vi": "Fräulein=Young Miss=Tiểu thư trẻ"
   },
   "aliases": [
    "Fraulein=Ojosama",
@@ -107646,6 +107744,7 @@
    "jp": "アリア",
    "en": "Aria",
    "kr": "アリア",
+   "tw": "アリア",
    "cn": "アリア",
    "romaji": "Aria"
   },
@@ -107691,6 +107790,7 @@
   },
   "sekaiIds": {
    "jp": 720,
+   "tw": 720,
    "kr": 720,
    "cn": 720
   },
@@ -107732,7 +107832,7 @@
    "inGame": {
     "jp": 1770962400000,
     "en": null,
-    "tw": null,
+    "tw": 1801292400000,
     "kr": 1801288800000,
     "cn": 1800946800000
    }
@@ -108425,7 +108525,8 @@
   "title": {
    "jp": "T氏の話を信じるな",
    "en": "Don’t Believe in T",
-   "romaji": "T-shi no Hanashi o Shinjiru na"
+   "romaji": "T-shi no Hanashi o Shinjiru na",
+   "vi": "Đừng tin lời kẻ tự xưng là T"
   },
   "aliases": [
    "Don't Believe Anything T Says",
@@ -108638,6 +108739,20 @@
      "vocadb": 1017876,
      "utaitedb": null
     }
+   },
+   "anotherVocal": {
+    "singers": [
+     [
+      "pjsk_6"
+     ],
+     [
+      "pjsk_26"
+     ]
+    ],
+    "audio": [
+     "an_0728_01",
+     "an_0728_02"
+    ]
    }
   },
   "sekaiIds": {
@@ -109039,6 +109154,9 @@
     "kr": null,
     "cn": null
    }
+  },
+  "flags": {
+   "mv2d": true
   },
   "audioOffsetSec": 9
  },
@@ -109649,7 +109767,20 @@
     "audio": [
      "an_0735_01",
      "an_0735_02"
-    ]
+    ],
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=3icuSiAhd-M",
+      "provider": "youtube",
+      "pvType": "Other",
+      "title": "[GAME SIZE] Puppet 傀儡のうつつ MEIKO Alternate Vocal",
+      "author": "Words Before Dawn"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 1083774,
+     "utaitedb": null
+    }
    },
    "cd": {
     "media": [
@@ -110027,6 +110158,13 @@
       "pvType": "Original",
       "title": "世界の歩き方 / 星乃一歌 × 桐谷遥 × 鳳えむ × 宵崎奏 × 初音ミク",
       "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=Pon_p7MoPiw",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "世界の歩き方",
+      "author": "Hoshino Ichika - Topic"
      }
     ],
     "dbIds": {
@@ -110442,6 +110580,13 @@
       "pvType": "Original",
       "title": "旅に帰る / 望月穂波 × 日野森雫 × 小豆沢こはね × 朝比奈まふゆ × 巡音ルカ",
       "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=XwicjW95ZGs",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "旅に帰る",
+      "author": "Release - Topic"
      }
     ],
     "dbIds": {
@@ -110582,6 +110727,13 @@
       "pvType": "Original",
       "title": "ドリーマーズビート / 日野森志歩 × 花里みのり × 白石杏 × 天馬司 × 鏡音リン × 鏡音レン",
       "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=OFB7_PSAtug",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "ドリーマーズビート",
+      "author": "Hinomori Shiho - Topic"
      }
     ],
     "dbIds": {
@@ -111492,7 +111644,8 @@
   "title": {
    "jp": "アディショナルメモリー",
    "en": "Additional Memory",
-   "romaji": "Additional Memory"
+   "romaji": "Additional Memory",
+   "vi": "Ký ức ngoài lề"
   },
   "aliases": [
    "adishonarumemorī",
@@ -113320,6 +113473,13 @@
       "pvType": "Original",
       "title": "レム / 天馬咲希 × 青柳冬弥 × 神代類 × 暁山瑞希 × KAITO",
       "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=tMdKKK2CqQ8",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "レム",
+      "author": "Release - Topic"
      }
     ],
     "dbIds": {
@@ -113384,7 +113544,8 @@
   "title": {
    "jp": "アブノーマリティ･ダンシンガール",
    "en": "Abnormality Dancin' Girl",
-   "romaji": "Abnormality Dancin' Girl"
+   "romaji": "Abnormality Dancin' Girl",
+   "vi": "Ảo mộng điên cuồng hoá bi kịch của một cô bé ám ảnh vì mình quá tầm thường"
   },
   "aliases": [
    "Abnormality Dancing Girl",
@@ -113657,6 +113818,121 @@
   "audioOffsetSec": 7.953499794006348
  },
  {
+  "uid": "WXS-202701-03.01",
+  "title": {
+   "jp": "骸骨楽団とリリア",
+   "en": "Skeleton Orchestra and Lilia",
+   "romaji": "Gaikotsu Gakudan to Lilia"
+  },
+  "aliases": [
+   "gaikotsu gakudan to riria",
+   "gaikotsugakudantoriria",
+   "骸骨乐团与莉莉娅"
+  ],
+  "groupId": "wxs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
+    "audio": [
+     "vs_0768_01"
+    ],
+    "jacket": "jacket_s_768",
+    "media": [
+     {
+      "url": "https://www.nicovideo.jp/watch/sm14780909",
+      "provider": "niconico",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=pLN6GK6_ILg",
+      "provider": "youtube",
+      "pvType": "Reprint",
+      "title": "【初音ミク】骸骨楽団とリリア【オリジナル曲】",
+      "author": "Non Non"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 556,
+     "utaitedb": null
+    }
+   },
+   "sekai": {
+    "singers": [
+     [
+      "pjsk_26",
+      "pjsk_13",
+      "pjsk_14",
+      "pjsk_15",
+      "pjsk_16"
+     ]
+    ],
+    "audio": [
+     "se_0768_01"
+    ],
+    "jacket": "jacket_s_768"
+   }
+  },
+  "sekaiIds": {
+   "jp": 768
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_153"
+   ],
+   "composer": [
+    "vdb_153"
+   ],
+   "arranger": [
+    "vdb_153"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 8,
+    "notes": 484
+   },
+   "normal": {
+    "level": 12,
+    "notes": 522
+   },
+   "hard": {
+    "level": 18,
+    "notes": 1077
+   },
+   "expert": {
+    "level": 24,
+    "notes": 1210
+   },
+   "master": {
+    "level": 30,
+    "notes": 1390
+   }
+  },
+  "dates": {
+   "original": 1308355200000,
+   "inGame": {
+    "jp": 1798956000000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 8.307700157165527,
+  "rhythmGames": [
+   "chunithm",
+   "groove_coaster",
+   "maimai",
+   "project_diva",
+   "project_mirai"
+  ]
+ },
+ {
   "uid": "VBS-202612-09.01",
   "title": {
    "jp": "PERFECT GREEN。",
@@ -113811,6 +114087,136 @@
    }
   },
   "audioOffsetSec": 9
+ },
+ {
+  "uid": "MMJ-202612-31.01",
+  "title": {
+   "jp": "クローバー♧クラブ -C♧C-",
+   "en": "Clover Club -C&C-",
+   "romaji": "Clover Club -C&C-"
+  },
+  "aliases": [
+   "Clover♧Club -C♧C-, 四叶草♧俱乐部 -C♧C-",
+   "kurōbā ♧ kurabu - C ♧ C -",
+   "kurōbā♧kurabu -C♧C-"
+  ],
+  "groupId": "mmj",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
+    "audio": [
+     "vs_0771_01"
+    ],
+    "jacket": "jacket_s_771",
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=JAWrvTEPDLc",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm44862187",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "クローバー♧クラブ -C♧C- / ゆうゆ feat.初音ミク",
+      "author": "ゆうゆ"
+     },
+     {
+      "url": "https://www.bilibili.com/video/114324664227009",
+      "provider": "bilibili",
+      "pvType": "Reprint",
+      "title": "Clover♧Club -C♧C-（四叶草♧俱乐部 -C♧C-）【ゆうゆ】",
+      "author": "阿赫official"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=70gvgaCrA88",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "クローバー♧クラブ -C♧C-",
+      "author": "Yuuyu - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 776144,
+     "utaitedb": null
+    }
+   },
+   "sekai": {
+    "singers": [
+     [
+      "pjsk_25",
+      "pjsk_5",
+      "pjsk_6",
+      "pjsk_7",
+      "pjsk_8"
+     ]
+    ],
+    "audio": [
+     "se_0771_01"
+    ],
+    "jacket": "jacket_s_771"
+   }
+  },
+  "sekaiIds": {
+   "jp": 771
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_66"
+   ],
+   "composer": [
+    "vdb_66"
+   ],
+   "arranger": [
+    "vdb_66"
+   ],
+   "illustrators": [
+    "vdb_14977"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 7,
+    "notes": 335
+   },
+   "normal": {
+    "level": 13,
+    "notes": 429
+   },
+   "hard": {
+    "level": 18,
+    "notes": 635
+   },
+   "expert": {
+    "level": 24,
+    "notes": 942
+   },
+   "master": {
+    "level": 29,
+    "notes": 1197
+   }
+  },
+  "dates": {
+   "original": 1744416000000,
+   "inGame": {
+    "jp": 1798696800000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "flags": {
+   "sensitive": [
+    2899
+   ]
+  },
+  "audioOffsetSec": 8.312199592590332
  },
  {
   "uid": "VS-202610-09.01",
@@ -114625,6 +115031,13 @@
       "author": "xi Official"
      },
      {
+      "url": "https://www.youtube.com/watch?v=5RCYJG-Xu3A",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "ULTIM@TE☆BE∀M!! / xi feat. 初音ミク #shorts",
+      "author": "xi Official"
+     },
+     {
       "url": "https://www.youtube.com/watch?v=V4RzqUmyfAQ",
       "provider": "youtube",
       "pvType": "Original",
@@ -114893,6 +115306,13 @@
       "pvType": "Original",
       "title": "アンチサイノウ / 桃井愛莉 × 東雲彰人 × 草薙寧々 × 東雲絵名 × MEIKO",
       "author": "プロジェクトセカイ カラフルステージ! feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=vpc-v9bpTnE",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "アンチサイノウ",
+      "author": "Momoi Airi - Topic"
      }
     ],
     "dbIds": {
@@ -116144,7 +116564,8 @@
    "kr": "空に免じて",
    "tw": "空に免じて",
    "cn": "空に免じて",
-   "romaji": "Sora ni Menjite"
+   "romaji": "Sora ni Menjite",
+   "vi": "Vì màu trời xanh thẳm, hãy tha thứ cho chính tớ"
   },
   "aliases": [
    "In Deference to the Sky",
@@ -116182,6 +116603,13 @@
       "provider": "niconico",
       "pvType": "Original",
       "title": "空に免じて / 傘村トータ feat. 初音ミク"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=nDN0gqGzqjc",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "初音ミク「マジカルミライ 2026」テーマソング『空に免じて / 傘村トータ feat. 初音ミク』MV公開中🌻",
+      "author": "Hatsune Miku"
      },
      {
       "url": "https://www.youtube.com/watch?v=xxngVm7Zsog",
@@ -116502,6 +116930,132 @@
    }
   },
   "audioOffsetSec": 9
+ },
+ {
+  "uid": "VS-202701-05.01",
+  "title": {
+   "jp": "テレパシ",
+   "en": "Telepathy",
+   "romaji": "Telepathy"
+  },
+  "aliases": [
+   "terepashi",
+   "텔레파시"
+  ],
+  "groupId": "vs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
+    "audio": [
+     "vs_0806_01"
+    ],
+    "jacket": "jacket_s_806",
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=c56TpxfO9q0",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.bilibili.com/video/114018161270575",
+      "provider": "bilibili",
+      "pvType": "Original",
+      "title": "DECO*27 - テレパシ feat. 初音ミク",
+      "author": "DECO27_Official"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm44661043",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "DECO*27 - テレパシ feat. 初音ミク",
+      "author": "DECO*27"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=AVIo9K-DrcY",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "テレパシ",
+      "author": "DECO*27 - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 752940,
+     "utaitedb": null
+    }
+   }
+  },
+  "sekaiIds": {
+   "jp": 806
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_45"
+   ],
+   "composer": [
+    "vdb_45"
+   ],
+   "arranger": [
+    "vdb_104775"
+   ],
+   "illustrators": [
+    "Yamato Kitazono",
+    "vdb_112343",
+    "vdb_3181",
+    "vdb_83277"
+   ],
+   "animators": [
+    "Iori Majima",
+    "Shora Horikoshi",
+    "Yamato Kitazono",
+    "Yusuke Sato",
+    "vdb_83277"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 9,
+    "notes": 277
+   },
+   "normal": {
+    "level": 13,
+    "notes": 460
+   },
+   "hard": {
+    "level": 19,
+    "notes": 771
+   },
+   "expert": {
+    "level": 26,
+    "notes": 1132
+   },
+   "master": {
+    "level": 31,
+    "notes": 1440
+   }
+  },
+  "dates": {
+   "original": 1740096000000,
+   "inGame": {
+    "jp": 1799128800000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 8.414600372314453,
+  "rhythmGames": [
+   "arcaea",
+   "chunithm",
+   "maimai",
+   "ongeki",
+   "sdvx"
+  ]
  },
  {
   "uid": "VS-202609-19.01",
@@ -117254,6 +117808,411 @@
   "audioOffsetSec": 7.978700160980225
  },
  {
+  "uid": "VBS-202701-02.01",
+  "title": {
+   "jp": "デイバイデイズ",
+   "en": "day by days",
+   "romaji": "day by days"
+  },
+  "aliases": [
+   "deibaideizu",
+   "데이 바이 데이즈"
+  ],
+  "groupId": "vbs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21",
+      "outside_9"
+     ]
+    ],
+    "audio": [
+     "vs_0821_01"
+    ],
+    "jacket": "jacket_s_821",
+    "media": [
+     {
+      "url": "https://youtu.be/p00a6QGVjP0",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.bilibili.com/video/214746156",
+      "provider": "bilibili",
+      "pvType": "Original",
+      "title": "【official】デイバイデイズ/syudou feat.HatsuneMiku&Kafu",
+      "author": "syudouWORLDWIDE"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm40562139",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "【初音ミク&可不】デイバイデイズ【syudou】",
+      "author": "syudou"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=RwhnDOmD-IM",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "day by days",
+      "author": "syudou - Topic"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=SCsOYOcJnI4",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "day by days",
+      "author": "syudou - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 411302,
+     "utaitedb": null
+    }
+   },
+   "sekai": {
+    "singers": [
+     [
+      "pjsk_25",
+      "pjsk_9",
+      "pjsk_10",
+      "pjsk_11",
+      "pjsk_12"
+     ]
+    ],
+    "audio": [
+     "se_0821_01"
+    ],
+    "jacket": "jacket_s_821"
+   }
+  },
+  "sekaiIds": {
+   "jp": 821
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_4834"
+   ],
+   "composer": [
+    "vdb_4834"
+   ],
+   "arranger": [
+    "vdb_4834"
+   ],
+   "illustrators": [
+    "vdb_75363"
+   ],
+   "animators": [
+    "vdb_4834"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 7,
+    "notes": 243
+   },
+   "normal": {
+    "level": 12,
+    "notes": 335
+   },
+   "hard": {
+    "level": 17,
+    "notes": 539
+   },
+   "expert": {
+    "level": 26,
+    "notes": 962
+   },
+   "master": {
+    "level": 30,
+    "notes": 1266
+   }
+  },
+  "dates": {
+   "original": 1654214400000,
+   "inGame": {
+    "jp": 1798869600000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "flags": {
+   "sensitive": [
+    195,
+    2957
+   ],
+   "originalMv": true
+  },
+  "audioOffsetSec": 8.6318998336792
+ },
+ {
+  "uid": "N25-202701-04.01",
+  "title": {
+   "jp": "今はいいんだよ。",
+   "en": "It's Okay Now",
+   "romaji": "Ima wa iin da yo."
+  },
+  "aliases": [
+   "It's ok now",
+   "ima wa ii n da yo .",
+   "imawaiindayo."
+  ],
+  "groupId": "n25",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "outside_9"
+     ]
+    ],
+    "audio": [
+     "vs_0822_01"
+    ],
+    "jacket": "jacket_s_822",
+    "media": [
+     {
+      "url": "https://youtu.be/340OXvocRMM?si=5ap0ql1xNBmjFRm4",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.bilibili.com/video/117547315763186",
+      "provider": "bilibili",
+      "pvType": "Original",
+      "title": "【本家投稿】今はいいんだよ。(现在这样就好。) / MIMI feat. 可不【Official Video】",
+      "author": "MIMI_music"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm41536168",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "今はいいんだよ。",
+      "author": "MIMI"
+     },
+     {
+      "url": "https://www.bilibili.com/video/861736820",
+      "provider": "bilibili",
+      "pvType": "Reprint",
+      "title": "MIMI--今はいいんだよ  feat.可不【中文字幕】",
+      "author": "gurantouw"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=3IMdJU9C2Oo",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "今はいいんだよ。",
+      "author": "MIMI - Topic"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=voc0bDYnFw0",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "今はいいんだよ。 (feat. 可不)",
+      "author": "MIMI - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 460377,
+     "utaitedb": null
+    }
+   },
+   "sekai": {
+    "singers": [
+     [
+      "pjsk_23",
+      "pjsk_17",
+      "pjsk_18",
+      "pjsk_19",
+      "pjsk_20"
+     ]
+    ],
+    "audio": [
+     "se_0822_01"
+    ],
+    "jacket": "jacket_s_822"
+   }
+  },
+  "sekaiIds": {
+   "jp": 822
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_49431"
+   ],
+   "composer": [
+    "vdb_49431"
+   ],
+   "arranger": [
+    "vdb_49431"
+   ],
+   "illustrators": [
+    "vdb_99203"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 5,
+    "notes": 101
+   },
+   "normal": {
+    "level": 10,
+    "notes": 151
+   },
+   "hard": {
+    "level": 16,
+    "notes": 433
+   },
+   "expert": {
+    "level": 22,
+    "notes": 538
+   },
+   "master": {
+    "level": 26,
+    "notes": 716
+   }
+  },
+  "dates": {
+   "original": 1671580800000,
+   "inGame": {
+    "jp": 1799042400000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 9
+ },
+ {
+  "uid": "LN-202612-30.01",
+  "title": {
+   "jp": "メンタルチェンソー",
+   "en": "Mental Chainsaw",
+   "romaji": "Mental Chainsaw"
+  },
+  "aliases": [
+   "mentaruchensō",
+   "멘탈 체인소"
+  ],
+  "groupId": "ln",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "pjsk_21"
+     ]
+    ],
+    "audio": [
+     "vs_0823_01"
+    ],
+    "jacket": "jacket_s_823",
+    "media": [
+     {
+      "url": "https://youtu.be/HbSMzi9niVg",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://soundcloud.com/39mikumikuooeeoo/kairiki-bear-hatsune-miku-mental-chainsaw-04",
+      "provider": "soundcloud",
+      "pvType": "Reprint",
+      "title": "Kairiki Bear - Hatsune Miku - Mental Chainsaw 04 メンタルチェンソー BUG EFFECT",
+      "author": "Strange"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=Wr8T8I5U0NU",
+      "provider": "youtube",
+      "pvType": "Reprint",
+      "title": "[Romaji] | Lyrics || ンタルチェンソー／mental chainsaw - かいりきベア feat.初音ミク",
+      "author": "Mana Home"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=tr0fW92PIc8",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "メンタルチェンソー",
+      "author": "Kairiki Bear - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 325636,
+     "utaitedb": null
+    }
+   },
+   "sekai": {
+    "singers": [
+     [
+      "pjsk_21",
+      "pjsk_1",
+      "pjsk_2",
+      "pjsk_3",
+      "pjsk_4"
+     ]
+    ],
+    "audio": [
+     "se_0823_01"
+    ],
+    "jacket": "jacket_s_823"
+   }
+  },
+  "sekaiIds": {
+   "jp": 823
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_885"
+   ],
+   "composer": [
+    "vdb_885"
+   ],
+   "arranger": [
+    "vdb_885"
+   ],
+   "illustrators": [
+    "vdb_10026"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 8,
+    "notes": 282
+   },
+   "normal": {
+    "level": 13,
+    "notes": 375
+   },
+   "hard": {
+    "level": 18,
+    "notes": 589
+   },
+   "expert": {
+    "level": 26,
+    "notes": 1050
+   },
+   "master": {
+    "level": 30,
+    "notes": 1385
+   }
+  },
+  "dates": {
+   "original": 1617408000000,
+   "inGame": {
+    "jp": 1798610400000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 8.680899620056152
+ },
+ {
   "uid": "VS-202610-16.01",
   "title": {
    "jp": "Palette",
@@ -117808,7 +118767,8 @@
   "title": {
    "jp": "再会",
    "en": "Reunion",
-   "romaji": "Saikai"
+   "romaji": "Saikai",
+   "vi": "Ngày tái ngộ"
   },
   "aliases": [
    "재회"
@@ -117948,6 +118908,104 @@
   ]
  },
  {
+  "uid": "VS-202701-01.01",
+  "title": {
+   "jp": "アイラ",
+   "en": "Aira",
+   "romaji": "Aira"
+  },
+  "aliases": [
+   "아이라"
+  ],
+  "groupId": "vs",
+  "versions": {
+   "virtual": {
+    "singers": [
+     [
+      "outside_1"
+     ]
+    ],
+    "audio": [
+     "vs_0832_01"
+    ],
+    "jacket": "jacket_s_832",
+    "media": [
+     {
+      "url": "https://www.youtube.com/watch?v=ihgrM14jrFY",
+      "provider": "youtube",
+      "pvType": "Original",
+      "author": "SEGA / Official Game Source"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm26661454",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "【GUMI】 アイラ 【オリジナル】",
+      "author": "n-buna"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=S2AAiLRwySc",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "アイラ",
+      "author": "n-buna - Topic"
+     }
+    ],
+    "dbIds": {
+     "vocadb": 89641,
+     "utaitedb": null
+    }
+   }
+  },
+  "sekaiIds": {
+   "jp": 832
+  },
+  "credits": {
+   "lyricist": [
+    "vdb_3258"
+   ],
+   "composer": [
+    "vdb_3258"
+   ],
+   "arranger": [
+    "vdb_3258"
+   ]
+  },
+  "charts": {
+   "easy": {
+    "level": 8,
+    "notes": 217
+   },
+   "normal": {
+    "level": 13,
+    "notes": 384
+   },
+   "hard": {
+    "level": 17,
+    "notes": 535
+   },
+   "expert": {
+    "level": 23,
+    "notes": 713
+   },
+   "master": {
+    "level": 29,
+    "notes": 1062
+   }
+  },
+  "dates": {
+   "original": 1436313600000,
+   "inGame": {
+    "jp": 1798783200000,
+    "en": null,
+    "tw": null,
+    "kr": null,
+    "cn": null
+   }
+  },
+  "audioOffsetSec": 8.368399620056152
+ },
+ {
   "uid": "VS-202612-14.01",
   "title": {
    "jp": "ミューテーション",
@@ -118059,8 +119117,8 @@
   "uid": "WXS-202612-11.01",
   "title": {
    "jp": "ダンサーインザバニー",
-   "en": "Dancer In The Bunny",
-   "romaji": "Dancer In The Bunny"
+   "en": "Dancer in the Bunny",
+   "romaji": "Dancer in the Bunny"
   },
   "aliases": [
    "dansāinzabanī"
@@ -118083,6 +119141,13 @@
       "provider": "bilibili",
       "pvType": "Original",
       "title": "Dancer in the Bunny / 宫守文学 feat.初音未来（Official MV）",
+      "author": "宮守文学"
+     },
+     {
+      "url": "https://www.nicovideo.jp/watch/sm47185381",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "ダンサーインザバニー / 宮守文学 feat.初音ミク",
       "author": "宮守文学"
      },
      {
@@ -118111,14 +119176,16 @@
     "audio": [
      "se_0841_01"
     ],
-    "jacket": "jacket_s_841",
-    "dbIds": {
-     "vocadb": 1080123,
-     "utaitedb": null
-    }
+    "jacket": "jacket_s_841"
    },
    "cd": {
     "media": [
+     {
+      "url": "https://www.nicovideo.jp/watch/so47173768",
+      "provider": "niconico",
+      "pvType": "Original",
+      "title": "ダンサーインザバニー / ワンダーランズ×ショウタイム × KAITO"
+     },
      {
       "url": "https://www.youtube.com/watch?v=j2J-ftC2hxo",
       "provider": "youtube",
@@ -118145,6 +119212,12 @@
    ],
    "arranger": [
     "vdb_59746"
+   ],
+   "illustrators": [
+    "vdb_129572"
+   ],
+   "animators": [
+    "vdb_57722"
    ]
   },
   "charts": {
@@ -118216,6 +119289,13 @@
       "pvType": "Original",
       "title": "BOSS/KAITO",
       "author": "NIL"
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=4I5whzEVymc",
+      "provider": "youtube",
+      "pvType": "Original",
+      "title": "BOSS",
+      "author": "NIL - Topic"
      }
     ],
     "dbIds": {
@@ -122128,7 +123208,8 @@
   "title": {
    "jp": "Machine Love",
    "en": "Machine Love",
-   "romaji": "Machine Love"
+   "romaji": "Machine Love",
+   "vi": "Người máy biết yêu"
   },
   "groupId": "vs",
   "versions": {
@@ -122216,7 +123297,8 @@
   "title": {
    "jp": "CONNECT:COMMUNE",
    "en": "CONNECT:COMMUNE",
-   "romaji": "CONNECT:COMMUNE"
+   "romaji": "CONNECT:COMMUNE",
+   "vi": "KẾT_NỐI:GIAO_TIẾP"
   },
   "groupId": "vs",
   "versions": {
