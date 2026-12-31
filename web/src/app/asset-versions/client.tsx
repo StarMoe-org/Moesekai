@@ -1484,7 +1484,7 @@ function AssetVersionsContent() {
                                 )}
 
                                 {/* Listing Area */}
-                                <div ref={listScrollRef} className="custom-scrollbar flex-1 overflow-y-auto overscroll-y-contain">
+                                <div ref={listScrollRef} className="custom-scrollbar flex-1 lg:overflow-y-auto lg:overscroll-y-contain">
                                     {currentItemCount === 0 ? (
                                         <EmptyState icon={mdFolderOff} title={t("page.assetVersions.emptyDiff")} />
                                     ) : viewMode === "list" ? (
