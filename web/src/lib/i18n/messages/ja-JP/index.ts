@@ -991,6 +991,8 @@ export const jaJPMessages = {
       explore: '探索',
       sisterSites: '姉妹サイト・コミュニティ',
       bilibiliAccount: 'Bilibili',
+      xiaohongshuAccount: '小紅書',
+      douyinAccount: '抖音',
       qqCommunity: 'QQグループ',
       discordCommunity: 'Discord',
       contact: '連絡先とフィードバック',

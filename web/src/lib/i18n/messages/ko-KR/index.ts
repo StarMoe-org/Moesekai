@@ -989,6 +989,8 @@ export const koKRMessages = {
             explore: "둘러보기",
             sisterSites: "자매 사이트 및 커뮤니티",
             bilibiliAccount: "Bilibili",
+            xiaohongshuAccount: "샤오홍슈",
+            douyinAccount: "도우인",
             qqCommunity: "QQ 그룹",
             discordCommunity: "Discord",
             contact: "문의 및 피드백",

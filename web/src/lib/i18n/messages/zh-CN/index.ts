@@ -991,6 +991,8 @@ export const zhCNMessages = {
             explore: "探索",
             sisterSites: "姐妹站与社区",
             bilibiliAccount: "Bilibili",
+            xiaohongshuAccount: "小红书",
+            douyinAccount: "抖音",
             qqCommunity: "QQ群",
             discordCommunity: "discord群",
             contact: "联系与反馈",

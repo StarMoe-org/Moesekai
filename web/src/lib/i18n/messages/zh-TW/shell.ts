@@ -101,6 +101,8 @@ export const zhTWLayout = {
         explore: "探索",
         sisterSites: "姊妹站與社群",
         bilibiliAccount: "Bilibili",
+        xiaohongshuAccount: "小紅書",
+        douyinAccount: "抖音",
         qqCommunity: "QQ群",
         discordCommunity: "discord群",
         contact: "聯絡與意見回饋",

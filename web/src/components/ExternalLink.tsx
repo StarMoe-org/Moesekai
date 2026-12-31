@@ -3,7 +3,7 @@
 
 import React from 'react';
 import Link from "@/components/LocalizedLink";
-import { MOESEKAI_BILIBILI_SPACE_URL, MEMBER_LINKS } from "@/lib/team-links";
+import { MOESEKAI_BILIBILI_SPACE_URL, MOESEKAI_DOUYIN_URL, MOESEKAI_XIAOHONGSHU_URL, MEMBER_LINKS } from "@/lib/team-links";
 
 interface ExternalLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
     href: string;
@@ -23,6 +23,8 @@ const SAFE_URL_PREFIXES = Array.from(
     new Set([
         'https://space.bilibili.com/5441521',
         MOESEKAI_BILIBILI_SPACE_URL,
+        MOESEKAI_XIAOHONGSHU_URL,
+        MOESEKAI_DOUYIN_URL,
         ...Object.values(MEMBER_LINKS),
     ])
 );

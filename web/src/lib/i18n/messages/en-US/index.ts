@@ -992,6 +992,8 @@ export const enUSMessages = {
             explore: "Explore",
             sisterSites: "Sister Sites & Community",
             bilibiliAccount: "Bilibili",
+            xiaohongshuAccount: "Xiaohongshu",
+            douyinAccount: "Douyin",
             qqCommunity: "QQ Group",
             discordCommunity: "Discord",
             contact: "Contact & Feedback",
