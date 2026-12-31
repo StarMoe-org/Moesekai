@@ -520,6 +520,40 @@ export default function Home() {
               </div>
             </ExternalLink>
 
+            <ExternalLink href={MOESEKAI_XIAOHONGSHU_URL} target="_blank" className={FRIEND_LINK_CLASS}>
+              <div className="relative z-10 h-full flex items-center justify-between px-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-md3-sm bg-[#ff2442]/15 text-[#ff2442] flex items-center justify-center shrink-0">
+                    <BrandSvgIcon path={XIAOHONGSHU_ICON_PATH} className="w-4 h-4" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <h3 className="type-title-s text-on-surface truncate">{t("layout.footer.xiaohongshuAccount")}</h3>
+                    <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
+                      {t("page.home.friends.bilibiliTitle")}
+                    </p>
+                  </div>
+                </div>
+                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
+              </div>
+            </ExternalLink>
+
+            <ExternalLink href={MOESEKAI_DOUYIN_URL} target="_blank" className={FRIEND_LINK_CLASS}>
+              <div className="relative z-10 h-full flex items-center justify-between px-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-md3-sm bg-surface-container-highest text-on-surface flex items-center justify-center shrink-0">
+                    <BrandSvgIcon path={DOUYIN_ICON_PATH} className="w-4 h-4" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <h3 className="type-title-s text-on-surface truncate">{t("layout.footer.douyinAccount")}</h3>
+                    <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
+                      {t("page.home.friends.bilibiliTitle")}
+                    </p>
+                  </div>
+                </div>
+                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
+              </div>
+            </ExternalLink>
+
             <ExternalLink href="https://github.com/StarMoe-org/Moesekai" target="_blank" className={FRIEND_LINK_CLASS}>
               <div className="relative z-10 h-full flex items-center justify-between px-4">
                 <div className="flex items-center gap-3 min-w-0">
@@ -564,40 +598,6 @@ export default function Home() {
                     <h3 className="type-title-s text-on-surface truncate">Discord</h3>
                     <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
                       StarMoe
-                    </p>
-                  </div>
-                </div>
-                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
-              </div>
-            </ExternalLink>
-
-            <ExternalLink href={MOESEKAI_XIAOHONGSHU_URL} target="_blank" className={FRIEND_LINK_CLASS}>
-              <div className="relative z-10 h-full flex items-center justify-between px-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-md3-sm bg-[#ff2442]/15 text-[#ff2442] flex items-center justify-center shrink-0">
-                    <BrandSvgIcon path={XIAOHONGSHU_ICON_PATH} className="w-4 h-4" />
-                  </div>
-                  <div className="text-left min-w-0">
-                    <h3 className="type-title-s text-on-surface truncate">{t("layout.footer.xiaohongshuAccount")}</h3>
-                    <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
-                      XIAOHONGSHU
-                    </p>
-                  </div>
-                </div>
-                <Icon path={mdArrowForward} size={18} className="text-on-surface-variant group-hover:text-primary transition-colors ml-2 shrink-0" />
-              </div>
-            </ExternalLink>
-
-            <ExternalLink href={MOESEKAI_DOUYIN_URL} target="_blank" className={FRIEND_LINK_CLASS}>
-              <div className="relative z-10 h-full flex items-center justify-between px-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-md3-sm bg-surface-container-highest text-on-surface flex items-center justify-center shrink-0">
-                    <BrandSvgIcon path={DOUYIN_ICON_PATH} className="w-4 h-4" />
-                  </div>
-                  <div className="text-left min-w-0">
-                    <h3 className="type-title-s text-on-surface truncate">{t("layout.footer.douyinAccount")}</h3>
-                    <p className="text-[9px] text-on-surface-variant font-bold uppercase tracking-wider truncate">
-                      DOUYIN
                     </p>
                   </div>
                 </div>
