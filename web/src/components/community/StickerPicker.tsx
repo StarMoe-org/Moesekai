@@ -5,7 +5,9 @@ import Image from "next/image";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
+import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
 import { getCharacterName } from "@/lib/i18n";
+import { matchesSearch } from "@/lib/search-match";
 import { getCharacterIconUrl } from "@/lib/assets";
 import { UNIT_DATA, UNIT_DATA_LABEL_KEYS } from "@/types/types";
 import {
@@ -146,6 +148,7 @@ export function StickerPicker({
     const { t } = useI18n();
     const { assetSource, serverSource, isShowSpoiler } = useTheme();
     const { t: translateGameData } = useTranslation();
+    const matchesCharacter = useCharacterMatcher();
     const session = useCommunitySession({ eager: false });
     const { stamps, map: stampsMap, loading } = useCommunityStamps(isOpen);
 
@@ -290,29 +293,18 @@ export function StickerPicker({
 
         if (!normalizedQuery) return sourceList;
         return sourceList.filter((stamp) => {
-            const c1 = isKnownCharacter(stamp.characterId1)
-                ? getCharacterName(t, stamp.characterId1).toLowerCase()
-                : "";
-            const c2 = isKnownCharacter(stamp.characterId2)
-                ? getCharacterName(t, stamp.characterId2).toLowerCase()
-                : "";
-            const displayName = resolveDisplayName(stamp).toLowerCase();
-            const translated = stamp.jpName
-                ? (translateGameData("sticker", "name", stamp.jpName)?.toLowerCase() ?? "")
-                : "";
-            return (
-                stamp.name.toLowerCase().includes(normalizedQuery) ||
-                (stamp.jpName?.toLowerCase().includes(normalizedQuery) ?? false) ||
-                displayName.includes(normalizedQuery) ||
-                translated.includes(normalizedQuery) ||
-                String(stamp.id).includes(normalizedQuery) ||
-                c1.includes(normalizedQuery) ||
-                c2.includes(normalizedQuery)
-            );
+            return matchesSearch(normalizedQuery, [
+                stamp.name, stamp.jpName, resolveDisplayName(stamp),
+                stamp.jpName && translateGameData("sticker", "name", stamp.jpName),
+            ], {
+                id: stamp.id,
+                also: (word) => [stamp.characterId1, stamp.characterId2].some((id) => isKnownCharacter(id) && matchesCharacter(id, word)),
+            });
         });
     }, [
         favoriteIds,
         isShowSpoiler,
+        matchesCharacter,
         nowTs,
         recentIds,
         resolveDisplayName,
@@ -321,7 +313,6 @@ export function StickerPicker({
         selectedUnit,
         stamps,
         stampsMap,
-        t,
         translateGameData,
     ]);
 

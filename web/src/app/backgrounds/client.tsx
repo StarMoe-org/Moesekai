@@ -28,7 +28,7 @@ import {
     type BackgroundPrefix,
     type BackgroundRegion,
 } from "@/lib/backgrounds";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 const NO_FILTERS = { search: "", category: "all", prefix: "", server: DEFAULT_BACKGROUND_REGION as string };
 
@@ -91,7 +91,7 @@ function BackgroundsContent() {
         return catalog.entries.filter(entry => {
             if (category !== "all" && entry.category !== category) return false;
             if (prefix && entry.prefix !== prefix) return false;
-            return !deferredSearch || textMatches(getBackgroundSearchText(entry), deferredSearch);
+            return matchesSearch(deferredSearch, [getBackgroundSearchText(entry)]);
         });
     }, [catalog, category, prefix, deferredSearch]);
     const displayed = useMemo(() => filtered.slice(0, displayCount), [filtered, displayCount]);

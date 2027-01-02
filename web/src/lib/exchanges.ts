@@ -1,3 +1,4 @@
+import { matchesSearch } from "@/lib/search-match";
 import type { AssetSourceType } from "@/contexts/ThemeContext";
 import {
     getCardThumbnailUrl,
@@ -1007,8 +1008,7 @@ export function filterAndSortExchanges(entries: FlattenedMaterialExchange[], fil
     }
 
     if (filters.searchQuery.trim()) {
-        const query = filters.searchQuery.trim().toLowerCase();
-        result = result.filter((entry) => entry.searchText.includes(query));
+        result = result.filter((entry) => matchesSearch(filters.searchQuery, [entry.searchText]));
     }
 
     const STATUS_PRIORITY: Record<ExchangeStatus, number> = {

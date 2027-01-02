@@ -10,11 +10,11 @@ import { useUrlFilters } from "@/hooks/useUrlFilters";
 import { useMangaView } from "@/hooks/useMangaView";
 import type { MangaEntry } from "@/types/manga";
 import { getMangaImageUrl } from "@/lib/assets";
-import { fetchMangaCatalog, mangaEpisodeLabel, matchesMangaQuery, pickMangaLanguage } from "@/lib/manga-catalog";
+import { fetchMangaCatalog, mangaEpisodeLabel, pickMangaLanguage } from "@/lib/manga-catalog";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 const NO_FILTERS = { search: "", sortOrder: "desc" };
 
@@ -63,15 +63,14 @@ function MangaContent() {
         let result = [...mangas];
 
         if (searchQuery.trim()) {
-            const query = searchQuery.trim().toLowerCase();
-            result = result.filter((m) => matchesMangaQuery(m, query, textMatches));
+            result = result.filter((m) => matchesSearch(searchQuery, [m.editions.cn?.title, m.editions.jp?.title, mangaEpisodeLabel(m, t)], { id: m.series ? undefined : m.number }));
         }
 
         // The catalog comes oldest first.
         if (sortOrder === "desc") result.reverse();
 
         return result;
-    }, [mangas, searchQuery, sortOrder]);
+    }, [mangas, searchQuery, sortOrder, t]);
 
     // Displayed mangas
     const displayedMangas = useMemo(() => {

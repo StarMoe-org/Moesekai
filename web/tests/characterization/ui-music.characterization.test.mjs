@@ -183,10 +183,14 @@ test("music list/search preserves ID, original, cn, credits, and community alias
 test("search-index consumers preserve n/cn, add en, and keep aliases separate", () => {
   const palette = readWeb("src/components/CommandPalette.tsx");
   const music = readWeb("src/app/music/client.tsx");
-  assert.match(palette, /n: string;\s*\/\/ name \(JP\)/);
-  assert.match(palette, /cn\?: string;\s*\/\/ name \(CN translation\)/);
-  assert.match(palette, /en\?: string;\s*\/\/ name \(EN translation\)/);
+  const engine = readWeb("src/lib/search-palette.ts");
+  assert.match(engine, /n: string;\s*\/\/ name \(JP\)/);
+  assert.match(engine, /cn\?: string;\s*\/\/ name \(CN translation\)/);
+  assert.match(engine, /en\?: string;\s*\/\/ name \(EN translation\)/);
   assert.match(palette, /fetchMusicAliases/);
+  // The matching carries a table of character forms: every page has the palette, so only opening it may load that.
+  assert.match(palette, /import\("@\/lib\/search-palette"\)/);
+  assert.doesNotMatch(palette, /import \{[^}]*\} from "@\/lib\/search-/);
   assert.ok(palette.includes("fetch(SEARCH_INDEX_URL)"));
   assert.ok(music.includes("fetch(SEARCH_INDEX_URL)"));
   assert.equal(

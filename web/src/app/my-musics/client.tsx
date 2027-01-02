@@ -52,7 +52,7 @@ import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { Banner, Button, EmptyState, ErrorState, Icon, LoadMore, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
 import { mdImage, mdKeyboardArrowDown, mdLibraryMusic } from "@/components/md3/icons";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 // ==================== Types ====================
 
@@ -398,15 +398,7 @@ function MyMusicsContent() {
 
         // Search filter
         if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase().trim();
-            const qNum = parseInt(q, 10);
-            result = result.filter(m => {
-                if (m.id === qNum) return true;
-                if (textMatches(m.title, q)) return true;
-                const cn = translations?.music?.title?.[m.title];
-                if (cn && textMatches(cn, q)) return true;
-                return false;
-            });
+            result = result.filter(m => matchesSearch(searchQuery, [m.title, translations?.music?.title?.[m.title]], { id: m.id }));
         }
 
         // Completion filter

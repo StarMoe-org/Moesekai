@@ -26,7 +26,7 @@ import { fetchLyricsMusicCatalog } from "@/lib/lyrics-music-source";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import type { IMusicInfo, IMusicTagInfo, MusicCategoryType, MusicTagType } from "@/types/music";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
-import { textMatches } from "@/lib/search-match";
+import { liftSearchedId, matchesSearch } from "@/lib/search-match";
 
 function LyricsContent() {
     const searchParams = useSearchParams();
@@ -174,26 +174,20 @@ function LyricsContent() {
         }
         if (hasEventOnly) result = result.filter((music) => eventMusicIds.has(music.id));
         if (deferredSearchQuery.trim()) {
-            const query = deferredSearchQuery.trim().toLowerCase();
-            const numericQuery = Number.parseInt(query, 10);
             result = result.filter((music) => {
-                const indexEntry = lyricsByMusicId.get(music.id);
-                const aliases = musicAliasesById.get(music.id);
-                return music.id === numericQuery
-                    || textMatches(music.title, query)
-                    || textMatches(music.pronunciation, query)
-                    || textMatches(music.composer, query)
-                    || textMatches(music.lyricist, query)
-                    || Boolean(textMatches(indexEntry?.title["zh-CN"], query))
-                    || Boolean(textMatches(indexEntry?.title["en-US"], query))
-                    || Boolean(aliases?.some((alias) => textMatches(alias, query)));
+                const title = lyricsByMusicId.get(music.id)?.title;
+                return matchesSearch(deferredSearchQuery, [
+                    music.title, music.pronunciation, music.composer, music.lyricist,
+                    title?.["zh-CN"], title?.["en-US"], ...(musicAliasesById.get(music.id) ?? []),
+                ], { id: music.id });
             });
         }
         if (!isShowSpoiler) result = result.filter((music) => music.publishedAt <= now);
-        return result.sort((left, right) => {
+        result = result.sort((left, right) => {
             const difference = sortBy === "id" ? left.id - right.id : left.publishedAt - right.publishedAt;
             return sortOrder === "asc" ? difference : -difference;
         });
+        return liftSearchedId(result, deferredSearchQuery);
     }, [matchesLevel, deferredSearchQuery, eventMusicIds, hasEventOnly, isShowSpoiler, lyricsByMusicId, musicAliasesById, musicTags, nonInstrumentalMusics, now, selectedCategories, selectedTag, sortBy, sortOrder]);
 
     const waitingForAliasMatch = !isLoading

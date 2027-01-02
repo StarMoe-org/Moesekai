@@ -76,13 +76,6 @@ export function mangaEpisodeLabel(item: MangaEntry, t: Translate): string {
     return t(item.series ? SERIES_LABEL_KEYS[item.series] : "page.manga.episodeLabel", { id: item.number });
 }
 
-/** Match a title in either language, or the episode number ("123", "#123"). */
-export function matchesMangaQuery(item: MangaEntry, query: string, textMatches: (text: string, query: string) => boolean): boolean {
-    if (Object.values(item.editions).some((shown) => textMatches(shown.title, query))) return true;
-    const number = query.replace(/^#/, "");
-    return item.series === null && /^\d+$/.test(number) && item.number === Number(number);
-}
-
 async function fetchMangaJson<T>(file: string): Promise<T> {
     const response = await fetchWithCompression(`${MANGA_BASE_URL}/${file}`);
     if (!response.ok) {

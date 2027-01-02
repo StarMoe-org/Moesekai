@@ -1068,7 +1068,7 @@ export const koKRMessages = {
             group: "괄호 ( ) = 그룹화 (중첩 가능)",
             range: "하이픈 = 양끝 포함 범위",
             quote: "따옴표 = 리터럴 (공백 포함 필드 값도 따옴표로 감쌈, \\\" = 따옴표 이스케이프)",
-            numericOnly: "숫자만 = ID만 일치 (텍스트는 따옴표 사용)",
+            numericOnly: "숫자만 = 해당 ID 또는 이름에 그 숫자가 있는 항목 (ID만 찾으려면 id:39)",
             id: "id: = ID 필터 (단일 / 나열 / 범위)",
             date: "date: = 날짜 범위 (YYYY[.M[.D]]; 연도 생략 가능, 8.19 = 올해 8월 19일)",
             level: "level: = 레벨 (29+는 플러스 레벨)",

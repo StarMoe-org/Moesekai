@@ -22,7 +22,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { Button, ErrorState, Icon, IconButton, LoadingState, PageContainer, PageHeader, Select, SegmentedButton, TextField, cn } from "@/components/md3";
 import { mdArrowDownward, mdHelp, mdKeyboardArrowDown, mdKeyboardArrowUp, mdLeaderboard, mdSearch } from "@/components/md3/icons";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 // Items per page options
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
@@ -329,13 +329,7 @@ function MusicMetaContent() {
         let result = [...musicMetas];
 
         if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase().trim();
-            const queryNum = parseInt(query, 10);
-            result = result.filter((meta) => {
-                const music = musicMap.get(meta.music_id);
-                const title = music?.title || "";
-                return meta.music_id === queryNum || textMatches(title, query);
-            });
+            result = result.filter((meta) => matchesSearch(searchQuery, [musicMap.get(meta.music_id)?.title], { id: meta.music_id }));
         }
 
         result.sort((a, b) => {

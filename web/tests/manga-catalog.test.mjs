@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { importWebTypeScript } from "./characterization/test-helpers.mjs";
 
-const { buildMangaCatalog, fetchMangaCatalog, matchesMangaQuery, pickMangaLanguage } = await importWebTypeScript("src/lib/manga-catalog.ts", [
+const { buildMangaCatalog, fetchMangaCatalog, pickMangaLanguage } = await importWebTypeScript("src/lib/manga-catalog.ts", [
     ['import { fetchWithCompression } from "./fetch";', "const fetchWithCompression = (...args) => globalThis.__mangaAnswer(...args);"],
 ]);
 
@@ -44,17 +44,6 @@ test("falls back to the only edition there is", () => {
     assert.equal(pickMangaLanguage(both, "cn"), "cn");
     assert.equal(pickMangaLanguage(both, "jp"), "jp");
     assert.equal(pickMangaLanguage(japanese, "cn"), "jp");
-});
-
-test("finds a strip by either title or by its official number", () => {
-    const includes = (text, query) => text.includes(query);
-    const [first, second, , tenth] = buildMangaCatalog(TRANSLATIONS, ORIGINALS);
-    assert.ok(matchesMangaQuery(first, "cn 1", includes));
-    assert.ok(matchesMangaQuery(first, "jp 1", includes));
-    assert.ok(matchesMangaQuery(tenth, "#10", includes));
-    assert.ok(!matchesMangaQuery(second, "10", includes));
-    const [collaboration] = buildMangaCatalog({}, {}, [special("ora2-1", 1)]);
-    assert.ok(!matchesMangaQuery(collaboration, "#1", () => false));
 });
 
 test("a missing list of originals leaves the translations readable", async () => {

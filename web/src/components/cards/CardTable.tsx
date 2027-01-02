@@ -249,8 +249,14 @@ export default function CardTable({ cards, hrefPrefix = "/cards", skillsMap }: C
                                             ))}
                                         </div>
                                         {skillName && (
-                                            <div className="truncate max-w-[220px] type-body-s text-on-surface-variant" title={skillName}>
-                                                {skillName}
+                                            <div className="max-w-[220px] type-body-s text-on-surface-variant" title={skillName}>
+                                                <TranslatedText
+                                                    original={skillName}
+                                                    category="cards"
+                                                    field="skillName"
+                                                    originalClassName="block truncate"
+                                                    translationClassName="block truncate type-body-s text-on-surface-variant mt-0.5"
+                                                />
                                             </div>
                                         )}
                                     </div>

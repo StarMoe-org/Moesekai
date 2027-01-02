@@ -10,13 +10,11 @@ import CardFilters from "@/components/cards/CardFilters";
 import { ICardInfo, CardRarityType, CardAttribute, getRarityNumber, SupportUnit } from "@/types/types";
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
-import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
-import { textMatches } from "@/lib/search-match";
-import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
+import { useCardSearch } from "@/hooks/useCardSearch";
 
 interface ICardSupply {
     id: number;
@@ -31,7 +29,6 @@ function StoryCardContent() {
     const { t } = useI18n();
 
     const [cards, setCards] = useState<ICardInfo[]>([]);
-    const [translations, setTranslations] = useState<TranslationData | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filtersInitialized, setFiltersInitialized] = useState(false);
@@ -128,10 +125,9 @@ function StoryCardContent() {
         async function fetchCards() {
             try {
                 setIsLoading(true);
-                const [cardsData, suppliesData, translationsData, cardEpisodesData] = await Promise.all([
+                const [cardsData, suppliesData, cardEpisodesData] = await Promise.all([
                     fetchMasterData<ICardInfo[]>("cards.json"),
                     fetchMasterData<ICardSupply[]>("cardSupplies.json").catch(() => [] as ICardSupply[]),
-                    loadTranslations(),
                     fetchMasterData<{ cardId: number }[]>("cardEpisodes.json").catch(() => []),
                 ]);
                 const episodeCardIds = new Set(cardEpisodesData.map(e => e.cardId));
@@ -144,7 +140,6 @@ function StoryCardContent() {
                         cardSupplyType: supplyTypeMap.get(card.cardSupplyId) || "normal",
                     }));
                 setCards(enhancedCards);
-                setTranslations(translationsData);
                 setError(null);
             } catch (err) {
                 setError(err instanceof Error ? err.message : "Unknown error");
@@ -155,7 +150,7 @@ function StoryCardContent() {
         fetchCards();
     }, []);
 
-    const matchesCharacter = useCharacterMatcher();
+    const matchesCard = useCardSearch();
     const filteredCards = useMemo(() => {
         let result = [...cards];
         if (selectedCharacters.length > 0) result = result.filter(c => selectedCharacters.includes(c.characterId));
@@ -166,16 +161,7 @@ function StoryCardContent() {
             result = result.filter(c => c.characterId < 21 || selectedSupportUnits.includes(c.supportUnit));
         }
         if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase().trim();
-            const qNum = parseInt(q, 10);
-            result = result.filter(c => {
-                if (c.id === qNum) return true;
-                if (textMatches(c.prefix, q)) return true;
-                const cn = translations?.cards?.prefix?.[c.prefix];
-                if (cn && textMatches(cn, q)) return true;
-                if (textMatches(c.cardSkillName, q)) return true;
-                return matchesCharacter(c.characterId, q);
-            });
+            result = result.filter(c => matchesCard(c, searchQuery));
         }
         const now = Date.now();
         if (!isShowSpoiler) result = result.filter(c => (c.releaseAt || c.archivePublishedAt || 0) <= now);
@@ -187,7 +173,7 @@ function StoryCardContent() {
             return sortOrder === "asc" ? cmp : -cmp;
         });
         return result;
-    }, [cards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, searchQuery, sortBy, sortOrder, isShowSpoiler, translations, matchesCharacter]);
+    }, [cards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, searchQuery, sortBy, sortOrder, isShowSpoiler, matchesCard]);
 
     const displayedCards = useMemo(() => filteredCards.slice(0, displayCount), [filteredCards, displayCount]);
 

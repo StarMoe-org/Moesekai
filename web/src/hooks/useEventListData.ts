@@ -11,7 +11,7 @@ import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { IActionSet, IEventStory, buildEventRawUnitMap, rawUnitToFilterId, buildEventBannerCharMap } from "@/lib/eventUnit";
 import { buildEventBonusAttrsMap, matchesBonusAttrFilter } from "@/lib/eventBonus";
-import { textMatches } from "@/lib/search-match";
+import { liftSearchedId, matchesEventSearch } from "@/lib/search-match";
 
 // ---------------------------------------------------------------------------
 // Hook config & return type
@@ -312,15 +312,7 @@ export function useEventListData({ storageKey }: UseEventListDataConfig): UseEve
         }
 
         if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase().trim();
-            const qNum = parseInt(q, 10);
-            result = result.filter(e => {
-                if (e.id === qNum) return true;
-                if (textMatches(e.name, q)) return true;
-                const cn = translations?.events?.name?.[e.name];
-                if (cn && textMatches(cn, q)) return true;
-                return false;
-            });
+            result = result.filter(e => matchesEventSearch(searchQuery, e, translations?.events?.name?.[e.name]));
         }
 
         if (!isShowSpoiler) {
@@ -332,7 +324,7 @@ export function useEventListData({ storageKey }: UseEventListDataConfig): UseEve
             return sortOrder === "asc" ? cmp : -cmp;
         });
 
-        return result;
+        return liftSearchedId(result, searchQuery);
     }, [events, selectedTypes, selectedEventUnits, eventUnitMap, selectedCharacters, eventBonusCharMap, vsCharAllUnitIds, selectedBannerChars, eventBannerCharMap, selectedBonusAttr, eventBonusAttrsMap, searchQuery, sortBy, sortOrder, isShowSpoiler, translations]);
 
     const displayedEvents = useMemo(() => filteredEvents.slice(0, displayCount), [filteredEvents, displayCount]);

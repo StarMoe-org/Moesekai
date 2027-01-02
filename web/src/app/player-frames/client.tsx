@@ -116,7 +116,7 @@ import {
 import { CHAR_COLORS, UNIT_DATA, getCardDefaultTrainedStatus } from "@/types/types";
 import type { IBondsHonor, IBondsHonorWord, IGameCharaUnit, IHonorGroup, IHonorInfo, IHonorMission } from "@/types/honor";
 import { getHonorLevelSongRequirement } from "@/lib/honor-level-descriptions";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 /** A sprite plus the natural size the composition needs. */
 interface Sprite extends PlayerFrameSize {
@@ -2334,20 +2334,12 @@ function PlayerFramesContent() {
      */
     const honorPickerList = useMemo(() => {
         if (!honorLibrary) return { items: [] as HonorPickerItem[], total: 0 };
-        const query = honorQuery.trim().toLowerCase();
         const items: HonorPickerItem[] = [];
         for (const honor of honorLibrary.ordered) {
             const group = honorLibrary.groupById.get(honor.groupId);
             if (honorType !== "all" && (group?.honorType ?? "") !== honorType) continue;
             const bondsWords = bondsWordsOf(honorLibrary, honor);
-            if (
-                query &&
-                !textMatches(honorName(honor), query) &&
-                !textMatches((group?.name ?? ""), query) &&
-                !bondsWords.some(word => textMatches((word.name ?? ""), query))
-            ) {
-                continue;
-            }
+            if (!matchesSearch(honorQuery, [honorName(honor), group?.name, ...bondsWords.map(word => word.name)])) continue;
             if (honor.bonds) {
                 if (bondsWords.length === 0) {
                     items.push({ key: String(honor.id), honor, style: null, bondsWord: null });

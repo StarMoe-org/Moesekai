@@ -17,6 +17,7 @@ import {
     mdViewInAr,
 } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { useCardSearch } from "@/hooks/useCardSearch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { getFilterChipStateClasses } from "@/components/common/BaseFilters";
 import { getCharacterName } from "@/lib/i18n";
@@ -87,20 +88,14 @@ export default function CustomDrawModal({
 
     const cardMap = useMemo(() => new Map(playableCards.map(c => [c.id, c])), [playableCards]);
 
+    const matchesCard = useCardSearch();
     const filteredCards = useMemo(() => {
-        const q = search.trim().toLowerCase();
         return playableCards.filter(card => {
             if (selectedChars.length > 0 && !selectedChars.includes(card.characterId)) return false;
             if (selectedRarities.length > 0 && !selectedRarities.includes(card.cardRarityType)) return false;
-            if (!q) return true;
-            const charName = getCharacterName(t, card.characterId).toLowerCase();
-            return (
-                String(card.id).includes(q)
-                || card.prefix.toLowerCase().includes(q)
-                || charName.includes(q)
-            );
+            return matchesCard(card, search);
         });
-    }, [playableCards, selectedChars, selectedRarities, search, t]);
+    }, [playableCards, selectedChars, selectedRarities, search, matchesCard]);
 
     const filledCount = draft.filter(id => id !== null && cardMap.has(id)).length;
 

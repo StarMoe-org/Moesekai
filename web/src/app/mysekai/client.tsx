@@ -29,7 +29,7 @@ import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { getMysekaiGenreDisplayName, getMysekaiTagDisplayName } from "@/lib/mysekai-i18n";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 function MysekaiContent() {
     const searchParams = useSearchParams();
@@ -232,15 +232,7 @@ function MysekaiContent() {
 
         // Search query (supports Japanese and Chinese names)
         if (searchQuery) {
-            const query = searchQuery.toLowerCase();
-            result = result.filter(f => {
-                // Match by Japanese name
-                if (textMatches(f.name, query)) return true;
-                // Match by Chinese name translation
-                const chineseName = translations?.mysekai?.fixtureName?.[f.name];
-                if (chineseName && textMatches(chineseName, query)) return true;
-                return false;
-            });
+            result = result.filter(f => matchesSearch(searchQuery, [f.name, translations?.mysekai?.fixtureName?.[f.name]], { id: f.id }));
         }
 
         // Genre filter
