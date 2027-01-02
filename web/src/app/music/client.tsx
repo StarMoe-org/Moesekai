@@ -43,7 +43,7 @@ import { SWEETSEA_SITE } from "@/lib/musicExtra";
 import { EmptyState, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
 import { mdMusicNote } from "@/components/md3/icons";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
-import { textMatches } from "@/lib/search-match";
+import { liftSearchedId, musicTagMatches, textMatches } from "@/lib/search-match";
 
 // Search index item (from search-index.json)
 interface SearchIndexItem {
@@ -332,6 +332,12 @@ function MusicContent() {
         [deferredSearchQuery]
     );
 
+    const musicTagsMap = useMemo(() => {
+        const map = new Map<number, string[]>();
+        for (const { musicId, musicTag } of musicTags) map.set(musicId, [...(map.get(musicId) ?? []), musicTag]);
+        return map;
+    }, [musicTags]);
+
     // Term matcher for the music page (level/difficulty follow the selected difficulty)
     const matchMusicTerm = useCallback((term: SearchTerm, music: IMusicInfo): boolean => {
         switch (term.kind) {
@@ -348,7 +354,7 @@ function MusicContent() {
                 if (textMatches(music.arranger, q)) return true;
                 const aliases = musicAliasesMap.get(music.id);
                 if (aliases && aliases.some(alias => textMatches(alias, q))) return true;
-                return false;
+                return Boolean(musicTagsMap.get(music.id)?.some(tag => musicTagMatches(tag, q)));
             }
             case "id-eq":
                 return music.id === term.value;
@@ -383,7 +389,7 @@ function MusicContent() {
                 return Object.values(counts).some((notes) => notes >= term.lo && notes <= term.hi);
             }
         }
-    }, [musicCnMap, musicEnMap, musicAliasesMap, musicDifficultiesMap, musicNoteCountsMap, songConstantsMap, musicBpmMap]);
+    }, [musicCnMap, musicEnMap, musicAliasesMap, musicTagsMap, musicDifficultiesMap, musicNoteCountsMap, songConstantsMap, musicBpmMap]);
 
     // Filter and sort musics
     const filteredMusics = useMemo(() => {
@@ -481,8 +487,8 @@ function MusicContent() {
             return sortOrder === "asc" ? comparison : -comparison;
         });
 
-        return result;
-    }, [musics, musicTags, eventMusicIds, selectedTag, selectedCategories, hasEventOnly, matchesLevel, sortBy, sortOrder, isShowSpoiler, musicDifficultiesMap, selectedDifficulty, songConstantsMap, musicBpmMap, parsedSearch, matchMusicTerm]);
+        return liftSearchedId(result, deferredSearchQuery);
+    }, [musics, musicTags, eventMusicIds, selectedTag, selectedCategories, hasEventOnly, matchesLevel, sortBy, sortOrder, isShowSpoiler, musicDifficultiesMap, selectedDifficulty, songConstantsMap, musicBpmMap, deferredSearchQuery, parsedSearch, matchMusicTerm]);
 
     // musicId -> aliases that explain the current search hit, one per text term
     // that is not already explained by a visible field (title/translation/credits).

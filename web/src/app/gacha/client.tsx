@@ -15,7 +15,7 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
-import { textMatches } from "@/lib/search-match";
+import { liftSearchedId, matchesSearch } from "@/lib/search-match";
 
 function GachaContent() {
     const { t } = useI18n();
@@ -187,19 +187,7 @@ function GachaContent() {
 
         // Apply search query (supports both name, ID, and Chinese translations)
         if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase().trim();
-            const queryAsNumber = parseInt(query, 10);
-
-            result = result.filter(gacha => {
-                // Match by ID
-                if (gacha.id === queryAsNumber) return true;
-                // Match by Japanese name
-                if (textMatches(gacha.name, query)) return true;
-                // Match by Chinese name translation
-                const chineseName = translations?.gacha?.name?.[gacha.name];
-                if (chineseName && textMatches(chineseName, query)) return true;
-                return false;
-            });
+            result = result.filter(gacha => matchesSearch(searchQuery, [gacha.name, translations?.gacha?.name?.[gacha.name]], { id: gacha.id }));
         }
 
         // Spoiler filter
@@ -221,7 +209,7 @@ function GachaContent() {
             return sortOrder === "asc" ? comparison : -comparison;
         });
 
-        return result;
+        return liftSearchedId(result, searchQuery);
     }, [allGachas, allCards, searchQuery, sortBy, sortOrder, isShowSpoiler, translations, selectedCategory, selectedCharacters]);
 
     // Displayed gachas (with pagination)

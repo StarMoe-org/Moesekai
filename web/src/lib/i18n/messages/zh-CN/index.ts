@@ -1070,7 +1070,7 @@ export const zhCNMessages = {
             group: "圆括号 ( ) = 分组（可嵌套）",
             range: "短横 = 左闭右闭区间",
             quote: "双引号 = 字面量；字段值含空格时也用引号（\\\" 转义为引号）",
-            numericOnly: "裸数字 = 仅匹配 ID（想搜文本请加引号）",
+            numericOnly: "纯数字 = 该编号，或名称里有这个数字（只按编号搜请写 id:39）",
             id: "id: = ID 过滤（相等 / 枚举 / 范围）",
             date: "date: = 日期范围（YYYY[.M[.D]]，可省略年份如 8.19 = 今年 8 月 19 日）",
             level: "level: = 谱面等级（29+ 表示带加号的等级）",

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
+import { useCardSearch } from "@/hooks/useCardSearch";
 import { getCharacterName } from "@/lib/i18n";
 import { getAttrIconUrl, getCharacterIconUrl } from "@/lib/assets";
 import {
@@ -98,6 +99,7 @@ export function CardAvatarPicker({
     const { t } = useI18n();
     const { assetSource, serverSource, isShowSpoiler } = useTheme();
     const { t: translateGameData } = useTranslation();
+    const matchesCard = useCardSearch();
     const { cards, cardsMap, localCardIds, loading } = useCommunityCards(isOpen);
 
     const [selectedCardId, setSelectedCardId] = useState<number | null>(
@@ -147,7 +149,6 @@ export function CardAvatarPicker({
         : false;
 
     const filteredCards = useMemo<ICardInfo[]>(() => {
-        const q = searchQuery.trim().toLowerCase();
         const result = cards.filter((card) => {
             if (!isShowSpoiler && card.releaseAt && card.releaseAt > nowTs) {
                 return false;
@@ -161,18 +162,10 @@ export function CardAvatarPicker({
             if (selectedAttr !== "all" && card.attr !== selectedAttr) {
                 return false;
             }
-            if (!q) return true;
-            const charName = getCharacterName(t, card.characterId).toLowerCase();
-            const translated = translateGameData("cards", "prefix", card.prefix)?.toLowerCase() ?? "";
-            return (
-                String(card.id).includes(q) ||
-                card.prefix.toLowerCase().includes(q) ||
-                translated.includes(q) ||
-                charName.includes(q)
-            );
+            return matchesCard(card, searchQuery);
         });
         return [...result].sort((a, b) => b.id - a.id);
-    }, [cards, isShowSpoiler, nowTs, searchQuery, selectedAttr, selectedCharId, selectedRarity, t, translateGameData]);
+    }, [cards, isShowSpoiler, matchesCard, nowTs, searchQuery, selectedAttr, selectedCharId, selectedRarity]);
 
     const displayedCards = useMemo(
         () => filteredCards.slice(0, visibleLimit),

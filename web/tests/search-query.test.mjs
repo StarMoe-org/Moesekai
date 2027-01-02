@@ -68,9 +68,11 @@ test("bare text token stays text", () => {
   assert.deepEqual(expr, { kind: "term", term: { kind: "text", value: "leo" } });
 });
 
-test("bare number becomes id-eq (not text)", () => {
+test("bare number is the id or a name with that number", () => {
   const expr = parseSearchQuery("79");
-  assert.deepEqual(expr, { kind: "term", term: { kind: "id-eq", value: 79 } });
+  assert.equal(expr.kind, "or");
+  assert.deepEqual(expr.left, { kind: "term", term: { kind: "id-eq", value: 79 } });
+  assert.deepEqual(expr.right, { kind: "term", term: { kind: "text", value: "79" } });
 });
 
 test("bare numeric range becomes id-range", () => {

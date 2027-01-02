@@ -13,7 +13,7 @@ import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
-import { textMatches } from "@/lib/search-match";
+import { liftSearchedId, matchesSearch } from "@/lib/search-match";
 
 function VirtualLiveContent() {
     const { t } = useI18n();
@@ -134,19 +134,7 @@ function VirtualLiveContent() {
 
         // Apply search query (supports both name, ID, and Chinese translations)
         if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase().trim();
-            const queryAsNumber = parseInt(query, 10);
-
-            result = result.filter(vl => {
-                // Match by ID
-                if (vl.id === queryAsNumber) return true;
-                // Match by Japanese name
-                if (textMatches(vl.name, query)) return true;
-                // Match by Chinese name translation
-                const chineseName = translations?.virtualLive?.name?.[vl.name];
-                if (chineseName && textMatches(chineseName, query)) return true;
-                return false;
-            });
+            result = result.filter(vl => matchesSearch(searchQuery, [vl.name, translations?.virtualLive?.name?.[vl.name]], { id: vl.id }));
         }
 
         // Spoiler filter
@@ -168,7 +156,7 @@ function VirtualLiveContent() {
             return sortOrder === "asc" ? comparison : -comparison;
         });
 
-        return result;
+        return liftSearchedId(result, searchQuery);
     }, [virtualLives, selectedTypes, searchQuery, sortBy, sortOrder, isShowSpoiler, translations]);
 
     // Displayed virtual lives (with pagination)

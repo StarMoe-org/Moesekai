@@ -24,10 +24,9 @@ import { useI18n } from "@/contexts/I18nContext";
 import { getCharacterName } from "@/lib/i18n";
 import { fetchMasterDataForServer, type ServerSourceType } from "@/lib/fetch";
 import { getCardSkillTypes } from "@/lib/skill";
-import { loadTranslations, TranslationData } from "@/lib/translations";
 import { parseSearchQuery, matchExpr, type SearchTerm, type SearchExpr } from "@/lib/searchQuery";
 import { textMatches } from "@/lib/search-match";
-import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
+import { useCardSearch } from "@/hooks/useCardSearch";
 
 /** Cards shown at first, and added each time one gets near the end. */
 const POOL_PAGE = 60;
@@ -97,17 +96,15 @@ export default function CardSelectorModal({
 
     const [skillsMap, setSkillsMap] = useState<Map<number, ISkillInfo>>(new Map());
     const [suppliesMap, setSuppliesMap] = useState<Map<number, string>>(new Map());
-    const [translations, setTranslations] = useState<TranslationData | null>(null);
 
     useEffect(() => {
         if (!isOpen) return;
         let isMounted = true;
         async function loadMasterData() {
             try {
-                const [skillsData, suppliesData, translationsData] = await Promise.all([
+                const [skillsData, suppliesData] = await Promise.all([
                     fetchMasterDataForServer<ISkillInfo[]>(server, "skills.json").catch(() => []),
                     fetchMasterDataForServer<ICardSupply[]>(server, "cardSupplies.json").catch(() => []),
-                    loadTranslations(),
                 ]);
                 if (isMounted) {
                     if (skillsData.length > 0) {
@@ -116,7 +113,6 @@ export default function CardSelectorModal({
                     if (suppliesData.length > 0) {
                         setSuppliesMap(new Map(suppliesData.map((s) => [s.id, s.cardSupplyType])));
                     }
-                    setTranslations(translationsData);
                 }
             } catch {
                 // ignore fallback
@@ -192,20 +188,12 @@ export default function CardSelectorModal({
     );
 
     // Search term matcher
-    const matchesCharacter = useCharacterMatcher();
+    const matchesCard = useCardSearch();
     const matchCardTerm = useCallback(
         (term: SearchTerm, card: ICardInfo & { cardSupplyType: string }): boolean => {
             switch (term.kind) {
-                case "text": {
-                    const q = term.value.toLowerCase().trim();
-                    if (!q) return true;
-                    if (textMatches(card.prefix, q)) return true;
-                    const chinesePrefix = translations?.cards?.prefix?.[card.prefix];
-                    if (chinesePrefix && textMatches(chinesePrefix, q)) return true;
-                    if (textMatches(card.cardSkillName, q)) return true;
-                    if (textMatches(card.gachaPhrase, q)) return true;
-                    return matchesCharacter(card.characterId, q);
-                }
+                case "text":
+                    return matchesCard(card, term.value) || textMatches(card.gachaPhrase, term.value);
                 case "id-eq":
                     return card.id === term.value;
                 case "id-range":
@@ -218,7 +206,7 @@ export default function CardSelectorModal({
                     return false;
             }
         },
-        [translations, matchesCharacter],
+        [matchesCard],
     );
 
     // Filtered and sorted pool

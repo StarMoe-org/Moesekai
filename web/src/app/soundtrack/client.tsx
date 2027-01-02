@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import MainLayout from "@/components/MainLayout";
 import { useI18n } from "@/contexts/I18nContext";
+import { matchesSearch } from "@/lib/search-match";
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchBgmDurationsData, fetchMasterData } from "@/lib/fetch";
 import { getMysekaiRawAssetUrl } from "@/lib/assets";
@@ -196,14 +197,14 @@ function getDisplayTrackTitle(track: MysekaiMusicSoundTrackMaster | null, t: (ke
     return t("page.soundtrack.spoiler.unlistedTitle", { name: track.title });
 }
 
-function getTrackSearchText(track: MysekaiMusicSoundTrackMaster) {
+function getTrackSearchTexts(track: MysekaiMusicSoundTrackMaster) {
     return [
         track.title,
         track.pronunciation,
         track.assetbundleName,
         track.assetbundleFileName,
         track.durationSourceKey,
-    ].filter(Boolean).join(" ").toLowerCase();
+    ];
 }
 
 function triggerDirectDownload(url: string, fileName: string) {
@@ -497,7 +498,7 @@ function SoundtrackContent() {
                 const restoreCandidates = visibleTracks.filter((track) => {
                     if (nextCategoryId === SPOILER_CATEGORY_FILTER && !track.isSpoiler) return false;
                     if (typeof nextCategoryId === "number" && track.musicSoundTrackCategoryId !== nextCategoryId) return false;
-                    if (nextSearchQuery.trim() && !getTrackSearchText(track).includes(nextSearchQuery.toLowerCase().trim())) return false;
+                    if (!matchesSearch(nextSearchQuery, getTrackSearchTexts(track))) return false;
                     return true;
                 }).sort((a, b) => {
                     let comparison = 0;
@@ -694,8 +695,7 @@ function SoundtrackContent() {
 
         // 3. Filter by search query (fuzzy search title, pronunciation, asset key, or file name)
         if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase().trim();
-            result = result.filter(t => getTrackSearchText(t).includes(query));
+            result = result.filter(t => matchesSearch(searchQuery, getTrackSearchTexts(t)));
         }
 
         // 4. Sort

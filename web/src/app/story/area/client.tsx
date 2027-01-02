@@ -8,6 +8,7 @@ import { IEventInfo } from "@/types/events";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { matchesSearch } from "@/lib/search-match";
 import { replaceCurrentUrlSearchParams } from "@/lib/localized-path";
 import { isReturningToRoute } from "@/lib/route-scroll";
 import { StoryPageHeader } from "@/components/story/StoryPageHeader";
@@ -127,11 +128,7 @@ export default function StoryAreaListClient() {
 
     const filteredCategories = useMemo(() => {
         if (!searchQuery.trim()) return categories;
-        const q = searchQuery.toLowerCase();
-        return categories.filter(cat => {
-            const label = categoryLabel(cat, eventMap, translations, t).toLowerCase();
-            return label.includes(q) || String(cat).toLowerCase().includes(q);
-        });
+        return categories.filter(cat => matchesSearch(searchQuery, [categoryLabel(cat, eventMap, translations, t), String(cat)]));
     }, [categories, searchQuery, eventMap, translations, t]);
 
     // Group: events, grade, theater, limited, aprilfool

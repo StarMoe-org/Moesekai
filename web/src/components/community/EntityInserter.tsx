@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useI18n } from "@/contexts/I18nContext";
+import { matchesSearch } from "@/lib/search-match";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { getCharacterName } from "@/lib/i18n";
@@ -53,16 +54,8 @@ export function EntityInserter({ isOpen, onClose, onInsert }: EntityInserterProp
     const catalog = useCommunityEntityLoader(requestedTypes);
 
     const rows = useMemo<PickerRow[]>(() => {
-        const q = query.trim().toLowerCase();
-        const matches = (id: number, raw: string, translated?: string | null, extra?: string) => {
-            if (!q) return true;
-            return (
-                String(id).includes(q) ||
-                raw.toLowerCase().includes(q) ||
-                Boolean(translated && translated.toLowerCase().includes(q)) ||
-                Boolean(extra && extra.toLowerCase().includes(q))
-            );
-        };
+        const matches = (id: number, raw: string, translated?: string | null, extra?: string) =>
+            matchesSearch(query, [raw, translated, extra], { id });
 
         if (activeType === "card") {
             const list = [...catalog.cards].sort((a, b) => b.id - a.id);

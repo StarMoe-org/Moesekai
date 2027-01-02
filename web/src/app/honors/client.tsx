@@ -26,7 +26,7 @@ import { supportsHonorStyle } from "@/lib/honor-art";
 import { getCharacterIconUrl } from "@/lib/assets";
 import { getCharacterName } from "@/lib/i18n";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader, SegmentedButton } from "@/components/md3";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 type HonorTab = "normal" | "bonds";
 
@@ -288,8 +288,7 @@ function HonorsContent() {
         }
 
         if (searchQuery) {
-            const query = searchQuery.toLowerCase();
-            result = result.filter(h => textMatches(h.name, query));
+            result = result.filter(h => matchesSearch(searchQuery, [h.name]));
         }
 
         if (groupOnce) {
@@ -356,8 +355,7 @@ function HonorsContent() {
 
         // Search
         if (bondsSearchQuery) {
-            const query = bondsSearchQuery.toLowerCase();
-            result = result.filter(h => textMatches(h.name, query));
+            result = result.filter(h => matchesSearch(bondsSearchQuery, [h.name]));
         }
 
         // Group once

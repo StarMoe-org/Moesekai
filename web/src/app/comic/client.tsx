@@ -15,7 +15,7 @@ import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
 import { oldComicTips } from "@/lib/oldComicTips";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 interface ITipInfo {
     id: number;
@@ -81,8 +81,7 @@ function ComicContent() {
 
         // Search filter
         if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase();
-            result = result.filter(c => textMatches(c.title, query));
+            result = result.filter(c => matchesSearch(searchQuery, [c.title], { id: c.id }));
         }
 
         // Sort

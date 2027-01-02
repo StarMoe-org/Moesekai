@@ -12,13 +12,12 @@ import { ICardInfo, CardRarityType, CardAttribute, getRarityNumber, SupportUnit,
 import { useTheme } from "@/contexts/ThemeContext";
 import { fetchMasterData } from "@/lib/fetch";
 import { getCardSkillTypes } from "@/lib/skill";
-import { loadTranslations, TranslationData } from "@/lib/translations";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { Banner, ErrorState, LoadingState, LoadMore, PageContainer, PageHeader } from "@/components/md3";
-import { textMatches } from "@/lib/search-match";
-import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
+import { liftSearchedId } from "@/lib/search-match";
+import { useCardSearch } from "@/hooks/useCardSearch";
 
 interface ICardSupply {
     id: number;
@@ -50,7 +49,6 @@ function CardsContent() {
 
     const [cards, setCards] = useState<ICardInfo[]>([]);
     const [skills, setSkills] = useState<ISkillInfo[]>([]);
-    const [translations, setTranslations] = useState<TranslationData | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filtersInitialized, setFiltersInitialized] = useState(false);
@@ -226,12 +224,11 @@ function CardsContent() {
             try {
                 setIsLoading(true);
 
-                // Fetch cards, supplies, skills and translations in parallel
-                const [cardsData, suppliesData, skillsData, translationsData] = await Promise.all([
+                // Fetch cards, supplies and skills in parallel
+                const [cardsData, suppliesData, skillsData] = await Promise.all([
                     fetchMasterData<ICardInfo[]>("cards.json"),
                     fetchMasterData<ICardSupply[]>("cardSupplies.json").catch(() => [] as ICardSupply[]),
                     fetchMasterData<ISkillInfo[]>("skills.json").catch(() => [] as ISkillInfo[]),
-                    loadTranslations(),
                 ]);
 
                 // Create a map of supply ID to supply type
@@ -248,7 +245,6 @@ function CardsContent() {
 
                 setCards(enhancedCards);
                 setSkills(skillsData);
-                setTranslations(translationsData);
                 setError(null);
             } catch (err) {
                 console.error("Error fetching cards:", err);
@@ -266,19 +262,12 @@ function CardsContent() {
         [searchQuery]
     );
 
-    // Term matcher for the cards page (text = fuzzy match on prefix/translation/skill/character name)
-    const matchesCharacter = useCharacterMatcher();
+    // Term matcher for the cards page (text = fuzzy match on title/skills/translations/character/unit)
+    const matchesCard = useCardSearch();
     const matchCardTerm = useCallback((term: SearchTerm, card: ICardInfo & { cardSupplyType: string }): boolean => {
         switch (term.kind) {
-            case "text": {
-                const q = term.value.toLowerCase().trim();
-                if (!q) return true;
-                if (textMatches(card.prefix, q)) return true;
-                const chinesePrefix = translations?.cards?.prefix?.[card.prefix];
-                if (chinesePrefix && textMatches(chinesePrefix, q)) return true;
-                if (textMatches(card.cardSkillName, q)) return true;
-                return matchesCharacter(card.characterId, q);
-            }
+            case "text":
+                return matchesCard(card, term.value);
             case "id-eq":
                 return card.id === term.value;
             case "id-range":
@@ -290,7 +279,7 @@ function CardsContent() {
             default:
                 return false; // level/difficulty/bpm are not registered on this page
         }
-    }, [translations, matchesCharacter]);
+    }, [matchesCard]);
 
     // Filter and sort cards
     const filteredCards = useMemo(() => {
@@ -385,8 +374,8 @@ function CardsContent() {
             return sortOrder === "asc" ? comparison : -comparison;
         });
 
-        return result;
-    }, [cards, skills, selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, sortBy, sortOrder, isShowSpoiler, parsedSearch, matchCardTerm]);
+        return liftSearchedId(result, searchQuery);
+    }, [cards, skills, selectedCharacters, selectedUnitIds, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, sortBy, sortOrder, isShowSpoiler, searchQuery, parsedSearch, matchCardTerm]);
 
 
     const skillsMap = useMemo(() => {

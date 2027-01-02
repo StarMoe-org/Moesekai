@@ -10,6 +10,7 @@ import MainLayout from "@/components/MainLayout";
 import { EmptyState as Md3EmptyState, ErrorState as Md3ErrorState, Icon, LoadMore, PageContainer, PageHeader, cn } from "@/components/md3";
 import { mdArticle, mdCalendarMonth, mdDescription, mdSchedule } from "@/components/md3/icons";
 import { useI18n } from "@/contexts/I18nContext";
+import { matchesSearch } from "@/lib/search-match";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTranslation } from "@/contexts/TranslationContext";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
@@ -372,18 +373,14 @@ export default function InformationClient() {
                 if (tagFilter !== ALL_FILTER && item.informationTag !== tagFilter) return false;
                 if (typeFilter !== ALL_FILTER && item.informationType !== typeFilter) return false;
                 if (statusFilter !== ALL_FILTER && status !== statusFilter) return false;
-                if (!query) return true;
-
-                const haystack = [
-                    item.id,
+                return matchesSearch(query, [
                     item.title,
                     titleTranslations?.[item.title],
                     item.informationTag,
                     item.informationType,
                     item.platform,
                     item.channels,
-                ].filter(Boolean).join(" ").toLowerCase();
-                return haystack.includes(query);
+                ], { id: item.id });
             })
             .sort((a, b) => {
                 const valueOf = (item: InformationItem) => {

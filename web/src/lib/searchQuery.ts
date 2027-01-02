@@ -404,8 +404,8 @@ class QueryParser {
         // Quoted literal: no syntax interpretation at all.
         if (tok.quoted) return [{ kind: "text", value: s }];
 
-        // Bare number → id; bare numeric range → id range. Everything else is text.
-        if (/^\d+$/.test(s)) return [{ kind: "id-eq", value: Number(s) }];
+        // Bare number → the id or a name with that number in it; bare numeric range → id range. Everything else is text.
+        if (/^\d+$/.test(s)) return [{ kind: "id-eq", value: Number(s) }, { kind: "text", value: s }];
         const rangeMatch = /^(\d+)\s*-\s*(\d+)$/.exec(s);
         if (rangeMatch) {
             const lo = Number(rangeMatch[1]);

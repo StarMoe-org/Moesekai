@@ -20,7 +20,7 @@ import EventBonusAttrIcons from "@/components/events/EventBonusAttrIcons";
 import { IActionSet, IEventStory, buildEventRawUnitMap, rawUnitToFilterId, buildEventBannerCharMap } from "@/lib/eventUnit";
 import { buildEventBonusAttrsMap, matchesBonusAttrFilter } from "@/lib/eventBonus";
 import { type Wl3SimulationGroup, getWl3SimulationGroupByEventId } from "@/lib/world-bloom-simulation";
-import { textMatches } from "@/lib/search-match";
+import { liftSearchedId, matchesEventSearch } from "@/lib/search-match";
 
 // Build unit icon mapping from UNIT_DATA (same as EventItem)
 const EVENT_UNIT_ICON: Record<string, { icon: string; labelKey: string }> = Object.fromEntries(
@@ -269,15 +269,7 @@ export default function EventSelector({
         }
 
         if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase().trim();
-            const qNum = parseInt(q, 10);
-            result = result.filter(e => {
-                if (e.id === qNum) return true;
-                if (textMatches(e.name, q)) return true;
-                const cn = translations?.events?.name?.[e.name];
-                if (cn && textMatches(cn, q)) return true;
-                return false;
-            });
+            result = result.filter(e => matchesEventSearch(searchQuery, e, translations?.events?.name?.[e.name]));
         }
 
         if (!isShowSpoiler) {
@@ -289,7 +281,7 @@ export default function EventSelector({
             return sortOrder === "asc" ? cmp : -cmp;
         });
 
-        return result;
+        return liftSearchedId(result, searchQuery);
      
     }, [events, selectedTypes, selectedEventUnits, eventUnitMap, selectedCharacters, eventBonusCharMap, vsCharAllUnitIds, selectedBannerChars, eventBannerCharMapDerived, selectedBonusAttr, eventBonusAttrsMap, searchQuery, sortBy, sortOrder, translations, isShowSpoiler, now]);
 

@@ -3,9 +3,9 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallba
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { searchableNavItems, SEARCH_GROUP_LABEL_KEYS, SEARCH_GROUP_ROUTES, SEARCH_STATIC_GROUP_LABEL_KEYS, NAV_ITEM_LABEL_KEYS } from "@/lib/navigation";
-import { CHARACTER_NAMES, CHAR_NAMES } from "@/types/types";
+import { CHARACTER_NAMES, CHAR_NAMES, getCardUnitField } from "@/types/types";
 import { getCharacterName } from "@/lib/i18n/characters";
-import { buildCharacterSearchNames, foldSearchText, scoreFolded, scoreNames } from "@/lib/search-match";
+import type { SearchContext, SearchHit, SearchIndexItem } from "@/lib/search-palette";
 import { getPrimaryShortcutLabel, isKeyboardEventComposing } from "@/lib/shortcuts";
 import { fetchMusicAliases } from "@/lib/musicAliases";
 import { SEARCH_INDEX_URL } from "@/lib/lyrics-aliases.mjs";
@@ -16,27 +16,7 @@ import { CircularProgress, Icon, IconButton, Switch, cn, withOverrides } from "@
 import { useOverlay } from "@/components/md3/useOverlay";
 import { mdArrowBack, mdArrowForward, mdClose, mdSearch } from "@/components/md3/icons";
 
-// Dynamic search index item from search-index.json
-interface SearchIndexItem {
-    id: number;
-    n: string;   // name (JP)
-    cn?: string;  // name (CN translation)
-    en?: string;  // name (EN translation)
-    g: string;    // group: cards, music, events, gacha
-    c?: number;   // characterId (cards only)
-}
-
-// Search result with matched alias info
-interface SearchResultItem extends SearchIndexItem {
-    matchedAlias?: string; // The alias that matched the search query
-    score: number;         // lower is better, see lib/search-match
-}
-
-/** An index item with its names folded once, for matching while the visitor types. */
-interface PreparedItem {
-    item: SearchIndexItem;
-    names: string[];
-}
+type SearchEngine = typeof import("@/lib/search-palette");
 
 /** One row of the result list: a page, a character, an item, or "see all" of a group. */
 interface ResultRow {
@@ -98,6 +78,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
     const [musicAliasesMap, setMusicAliasesMap] = useState<Map<number, string[]> | null>(null);
     const [isLoadingIndex, setIsLoadingIndex] = useState(false);
     const indexLoadedRef = useRef(false);
+    const [engine, setEngine] = useState<SearchEngine | null>(null);
     const wildcardShortcut = getPrimaryShortcutLabel("toggle-search-wildcard");
     const { locale, t } = useI18n();
     const prefersReducedMotion = useReducedMotion();
@@ -124,6 +105,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
         if (isOpen && !indexLoadedRef.current && !isLoadingIndex) {
             indexLoadedRef.current = true;
             setIsLoadingIndex(true);
+            import("@/lib/search-palette").then(setEngine).catch((err) => console.warn("Failed to load search:", err));
 
             // Aliases are optional and must not delay the primary multilingual index.
             fetch(SEARCH_INDEX_URL)
@@ -176,25 +158,19 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                     searchRegex.test(item.href) ||
                     searchRegex.test(groupLabel) ||
                     item.keywords.some((kw) => searchRegex.test(kw));
-            } else {
-                const label = t(NAV_ITEM_LABEL_KEYS[item.href] ?? item.href).toLowerCase();
-                const groupLabel = t(SEARCH_STATIC_GROUP_LABEL_KEYS[item.group] ?? item.group).toLowerCase();
-                return label.includes(q) ||
-                    item.href.toLowerCase().includes(q) ||
-                    groupLabel.includes(q) ||
-                    item.keywords.some((kw) => kw.toLowerCase().includes(q));
             }
+            const texts = [t(NAV_ITEM_LABEL_KEYS[item.href] ?? item.href), item.href, t(SEARCH_STATIC_GROUP_LABEL_KEYS[item.group] ?? item.group), ...item.keywords];
+            return engine ? engine.matchesSearch(qStr, texts) : texts.some((text) => text.toLowerCase().includes(q));
         });
-    }, [deferredQuery, searchRegex, t]);
+    }, [deferredQuery, engine, searchRegex, t]);
 
-    const characterNames = useMemo(() => buildCharacterSearchNames((id) => [
-        getCharacterName(t, id, "full"), getCharacterName(t, id, "short"), CHARACTER_NAMES[id], CHAR_NAMES[id],
-    ].filter(Boolean)), [t]);
-
-    const preparedIndex = useMemo<PreparedItem[]>(() => (searchIndex ?? []).map((item) => ({
-        item,
-        names: [item.n, item.cn, item.en].filter((name): name is string => Boolean(name)).map(foldSearchText),
-    })), [searchIndex]);
+    const searchContext = useMemo<SearchContext | null>(() => engine && ({
+        musicAliases: musicAliasesMap,
+        characterNames: engine.buildCharacterSearchNames((id) => [
+            getCharacterName(t, id, "full"), getCharacterName(t, id, "short"), CHARACTER_NAMES[id], CHAR_NAMES[id],
+        ].filter(Boolean)),
+        unitOfCharacter: (characterId) => getCardUnitField({ characterId, supportUnit: "none" }),
+    }), [engine, musicAliasesMap, t]);
 
     // Every result, best match first within its group and between groups.
     const resultGroups = useMemo<ResultGroup[]>(() => {
@@ -210,57 +186,38 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
         }
 
         const text = deferredQuery.trim();
-        if (!text) return groups;
-        const query = foldSearchText(text);
-        const characterScore = (id: number): number | null => searchRegex
-            ? (characterNames.get(id)?.some((name) => searchRegex.test(name)) || searchRegex.test(CHARACTER_NAMES[id] ?? "") ? 2 : null)
-            : scoreNames(characterNames.get(id), query);
+        if (!text || !engine || !searchContext) return groups;
 
-        const characters = [...characterNames.keys()]
-            .map((id) => ({ id, score: characterScore(id) }))
-            .filter((match): match is { id: number; score: number } => match.score !== null)
-            .sort((x, y) => x.score - y.score || x.id - y.id);
+        // A wildcard only tells what it matches, not how well.
+        const wildcardCharacters = searchRegex && [...searchContext.characterNames]
+            .filter(([id, names]) => names.some((name) => searchRegex.test(name)) || searchRegex.test(CHARACTER_NAMES[id] ?? ""))
+            .map(([id]) => id);
+        const characters = wildcardCharacters ?? engine.searchCharacters(text, searchContext);
         if (characters.length > 0 && characters.length <= MAX_DYNAMIC_PER_GROUP) {
             groups.push({
                 key: "characters",
                 title: t(NAV_ITEM_LABEL_KEYS["/character"] ?? "/character"),
-                rows: characters.map(({ id }) => ({ key: `character-${id}`, href: `/character/${id}`, title: getCharacterName(t, id, "full"), tag: `#${id}` })),
+                rows: characters.map((id) => ({ key: `character-${id}`, href: `/character/${id}`, title: getCharacterName(t, id, "full"), tag: `#${id}` })),
             });
         }
 
-        const matches = new Map<string, SearchResultItem[]>();
-        for (const { item, names } of preparedIndex) {
-            let score: number | null = null;
-            let matchedAlias: string | undefined;
-            if (searchRegex) {
-                if ([String(item.id), item.n, item.cn, item.en].some((name) => name && searchRegex.test(name))) score = 2;
-            } else {
-                score = String(item.id) === text ? 0 : scoreNames(names, query);
+        const found: { group: string; hits: SearchHit[] }[] = [];
+        if (wildcardCharacters) {
+            for (const item of searchIndex ?? []) {
+                const matchedText = item.g === "music" ? musicAliasesMap?.get(item.id)?.find((alias) => searchRegex.test(alias)) : undefined;
+                const named = [String(item.id), item.n, item.cn, item.en].some((name) => name && searchRegex.test(name));
+                if (!named && !matchedText && !(item.c && wildcardCharacters.includes(item.c))) continue;
+                const hit = { ...item, score: 2, matchedText: named ? undefined : matchedText };
+                const group = found.find((candidate) => candidate.group === item.g);
+                if (group) group.hits.push(hit);
+                else found.push({ group: item.g, hits: [hit] });
             }
-            if (item.c && score === null && characterScore(item.c) !== null) score = 3;
-            if (item.g === "music" && (score === null || score > 0)) {
-                for (const alias of musicAliasesMap?.get(item.id) ?? []) {
-                    const aliasScore = searchRegex ? (searchRegex.test(alias) ? 2 : null) : scoreFolded(foldSearchText(alias), query);
-                    // An alias that is exactly the query beats a title that merely contains it.
-                    const ranked = aliasScore === null ? null : aliasScore === 0 ? 0.5 : aliasScore + 2;
-                    if (ranked !== null && (score === null || ranked < score)) {
-                        score = ranked;
-                        matchedAlias = alias;
-                    }
-                }
-            }
-            if (score === null) continue;
-            const group = matches.get(item.g);
-            if (group) group.push({ ...item, score, matchedAlias });
-            else matches.set(item.g, [{ ...item, score, matchedAlias }]);
+            for (const { hits } of found) hits.sort((x, y) => y.id - x.id);
+        } else {
+            found.push(...engine.searchIndex(text, searchIndex ?? [], searchContext));
         }
 
-        const byBestMatch = [...matches].map(([group, items]) => {
-            items.sort((x, y) => x.score - y.score || y.id - x.id);
-            return { group, items };
-        }).sort((x, y) => x.items[0].score - y.items[0].score);
-
-        for (const { group, items } of byBestMatch) {
+        for (const { group, hits: items } of found) {
             const route = SEARCH_GROUP_ROUTES[group] || `/${group}`;
             const title = t(SEARCH_GROUP_LABEL_KEYS[group] || group);
             const rows: ResultRow[] = items.slice(0, MAX_DYNAMIC_PER_GROUP).map((item) => {
@@ -268,13 +225,13 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
                 const translated = localized !== item.n ? localized : "";
                 // The song list leads with the original title, the other lists with the translated one.
                 const leadsWithTranslation = item.g !== "music" && Boolean(translated);
-                const alias = item.matchedAlias && item.matchedAlias !== translated ? `(${item.matchedAlias})` : "";
+                const matched = item.matchedText && item.matchedText !== translated ? `(${item.matchedText})` : "";
                 return {
                     key: `${item.g}-${item.id}`,
                     href: `${route}/${item.id}`,
                     title: leadsWithTranslation ? translated : item.n,
                     subtitle: [
-                        [leadsWithTranslation ? item.n : translated, alias].filter(Boolean).join(" "),
+                        [leadsWithTranslation ? item.n : translated, matched].filter(Boolean).join(" "),
                         item.c ? getCharacterName(t, item.c, "full") : "",
                     ].filter(Boolean).join(" · "),
                     tag: `#${item.id}`,
@@ -291,7 +248,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate }: CommandP
             groups.push({ key: `dyn-${group}`, title, isMusic: group === "music", rows });
         }
         return groups;
-    }, [characterNames, deferredQuery, filtered, locale, musicAliasesMap, preparedIndex, searchRegex, t]);
+    }, [deferredQuery, engine, filtered, locale, musicAliasesMap, searchContext, searchIndex, searchRegex, t]);
 
     // Flat list for keyboard navigation
     const flatRows = useMemo(() => resultGroups.flatMap((group) => group.rows), [resultGroups]);

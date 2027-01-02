@@ -12,7 +12,7 @@ import { fetchMasterData } from "@/lib/fetch";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useUrlFilters } from "@/hooks/useUrlFilters";
 import { useTranslation } from "@/contexts/TranslationContext";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 import ImagePreviewModal from "@/components/common/ImagePreviewModal";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader, cn } from "@/components/md3";
@@ -129,9 +129,7 @@ function StickerContent() {
         }
 
         if (deferredSearch) {
-            const id = /^#?(\d+)$/.exec(deferredSearch)?.[1];
-            result = result.filter(s =>
-                String(s.id) === id || textMatches(s.name, deferredSearch) || textMatches(translate("sticker", "name", s.name), deferredSearch));
+            result = result.filter(s => matchesSearch(deferredSearch, [s.name, translate("sticker", "name", s.name)], { id: s.id }));
         }
 
         // Spoiler filter

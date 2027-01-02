@@ -21,7 +21,6 @@ import {
 } from "@/types/types";
 import { fetchMasterDataForServer } from "@/lib/fetch";
 import { getCardSkillTypes } from "@/lib/skill";
-import { loadTranslations, TranslationData } from "@/lib/translations";
 import {
     fetchAccountGameData,
     normalizeAccountDataError,
@@ -40,8 +39,7 @@ import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/cont
 import { getCharacterName } from "@/lib/i18n";
 import { Banner, Chip, EmptyState, ErrorState, LinearProgress, LoadMore, LoadingState, PageContainer, PageHeader, Surface, cn } from "@/components/md3";
 import { useGridReflowAnimation } from "@/hooks/useGridReflowAnimation";
-import { textMatches } from "@/lib/search-match";
-import { useCharacterMatcher } from "@/hooks/useCharacterMatcher";
+import { useCardSearch } from "@/hooks/useCardSearch";
 
 // ==================== Types ====================
 
@@ -125,7 +123,6 @@ function MyCardsContent() {
     const [allCards, setAllCards] = useState<ICardInfo[]>([]);
     const [skills, setSkills] = useState<ISkillInfo[]>([]);
     const [userCards, setUserCards] = useState<Map<number, UserCard>>(new Map());
-    const [translations, setTranslations] = useState<TranslationData | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isFetchingUser, setIsFetchingUser] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -268,11 +265,10 @@ function MyCardsContent() {
                 const server = activeAccount!.server;
 
                 // Fetch cards and supplies for the account's server
-                const [cardsData, suppliesData, skillsData, translationsData] = await Promise.all([
+                const [cardsData, suppliesData, skillsData] = await Promise.all([
                     fetchMasterDataForServer<ICardInfo[]>(server, "cards.json"),
                     fetchMasterDataForServer<CardSupply[]>(server, "cardSupplies.json").catch(() => []),
                     fetchMasterDataForServer<ISkillInfo[]>(server, "skills.json").catch(() => [] as ISkillInfo[]),
-                    loadTranslations(),
                 ]);
 
                 if (cancelled) return;
@@ -288,7 +284,6 @@ function MyCardsContent() {
 
                 setAllCards(enhanced);
                 setSkills(skillsData);
-                setTranslations(translationsData);
             } catch (err) {
                 if (!cancelled) {
                     setError(err instanceof Error ? err.message : t("page.myCards.loadDataFailed"));
@@ -351,7 +346,7 @@ function MyCardsContent() {
     }, [activeAccount]);
 
     // Filter and sort
-    const matchesCharacter = useCharacterMatcher();
+    const matchesCard = useCardSearch();
     const filteredCards = useMemo(() => {
         let result = [...allCards];
 
@@ -389,15 +384,7 @@ function MyCardsContent() {
             });
         }
         if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase().trim();
-            const qNum = parseInt(q, 10);
-            result = result.filter((c) => {
-                if (c.id === qNum) return true;
-                if (textMatches(c.prefix, q)) return true;
-                const cn = translations?.cards?.prefix?.[c.prefix];
-                if (cn && textMatches(cn, q)) return true;
-                return matchesCharacter(c.characterId, q);
-            });
+            result = result.filter((c) => matchesCard(c, searchQuery));
         }
 
         // Filter released only (no spoiler on progress page)
@@ -443,7 +430,7 @@ function MyCardsContent() {
         });
 
         return result;
-    }, [allCards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, skills, searchQuery, sortBy, sortOrder, ownershipFilter, userCards, translations, matchesCharacter]);
+    }, [allCards, selectedCharacters, selectedAttrs, selectedRarities, selectedSupplyTypes, selectedSupportUnits, selectedSkillTypes, skills, searchQuery, sortBy, sortOrder, ownershipFilter, userCards, matchesCard]);
 
     // Progress stats
     const progressStats = useMemo(() => {

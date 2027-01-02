@@ -24,7 +24,7 @@ import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { Banner, EmptyState, ErrorState, Icon, LoadMore, LoadingState, PageContainer, PageHeader, SegmentedButton } from "@/components/md3";
 import { mdInventory2 } from "@/components/md3/icons";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 // ==================== Types ====================
 
@@ -265,8 +265,7 @@ function MyMaterialsContent() {
         }
 
         if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase().trim();
-            result = result.filter((m) => textMatches(m.name, q) || String(m.id).includes(q));
+            result = result.filter((m) => matchesSearch(searchQuery, [m.name], { id: m.id }));
         }
 
         result.sort((a, b) => {

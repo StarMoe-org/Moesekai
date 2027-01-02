@@ -25,7 +25,7 @@ import { TranslatedText } from "@/components/common/TranslatedText";
 import { useScrollRestore } from "@/hooks/useScrollRestore";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { Card, EmptyState, ErrorState, LoadMore, LoadingState, PageContainer, PageHeader } from "@/components/md3";
-import { textMatches } from "@/lib/search-match";
+import { matchesSearch } from "@/lib/search-match";
 
 // ... imports remain the same
 
@@ -199,13 +199,7 @@ function CostumesContent() {
 
         // Search query
         if (searchQuery) {
-            const query = searchQuery.toLowerCase();
-            result = result.filter(c => {
-                const translatedName = t("costumes", "name", c.name);
-                return textMatches(c.name, query) ||
-                    textMatches(c.designer, query) ||
-                    (translatedName && textMatches(translatedName, query));
-            });
+            result = result.filter(c => matchesSearch(searchQuery, [c.name, c.designer, t("costumes", "name", c.name)]));
         }
 
         // Part type filter - Check in partTypes array

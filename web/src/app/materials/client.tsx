@@ -12,6 +12,7 @@ import BaseFilters, {
 } from "@/components/common/BaseFilters";
 import { useQuickFilter } from "@/contexts/QuickFilterContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { matchesSearch } from "@/lib/search-match";
 import ResetFiltersButton from "@/components/common/ResetFiltersButton";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { AssetSourceType } from "@/contexts/ThemeContext";
@@ -130,10 +131,6 @@ const MYSEKAI_SITE_LABEL_KEYS: Record<number, string> = {
 const MATERIAL_TYPE_ORDER = [...MATERIAL_TYPE_KEYS];
 const MYSEKAI_TYPE_ORDER = [...MYSEKAI_TYPE_KEYS];
 const MYSEKAI_RARITY_ORDER = ["rarity_1", "rarity_2", "rarity_3", "rarity_4"];
-
-function toSearchText(value: string | number | undefined | null): string {
-    return String(value ?? "").trim().toLowerCase();
-}
 
 function parseStringList(value: string | null): string[] {
     if (!value) return [];
@@ -885,15 +882,7 @@ function MaterialsContent() {
         }
 
         if (materialFilters.searchQuery.trim()) {
-            const query = toSearchText(materialFilters.searchQuery);
-            result = result.filter((item) => {
-                const description = getEffectiveMaterialDescription(item);
-                return (
-                    toSearchText(item.name).includes(query) ||
-                    toSearchText(item.id).includes(query) ||
-                    toSearchText(description).includes(query)
-                );
-            });
+            result = result.filter((item) => matchesSearch(materialFilters.searchQuery, [item.name, getEffectiveMaterialDescription(item)], { id: item.id }));
         }
 
         result.sort((a, b) => {
@@ -935,14 +924,7 @@ function MaterialsContent() {
         }
 
         if (mysekaiFilters.searchQuery.trim()) {
-            const query = toSearchText(mysekaiFilters.searchQuery);
-            result = result.filter((item) => {
-                return (
-                    toSearchText(item.name).includes(query) ||
-                    toSearchText(item.id).includes(query) ||
-                    toSearchText(item.description).includes(query)
-                );
-            });
+            result = result.filter((item) => matchesSearch(mysekaiFilters.searchQuery, [item.name, item.description], { id: item.id }));
         }
 
         result.sort((a, b) => {

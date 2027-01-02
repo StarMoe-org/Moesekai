@@ -14,6 +14,7 @@ import { fetchMasterDataForServer, fetchMusicMetas, type ServerSourceType } from
 import { getMusicJacketUrl } from "@/lib/assets";
 import { replaceAssetSourceRegion, useTheme, type AssetSourceType } from "@/contexts/ThemeContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { matchesSearch } from "@/lib/search-match";
 import { loadTranslations, TranslationData } from "@/lib/translations";
 import SelectorModal from "./SelectorModal";
 import { Button, EmptyState, ErrorState, Icon, LoadingState } from "@/components/md3";
@@ -314,16 +315,7 @@ export default function MusicSelector({
 
         // Search filter
         if (searchQuery.trim()) {
-            const q = searchQuery.toLowerCase();
-            result = result.filter((m) => {
-                if (m.id.toString().includes(q)) return true;
-                if (m.title.toLowerCase().includes(q)) return true;
-                const chineseTitle = translations?.music?.title?.[m.title];
-                if (chineseTitle && chineseTitle.toLowerCase().includes(q)) return true;
-                if (m.lyricist.toLowerCase().includes(q)) return true;
-                if (m.composer.toLowerCase().includes(q)) return true;
-                return false;
-            });
+            result = result.filter((m) => matchesSearch(searchQuery, [m.title, translations?.music?.title?.[m.title], m.lyricist, m.composer], { id: m.id }));
         }
 
         // Spoiler filter
